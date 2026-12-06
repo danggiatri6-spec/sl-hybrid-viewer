@@ -88,7 +88,7 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
     if (ptype == LLViewerRegion::PARTITION_BRIDGE)
     {
         LLSpatialBridge* bridge = part->asBridge();
-        if (bridge && bridge->mDrawable.notNull())
+        if (bridge && bridge->mDrawable != nullptr)
         {
             return shouldRenderViewerObject(bridge->mDrawable->getVObj());
         }
