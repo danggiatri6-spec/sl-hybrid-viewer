@@ -95,6 +95,21 @@ void HybridWorldState::setWorldPose(const std::string& avatar_id,
     entry.presentation_transform = use_world ? world_pose : entry.sl_transform;
 }
 
+void HybridWorldState::updateRemoteSyncPose(const std::string& avatar_id,
+                                            const HybridTransform& world_pose,
+                                            uint64_t sequence,
+                                            uint64_t timestamp_ms)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    auto& entry = mAvatars[avatar_id];
+    entry.avatar_id = avatar_id;
+    entry.world_transform = world_pose;
+    entry.use_world_transform = true;
+    entry.presentation_transform = world_pose;
+    entry.last_sync_sequence = sequence;
+    entry.last_update_ms = timestamp_ms;
+}
+
 void HybridWorldState::markSLPresenceInvalid(const std::string& avatar_id)
 {
     std::lock_guard<std::mutex> lock(mMutex);

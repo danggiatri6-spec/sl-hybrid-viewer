@@ -1,4 +1,5 @@
 #include "hybridworld_input_router.h"
+#include <cctype>
 
 namespace hybridworld
 {
@@ -38,7 +39,8 @@ InputRouteResult HybridWorldInputRouter::handleMovementKey(char key_upper, bool 
         return InputRouteResult::PassToSL;
     }
 
-    switch (key_upper)
+    char normalized = static_cast<char>(std::toupper(static_cast<unsigned char>(key_upper)));
+    switch (normalized)
     {
         case 'W': mInput.forward = is_down; return InputRouteResult::HandledByHybridWorld;
         case 'S': mInput.backward = is_down; return InputRouteResult::HandledByHybridWorld;

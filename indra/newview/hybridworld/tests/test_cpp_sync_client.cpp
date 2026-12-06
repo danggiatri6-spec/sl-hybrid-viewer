@@ -94,6 +94,18 @@ int main(int argc, char** argv)
         assert(!tmp.isConnected());
     }
 
+    // Verify non-blocking connect cancellation on closed port does not hang
+    {
+        HybridWorldSyncClient closed_client;
+        closed_client.setAutoReconnect(true, 100);
+        auto t0 = std::chrono::steady_clock::now();
+        closed_client.connectAsync("127.0.0.1", 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        closed_client.disconnect();
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        assert(ms < 1500);
+    }
+
     std::cout << "CPP TWO-CLIENT WEBSOCKET SYNC TEST PASSED" << std::endl;
     return 0;
 }

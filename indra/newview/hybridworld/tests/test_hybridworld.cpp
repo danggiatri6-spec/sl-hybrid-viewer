@@ -126,7 +126,11 @@ static void testM3InputRoutingAndCharacterController()
     HybridWorldInputRouter router;
     router.setHybridModeActive(true);
 
-    // Chat UI focus must block movement and clear held keys
+    // Chat UI focus must block movement and clear held keys (also verify lowercase 'w' support)
+    assert(router.handleMovementKey('w', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().forward);
+    assert(router.handleMovementKey('w', false) == InputRouteResult::HandledByHybridWorld);
+    assert(!router.getMovementInput().forward);
     assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
     assert(router.getMovementInput().forward);
     router.setUIFocusActive(true);
@@ -265,6 +269,73 @@ static void testPluggableBackendReplacement()
     ctrl.setSceneProvider(nullptr);
 }
 
+class MockSyncProvider : public ISyncProvider
+{
+public:
+    bool connectAsync(const std::string&, uint16_t) override { mConnected = true; return true; }
+    void disconnect() override { mConnected = false; mQueue.clear(); }
+    bool isConnected() const override { return mConnected; }
+    void sendState(const SyncStatePacket& pkt) override { mSent.push_back(pkt); }
+    std::vector<SyncStatePacket> pollIncoming() override
+    {
+        auto out = std::move(mQueue);
+        mQueue.clear();
+        return out;
+    }
+    void pushIncoming(const SyncStatePacket& pkt) { mQueue.push_back(pkt); }
+    std::vector<SyncStatePacket> mSent;
+private:
+    bool mConnected = false;
+    std::vector<SyncStatePacket> mQueue;
+};
+
+static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+
+    auto mock_sync = std::make_unique<MockSyncProvider>();
+    MockSyncProvider* sync_ptr = mock_sync.get();
+    ctrl.setSyncProvider(std::move(mock_sync));
+
+    std::string err;
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "self-av", {0.f, 0.f, 0.f}, err));
+    assert(ctrl.startSync("127.0.0.1", 8765));
+
+    // Push seq 5 for peer-1 -> accepted
+    SyncStatePacket p5{1, "state_update", "w1", "s1", "u1", "peer-1", 5, 1000, {10.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}, MotionState::Walk, false};
+    sync_ptr->pushIncoming(p5);
+    ctrl.pollRemoteSyncStates("self-av");
+
+    AvatarWorldState av1;
+    assert(ctrl.state().getAvatarState("peer-1", av1));
+    assert(av1.last_sync_sequence == 5);
+    assert(approxEqual(av1.world_transform.position.x, 10.f));
+
+    // Push stale seq 3 for peer-1 -> must be rejected!
+    SyncStatePacket p3 = p5;
+    p3.sequence = 3;
+    p3.position = {99.f, 0.f, 0.f};
+    sync_ptr->pushIncoming(p3);
+    ctrl.pollRemoteSyncStates("self-av");
+    assert(ctrl.state().getAvatarState("peer-1", av1));
+    assert(av1.last_sync_sequence == 5);
+    assert(approxEqual(av1.world_transform.position.x, 10.f));
+
+    // stepFrame populates non-zero timestamp_ms
+    ctrl.stepFrame(0.016f, "self-av");
+    assert(!sync_ptr->mSent.empty());
+    assert(sync_ptr->mSent.back().timestamp_ms > 0);
+
+    // Swapping scene provider while Active must cleanly exit to Disabled first
+    ctrl.setSceneProvider(std::make_unique<MockCustomSceneProvider>());
+    assert(ctrl.getMode() == HybridModeState::Disabled);
+
+    // Restore defaults
+    ctrl.setSceneProvider(nullptr);
+    ctrl.setSyncProvider(nullptr);
+}
+
 int main()
 {
     testM1StateMachineAndSceneLifecycle();
@@ -274,6 +345,7 @@ int main()
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
     testPluggableBackendReplacement();
+    testRemoteSequenceMonotonicityAndProviderSwapWhileActive();
     std::cout << "ALL HYBRIDWORLD STANDALONE TESTS PASSED" << std::endl;
     return 0;
 }

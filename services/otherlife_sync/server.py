@@ -167,7 +167,28 @@ class OtherlifeSyncServer:
                     session.session_id = str(msg["session_id"])
                     session.user_id = str(msg["otherlife_user_id"])
                     session.avatar_instance_id = str(msg["avatar_instance_id"])
-                    self.worlds.setdefault(session.world_id, {})[session.user_id] = session
+                    peers = self.worlds.setdefault(session.world_id, {})
+                    # Send snapshot of already-present peers to the newly joined client
+                    for uid, peer in list(peers.items()):
+                        if uid != session.user_id and peer.last_pos is not None:
+                            await self.send_json(
+                                session,
+                                {
+                                    "protocol_version": 1,
+                                    "type": "state_update",
+                                    "world_id": peer.world_id,
+                                    "session_id": peer.session_id,
+                                    "otherlife_user_id": peer.user_id,
+                                    "avatar_instance_id": peer.avatar_instance_id,
+                                    "sequence": peer.last_sequence,
+                                    "timestamp_ms": int(time.time() * 1000),
+                                    "position": list(peer.last_pos),
+                                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                                    "motion_state": "idle",
+                                    "grounded": True,
+                                },
+                            )
+                    peers[session.user_id] = session
 
                 session.last_sequence = msg["sequence"]
                 session.last_pos = tuple(float(x) for x in msg["position"])

@@ -86,9 +86,14 @@ async def run_test():
             "grounded": True,
         }
         await ws_send_json(wa, pkt_a0)
+        await asyncio.sleep(0.05)
         await ws_send_json(wb, pkt_b0)
         join_a = await ws_recv_json(ra)
         assert join_a["otherlife_user_id"] == "user_b" and join_a["type"] == "join"
+
+        # Client B must immediately receive existing peer snapshot of user_a
+        snap_b = await ws_recv_json(rb)
+        assert snap_b["otherlife_user_id"] == "user_a" and snap_b["position"] == [0.0, 0.0, 0.0]
 
         pkt_a1 = dict(pkt_a0, type="state_update", sequence=2, position=[10.0, 20.0, 0.0], motion_state="walk")
         await ws_send_json(wa, pkt_a1)

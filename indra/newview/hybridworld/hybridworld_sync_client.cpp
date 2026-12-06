@@ -243,16 +243,61 @@ bool HybridWorldSyncClient::runSingleSession()
     }
 
     SOCKET s = ::socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (s == INVALID_SOCKET || ::connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen)) != 0)
+    if (s == INVALID_SOCKET)
     {
-        if (s != INVALID_SOCKET) ::closesocket(s);
         ::freeaddrinfo(res);
         std::lock_guard<std::mutex> lock(mMutex);
-        mLastError = "TCP connect failed";
+        mLastError = "socket() failed";
         return false;
     }
-    ::freeaddrinfo(res);
     mSocket = static_cast<uintptr_t>(s);
+
+    // Non-blocking connect so disconnect() can cancel immediately without waiting for TCP timeout
+    u_long nonblock = 1;
+    ::ioctlsocket(s, FIONBIO, &nonblock);
+    int conn_rc = ::connect(s, res->ai_addr, static_cast<int>(res->ai_addrlen));
+    ::freeaddrinfo(res);
+    if (conn_rc != 0)
+    {
+        int wsa_err = ::WSAGetLastError();
+        if (wsa_err != WSAEWOULDBLOCK)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mLastError = "TCP connect failed";
+            return false;
+        }
+        bool connected_ok = false;
+        for (int wait_ms = 0; wait_ms < 2000 && mRunning.load(); wait_ms += 25)
+        {
+            fd_set wfds, efds;
+            FD_ZERO(&wfds);
+            FD_ZERO(&efds);
+            FD_SET(s, &wfds);
+            FD_SET(s, &efds);
+            timeval tv{0, 25000};
+            int sel = ::select(0, nullptr, &wfds, &efds, &tv);
+            if (sel > 0)
+            {
+                if (FD_ISSET(s, &efds)) break;
+                if (FD_ISSET(s, &wfds))
+                {
+                    int so_err = 0;
+                    int slen = sizeof(so_err);
+                    ::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&so_err), &slen);
+                    connected_ok = (so_err == 0);
+                    break;
+                }
+            }
+        }
+        if (!connected_ok)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mLastError = "TCP connect timed out or cancelled";
+            return false;
+        }
+    }
+    nonblock = 0;
+    ::ioctlsocket(s, FIONBIO, &nonblock);
 
     std::string req =
         "GET / HTTP/1.1\r\n"

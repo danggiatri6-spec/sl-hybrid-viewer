@@ -43,8 +43,12 @@ bool extractBoolField(const std::string& json, const std::string& key, bool& out
     if (kpos == std::string::npos) return false;
     auto colon = json.find(':', kpos + pattern.size());
     if (colon == std::string::npos) return false;
-    if (json.find("true", colon + 1) < json.find(',', colon + 1)) { out_val = true; return true; }
-    if (json.find("false", colon + 1) < json.find(',', colon + 1)) { out_val = false; return true; }
+    auto end = json.find_first_of(",}", colon + 1);
+    if (end == std::string::npos) end = json.size();
+    auto tpos = json.find("true", colon + 1);
+    if (tpos != std::string::npos && tpos < end) { out_val = true; return true; }
+    auto fpos = json.find("false", colon + 1);
+    if (fpos != std::string::npos && fpos < end) { out_val = false; return true; }
     return false;
 }
 

@@ -1,4 +1,5 @@
 #include "hybridworld_controller.h"
+#include <chrono>
 
 namespace hybridworld
 {
@@ -18,6 +19,10 @@ HybridWorldController& HybridWorldController::instance()
 
 void HybridWorldController::setSceneProvider(std::unique_ptr<IWorldSceneProvider> provider)
 {
+    if (mState.getMode() != HybridModeState::Disabled)
+    {
+        exitHybridWorld();
+    }
     if (mSceneProvider)
     {
         mSceneProvider->unloadScene();
@@ -27,6 +32,10 @@ void HybridWorldController::setSceneProvider(std::unique_ptr<IWorldSceneProvider
 
 void HybridWorldController::setLocomotionProvider(std::unique_ptr<ILocomotionProvider> provider)
 {
+    if (mState.getMode() != HybridModeState::Disabled)
+    {
+        exitHybridWorld();
+    }
     mLocomotionProvider = provider ? std::move(provider) : std::make_unique<HybridWorldCharacterController>();
 }
 
@@ -83,6 +92,7 @@ void HybridWorldController::exitHybridWorld()
 
     mInputRouter.setHybridModeActive(false);
     mSyncProvider->disconnect();
+    mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.clearAvatars();
     mState.completeExit();
@@ -100,6 +110,7 @@ void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
     mSyncProvider->disconnect();
+    mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.resetToDisabled();
 }
@@ -135,7 +146,7 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
         if (HybridWorldSyncProtocol::validatePacket(pkt, last_seq, err))
         {
             HybridTransform pose{pkt.position, pkt.rotation};
-            mState.setWorldPose(pkt.avatar_instance_id, pose, true);
+            mState.updateRemoteSyncPose(pkt.avatar_instance_id, pose, pkt.sequence, pkt.timestamp_ms);
         }
     }
 }
@@ -163,6 +174,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         pkt.otherlife_user_id = self_avatar_id;
         pkt.avatar_instance_id = self_avatar_id;
         pkt.sequence = ++mOutgoingSeq;
+        pkt.timestamp_ms = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count());
         pkt.position = pose.position;
         pkt.rotation = pose.rotation;
         pkt.motion_state = mLocomotionProvider->getMotionState();
