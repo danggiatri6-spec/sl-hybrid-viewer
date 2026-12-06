@@ -13,17 +13,24 @@ add_library(hybridworld_core STATIC
     ../hybridworld_input_router.cpp
     ../hybridworld_character_controller.cpp
     ../hybridworld_sync_protocol.cpp
+    ../hybridworld_sync_client.cpp
     ../hybridworld_controller.cpp
 )
 
 target_compile_definitions(hybridworld_core PUBLIC HYBRIDWORLD_STANDALONE=1)
 target_include_directories(hybridworld_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+if (WIN32)
+    target_link_libraries(hybridworld_core PUBLIC ws2_32)
+endif()
 
 add_executable(test_hybridworld test_hybridworld.cpp)
 target_link_libraries(test_hybridworld PRIVATE hybridworld_core)
 target_compile_definitions(test_hybridworld PRIVATE
     HYBRIDWORLD_TEST_GLTF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test_room.gltf"
 )
+
+add_executable(test_cpp_sync_client test_cpp_sync_client.cpp)
+target_link_libraries(test_cpp_sync_client PRIVATE hybridworld_core)
 
 enable_testing()
 add_test(NAME HybridWorldCoreTests COMMAND test_hybridworld)

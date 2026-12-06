@@ -125,14 +125,26 @@ bool HybridWorldSyncProtocol::deserialize(const std::string& json_text, SyncStat
 
     float pos[3] = {0};
     float rot[4] = {0, 0, 0, 1};
-    if (!extractFloatArray(json_text, "position", pos, 3) ||
-        !extractFloatArray(json_text, "rotation", rot, 4))
+    const bool requires_pose = (out_pkt.type == "state_update" || out_pkt.type == "join");
+    if (extractFloatArray(json_text, "position", pos, 3))
     {
-        out_error = "Invalid position or rotation array";
+        out_pkt.position = {pos[0], pos[1], pos[2]};
+    }
+    else if (requires_pose)
+    {
+        out_error = "Invalid position array";
         return false;
     }
-    out_pkt.position = {pos[0], pos[1], pos[2]};
-    out_pkt.rotation = {rot[0], rot[1], rot[2], rot[3]};
+
+    if (extractFloatArray(json_text, "rotation", rot, 4))
+    {
+        out_pkt.rotation = {rot[0], rot[1], rot[2], rot[3]};
+    }
+    else if (requires_pose)
+    {
+        out_error = "Invalid rotation array";
+        return false;
+    }
 
     std::string motion_str;
     if (extractStringField(json_text, "motion_state", motion_str))

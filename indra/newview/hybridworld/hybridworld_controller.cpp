@@ -52,6 +52,7 @@ void HybridWorldController::exitHybridWorld()
     }
 
     mInputRouter.setHybridModeActive(false);
+    mSyncClient.disconnect();
     mScene.unloadScene();
     mState.clearAvatars();
     mState.completeExit();
@@ -68,8 +69,45 @@ void HybridWorldController::onTeleportOrRegionChange()
 void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
+    mSyncClient.disconnect();
     mScene.unloadScene();
     mState.resetToDisabled();
+}
+
+bool HybridWorldController::startSync(const std::string& host, uint16_t port)
+{
+    mOutgoingSeq = 0;
+    return mSyncClient.connectAsync(host, port);
+}
+
+void HybridWorldController::stopSync()
+{
+    mSyncClient.disconnect();
+}
+
+void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_id)
+{
+    auto packets = mSyncClient.pollIncoming();
+    for (const auto& pkt : packets)
+    {
+        if (pkt.avatar_instance_id == self_avatar_id || pkt.avatar_instance_id.empty())
+        {
+            continue;
+        }
+        if (pkt.type == "peer_remove")
+        {
+            mState.removeAvatar(pkt.avatar_instance_id);
+            continue;
+        }
+        AvatarWorldState existing;
+        uint64_t last_seq = mState.getAvatarState(pkt.avatar_instance_id, existing) ? existing.last_sync_sequence : 0;
+        std::string err;
+        if (HybridWorldSyncProtocol::validatePacket(pkt, last_seq, err))
+        {
+            HybridTransform pose{pkt.position, pkt.rotation};
+            mState.setWorldPose(pkt.avatar_instance_id, pose, true);
+        }
+    }
 }
 
 void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)

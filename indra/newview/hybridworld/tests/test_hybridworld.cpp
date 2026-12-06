@@ -206,6 +206,28 @@ static void testM4SyncProtocol()
     assert(!HybridWorldSyncProtocol::deserialize("{\"protocol_version\":1,\"asset_uuid\":\"123\"}", bad, err));
 }
 
+static void testRepeatedEnterExitStress()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+    std::string err;
+    for (int i = 0; i < 20; ++i)
+    {
+        bool ok = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-stress", {static_cast<float>(i), 0.f, 0.f}, err);
+        assert(ok);
+        assert(ctrl.getMode() == HybridModeState::Active);
+        assert(ctrl.scene().isLoaded());
+
+        ctrl.inputRouter().handleMovementKey('W', true);
+        ctrl.stepFrame(0.05f, "av-stress");
+
+        ctrl.exitHybridWorld();
+        assert(ctrl.getMode() == HybridModeState::Disabled);
+        assert(!ctrl.scene().isLoaded());
+        assert(!ctrl.inputRouter().getMovementInput().forward);
+    }
+}
+
 int main()
 {
     testM1StateMachineAndSceneLifecycle();
@@ -213,6 +235,7 @@ int main()
     testM2DualCoordinateIsolation();
     testM3InputRoutingAndCharacterController();
     testM4SyncProtocol();
+    testRepeatedEnterExitStress();
     std::cout << "ALL HYBRIDWORLD STANDALONE TESTS PASSED" << std::endl;
     return 0;
 }

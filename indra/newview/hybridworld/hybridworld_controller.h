@@ -7,6 +7,7 @@
 #include "hybridworld_scene.h"
 #include "hybridworld_settings.h"
 #include "hybridworld_state.h"
+#include "hybridworld_sync_client.h"
 #include <string>
 
 namespace hybridworld
@@ -37,6 +38,11 @@ public:
     HybridWorldScene& scene() { return mScene; }
     HybridWorldInputRouter& inputRouter() { return mInputRouter; }
     HybridWorldCharacterController& characterController() { return mCharacter; }
+    HybridWorldSyncClient& syncClient() { return mSyncClient; }
+
+    bool startSync(const std::string& host, uint16_t port);
+    void stopSync();
+    void pollRemoteSyncStates(const std::string& self_avatar_id);
 
     bool shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const;
 
@@ -48,6 +54,8 @@ private:
     HybridWorldScene mScene;
     HybridWorldInputRouter mInputRouter;
     HybridWorldCharacterController mCharacter;
+    HybridWorldSyncClient mSyncClient;
+    uint64_t mOutgoingSeq = 0;
 };
 
 } // namespace hybridworld

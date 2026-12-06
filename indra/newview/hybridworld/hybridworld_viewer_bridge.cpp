@@ -3,8 +3,9 @@
 #include "hybridworld_controller.h"
 
 #include "llviewerobject.h"
-#include "lldrawpool.h"
-#include "llface.h"
+#include "llviewerregion.h"
+#include "llspatialpartition.h"
+#include "lldrawable.h"
 
 namespace hybridworld
 {
@@ -63,21 +64,65 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     return HybridWorldController::instance().shouldRenderViewerObject(classifyObject(vobj));
 }
 
-bool HybridWorldViewerBridge::shouldRenderDrawInfo(const LLDrawInfo* info)
+bool HybridWorldViewerBridge::shouldRenderSpatialGroup(const LLSpatialGroup* group)
 {
-    if (!HybridWorldController::instance().isActive() || !info)
+    if (!HybridWorldController::instance().isActive() || !group)
     {
         return true;
     }
-    if (info->mAvatar != nullptr)
+
+    LLSpatialPartition* part = group->getSpatialPartition();
+    if (!part)
     {
         return true;
     }
-    if (info->mFace)
+
+    const U32 ptype = part->mPartitionType;
+    if (ptype == LLViewerRegion::PARTITION_HUD ||
+        ptype == LLViewerRegion::PARTITION_AVATAR ||
+        ptype == LLViewerRegion::PARTITION_BRIDGE ||
+        ptype == LLViewerRegion::PARTITION_HUD_PARTICLE)
     {
-        return shouldRenderViewerObject(info->mFace->getViewerObject());
+        return true;
     }
-    return false;
+
+    if (ptype == LLViewerRegion::PARTITION_CONTROL_AV)
+    {
+        for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+        {
+            LLDrawable* drawablep = (*it)->getDrawable();
+            if (drawablep && shouldRenderViewerObject(drawablep->getVObj()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if (ptype == LLViewerRegion::PARTITION_VOLUME ||
+        ptype == LLViewerRegion::PARTITION_TERRAIN ||
+        ptype == LLViewerRegion::PARTITION_WATER ||
+        ptype == LLViewerRegion::PARTITION_VOIDWATER ||
+        ptype == LLViewerRegion::PARTITION_GRASS ||
+        ptype == LLViewerRegion::PARTITION_TREE)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+bool HybridWorldViewerBridge::shouldRenderDrawInfo(const LLSpatialGroup* group, const LLDrawInfo* info)
+{
+    if (!HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
+    if (info && info->mAvatar != nullptr)
+    {
+        return true;
+    }
+    return shouldRenderSpatialGroup(group);
 }
 
 } // namespace hybridworld

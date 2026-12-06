@@ -3671,7 +3671,7 @@ void LLPipeline::postSort(LLCamera &camera)
             for (LLSpatialGroup::drawmap_elem_t::iterator k = src_vec.begin(); k != src_vec.end(); ++k)
             {
                 LLDrawInfo *info = *k;
-                if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(info))
+                if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, info))
                 {
                     continue;
                 }
@@ -3704,7 +3704,8 @@ void LLPipeline::postSort(LLCamera &camera)
                     }
                 }
 
-                if (hasRenderType(LLDrawPool::POOL_ALPHA))
+                if (hasRenderType(LLDrawPool::POOL_ALPHA) &&
+                    hybridworld::HybridWorldViewerBridge::shouldRenderSpatialGroup(group))
                 {
                     sCull->pushAlphaGroup(group);
                 }

@@ -91,6 +91,7 @@ set(viewer_SOURCE_FILES
     hybridworld/hybridworld_input_router.cpp
     hybridworld/hybridworld_character_controller.cpp
     hybridworld/hybridworld_sync_protocol.cpp
+    hybridworld/hybridworld_sync_client.cpp
     hybridworld/hybridworld_controller.cpp
     hybridworld/hybridworld_viewer_bridge.cpp
     gltf/asset.cpp
@@ -790,6 +791,7 @@ set(viewer_HEADER_FILES
     hybridworld/hybridworld_input_router.h
     hybridworld/hybridworld_character_controller.h
     hybridworld/hybridworld_sync_protocol.h
+    hybridworld/hybridworld_sync_client.h
     hybridworld/hybridworld_controller.h
     hybridworld/hybridworld_viewer_bridge.h
     groupchatlistener.h
