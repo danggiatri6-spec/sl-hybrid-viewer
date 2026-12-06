@@ -1,10 +1,15 @@
+#ifndef HYBRIDWORLD_STANDALONE
+#include "llviewerprecompiledheaders.h"
+#endif
 #include "hybridworld_sync_client.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef _WINSOCK2API_
 #include <winsock2.h>
+#endif
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
 #endif

@@ -9,6 +9,7 @@
 #include "gltfscenemanager.h"
 #include "gltf/asset.h"
 #include "llglslshader.h"
+#include "llviewershadermgr.h"
 #include "llrender.h"
 #endif
 
