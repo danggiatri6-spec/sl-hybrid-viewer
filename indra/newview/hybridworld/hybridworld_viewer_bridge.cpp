@@ -64,7 +64,7 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     return HybridWorldController::instance().shouldRenderViewerObject(classifyObject(vobj));
 }
 
-bool HybridWorldViewerBridge::shouldRenderSpatialGroup(const LLSpatialGroup* group)
+bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 {
     if (!HybridWorldController::instance().isActive() || !group)
     {
@@ -99,10 +99,13 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(const LLSpatialGroup* gro
     {
         for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
         {
-            LLDrawable* drawablep = (*it)->getDrawable();
-            if (drawablep && shouldRenderViewerObject(drawablep->getVObj()))
+            if ((*it)->hasDrawable())
             {
-                return true;
+                LLDrawable* drawablep = (LLDrawable*)(*it)->getDrawable();
+                if (drawablep && shouldRenderViewerObject(drawablep->getVObj()))
+                {
+                    return true;
+                }
             }
         }
         return false;
@@ -121,7 +124,7 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(const LLSpatialGroup* gro
     return true;
 }
 
-bool HybridWorldViewerBridge::shouldRenderDrawInfo(const LLSpatialGroup* group, const LLDrawInfo* info)
+bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const LLDrawInfo* info)
 {
     if (!HybridWorldController::instance().isActive())
     {

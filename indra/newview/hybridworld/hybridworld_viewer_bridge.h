@@ -14,8 +14,8 @@ class HybridWorldViewerBridge
 public:
     static ObjectOwnershipDescriptor classifyObject(const LLViewerObject* vobj);
     static bool shouldRenderViewerObject(const LLViewerObject* vobj);
-    static bool shouldRenderSpatialGroup(const LLSpatialGroup* group);
-    static bool shouldRenderDrawInfo(const LLSpatialGroup* group, const LLDrawInfo* info);
+    static bool shouldRenderSpatialGroup(LLSpatialGroup* group);
+    static bool shouldRenderDrawInfo(LLSpatialGroup* group, const LLDrawInfo* info);
 };
 
 } // namespace hybridworld
