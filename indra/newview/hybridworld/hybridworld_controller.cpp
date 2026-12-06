@@ -118,7 +118,27 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     }
 
     mCharacter.step(dt_sec, mInputRouter.getMovementInput());
-    mState.setWorldPose(self_avatar_id, mCharacter.getTransform(), true);
+    HybridTransform pose = mCharacter.getTransform();
+    mState.setWorldPose(self_avatar_id, pose, true);
+
+    if (mSyncClient.isConnected())
+    {
+        pollRemoteSyncStates(self_avatar_id);
+
+        SyncStatePacket pkt;
+        pkt.protocol_version = 1;
+        pkt.type = (mOutgoingSeq == 0) ? "join" : "state_update";
+        pkt.world_id = mSettings.world_id;
+        pkt.session_id = "sl_hybrid_sess";
+        pkt.otherlife_user_id = self_avatar_id;
+        pkt.avatar_instance_id = self_avatar_id;
+        pkt.sequence = ++mOutgoingSeq;
+        pkt.position = pose.position;
+        pkt.rotation = pose.rotation;
+        pkt.motion_state = mCharacter.getMotionState();
+        pkt.grounded = mCharacter.isGrounded();
+        mSyncClient.sendState(pkt);
+    }
 }
 
 bool HybridWorldController::shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const

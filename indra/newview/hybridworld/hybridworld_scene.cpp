@@ -104,6 +104,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
         gGL.rotatef(90.f, 1.f, 0.f, 0.f);
     }
     LL::GLTFSceneManager::instance().render(*mAsset, variant);
+    LL::GLTFSceneManager::instance().render(*mAsset, static_cast<U8>(variant | LLGLSLShader::GLTFVariant::MULTI_UV));
     gGL.popMatrix();
 }
 
@@ -127,6 +128,7 @@ void HybridWorldScene::renderAlpha(bool unlit)
         gGL.rotatef(90.f, 1.f, 0.f, 0.f);
     }
     LL::GLTFSceneManager::instance().render(*mAsset, variant);
+    LL::GLTFSceneManager::instance().render(*mAsset, static_cast<U8>(variant | LLGLSLShader::GLTFVariant::MULTI_UV));
     gGL.popMatrix();
 }
 #endif

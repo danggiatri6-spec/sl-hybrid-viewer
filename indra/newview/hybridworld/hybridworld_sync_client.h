@@ -21,11 +21,14 @@ public:
     HybridWorldSyncClient(const HybridWorldSyncClient&) = delete;
     HybridWorldSyncClient& operator=(const HybridWorldSyncClient&) = delete;
 
+    void setAutoReconnect(bool enabled, uint32_t backoff_ms = 500);
+
     // Starts background worker thread and connects to host:port (non-blocking for caller/render thread)
     bool connectAsync(const std::string& host, uint16_t port);
     void disconnect();
 
     bool isConnected() const { return mConnected.load(); }
+    uint32_t getReconnectCount() const { return mReconnectCount.load(); }
 
     // Thread-safe non-blocking enqueue
     void sendState(const SyncStatePacket& pkt);
@@ -37,12 +40,16 @@ public:
 
 private:
     void workerLoop();
+    bool runSingleSession();
     void closeSocket();
 
     std::string mHost;
     uint16_t mPort = 8765;
     std::atomic<bool> mRunning{false};
     std::atomic<bool> mConnected{false};
+    std::atomic<bool> mAutoReconnect{false};
+    std::atomic<uint32_t> mReconnectBackoffMs{500};
+    std::atomic<uint32_t> mReconnectCount{0};
 
 #ifdef _WIN32
     uintptr_t mSocket = ~uintptr_t(0);

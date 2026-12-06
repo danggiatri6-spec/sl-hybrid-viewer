@@ -80,10 +80,19 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(const LLSpatialGroup* gro
     const U32 ptype = part->mPartitionType;
     if (ptype == LLViewerRegion::PARTITION_HUD ||
         ptype == LLViewerRegion::PARTITION_AVATAR ||
-        ptype == LLViewerRegion::PARTITION_BRIDGE ||
         ptype == LLViewerRegion::PARTITION_HUD_PARTICLE)
     {
         return true;
+    }
+
+    if (ptype == LLViewerRegion::PARTITION_BRIDGE)
+    {
+        LLSpatialBridge* bridge = part->asBridge();
+        if (bridge && bridge->mDrawable.notNull())
+        {
+            return shouldRenderViewerObject(bridge->mDrawable->getVObj());
+        }
+        return true; // Safe default: preserve if bridge owner cannot be classified
     }
 
     if (ptype == LLViewerRegion::PARTITION_CONTROL_AV)

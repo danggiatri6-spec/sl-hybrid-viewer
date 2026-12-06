@@ -253,6 +253,7 @@
 #include "llgroupiconctrl.h"
 #include "llviewerassetstats.h"
 #include "gltfscenemanager.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "workqueue.h"
 using namespace LL;
@@ -1823,6 +1824,7 @@ bool LLAppViewer::cleanup()
 #endif
 
     //ditch LLVOAvatarSelf instance
+    hybridworld::HybridWorldController::instance().onSLDisconnect();
     gAgentAvatarp = NULL;
 
     LLNotifications::instance().clear();
@@ -5641,6 +5643,13 @@ void LLAppViewer::idle()
         {
             gObjectList.update(gAgent);
             LL::GLTFSceneManager::instance().update();
+            if (hybridworld::HybridWorldController::instance().isActive())
+            {
+                static LLFrameTimer sHybridFrameTimer;
+                F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
+                if (dt > 0.1f) dt = 0.016f;
+                hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
+            }
         }
     }
 

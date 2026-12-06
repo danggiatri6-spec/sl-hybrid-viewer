@@ -66,14 +66,13 @@ bool recvExact(uintptr_t sock, uint8_t* out, size_t len)
     return true;
 }
 
-std::vector<uint8_t> encodeClientWsTextFrame(const std::string& text)
+std::vector<uint8_t> encodeClientWsFrame(const std::string& payload, uint8_t opcode = 0x1)
 {
     std::vector<uint8_t> frame;
-    const size_t len = text.size();
+    const size_t len = payload.size();
     frame.reserve(14 + len);
-    frame.push_back(0x81); // FIN + Text
+    frame.push_back(static_cast<uint8_t>(0x80 | (opcode & 0x0F)));
 
-    // Client-to-server frames MUST be masked per RFC 6455
     if (len < 126)
     {
         frame.push_back(static_cast<uint8_t>(0x80 | len));
@@ -97,7 +96,7 @@ std::vector<uint8_t> encodeClientWsTextFrame(const std::string& text)
     frame.insert(frame.end(), mask, mask + 4);
     for (size_t i = 0; i < len; ++i)
     {
-        frame.push_back(static_cast<uint8_t>(text[i]) ^ mask[i % 4]);
+        frame.push_back(static_cast<uint8_t>(payload[i]) ^ mask[i % 4]);
     }
     return frame;
 }
@@ -109,6 +108,12 @@ HybridWorldSyncClient::~HybridWorldSyncClient()
     disconnect();
 }
 
+void HybridWorldSyncClient::setAutoReconnect(bool enabled, uint32_t backoff_ms)
+{
+    mAutoReconnect = enabled;
+    mReconnectBackoffMs = backoff_ms;
+}
+
 bool HybridWorldSyncClient::connectAsync(const std::string& host, uint16_t port)
 {
     disconnect();
@@ -117,6 +122,7 @@ bool HybridWorldSyncClient::connectAsync(const std::string& host, uint16_t port)
 #endif
     mHost = host;
     mPort = port;
+    mReconnectCount = 0;
     {
         std::lock_guard<std::mutex> lock(mMutex);
         mLastError.clear();
@@ -183,6 +189,44 @@ std::string HybridWorldSyncClient::getLastError() const
 
 void HybridWorldSyncClient::workerLoop()
 {
+    bool first_attempt = true;
+    while (mRunning.load())
+    {
+        if (!first_attempt)
+        {
+            if (!mAutoReconnect.load())
+            {
+                break;
+            }
+            mReconnectCount.fetch_add(1);
+            uint32_t waited = 0;
+            const uint32_t target = mReconnectBackoffMs.load();
+            while (mRunning.load() && waited < target)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+                waited += 25;
+            }
+            if (!mRunning.load())
+            {
+                break;
+            }
+        }
+        first_attempt = false;
+
+        runSingleSession();
+        mConnected = false;
+        closeSocket();
+
+        if (!mAutoReconnect.load())
+        {
+            break;
+        }
+    }
+    mRunning = false;
+}
+
+bool HybridWorldSyncClient::runSingleSession()
+{
 #ifdef _WIN32
     struct addrinfo hints{};
     hints.ai_family = AF_INET;
@@ -195,8 +239,7 @@ void HybridWorldSyncClient::workerLoop()
     {
         std::lock_guard<std::mutex> lock(mMutex);
         mLastError = "getaddrinfo failed";
-        mRunning = false;
-        return;
+        return false;
     }
 
     SOCKET s = ::socket(res->ai_family, res->ai_socktype, res->ai_protocol);
@@ -206,13 +249,11 @@ void HybridWorldSyncClient::workerLoop()
         ::freeaddrinfo(res);
         std::lock_guard<std::mutex> lock(mMutex);
         mLastError = "TCP connect failed";
-        mRunning = false;
-        return;
+        return false;
     }
     ::freeaddrinfo(res);
     mSocket = static_cast<uintptr_t>(s);
 
-    // WebSocket Upgrade handshake
     std::string req =
         "GET / HTTP/1.1\r\n"
         "Host: " + mHost + ":" + port_str + "\r\n"
@@ -223,11 +264,9 @@ void HybridWorldSyncClient::workerLoop()
 
     if (!sendAll(mSocket, reinterpret_cast<const uint8_t*>(req.data()), req.size()))
     {
-        closeSocket();
         std::lock_guard<std::mutex> lock(mMutex);
         mLastError = "WebSocket handshake send failed";
-        mRunning = false;
-        return;
+        return false;
     }
 
     std::string hdr;
@@ -245,18 +284,16 @@ void HybridWorldSyncClient::workerLoop()
 
     if (hdr.find("101 Switching Protocols") == std::string::npos)
     {
-        closeSocket();
         std::lock_guard<std::mutex> lock(mMutex);
         mLastError = "WebSocket upgrade rejected";
-        mRunning = false;
-        return;
+        return false;
     }
 
     mConnected = true;
+    auto last_ping = std::chrono::steady_clock::now();
 
     while (mRunning.load())
     {
-        // Flush outgoing queue
         std::deque<std::string> to_send;
         {
             std::lock_guard<std::mutex> lock(mMutex);
@@ -264,16 +301,25 @@ void HybridWorldSyncClient::workerLoop()
         }
         for (const auto& msg : to_send)
         {
-            auto frame = encodeClientWsTextFrame(msg);
+            auto frame = encodeClientWsFrame(msg, 0x1);
             if (!sendAll(mSocket, frame.data(), frame.size()))
             {
-                mRunning = false;
-                break;
+                return false;
             }
         }
-        if (!mRunning.load()) break;
 
-        // Non-blocking check for incoming data (10ms select timeout)
+        // Periodic WebSocket Ping keepalive every 5 seconds
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_ping).count() >= 5)
+        {
+            auto ping = encodeClientWsFrame("hb", 0x9);
+            if (!sendAll(mSocket, ping.data(), ping.size()))
+            {
+                return false;
+            }
+            last_ping = now;
+        }
+
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(s, &rfds);
@@ -284,7 +330,7 @@ void HybridWorldSyncClient::workerLoop()
             uint8_t h2[2]{};
             if (!recvExact(mSocket, h2, 2))
             {
-                break;
+                return false;
             }
             uint8_t opcode = h2[0] & 0x0F;
             bool masked = (h2[1] & 0x80) != 0;
@@ -292,24 +338,24 @@ void HybridWorldSyncClient::workerLoop()
             if (plen == 126)
             {
                 uint8_t ext[2]{};
-                if (!recvExact(mSocket, ext, 2)) break;
+                if (!recvExact(mSocket, ext, 2)) return false;
                 plen = (static_cast<uint64_t>(ext[0]) << 8) | ext[1];
             }
             else if (plen == 127)
             {
                 uint8_t ext[8]{};
-                if (!recvExact(mSocket, ext, 8)) break;
+                if (!recvExact(mSocket, ext, 8)) return false;
                 plen = 0;
                 for (int i = 0; i < 8; ++i) plen = (plen << 8) | ext[i];
             }
             uint8_t mask[4]{};
-            if (masked && !recvExact(mSocket, mask, 4)) break;
-            if (plen > 1024 * 1024) break;
+            if (masked && !recvExact(mSocket, mask, 4)) return false;
+            if (plen > 1024 * 1024) return false;
 
             std::string payload(static_cast<size_t>(plen), '\0');
             if (plen > 0 && !recvExact(mSocket, reinterpret_cast<uint8_t*>(payload.data()), static_cast<size_t>(plen)))
             {
-                break;
+                return false;
             }
             if (masked)
             {
@@ -318,7 +364,13 @@ void HybridWorldSyncClient::workerLoop()
 
             if (opcode == 0x8) // Close
             {
-                break;
+                return false;
+            }
+            if (opcode == 0x9) // Ping -> Pong
+            {
+                auto pong = encodeClientWsFrame(payload, 0xA);
+                if (!sendAll(mSocket, pong.data(), pong.size())) return false;
+                continue;
             }
             if (opcode == 0x1) // Text
             {
@@ -332,9 +384,9 @@ void HybridWorldSyncClient::workerLoop()
             }
         }
     }
-
-    mConnected = false;
-    closeSocket();
+    return true;
+#else
+    return false;
 #endif
 }
 

@@ -82,6 +82,18 @@ int main(int argc, char** argv)
     }));
 
     clientA.disconnect();
+
+    // Verify repeated connect/disconnect thread cleanup & auto-reconnect toggle
+    for (int i = 0; i < 5; ++i)
+    {
+        HybridWorldSyncClient tmp;
+        tmp.setAutoReconnect(true, 100);
+        assert(tmp.connectAsync("127.0.0.1", port));
+        assert(waitUntil([&]() { return tmp.isConnected(); }));
+        tmp.disconnect();
+        assert(!tmp.isConnected());
+    }
+
     std::cout << "CPP TWO-CLIENT WEBSOCKET SYNC TEST PASSED" << std::endl;
     return 0;
 }

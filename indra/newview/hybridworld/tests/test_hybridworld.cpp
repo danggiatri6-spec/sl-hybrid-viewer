@@ -226,6 +226,14 @@ static void testRepeatedEnterExitStress()
         assert(!ctrl.scene().isLoaded());
         assert(!ctrl.inputRouter().getMovementInput().forward);
     }
+
+    // Scene switching while Active & explicit cleanup on SL disconnect
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-switch", {0.f, 0.f, 0.f}, err));
+    assert(ctrl.scene().loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, err));
+    assert(ctrl.scene().isLoaded());
+    ctrl.onSLDisconnect();
+    assert(ctrl.getMode() == HybridModeState::Disabled);
+    assert(!ctrl.scene().isLoaded());
 }
 
 int main()
