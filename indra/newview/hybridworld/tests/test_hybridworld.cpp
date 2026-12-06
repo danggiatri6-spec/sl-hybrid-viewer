@@ -1,0 +1,218 @@
+#include "../hybridworld_controller.h"
+#include "../hybridworld_sync_protocol.h"
+
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace hybridworld;
+
+static bool approxEqual(float a, float b, float eps = 1e-4f)
+{
+    return std::abs(a - b) <= eps;
+}
+
+static void testM1StateMachineAndSceneLifecycle()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+    assert(ctrl.getMode() == HybridModeState::Disabled);
+
+    std::string err;
+    // Failure injection: missing file must transition to Failed and allow recovery
+    bool ok = ctrl.enterHybridWorld("Z:/nonexistent/missing.gltf", "av-1", {10.f, 20.f, 0.f}, err);
+    assert(!ok);
+    assert(ctrl.getMode() == HybridModeState::Failed);
+    assert(!ctrl.scene().isLoaded());
+
+    // Enter with valid test glTF scene
+    ok = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {128.f, 128.f, 25.f}, err);
+    assert(ok);
+    assert(ctrl.getMode() == HybridModeState::Active);
+    assert(ctrl.scene().isLoaded());
+
+    // Repeated enter while Active must be rejected cleanly
+    bool reenter = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {0.f, 0.f, 0.f}, err);
+    assert(!reenter);
+    assert(ctrl.getMode() == HybridModeState::Active);
+
+    // Exit restores Disabled & unloads scene
+    ctrl.exitHybridWorld();
+    assert(ctrl.getMode() == HybridModeState::Disabled);
+    assert(!ctrl.scene().isLoaded());
+
+    // Teleport triggers clean exit
+    ok = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {128.f, 128.f, 25.f}, err);
+    assert(ok);
+    ctrl.onTeleportOrRegionChange();
+    assert(ctrl.getMode() == HybridModeState::Disabled);
+}
+
+static void testM1ObjectOwnershipFilterAndCoordinateConversion()
+{
+    HybridWorldSettings settings;
+    // Active Hybrid World: hide SL environment/world objects, preserve Avatar, Attachments, Animesh-on-Avatar, HUD
+    ObjectOwnershipDescriptor terrain{RenderObjectCategory::Terrain};
+    ObjectOwnershipDescriptor water{RenderObjectCategory::Water};
+    ObjectOwnershipDescriptor sky{RenderObjectCategory::SkyGeometry};
+    ObjectOwnershipDescriptor world_prim{RenderObjectCategory::UnknownWorldObject};
+    ObjectOwnershipDescriptor avatar{RenderObjectCategory::AvatarBody, true, false, false, false, false};
+    ObjectOwnershipDescriptor rigged_cloth{RenderObjectCategory::AttachmentRigged, false, true, false, true, false};
+    ObjectOwnershipDescriptor hair{RenderObjectCategory::AttachmentNonRigged, false, true, false, true, false};
+    ObjectOwnershipDescriptor animesh_pet{RenderObjectCategory::AnimeshOnAvatar, false, true, false, true, true};
+    ObjectOwnershipDescriptor hud{RenderObjectCategory::HUDAttachment, false, true, true, true, false};
+    ObjectOwnershipDescriptor local_scene{RenderObjectCategory::LocalHybridScene};
+
+    assert(!HybridWorldRenderAdapter::shouldRenderObject(true, settings, terrain));
+    assert(!HybridWorldRenderAdapter::shouldRenderObject(true, settings, water));
+    assert(!HybridWorldRenderAdapter::shouldRenderObject(true, settings, sky));
+    assert(!HybridWorldRenderAdapter::shouldRenderObject(true, settings, world_prim));
+
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, avatar));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, rigged_cloth));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, hair));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, animesh_pet));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, hud));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(true, settings, local_scene));
+
+    // When Disabled, SL world renders and LocalHybridScene does not
+    assert(HybridWorldRenderAdapter::shouldRenderObject(false, settings, terrain));
+    assert(HybridWorldRenderAdapter::shouldRenderObject(false, settings, world_prim));
+    assert(!HybridWorldRenderAdapter::shouldRenderObject(false, settings, local_scene));
+
+    // glTF Y-up -> Z-up roundtrip
+    HWVec3 gltf_pt{1.5f, 2.0f, 3.5f};
+    HWVec3 zup = HybridWorldRenderAdapter::convertGltfYUpToZUp(gltf_pt);
+    assert(approxEqual(zup.x, 1.5f) && approxEqual(zup.y, -3.5f) && approxEqual(zup.z, 2.0f));
+    HWVec3 back = HybridWorldRenderAdapter::convertZUpToGltfYUp(zup);
+    assert(approxEqual(back.x, gltf_pt.x) && approxEqual(back.y, gltf_pt.y) && approxEqual(back.z, gltf_pt.z));
+}
+
+static void testM2DualCoordinateIsolation()
+{
+    HybridWorldState state;
+    HybridTransform sl_anchor{{128.f, 128.f, 22.f}, HWQuat::fromYaw(0.f)};
+    HybridTransform world_pose{{300.f, -50.f, 5.f}, HWQuat::fromYaw(1.57f)};
+
+    state.updateSLAuthoritativePose("av-1", sl_anchor, true);
+    state.setWorldPose("av-1", world_pose, true);
+
+    // Subsequent SL server position update must NOT overwrite presentation_transform or world_transform
+    HybridTransform sl_jitter{{128.1f, 127.9f, 22.f}, HWQuat::fromYaw(0.1f)};
+    state.updateSLAuthoritativePose("av-1", sl_jitter, true);
+
+    AvatarWorldState out;
+    assert(state.getAvatarState("av-1", out));
+    assert(approxEqual(out.sl_transform.position.x, 128.1f));
+    assert(approxEqual(out.world_transform.position.x, 300.f));
+    assert(approxEqual(out.presentation_transform.position.x, 300.f));
+
+    HWVec3 offset;
+    assert(HybridWorldPresentationAdapter::computePresentationOffset(state, "av-1", offset));
+    assert(approxEqual(offset.x, 300.f - 128.1f));
+    assert(HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(true, state, "av-1"));
+
+    // Invalidating SL presence immediately falls back to SL transform
+    state.markSLPresenceInvalid("av-1");
+    assert(state.getAvatarState("av-1", out));
+    assert(!out.use_world_transform);
+    assert(!HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(true, state, "av-1"));
+}
+
+static void testM3InputRoutingAndCharacterController()
+{
+    HybridWorldInputRouter router;
+    router.setHybridModeActive(true);
+
+    // Chat UI focus must block movement and clear held keys
+    assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().forward);
+    router.setUIFocusActive(true);
+    assert(!router.getMovementInput().forward);
+    assert(router.handleMovementKey('W', true) == InputRouteResult::PassToSL);
+
+    // Window focus loss clears held keys
+    router.setUIFocusActive(false);
+    assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
+    router.onWindowFocusLost();
+    assert(!router.getMovementInput().forward);
+
+    // Character controller: walk, wall collision, ramp climb, jump & gravity
+    HybridWorldCharacterController cc;
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    cc.setGroundZ(0.f);
+    cc.setColliders({
+        // Solid wall at x in [3.0, 4.0]
+        {{3.0f, -2.0f, 0.0f}, {4.0f, 2.0f, 3.0f}, false},
+        // Ramp along x in [-4.0, -1.0], rising from 0.0 to 1.0
+        {{-4.0f, -2.0f, 0.0f}, {-1.0f, 2.0f, 1.0f}, true}
+    });
+
+    MovementInputState walk_fwd;
+    walk_fwd.forward = true;
+    for (int i = 0; i < 60; ++i)
+    {
+        cc.step(0.05f, walk_fwd);
+    }
+    // Stopped before wall at x=3.0 (minus radius 0.35)
+    assert(cc.getPosition().x <= 2.66f);
+    assert(cc.getMotionState() == MotionState::Walk);
+
+    // Jump & land
+    MovementInputState jump_input;
+    jump_input.jump = true;
+    cc.step(0.05f, jump_input);
+    assert(!cc.isGrounded());
+    assert(cc.getMotionState() == MotionState::Jump);
+    jump_input.jump = false;
+    for (int i = 0; i < 30; ++i)
+    {
+        cc.step(0.05f, jump_input);
+    }
+    assert(cc.isGrounded());
+    assert(approxEqual(cc.getPosition().z, 0.0f));
+}
+
+static void testM4SyncProtocol()
+{
+    SyncStatePacket pkt;
+    pkt.world_id = "otherlife_hub_001";
+    pkt.session_id = "sess_01";
+    pkt.otherlife_user_id = "ol_user_a";
+    pkt.avatar_instance_id = "av_a";
+    pkt.sequence = 42;
+    pkt.timestamp_ms = 1796569200000ULL;
+    pkt.position = {12.5f, -4.0f, 1.25f};
+    pkt.rotation = HWQuat::fromYaw(0.5f);
+    pkt.motion_state = MotionState::Run;
+    pkt.grounded = true;
+
+    std::string json = HybridWorldSyncProtocol::serialize(pkt);
+    SyncStatePacket parsed;
+    std::string err;
+    assert(HybridWorldSyncProtocol::deserialize(json, parsed, err));
+    assert(HybridWorldSyncProtocol::validatePacket(parsed, 41, err));
+    assert(parsed.sequence == 42);
+    assert(parsed.motion_state == MotionState::Run);
+    assert(approxEqual(parsed.position.x, 12.5f));
+
+    // Reject duplicate/out-of-order sequence
+    assert(!HybridWorldSyncProtocol::validatePacket(parsed, 42, err));
+
+    // Reject forbidden SL asset payload
+    SyncStatePacket bad;
+    assert(!HybridWorldSyncProtocol::deserialize("{\"protocol_version\":1,\"asset_uuid\":\"123\"}", bad, err));
+}
+
+int main()
+{
+    testM1StateMachineAndSceneLifecycle();
+    testM1ObjectOwnershipFilterAndCoordinateConversion();
+    testM2DualCoordinateIsolation();
+    testM3InputRoutingAndCharacterController();
+    testM4SyncProtocol();
+    std::cout << "ALL HYBRIDWORLD STANDALONE TESTS PASSED" << std::endl;
+    return 0;
+}

@@ -84,6 +84,15 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
     gltfscenemanager.cpp
+    hybridworld/hybridworld_state.cpp
+    hybridworld/hybridworld_render_adapter.cpp
+    hybridworld/hybridworld_scene.cpp
+    hybridworld/hybridworld_presentation_adapter.cpp
+    hybridworld/hybridworld_input_router.cpp
+    hybridworld/hybridworld_character_controller.cpp
+    hybridworld/hybridworld_sync_protocol.cpp
+    hybridworld/hybridworld_controller.cpp
+    hybridworld/hybridworld_viewer_bridge.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
     gltf/primitive.cpp
@@ -772,6 +781,17 @@ set(viewer_HEADER_FILES
     CMakeLists.txt
     ViewerInstall.cmake
     gltfscenemanager.h
+    hybridworld/hybridworld_types.h
+    hybridworld/hybridworld_settings.h
+    hybridworld/hybridworld_state.h
+    hybridworld/hybridworld_render_adapter.h
+    hybridworld/hybridworld_scene.h
+    hybridworld/hybridworld_presentation_adapter.h
+    hybridworld/hybridworld_input_router.h
+    hybridworld/hybridworld_character_controller.h
+    hybridworld/hybridworld_sync_protocol.h
+    hybridworld/hybridworld_controller.h
+    hybridworld/hybridworld_viewer_bridge.h
     groupchatlistener.h
     gltf/asset.h
     gltf/accessor.h

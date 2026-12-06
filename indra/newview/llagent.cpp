@@ -1013,6 +1013,8 @@ void LLAgent::capabilityReceivedCallback(const LLUUID &region_id, LLViewerRegion
     }
 }
 
+#include "hybridworld/hybridworld_controller.h"
+
 //-----------------------------------------------------------------------------
 // setRegion()
 //-----------------------------------------------------------------------------
@@ -1021,6 +1023,10 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
     llassert(regionp);
     if (mRegionp != regionp)
     {
+        if (mRegionp)
+        {
+            hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
+        }
 
         LL_INFOS("AgentLocation","Teleport") << "Moving agent into region: handle " << regionp->getHandle()
                                              << " id " << regionp->getRegionID()

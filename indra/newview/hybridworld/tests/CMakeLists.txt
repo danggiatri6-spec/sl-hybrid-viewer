@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.20)
+project(HybridWorldStandaloneTests LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(hybridworld_core STATIC
+    ../hybridworld_state.cpp
+    ../hybridworld_render_adapter.cpp
+    ../hybridworld_scene.cpp
+    ../hybridworld_presentation_adapter.cpp
+    ../hybridworld_input_router.cpp
+    ../hybridworld_character_controller.cpp
+    ../hybridworld_sync_protocol.cpp
+    ../hybridworld_controller.cpp
+)
+
+target_compile_definitions(hybridworld_core PUBLIC HYBRIDWORLD_STANDALONE=1)
+target_include_directories(hybridworld_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
+add_executable(test_hybridworld test_hybridworld.cpp)
+target_link_libraries(test_hybridworld PRIVATE hybridworld_core)
+target_compile_definitions(test_hybridworld PRIVATE
+    HYBRIDWORLD_TEST_GLTF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test_room.gltf"
+)
+
+enable_testing()
+add_test(NAME HybridWorldCoreTests COMMAND test_hybridworld)

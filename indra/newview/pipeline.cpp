@@ -63,6 +63,8 @@
 #include "lldrawpoolwater.h"
 #include "llface.h"
 #include "llfeaturemanager.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llfloatertelehub.h"
 #include "llfloaterreg.h"
 #include "llhudmanager.h"
@@ -2540,6 +2542,16 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             LLSpatialPartition* part = region->getSpatialPartition(i);
             if (part)
             {
+                if (hybridworld::HybridWorldController::instance().isActive())
+                {
+                    const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
+                    if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
+                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)) ||
+                        (hw_settings.hide_sl_world_objects && (part->mDrawableType == LLPipeline::RENDER_TYPE_GRASS || part->mDrawableType == LLPipeline::RENDER_TYPE_TREE)))
+                    {
+                        continue;
+                    }
+                }
                 if (hasRenderType(part->mDrawableType))
                 {
                     part->cull(camera);
@@ -2555,7 +2567,11 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         }
     }
 
-    if (hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
+    const bool hide_hw_sky = hybridworld::HybridWorldController::instance().isActive() &&
+                             hybridworld::HybridWorldController::instance().settings().hide_sl_sky_geometry;
+
+    if (!hide_hw_sky &&
+        hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
         gSky.mVOSkyp.notNull() &&
         gSky.mVOSkyp->mDrawable.notNull())
     {
@@ -2565,7 +2581,8 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         stop_glerror();
     }
 
-    if (hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
+    if (!hide_hw_sky &&
+        hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
         gPipeline.canUseWindLightShaders() &&
         gSky.mVOWLSkyp.notNull() &&
         gSky.mVOWLSkyp->mDrawable.notNull())
@@ -3312,14 +3329,20 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
 
     if (drawablep->isAvatar())
     { //don't draw avatars beyond render distance or if we don't have a spatial group.
-        if ((drawablep->getSpatialGroup() == NULL) ||
-            (drawablep->getSpatialGroup()->mDistance > LLVOAvatar::sRenderDistance))
+        LLVOAvatar* avatarp = (LLVOAvatar*) drawablep->getVObj().get();
+        bool bypass_cull = avatarp &&
+            hybridworld::HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(
+                hybridworld::HybridWorldController::instance().isActive(),
+                hybridworld::HybridWorldController::instance().state(),
+                avatarp->getID().asString());
+        if (!bypass_cull &&
+            ((drawablep->getSpatialGroup() == NULL) ||
+             (drawablep->getSpatialGroup()->mDistance > LLVOAvatar::sRenderDistance)))
         {
             return;
         }
 
-        LLVOAvatar* avatarp = (LLVOAvatar*) drawablep->getVObj().get();
-        if (!avatarp->isVisible())
+        if (!avatarp || !avatarp->isVisible())
         {
             return;
         }
@@ -3648,6 +3671,10 @@ void LLPipeline::postSort(LLCamera &camera)
             for (LLSpatialGroup::drawmap_elem_t::iterator k = src_vec.begin(); k != src_vec.end(); ++k)
             {
                 LLDrawInfo *info = *k;
+                if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(info))
+                {
+                    continue;
+                }
 
                 sCull->pushDrawInfo(j->first, info);
                 if (!sShadowRender && !sReflectionRender && !gCubeSnapshot)

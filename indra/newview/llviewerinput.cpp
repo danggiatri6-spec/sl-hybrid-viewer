@@ -49,6 +49,7 @@
 #include "llinitparam.h"
 #include "llselectmgr.h"
 #include "llviewercamera.h"
+#include "hybridworld/hybridworld_controller.h"
 
 //
 // Constants
@@ -1304,13 +1305,27 @@ bool LLViewerInput::handleKey(KEY translated_key, MASK translated_mask, bool rep
         mKeyHandledByUI[translated_key] = gViewerWindow->handleKey(translated_key, translated_mask);
         // mKeyHandledByUI is not what you think ... this indicates whether the UI has handled this keypress yet (any keypress)
         // NOT whether some UI shortcut wishes to handle the keypress
-
+        auto& hw = hybridworld::HybridWorldController::instance();
+        if (hw.isActive())
+        {
+            hw.inputRouter().setUIFocusActive(gFocusMgr.getKeyboardFocus() != nullptr);
+            if (!mKeyHandledByUI[translated_key] &&
+                hw.inputRouter().handleMovementKey(static_cast<char>(translated_key), true) == hybridworld::InputRouteResult::HandledByHybridWorld)
+            {
+                return true;
+            }
+        }
     }
     return mKeyHandledByUI[translated_key];
 }
 
 bool LLViewerInput::handleKeyUp(KEY translated_key, MASK translated_mask)
 {
+    auto& hw = hybridworld::HybridWorldController::instance();
+    if (hw.isActive())
+    {
+        hw.inputRouter().handleMovementKey(static_cast<char>(translated_key), false);
+    }
     return gViewerWindow->handleKeyUp(translated_key, translated_mask);
 }
 

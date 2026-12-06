@@ -73,6 +73,7 @@
 #include "llmutelist.h"
 #include "llmoveview.h"
 #include "llnotificationsutil.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "llphysicsshapebuilderutil.h"
 #include "llquantize.h"
 #include "llrand.h"
@@ -3017,6 +3018,30 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     // store off last frame's root position to be consistent with camera position
     mLastRootPos = mRoot->getWorldPosition();
     bool detailed_update = updateCharacter(agent);
+
+    {
+        auto& hw = hybridworld::HybridWorldController::instance();
+        if (hw.isActive() && mRoot)
+        {
+            const LLVector3 sl_pos = mRoot->getWorldPosition();
+            const LLQuaternion sl_rot = mRoot->getWorldRotation();
+            hybridworld::HybridTransform sl_pose{
+                {sl_pos.mV[VX], sl_pos.mV[VY], sl_pos.mV[VZ]},
+                {sl_rot.mQ[VX], sl_rot.mQ[VY], sl_rot.mQ[VZ], sl_rot.mQ[VW]}
+            };
+            const std::string av_id = getID().asString();
+            hw.state().updateSLAuthoritativePose(av_id, sl_pose, !isDead());
+
+            hybridworld::HWVec3 offset;
+            if (hybridworld::HybridWorldPresentationAdapter::computePresentationOffset(hw.state(), av_id, offset))
+            {
+                LLVector3 pres_pos = sl_pos + LLVector3(offset.x, offset.y, offset.z);
+                mRoot->touch();
+                mRoot->setWorldPosition(pres_pos);
+                mLastRootPos = pres_pos;
+            }
+        }
+    }
 
     static LLUICachedControl<bool> visualizers_in_calls("ShowVoiceVisualizersInCalls", false);
     bool voice_enabled = (visualizers_in_calls || LLVoiceClient::getInstance()->inProximalChannel()) &&

@@ -1,0 +1,55 @@
+#pragma once
+
+#include "hybridworld_input_router.h"
+#include "hybridworld_types.h"
+#include <vector>
+
+namespace hybridworld
+{
+
+struct AABBCollider
+{
+    HWVec3 min_pt;
+    HWVec3 max_pt;
+    bool is_ramp = false; // If true, linearly interpolates top Z from min_pt.z to max_pt.z along +X
+};
+
+class HybridWorldCharacterController
+{
+public:
+    void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f);
+    void setColliders(std::vector<AABBCollider> colliders);
+    void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
+
+    void step(float dt_sec, const MovementInputState& input);
+
+    HybridTransform getTransform() const;
+    const HWVec3& getPosition() const { return mPosition; }
+    const HWVec3& getVelocity() const { return mVelocity; }
+    float getYaw() const { return mYawRad; }
+    bool isGrounded() const { return mGrounded; }
+    MotionState getMotionState() const { return mMotionState; }
+
+private:
+    float sampleGroundHeight(const HWVec3& pos) const;
+    bool overlapsWall(const HWVec3& pos) const;
+
+    HWVec3 mPosition{0.0f, 0.0f, 0.0f};
+    HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
+    float mYawRad = 0.0f;
+    bool mGrounded = true;
+    MotionState mMotionState = MotionState::Idle;
+
+    float mDefaultGroundZ = 0.0f;
+    float mRadius = 0.35f;
+    float mHeight = 1.8f;
+    float mWalkSpeed = 3.5f;
+    float mRunSpeed = 6.5f;
+    float mJumpSpeed = 5.5f;
+    float mGravity = -15.0f;
+    float mMaxStepHeight = 0.45f;
+
+    std::vector<AABBCollider> mColliders;
+};
+
+} // namespace hybridworld

@@ -31,6 +31,7 @@
 #include "llviewershadermgr.h"
 #include "pipeline.h"
 #include "gltfscenemanager.h"
+#include "hybridworld/hybridworld_controller.h"
 
 LLDrawPoolGLTFPBR::LLDrawPoolGLTFPBR(U32 type) :
     LLRenderPass(type)
@@ -57,6 +58,10 @@ void LLDrawPoolGLTFPBR::renderDeferred(S32 pass)
     if (mRenderType == LLPipeline::RENDER_TYPE_PASS_GLTF_PBR_ALPHA_MASK)
     {
         LL::GLTFSceneManager::instance().renderOpaque();
+        if (hybridworld::HybridWorldController::instance().isActive())
+        {
+            hybridworld::HybridWorldController::instance().scene().renderOpaque();
+        }
     }
 
     gDeferredPBROpaqueProgram.bind();
