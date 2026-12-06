@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hybridworld_interfaces.h"
 #include "hybridworld_sync_protocol.h"
 #include <atomic>
 #include <cstdint>
@@ -12,11 +13,11 @@
 namespace hybridworld
 {
 
-class HybridWorldSyncClient
+class HybridWorldSyncClient : public ISyncProvider
 {
 public:
     HybridWorldSyncClient() = default;
-    ~HybridWorldSyncClient();
+    ~HybridWorldSyncClient() override;
 
     HybridWorldSyncClient(const HybridWorldSyncClient&) = delete;
     HybridWorldSyncClient& operator=(const HybridWorldSyncClient&) = delete;
@@ -24,17 +25,17 @@ public:
     void setAutoReconnect(bool enabled, uint32_t backoff_ms = 500);
 
     // Starts background worker thread and connects to host:port (non-blocking for caller/render thread)
-    bool connectAsync(const std::string& host, uint16_t port);
-    void disconnect();
+    bool connectAsync(const std::string& host, uint16_t port) override;
+    void disconnect() override;
 
-    bool isConnected() const { return mConnected.load(); }
+    bool isConnected() const override { return mConnected.load(); }
     uint32_t getReconnectCount() const { return mReconnectCount.load(); }
 
     // Thread-safe non-blocking enqueue
-    void sendState(const SyncStatePacket& pkt);
+    void sendState(const SyncStatePacket& pkt) override;
 
     // Thread-safe non-blocking drain of received peer packets
-    std::vector<SyncStatePacket> pollIncoming();
+    std::vector<SyncStatePacket> pollIncoming() override;
 
     std::string getLastError() const;
 

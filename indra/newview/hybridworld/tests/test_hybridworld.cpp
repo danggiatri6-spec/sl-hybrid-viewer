@@ -236,6 +236,35 @@ static void testRepeatedEnterExitStress()
     assert(!ctrl.scene().isLoaded());
 }
 
+class MockCustomSceneProvider : public IWorldSceneProvider
+{
+public:
+    bool loadScene(const std::string& uri, bool, std::string&) override { mUri = uri; mLoaded = true; return true; }
+    void unloadScene() override { mLoaded = false; mUri.clear(); }
+    bool isLoaded() const override { return mLoaded; }
+    const std::string& getScenePath() const override { return mUri; }
+private:
+    bool mLoaded = false;
+    std::string mUri;
+};
+
+static void testPluggableBackendReplacement()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+    ctrl.setSceneProvider(std::make_unique<MockCustomSceneProvider>());
+
+    std::string err;
+    assert(ctrl.enterHybridWorld("custom://procedural-world-v1", "av-swap", {0.f, 0.f, 0.f}, err));
+    assert(ctrl.scene().isLoaded());
+    assert(ctrl.scene().getScenePath() == "custom://procedural-world-v1");
+    ctrl.exitHybridWorld();
+    assert(!ctrl.scene().isLoaded());
+
+    // Restore default experimental glTF provider
+    ctrl.setSceneProvider(nullptr);
+}
+
 int main()
 {
     testM1StateMachineAndSceneLifecycle();
@@ -244,6 +273,7 @@ int main()
     testM3InputRoutingAndCharacterController();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
+    testPluggableBackendReplacement();
     std::cout << "ALL HYBRIDWORLD STANDALONE TESTS PASSED" << std::endl;
     return 0;
 }

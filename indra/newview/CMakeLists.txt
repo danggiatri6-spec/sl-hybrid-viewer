@@ -783,6 +783,7 @@ set(viewer_HEADER_FILES
     ViewerInstall.cmake
     gltfscenemanager.h
     hybridworld/hybridworld_types.h
+    hybridworld/hybridworld_interfaces.h
     hybridworld/hybridworld_settings.h
     hybridworld/hybridworld_state.h
     hybridworld/hybridworld_render_adapter.h

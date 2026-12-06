@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hybridworld_interfaces.h"
 #include "hybridworld_input_router.h"
 #include "hybridworld_types.h"
 #include <vector>
@@ -14,21 +15,21 @@ struct AABBCollider
     bool is_ramp = false; // If true, linearly interpolates top Z from min_pt.z to max_pt.z along +X
 };
 
-class HybridWorldCharacterController
+class HybridWorldCharacterController : public ILocomotionProvider
 {
 public:
-    void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f);
+    void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f) override;
     void setColliders(std::vector<AABBCollider> colliders);
     void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
 
-    void step(float dt_sec, const MovementInputState& input);
+    void step(float dt_sec, const MovementInputState& input) override;
 
-    HybridTransform getTransform() const;
+    HybridTransform getTransform() const override;
     const HWVec3& getPosition() const { return mPosition; }
     const HWVec3& getVelocity() const { return mVelocity; }
     float getYaw() const { return mYawRad; }
-    bool isGrounded() const { return mGrounded; }
-    MotionState getMotionState() const { return mMotionState; }
+    bool isGrounded() const override { return mGrounded; }
+    MotionState getMotionState() const override { return mMotionState; }
 
 private:
     float sampleGroundHeight(const HWVec3& pos) const;

@@ -3,10 +3,40 @@
 namespace hybridworld
 {
 
+HybridWorldController::HybridWorldController()
+    : mSceneProvider(std::make_unique<HybridWorldScene>())
+    , mLocomotionProvider(std::make_unique<HybridWorldCharacterController>())
+    , mSyncProvider(std::make_unique<HybridWorldSyncClient>())
+{
+}
+
 HybridWorldController& HybridWorldController::instance()
 {
     static HybridWorldController sInstance;
     return sInstance;
+}
+
+void HybridWorldController::setSceneProvider(std::unique_ptr<IWorldSceneProvider> provider)
+{
+    if (mSceneProvider)
+    {
+        mSceneProvider->unloadScene();
+    }
+    mSceneProvider = provider ? std::move(provider) : std::make_unique<HybridWorldScene>();
+}
+
+void HybridWorldController::setLocomotionProvider(std::unique_ptr<ILocomotionProvider> provider)
+{
+    mLocomotionProvider = provider ? std::move(provider) : std::make_unique<HybridWorldCharacterController>();
+}
+
+void HybridWorldController::setSyncProvider(std::unique_ptr<ISyncProvider> provider)
+{
+    if (mSyncProvider)
+    {
+        mSyncProvider->disconnect();
+    }
+    mSyncProvider = provider ? std::move(provider) : std::make_unique<HybridWorldSyncClient>();
 }
 
 bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
@@ -20,7 +50,7 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
 
-    if (!mScene.loadScene(scene_path, mSettings.convert_gltf_y_up_to_z_up, out_error))
+    if (!mSceneProvider->loadScene(scene_path, mSettings.convert_gltf_y_up_to_z_up, out_error))
     {
         mState.fail(out_error);
         mInputRouter.setHybridModeActive(false);
@@ -28,13 +58,13 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
 
     mSettings.scene_path = scene_path;
-    mCharacter.reset(spawn_pos, 0.0f);
-    mState.setWorldPose(self_avatar_id, mCharacter.getTransform(), true);
+    mLocomotionProvider->reset(spawn_pos, 0.0f);
+    mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
     mInputRouter.setHybridModeActive(true);
 
     if (!mState.completeEnter())
     {
-        mScene.unloadScene();
+        mSceneProvider->unloadScene();
         mInputRouter.setHybridModeActive(false);
         mState.fail("Failed to transition to Active state");
         out_error = "State transition failure";
@@ -52,8 +82,8 @@ void HybridWorldController::exitHybridWorld()
     }
 
     mInputRouter.setHybridModeActive(false);
-    mSyncClient.disconnect();
-    mScene.unloadScene();
+    mSyncProvider->disconnect();
+    mSceneProvider->unloadScene();
     mState.clearAvatars();
     mState.completeExit();
 }
@@ -69,25 +99,25 @@ void HybridWorldController::onTeleportOrRegionChange()
 void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
-    mSyncClient.disconnect();
-    mScene.unloadScene();
+    mSyncProvider->disconnect();
+    mSceneProvider->unloadScene();
     mState.resetToDisabled();
 }
 
 bool HybridWorldController::startSync(const std::string& host, uint16_t port)
 {
     mOutgoingSeq = 0;
-    return mSyncClient.connectAsync(host, port);
+    return mSyncProvider->connectAsync(host, port);
 }
 
 void HybridWorldController::stopSync()
 {
-    mSyncClient.disconnect();
+    mSyncProvider->disconnect();
 }
 
 void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_id)
 {
-    auto packets = mSyncClient.pollIncoming();
+    auto packets = mSyncProvider->pollIncoming();
     for (const auto& pkt : packets)
     {
         if (pkt.avatar_instance_id == self_avatar_id || pkt.avatar_instance_id.empty())
@@ -117,11 +147,11 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         return;
     }
 
-    mCharacter.step(dt_sec, mInputRouter.getMovementInput());
-    HybridTransform pose = mCharacter.getTransform();
+    mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
+    HybridTransform pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, pose, true);
 
-    if (mSyncClient.isConnected())
+    if (mSyncProvider->isConnected())
     {
         pollRemoteSyncStates(self_avatar_id);
 
@@ -135,9 +165,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         pkt.sequence = ++mOutgoingSeq;
         pkt.position = pose.position;
         pkt.rotation = pose.rotation;
-        pkt.motion_state = mCharacter.getMotionState();
-        pkt.grounded = mCharacter.isGrounded();
-        mSyncClient.sendState(pkt);
+        pkt.motion_state = mLocomotionProvider->getMotionState();
+        pkt.grounded = mLocomotionProvider->isGrounded();
+        mSyncProvider->sendState(pkt);
     }
 }
 

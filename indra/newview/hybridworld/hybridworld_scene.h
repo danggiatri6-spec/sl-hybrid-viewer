@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hybridworld_interfaces.h"
 #include "hybridworld_types.h"
 #include <memory>
 #include <string>
@@ -11,22 +12,22 @@ namespace LL { namespace GLTF { class Asset; } }
 namespace hybridworld
 {
 
-class HybridWorldScene
+class HybridWorldScene : public IWorldSceneProvider
 {
 public:
     HybridWorldScene() = default;
-    ~HybridWorldScene();
+    ~HybridWorldScene() override;
 
-    bool loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error);
-    void unloadScene();
+    bool loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error) override;
+    void unloadScene() override;
 
-    bool isLoaded() const { return mLoaded; }
-    const std::string& getScenePath() const { return mScenePath; }
+    bool isLoaded() const override { return mLoaded; }
+    const std::string& getScenePath() const override { return mScenePath; }
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
 #ifndef HYBRIDWORLD_STANDALONE
-    void renderOpaque(bool unlit = false);
-    void renderAlpha(bool unlit = false);
+    void renderOpaque(bool unlit = false) override;
+    void renderAlpha(bool unlit = false) override;
 #endif
 
 private:
