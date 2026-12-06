@@ -1,5 +1,5 @@
 #ifndef HYBRIDWORLD_STANDALONE
-#include "llviewerprecompiledheaders.h"
+#include "../llviewerprecompiledheaders.h"
 #endif
 #include "hybridworld_sync_client.h"
 

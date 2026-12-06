@@ -1,11 +1,11 @@
-#include "llviewerprecompiledheaders.h"
+#include "../llviewerprecompiledheaders.h"
 #include "hybridworld_viewer_bridge.h"
 #include "hybridworld_controller.h"
 
-#include "llviewerobject.h"
-#include "llviewerregion.h"
-#include "llspatialpartition.h"
-#include "lldrawable.h"
+#include "../llviewerobject.h"
+#include "../llviewerregion.h"
+#include "../llspatialpartition.h"
+#include "../lldrawable.h"
 
 namespace hybridworld
 {
