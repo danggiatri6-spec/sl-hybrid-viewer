@@ -12,6 +12,9 @@ void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_ra
     mVelocity = {0.0f, 0.0f, 0.0f};
     mYawRad = yaw_rad;
     mGrounded = true;
+    mFlying = false;
+    mJumpWasDown = false;
+    mFlyToggleWasDown = false;
     mMotionState = MotionState::Idle;
 }
 
@@ -77,6 +80,16 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     }
     dt_sec = std::min(dt_sec, 0.1f);
 
+    // F is an edge-triggered mode switch. Holding it cannot toggle flight
+    // repeatedly; focus loss clears the router state and therefore releases it.
+    const bool toggle_fly_pressed = input.toggle_fly && !mFlyToggleWasDown;
+    mFlyToggleWasDown = input.toggle_fly;
+    if (toggle_fly_pressed)
+    {
+        mFlying = !mFlying;
+        mVelocity.z = 0.0f;
+    }
+
     const float turn_speed = 2.2f;
     if (input.left)  mYawRad += turn_speed * dt_sec;
     if (input.right) mYawRad -= turn_speed * dt_sec;
@@ -85,25 +98,42 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     if (input.forward)  move_dir += 1.0f;
     if (input.backward) move_dir -= 1.0f;
 
-    float speed = input.run ? mRunSpeed : mWalkSpeed;
-    float forward_x = std::cos(mYawRad);
-    float forward_y = std::sin(mYawRad);
+    const float speed = input.run ? mRunSpeed : mWalkSpeed;
+    const float forward_x = std::cos(mYawRad);
+    const float forward_y = std::sin(mYawRad);
 
     mVelocity.x = forward_x * move_dir * speed;
     mVelocity.y = forward_y * move_dir * speed;
 
     const bool was_grounded = mGrounded;
-    if (mGrounded && input.jump)
+    const bool jump_pressed = input.jump && !mJumpWasDown;
+    mJumpWasDown = input.jump;
+
+    if (mFlying)
     {
-        mVelocity.z = mJumpSpeed;
+        const float vertical_dir = (input.vertical_up ? 1.0f : 0.0f) -
+                                   (input.vertical_down ? 1.0f : 0.0f);
+        mVelocity.z = vertical_dir * mFlySpeed;
         mGrounded = false;
     }
-    else if (!mGrounded)
+    else
     {
-        mVelocity.z += mGravity * dt_sec;
+        if (mGrounded && jump_pressed)
+        {
+            mVelocity.z = mJumpSpeed;
+            mGrounded = false;
+        }
+        else if (!mGrounded)
+        {
+            mVelocity.z += mGravity * dt_sec;
+        }
+        else
+        {
+            mVelocity.z = 0.0f;
+        }
     }
 
-    // Horizontal move with axis-separated wall collision
+    // Horizontal move with axis-separated wall collision.
     HWVec3 next_x = {mPosition.x + mVelocity.x * dt_sec, mPosition.y, mPosition.z};
     if (!overlapsWall(next_x))
     {
@@ -116,17 +146,25 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
         mPosition.y = next_y.y;
     }
 
-    // Vertical move & ground/step snap
+    // Vertical motion has one owner: flight input while flying, gravity/jump
+    // while walking. Both modes use the same local heightfield/collider floor.
     mPosition.z += mVelocity.z * dt_sec;
-    float ground_z = sampleGroundHeight(mPosition);
+    const float ground_z = sampleGroundHeight(mPosition);
 
-    if (mPosition.z <= ground_z)
+    if (mFlying)
     {
-        mPosition.z = ground_z;
-        mVelocity.z = 0.0f;
-        mGrounded = true;
+        if (mPosition.z <= ground_z)
+        {
+            mPosition.z = ground_z;
+            mVelocity.z = 0.0f;
+            mGrounded = true;
+        }
+        else
+        {
+            mGrounded = false;
+        }
     }
-    else if (was_grounded && mPosition.z <= ground_z + 0.05f && !input.jump)
+    else if (mPosition.z <= ground_z)
     {
         mPosition.z = ground_z;
         mVelocity.z = 0.0f;
@@ -137,7 +175,11 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
         mGrounded = false;
     }
 
-    if (!mGrounded)
+    if (mFlying)
+    {
+        mMotionState = MotionState::Fly;
+    }
+    else if (!mGrounded)
     {
         mMotionState = (mVelocity.z > 0.1f) ? MotionState::Jump : MotionState::Fall;
     }
