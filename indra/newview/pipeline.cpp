@@ -9004,8 +9004,8 @@ void LLPipeline::renderDeferredLighting()
 
         if (hybridworld::HybridWorldController::instance().isActive())
         {
-            // Registered HybridWorld proxies use gDebugProgram (single colour output),
-            // so draw them to the final screen target, not the deferred G-buffer.
+            // Unlit GLTF materials and registered HybridWorld proxies use single-colour
+            // outputs, so draw them to the final screen target, not the deferred G-buffer.
             hybridworld::HybridWorldController::instance().scene().renderForwardOpaque();
         }
 
