@@ -327,6 +327,8 @@ private:
     bool                mMemberDataComplete;
     bool                mHybridWorldMemberDataVerified;
     F32                 mHybridWorldMemberDataTime;
+    bool                mHybridWorldMemberRequestIssued;
+    F32                 mHybridWorldMemberRequestTime;
     bool                mRoleDataComplete;
     bool                mRoleMemberDataComplete;
     bool                mGroupPropertiesDataComplete;
