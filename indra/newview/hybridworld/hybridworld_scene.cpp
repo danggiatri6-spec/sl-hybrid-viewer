@@ -38,12 +38,12 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
 }
 
 bool HybridWorldScene::createGltfInstance(const std::string& id, const std::string& asset_uri,
-                                          const HybridTransform& transform, std::string& out_error)
+                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
     if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
     if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
-    if (!isValidHybridWorldTransform(transform)) { out_error = "Invalid object transform"; return false; }
+    if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
@@ -64,9 +64,9 @@ bool HybridWorldScene::removeObject(const std::string& id)
     return true;
 }
 
-bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridTransform& transform)
+bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform)
 {
-    if (!isValidHybridWorldTransform(transform)) return false;
+    if (!isValidHybridWorldObjectTransform(transform)) return false;
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
     it->second.transform = transform;
