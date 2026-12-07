@@ -32,7 +32,7 @@ bool isUuid(const std::string& value)
 
 bool isHttpsUrl(const std::string& value)
 {
-    static const std::regex pattern(R"(^https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[^\s#]*)?$)");
+    static const std::regex pattern(R"(^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::[0-9]{1,5})?(?:/[^\s#]*)?$)");
     return std::regex_match(value, pattern) && value.find('@') == std::string::npos;
 }
 
