@@ -94,7 +94,6 @@ private:
               std::string& out_error) const;
     bool enforceBudget(std::string& out_error);
     bool touch(const std::filesystem::path& path, std::string& out_error) const;
-    void release(const std::string& hash);
 
     std::filesystem::path mRoot;
     std::filesystem::path mObjectRoot;
