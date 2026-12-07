@@ -23,9 +23,43 @@ void HybridWorldCharacterController::setColliders(std::vector<AABBCollider> coll
     mColliders = std::move(colliders);
 }
 
+void HybridWorldCharacterController::setHeightField(HeightField height_field)
+{
+    const uint64_t expected = static_cast<uint64_t>(height_field.width) * height_field.height;
+    if (height_field.width < 2 || height_field.height < 2 ||
+        expected != height_field.samples.size() ||
+        !std::isfinite(height_field.cell_size) || height_field.cell_size <= 0.0f)
+    {
+        mHeightField = HeightField{};
+        return;
+    }
+    mHeightField = std::move(height_field);
+}
+
 float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) const
 {
     float best_z = mDefaultGroundZ;
+    if (mHeightField.width >= 2 && mHeightField.height >= 2 &&
+        mHeightField.samples.size() == static_cast<size_t>(mHeightField.width) * mHeightField.height)
+    {
+        const float gx = (pos.x - mHeightField.origin_x) / mHeightField.cell_size;
+        const float gy = (pos.y - mHeightField.origin_y) / mHeightField.cell_size;
+        if (gx >= 0.0f && gy >= 0.0f &&
+            gx <= static_cast<float>(mHeightField.width - 1) &&
+            gy <= static_cast<float>(mHeightField.height - 1))
+        {
+            const uint32_t x0 = std::min(static_cast<uint32_t>(gx), mHeightField.width - 2);
+            const uint32_t y0 = std::min(static_cast<uint32_t>(gy), mHeightField.height - 2);
+            const float tx = std::clamp(gx - x0, 0.0f, 1.0f);
+            const float ty = std::clamp(gy - y0, 0.0f, 1.0f);
+            const auto sample = [this](uint32_t x, uint32_t y) {
+                return mHeightField.samples[static_cast<size_t>(y) * mHeightField.width + x];
+            };
+            const float a = sample(x0, y0) * (1.0f - tx) + sample(x0 + 1, y0) * tx;
+            const float b = sample(x0, y0 + 1) * (1.0f - tx) + sample(x0 + 1, y0 + 1) * tx;
+            best_z = std::max(best_z, a * (1.0f - ty) + b * ty);
+        }
+    }
     for (const auto& c : mColliders)
     {
         if (pos.x + mRadius >= c.min_pt.x && pos.x - mRadius <= c.max_pt.x &&
