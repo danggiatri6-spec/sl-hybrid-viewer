@@ -5425,75 +5425,75 @@ void LLAppViewer::idle()
         // owns locomotion; AgentUpdate/heartbeat continues below.
         if (!hybrid_world_active)
         {
-        {
-            LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
-            // Handle automatic walking towards points
-            gAgentPilot.updateTarget();
-            gAgent.autoPilot(&yaw);
-        }
-
-        // Auto-derive the active game-control mode (Avatar/Captive/FlyCam) from
-        // current avatar state so the runtime mappings and gating track it.
-        gAgent.updateGameControlMode();
-
-        // Read the agent's control flags now, before applyExternalActions() below
-        // (which drives the avatar from a real game controller) has a chance to
-        // fold any controller-driven movement into them this frame -- so the
-        // keyboard-derived GameControl state computed here can never be sourced
-        // from the controller's own output.  See LLGameControllerManager::
-        // setExternalInput()/accumulateFinalState() for where the two are
-        // combined (only as fully-independent final ServerStates).
-        U32 control_flags = gAgent.getControlFlags();
-
-        // apply to GameControl
-        LLGameControl::setExternalInput(control_flags, gAgent.getGameControlButtonsFromKeys(), gAgent.getRunning());
-
-        // Feed the actual on-screen cursor position to GameControl
-        // Matches the same whole-window clamp LLViewerWindow::moveCursorTo()
-        // uses to keep a gamepad-driven cursor on-screen.
-        if (LLGameControl::getAgentControlMode() == LLGameControl::CONTROL_MODE_CURSOR)
-        {
-            LLCoordGL cursor_pos = gViewerWindow->getCurrentMouse();
-            S32 rect_width = gViewerWindow->getWindowWidthScaled();
-            S32 rect_height = gViewerWindow->getWindowHeightScaled();
-            S32 pixel_x = llclamp(cursor_pos.mX, 0, rect_width);
-            S32 pixel_y = llclamp(rect_height - cursor_pos.mY, 0, rect_height);
-            LLGameControl::setMouseCursorPosition(pixel_x, pixel_y, rect_width, rect_height);
-            LLGameControl::setMouseCursorButtons(gViewerWindow->getLeftMouseDown(), gViewerWindow->getRightMouseDown());
-        }
-
-        if (LLPanelPreferenceGameControl::isWaitingForInputChannel())
-        {
-            LLPanelPreferenceGameControl::applyGameControlInput();
-        }
-        else
-        {
-            // Recompute canonical controller state (also populates the internal
-            // state consumed below) and send it to the server when it changed,
-            // but only if the agent's region advertises support for it (the
-            // "GameControlEnabled" simulator feature).  While unsupported the
-            // resend deadline is left untouched, so the first frame after the
-            // feature appears sends immediately.
-            if (LLGameControl::computeFinalStateAndCheckForChanges())
             {
-                LLViewerRegion* regionp = gAgent.getRegion();
-                if (regionp && regionp->gameControlEnabled())
+                LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
+                // Handle automatic walking towards points
+                gAgentPilot.updateTarget();
+                gAgent.autoPilot(&yaw);
+            }
+
+            // Auto-derive the active game-control mode (Avatar/Captive/FlyCam) from
+            // current avatar state so the runtime mappings and gating track it.
+            gAgent.updateGameControlMode();
+
+            // Read the agent's control flags now, before applyExternalActions() below
+            // (which drives the avatar from a real game controller) has a chance to
+            // fold any controller-driven movement into them this frame -- so the
+            // keyboard-derived GameControl state computed here can never be sourced
+            // from the controller's own output.  See LLGameControllerManager::
+            // setExternalInput()/accumulateFinalState() for where the two are
+            // combined (only as fully-independent final ServerStates).
+            U32 control_flags = gAgent.getControlFlags();
+
+            // apply to GameControl
+            LLGameControl::setExternalInput(control_flags, gAgent.getGameControlButtonsFromKeys(), gAgent.getRunning());
+
+            // Feed the actual on-screen cursor position to GameControl
+            // Matches the same whole-window clamp LLViewerWindow::moveCursorTo()
+            // uses to keep a gamepad-driven cursor on-screen.
+            if (LLGameControl::getAgentControlMode() == LLGameControl::CONTROL_MODE_CURSOR)
+            {
+                LLCoordGL cursor_pos = gViewerWindow->getCurrentMouse();
+                S32 rect_width = gViewerWindow->getWindowWidthScaled();
+                S32 rect_height = gViewerWindow->getWindowHeightScaled();
+                S32 pixel_x = llclamp(cursor_pos.mX, 0, rect_width);
+                S32 pixel_y = llclamp(rect_height - cursor_pos.mY, 0, rect_height);
+                LLGameControl::setMouseCursorPosition(pixel_x, pixel_y, rect_width, rect_height);
+                LLGameControl::setMouseCursorButtons(gViewerWindow->getLeftMouseDown(), gViewerWindow->getRightMouseDown());
+            }
+
+            if (LLPanelPreferenceGameControl::isWaitingForInputChannel())
+            {
+                LLPanelPreferenceGameControl::applyGameControlInput();
+            }
+            else
+            {
+                // Recompute canonical controller state (also populates the internal
+                // state consumed below) and send it to the server when it changed,
+                // but only if the agent's region advertises support for it (the
+                // "GameControlEnabled" simulator feature).  While unsupported the
+                // resend deadline is left untouched, so the first frame after the
+                // feature appears sends immediately.
+                if (LLGameControl::computeFinalStateAndCheckForChanges())
                 {
-                    sendGameControlData();
+                    LLViewerRegion* regionp = gAgent.getRegion();
+                    if (regionp && regionp->gameControlEnabled())
+                    {
+                        sendGameControlData();
+                    }
+                }
+
+                // Drive the local avatar from the controller.  In Avatar/Captive
+                // modes this moves the avatar; in FlyCam mode applyExternalActions
+                // ignores movement bits (it early-returns while flycam is active) but
+                // still services the flycam on/off toggle, so we run it either way.
+                // Flycam *motion* is driven separately below via gAgent.updateFlycam().
+                if (LLGameControl::willControlAvatar() || LLGameControl::willControlFlycam())
+                {
+                    LLGameControl::AgentActions game_control_actions = LLGameControl::computeAgentActions();
+                    gAgent.applyExternalActions(game_control_actions);
                 }
             }
-
-            // Drive the local avatar from the controller.  In Avatar/Captive
-            // modes this moves the avatar; in FlyCam mode applyExternalActions
-            // ignores movement bits (it early-returns while flycam is active) but
-            // still services the flycam on/off toggle, so we run it either way.
-            // Flycam *motion* is driven separately below via gAgent.updateFlycam().
-            if (LLGameControl::willControlAvatar() || LLGameControl::willControlFlycam())
-            {
-                LLGameControl::AgentActions game_control_actions = LLGameControl::computeAgentActions();
-                gAgent.applyExternalActions(game_control_actions);
-            }
-        }
         }
 
         send_agent_update(false);
