@@ -23,6 +23,7 @@ struct HybridWorldScenePackageManifest
     std::string license;
     std::string source;
     HWVec3 spawn{0.0f, 0.0f, 0.0f};
+    float spawn_yaw = 0.0f; // radians, scene-local Z-up yaw
     float ground_z = 0.0f;
 };
 
