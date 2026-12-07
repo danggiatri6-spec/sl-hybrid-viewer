@@ -27,7 +27,7 @@ public:
     void onWindowFocusLost();
     void clearAllKeys();
 
-    InputRouteResult handleMovementKey(char key_upper, bool is_down);
+    InputRouteResult handleMovementKey(S32 key, bool is_down);
     const MovementInputState& getMovementInput() const { return mInput; }
     bool isHybridModeActive() const { return mHybridActive; }
     bool isUIFocusActive() const { return mUIFocusActive; }
