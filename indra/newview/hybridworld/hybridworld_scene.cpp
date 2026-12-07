@@ -464,6 +464,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     mHasPackageGroundZ = true;
     mPackageGroundZ = manifest.ground_z;
     mPackageSpawn = manifest.spawn;
+    mPackageSpawnYaw = manifest.spawn_yaw;
     mHasPackageHeightField = !height_field.samples.empty();
     mPackageHeightField = std::move(height_field);
     return true;
@@ -559,6 +560,7 @@ void HybridWorldScene::unloadScene()
     mHasPackageGroundZ = false;
     mPackageGroundZ = 0.0f;
     mPackageSpawn = {0.0f, 0.0f, 0.0f};
+    mPackageSpawnYaw = 0.0f;
     mHasPackageHeightField = false;
     mPackageHeightField = HeightField{};
     mLoaded = false;
