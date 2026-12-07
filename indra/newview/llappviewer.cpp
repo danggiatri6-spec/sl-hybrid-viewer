@@ -5678,6 +5678,17 @@ void LLAppViewer::idle()
                             // Cancel any native SL autopilot already in flight.
                             gAgent.stopAutoPilot(true);
                             gAgent.setControlFlags(AGENT_CONTROL_STOP);
+
+                            // Clear any latched game-controller output and send
+                            // a neutral GameControlData state to capable regions.
+                            LLGameControl::clearAllStates();
+                            LLGameControl::computeFinalState();
+                            LLViewerRegion* anchor_region = gAgent.getRegion();
+                            if (anchor_region && anchor_region->gameControlEnabled())
+                            {
+                                sendGameControlData();
+                            }
+
                             LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                             if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
                             {
