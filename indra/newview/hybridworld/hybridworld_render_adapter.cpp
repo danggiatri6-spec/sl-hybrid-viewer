@@ -45,9 +45,9 @@ bool HybridWorldRenderAdapter::shouldRenderObject(bool hybrid_active,
         return true;
     }
 
-    // Explicitly allow the agent's own objects on land owned by the agent.
-    // This is a narrow runtime-render whitelist; it does not export or duplicate assets.
-    if (desc.is_owned_by_agent_on_self_owned_parcel)
+    // Allow parcel-owner, parcel-group-member, and exact group-deeded objects.
+    // This runtime allowlist does not export or duplicate assets.
+    if (desc.is_allowed_by_parcel_ownership_policy)
     {
         return true;
     }
