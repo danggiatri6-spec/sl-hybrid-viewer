@@ -326,7 +326,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (heightmap_size <= 0 || heightmap_size > 16 * 1024 * 1024)
         { out_error = "Scene heightmap exceeds the 16 MiB limit or is empty"; return false; }
         heightmap_stream.seekg(0, std::ios::beg);
-        std::string heightmap_csv(static_cast<size_t>(heightmap_size), '\\0');
+        std::string heightmap_csv(static_cast<size_t>(heightmap_size), '\0');
         if (!heightmap_stream.read(&heightmap_csv[0], heightmap_size))
         { out_error = "Failed to read scene heightmap"; return false; }
         if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
