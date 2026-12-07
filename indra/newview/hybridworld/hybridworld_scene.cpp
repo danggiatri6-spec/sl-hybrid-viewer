@@ -254,7 +254,7 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
         json_size > 64 * 1024 * 1024 || uint64_t(json_size) > file_size - 20)
     { out_error = "Invalid GLB length or oversized JSON chunk"; return false; }
 
-    std::string json(json_size, '\\0');
+    std::string json(json_size, '\0');
     if (!input.read(&json[0], json_size))
     { out_error = "Unable to read GLB JSON chunk"; return false; }
 
