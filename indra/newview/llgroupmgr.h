@@ -254,6 +254,7 @@ public:
     void recalcAgentPowers(const LLUUID& agent_id);
 
     bool isMemberDataComplete() { return mMemberDataComplete; }
+    bool isHybridWorldMemberRosterFresh() const;
     bool isRoleDataComplete() { return mRoleDataComplete; }
     bool isRoleMemberDataComplete() { return mRoleMemberDataComplete; }
     bool isGroupPropertiesDataComplete() { return mGroupPropertiesDataComplete; }
@@ -324,6 +325,8 @@ private:
     U32                 mReceivedRoleMemberPairs;
 
     bool                mMemberDataComplete;
+    bool                mHybridWorldMemberDataVerified;
+    F32                 mHybridWorldMemberDataTime;
     bool                mRoleDataComplete;
     bool                mRoleMemberDataComplete;
     bool                mGroupPropertiesDataComplete;
@@ -387,6 +390,8 @@ public:
     void sendGroupRoleDataRequest(const LLUUID& group_id);
     void sendGroupRoleMembersRequest(const LLUUID& group_id);
     void sendGroupMembersRequest(const LLUUID& group_id);
+    bool hasFreshHybridWorldMemberRoster(const LLUUID& group_id);
+    void requestHybridWorldMemberRoster(const LLUUID& group_id);
     void sendGroupTitlesRequest(const LLUUID& group_id);
     void sendGroupTitleUpdate(const LLUUID& group_id, const LLUUID& title_role_id);
     void sendUpdateGroupInfo(const LLUUID& group_id);
