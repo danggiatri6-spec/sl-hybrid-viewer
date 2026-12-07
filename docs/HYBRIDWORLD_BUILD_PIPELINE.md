@@ -203,3 +203,10 @@ LLViewerInput::handleKey() now applies the HybridWorld movement-router decision 
 On key-up, the current keyboard-focus state is refreshed before releasing the HybridWorld movement key. If focus has moved to a UI control, HybridWorldInputRouter::setUIFocusActive(true) clears all held movement state, preventing a stale direction from remaining active.
 
 This change preserves the existing behavior that UI-consumed keys are not converted into character movement. It does not yet prove all keyboard paths are isolated: global key bindings, controller/gamepad input, window-focus-loss callbacks and platform-specific key-up delivery still need a dedicated audit. HybridWorldInputRouter::onWindowFocusLost() currently has no confirmed call site in the inspected source. No compile, runtime, keyboard-focus, or packet-capture verification is claimed.
+
+
+### P0 — scanKey custom-binding interlock — code committed, not runtime-verified
+
+LLViewerInput's binding-dispatch overload now checks the registered action name before invoking its callback. While HybridWorld is active, it consumes SL Agent-mutating actions including push/slide/turn/run, jump, fly toggle, stop-movement and sitting-mode movement wrappers. This closes the custom-key-binding bypass where a movement action assigned to a non-WASD key could otherwise reach its native SL callback. Default movement keys continue to be routed through HybridWorldInputRouter in handleKey().
+
+Fail-closed limitation: custom physical keys mapped to these action names are blocked from SL but are not yet translated into HybridWorld movement state. The action-name allow/block list must be kept aligned with future registered Agent-mutating actions. Camera-only actions are intentionally not included unless their callback can invoke Agent movement. No compile, runtime, controller-input, or packet-capture verification is claimed.
