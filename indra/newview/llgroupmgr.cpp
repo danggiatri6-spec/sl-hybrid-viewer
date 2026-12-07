@@ -2311,6 +2311,16 @@ void LLGroupMgr::groupMembersRequestCoro(std::string url, LLUUID group_id, U32 p
     }
 
     response.erase(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS);
+    if (!response.size())
+    {
+        LL_WARNS("GrpMgr") << "Empty GroupMemberData capability response" << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            group_datap->mHybridWorldMemberRequestIssued = false;
+        }
+        return;
+    }
     processCapGroupMembersResponse(response, url, page_size, page_start, sort_column, sort_descending);
 }
 
