@@ -48,11 +48,11 @@ static void testManifestValidation()
     assert(!parseScenePackageManifest(traversal, manifest, error));
 
     std::string duplicate = validManifest;
-    duplicate.insert(duplicate.find("\\n  \\"scene_version\\""), "\\n  \\"scene_id\\": \\"duplicate\\",");
+    duplicate.insert(duplicate.find("\n  \"scene_version\""), "\n  \"scene_id\": \"duplicate\",");
     assert(!parseScenePackageManifest(duplicate, manifest, error));
 
     std::string unsupported = validManifest;
-    unsupported.replace(unsupported.find("\\"schema_version\\": 1"), std::string("\\"schema_version\\": 1").size(), "\\"schema_version\\": 2");
+    unsupported.replace(unsupported.find("\"schema_version\": 1"), std::string("\"schema_version\": 1").size(), "\"schema_version\": 2");
     assert(!parseScenePackageManifest(unsupported, manifest, error));
 }
 
