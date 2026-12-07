@@ -481,9 +481,20 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
 
             if (use_gltf_shader)
             {
-                U8 variant = static_cast<U8>(base_variant | (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::MULTI_UV));
+                // Preserve material-level KHR_materials_unlit as well as the
+                // multi-UV permutation. The global unlit argument remains an override.
+                U8 variant = static_cast<U8>(
+                    base_variant |
+                    (primitive.mShaderVariant & (LLGLSLShader::GLTFVariant::UNLIT |
+                                                 LLGLSLShader::GLTFVariant::MULTI_UV)));
                 if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() <= variant)
                 {
+                    // Do not silently shade an explicitly unlit material with the lit
+                    // G-buffer variant when its required permutation is unavailable.
+                    if ((variant & LLGLSLShader::GLTFVariant::UNLIT) != 0)
+                    {
+                        continue;
+                    }
                     variant = base_variant;
                 }
 
