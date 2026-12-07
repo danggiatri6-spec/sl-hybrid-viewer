@@ -13,6 +13,9 @@ struct MovementInputState
     bool right = false;
     bool jump = false;
     bool run = false;
+    bool vertical_up = false;
+    bool vertical_down = false;
+    bool toggle_fly = false;
 };
 
 enum class InputRouteResult
