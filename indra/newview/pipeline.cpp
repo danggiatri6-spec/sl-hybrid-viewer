@@ -9006,7 +9006,7 @@ void LLPipeline::renderDeferredLighting()
         {
             // Registered HybridWorld proxies use gDebugProgram (single colour output),
             // so draw them to the final screen target, not the deferred G-buffer.
-            hybridworld::HybridWorldController::instance().scene().renderRegisteredObjectsForward();
+            hybridworld::HybridWorldController::instance().scene().renderForwardOpaque();
         }
 
         renderGeomPostDeferred(*LLViewerCamera::getInstance());
