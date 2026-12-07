@@ -59,12 +59,16 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
     // remain excluded by the default HybridWorld policy.
     if (!desc.is_avatar &&
         !desc.is_attachment &&
-        !desc.has_avatar_ancestor &&
-        vobj->permYouOwner() &&
-        vobj->getRegion() != nullptr)
+        !desc.has_avatar_ancestor)
     {
-        desc.is_owned_by_agent_on_self_owned_parcel =
-            LLViewerParcelMgr::getInstance()->isOwnedSelfAt(vobj->getPositionGlobal());
+        // Ownership is linkset-wide; test the root object's parcel location
+        // rather than a child prim's local/global position.
+        LLViewerObject* root = vobj->getRootEdit();
+        if (root && root->permYouOwner() && root->getRegion() != nullptr)
+        {
+            desc.is_owned_by_agent_on_self_owned_parcel =
+                LLViewerParcelMgr::getInstance()->isOwnedSelfAt(root->getPositionGlobal());
+        }
     }
 
     return desc;
