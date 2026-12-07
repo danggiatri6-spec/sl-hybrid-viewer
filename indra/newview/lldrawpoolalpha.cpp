@@ -348,6 +348,11 @@ void LLDrawPoolAlpha::renderAlphaHighlight()
                 {
                     LLDrawInfo& params = **k;
 
+                    if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, &params))
+                    {
+                        continue;
+                    }
+
                     bool rigged = (params.mAvatar != nullptr);
                     gHighlightProgram.bind(rigged);
 
