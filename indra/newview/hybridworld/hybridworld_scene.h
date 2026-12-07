@@ -28,7 +28,7 @@ public:
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
     // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
-    bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridTransform& transform, std::string& out_error);
+    bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
     bool setObjectTransform(const std::string& id, const HybridTransform& transform);
