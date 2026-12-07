@@ -255,6 +255,81 @@ bool resolveScenePackagePath(const std::string& package_root,
     }
 }
 
+
+bool verifyScenePackageFileSha256(const std::string& path, const std::string& expected_hex, std::string& out_error)
+{
+    out_error.clear();
+    if (!isSha256Hex(expected_hex)) { out_error = "Invalid expected SHA-256 digest"; return false; }
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { out_error = "Unable to open file for SHA-256 verification"; return false; }
+    Sha256 hash;
+    std::array<uint8_t, 64 * 1024> buffer{};
+    while (input)
+    {
+        input.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = input.gcount();
+        if (count > 0) hash.update(buffer.data(), static_cast<size_t>(count));
+    }
+    if (!input.eof()) { out_error = "Failed while reading file for SHA-256 verification"; return false; }
+    std::string actual = hash.finish();
+    std::string expected = expected_hex;
+    std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (actual != expected) { out_error = "SHA-256 digest mismatch: " + path; return false; }
+    return true;
+}
+
+bool parseSceneHeightmapCsv(const std::string& csv, HeightField& out_heightfield, std::string& out_error)
+{
+    out_error.clear();
+    if (csv.empty() || csv.size() > 16 * 1024 * 1024)
+    { out_error = "Heightmap CSV must be non-empty and no larger than 16 MiB"; return false; }
+
+    std::istringstream input(csv);
+    std::string line;
+    if (!std::getline(input, line)) { out_error = "Missing heightmap header"; return false; }
+    std::replace(line.begin(), line.end(), ',', ' ');
+    std::istringstream header(line);
+    unsigned long long width=0, height=0;
+    double origin_x=0.0, origin_y=0.0, cell_size=0.0;
+    std::string extra;
+    if (!(header >> width >> height >> origin_x >> origin_y >> cell_size) || (header >> extra) ||
+        width < 2 || height < 2 || width > 2048 || height > 2048 ||
+        width * height > 4ULL * 1024ULL * 1024ULL ||
+        !std::isfinite(origin_x) || !std::isfinite(origin_y) || !std::isfinite(cell_size) ||
+        cell_size <= 0.0 || std::abs(origin_x) > 1000000.0 || std::abs(origin_y) > 1000000.0 ||
+        cell_size > 100000.0)
+    { out_error = "Invalid heightmap header; expected width,height,origin_x,origin_y,cell_size"; return false; }
+
+    HeightField parsed;
+    parsed.width = static_cast<uint32_t>(width);
+    parsed.height = static_cast<uint32_t>(height);
+    parsed.origin_x = static_cast<float>(origin_x);
+    parsed.origin_y = static_cast<float>(origin_y);
+    parsed.cell_size = static_cast<float>(cell_size);
+    parsed.samples.reserve(static_cast<size_t>(width * height));
+
+    while (std::getline(input, line))
+    {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line[first] == '#') continue;
+        std::replace(line.begin(), line.end(), ',', ' ');
+        std::istringstream row(line);
+        double value=0.0;
+        while (row >> value)
+        {
+            if (!std::isfinite(value) || std::abs(value) > 1000000.0 ||
+                parsed.samples.size() >= static_cast<size_t>(width * height))
+            { out_error = "Invalid or excessive heightmap sample"; return false; }
+            parsed.samples.push_back(static_cast<float>(value));
+        }
+        if (!row.eof()) { out_error = "Invalid heightmap CSV token"; return false; }
+    }
+    if (parsed.samples.size() != static_cast<size_t>(width * height))
+    { out_error = "Heightmap sample count does not match width * height"; return false; }
+    out_heightfield = std::move(parsed);
+    return true;
+}
+
 bool parseSceneCollisionCsv(const std::string& csv,
                             std::vector<AABBCollider>& out_colliders,
                             std::string& out_error)
