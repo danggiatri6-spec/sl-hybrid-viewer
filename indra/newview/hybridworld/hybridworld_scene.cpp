@@ -646,8 +646,14 @@ void HybridWorldScene::renderOpaque(bool unlit)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
     }
 
-    // Scene-owned objects are drawn independently of the imported glTF scene asset.
-    // This first pass uses unit-box proxies for every primitive kind and glTF instance.
+}
+
+void HybridWorldScene::renderRegisteredObjectsForward()
+{
+    if (!mLoaded) return;
+
+    // Registered scene objects use the simple debug shader, which writes only
+    // the final colour target. They must not be drawn into the deferred G-buffer.
     renderRegisteredObjects(mObjects, mSelectedObjectId);
 }
 
