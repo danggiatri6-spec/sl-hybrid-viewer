@@ -1,6 +1,8 @@
 #pragma once
 
 #include "hybridworld_interfaces.h"
+#include "hybridworld_object.h"
+#include <map>
 #include "hybridworld_types.h"
 #include <memory>
 #include <string>
@@ -25,6 +27,19 @@ public:
     const std::string& getScenePath() const override { return mScenePath; }
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
+    // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
+    bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridTransform& transform, std::string& out_error);
+    bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridTransform& transform, std::string& out_error);
+    bool removeObject(const std::string& id);
+    bool setObjectTransform(const std::string& id, const HybridTransform& transform);
+    const HybridWorldObject* findObject(const std::string& id) const;
+    const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
+
+    bool selectObject(const std::string& id);
+    void clearSelection() { mSelectedObjectId.clear(); }
+    const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
+    const HybridWorldObject* getSelectedObject() const;
+
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
     void renderAlpha(bool unlit = false) override;
@@ -34,6 +49,8 @@ private:
     bool mLoaded = false;
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
+    std::map<std::string, HybridWorldObject> mObjects;
+    std::string mSelectedObjectId;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
