@@ -135,6 +135,22 @@ Do not restore stale HybridWorld selection into SL selection.
 - Permissions, server-authoritative revisions, conflict handling, undo/redo, save/load.
 - Acceptance: multi-client object/terrain edits converge and unauthorized edits are rejected server-side.
 
-## Current status
+## Current implementation status (2026-12-07)
 
-This document records the target contract and source audit only. The above authoring facade, editable primitives, terrain heightfield, object/terrain sync messages, and UI routing are not yet implemented by this commit. No compile, packet-capture, or GUI acceptance is claimed.
+### P0 fail-closed guard — code committed, not yet runtime-verified
+
+The following defensive routing guards are now present on `hybridworld-dev`:
+
+- `LLToolPlacer::addObject()` and `addDuplicate()` refuse to invoke SL object creation/duplication while HybridWorld is active.
+- Translate, rotate and scale manipulators refuse new SL drags in HybridWorld mode. If the mode becomes active during a drag, they release mouse capture and clear the active manipulator part.
+- `LLSelectMgr::sendMultipleUpdate()` drops SL position/rotation/scale updates while HybridWorld is active.
+- `LLViewerObject::sendShapeUpdate()`, `sendMaterialUpdate()` and `sendTEUpdate()` drop the corresponding SL object-edit packets while HybridWorld is active.
+- Object panel numeric transform and parametric callbacks, plus selected volume/material/light/probe/flexible/paste callbacks, return before mutating the SL selection while HybridWorld is active.
+- Land brush mouse handlers and both land-modification entry points fail closed; an active brush capture is released and its idle callback removed.
+- Successful HybridWorld entry clears the native SL selection locally via `LLSelectMgr::clearSelections()`, without issuing an SL deselect operation.
+
+This is intentionally a **safety/interlock phase**, not the requested finished editor. Create, transform and Terrain tools are currently blocked rather than redirected to a HybridWorld authoring model. The native floater remains visible, but the HybridWorld object registry, selection/gizmo adapter, transform transaction API, 256x256 heightfield, ocean layer and object/terrain sync operations are still unimplemented.
+
+The guard list is not yet a proof that every possible SL build/edit packet is blocked. Other build-related actions (for example link/unlink/delete and any less common object-edit message paths) still require a complete call-site audit before making a blanket network-isolation claim.
+
+No compile, CI, packet-capture, multiplayer convergence or GUI acceptance is claimed for these commits.
