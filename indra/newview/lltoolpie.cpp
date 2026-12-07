@@ -160,17 +160,9 @@ static void selectHybridWorldHit(const hybridworld::HybridWorldRayHit& hit)
         return;
     }
 
-    if (hit.kind == hybridworld::HybridWorldRayHitKind::RegisteredObject &&
-        !hit.object_id.empty())
-    {
-        scene->selectObject(hit.object_id);
-    }
-    else
-    {
-        // Imported scene geometry blocks objects behind it but is not itself an
-        // Otherlife registry object and must not acquire a fabricated UUID.
-        scene->clearSelection();
-    }
+    // Keep imported-asset hits distinct from registry objects and SL UUIDs.
+    // The scene validates the asset URI and asset-local node/primitive identity.
+    scene->selectHit(hit);
 }
 
 LLToolPie::LLToolPie()
