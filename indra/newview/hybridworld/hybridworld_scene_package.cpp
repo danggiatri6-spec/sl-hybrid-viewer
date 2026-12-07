@@ -175,9 +175,13 @@ bool parseScenePackageManifest(const std::string& json,
     if (!readNumberField(json, "schema_version", schema, true, out_error) ||
         !readStringField(json, "scene_id", parsed.scene_id, true, out_error) ||
         !readStringField(json, "scene_version", parsed.scene_version, true, out_error) ||
-        !readStringField(json, "scene_file", parsed.scene_file, true, out_error) ||\n        !readStringField(json, "scene_sha256", parsed.scene_sha256, true, out_error) ||
+        !readStringField(json, "scene_file", parsed.scene_file, true, out_error) ||
+        !readStringField(json, "scene_sha256", parsed.scene_sha256, true, out_error) ||
         !readStringField(json, "coordinate_system", parsed.coordinate_system, true, out_error) ||
-        !readStringField(json, "collision_file", parsed.collision_file, false, out_error) ||\n        !readStringField(json, "collision_sha256", parsed.collision_sha256, false, out_error) ||\n        !readStringField(json, "heightmap_file", parsed.heightmap_file, false, out_error) ||\n        !readStringField(json, "heightmap_sha256", parsed.heightmap_sha256, false, out_error) ||
+        !readStringField(json, "collision_file", parsed.collision_file, false, out_error) ||
+        !readStringField(json, "collision_sha256", parsed.collision_sha256, false, out_error) ||
+        !readStringField(json, "heightmap_file", parsed.heightmap_file, false, out_error) ||
+        !readStringField(json, "heightmap_sha256", parsed.heightmap_sha256, false, out_error) ||
         !readStringField(json, "license", parsed.license, true, out_error) ||
         !readStringField(json, "source", parsed.source, true, out_error) ||
         !readNumberField(json, "spawn_x", sx, true, out_error) ||
@@ -197,12 +201,21 @@ bool parseScenePackageManifest(const std::string& json,
         parsed.scene_file.substr(parsed.scene_file.size() - 5) == ".gltf";
     if (!validRelativePath(parsed.scene_file) || !(is_glb || is_gltf))
     { out_error = "scene_file must be a safe package-relative .glb or .gltf path"; return false; }
-    if (!isSha256Hex(parsed.scene_sha256))\n    { out_error = "scene_sha256 must be a 64-character hexadecimal SHA-256 digest"; return false; }\n    const bool collision_is_csv = parsed.collision_file.size() >= 4 &&
+    if (!isSha256Hex(parsed.scene_sha256))
+    { out_error = "scene_sha256 must be a 64-character hexadecimal SHA-256 digest"; return false; }
+    const bool collision_is_csv = parsed.collision_file.size() >= 4 &&
         parsed.collision_file.substr(parsed.collision_file.size() - 4) == ".csv";
     if (!parsed.collision_file.empty() &&
         (!validRelativePath(parsed.collision_file) || !collision_is_csv))
     { out_error = "collision_file must be a safe package-relative .csv path"; return false; }
-    if (!parsed.collision_file.empty() && !isSha256Hex(parsed.collision_sha256))\n    { out_error = "collision_sha256 is required when collision_file is set"; return false; }\n    const bool heightmap_is_csv = parsed.heightmap_file.size() >= 4 && parsed.heightmap_file.substr(parsed.heightmap_file.size() - 4) == ".csv";\n    if (!parsed.heightmap_file.empty() && (!validRelativePath(parsed.heightmap_file) || !heightmap_is_csv || !isSha256Hex(parsed.heightmap_sha256)))\n    { out_error = "heightmap_file requires a safe .csv path and heightmap_sha256"; return false; }\n    if (parsed.heightmap_file.empty() && !parsed.heightmap_sha256.empty())\n    { out_error = "heightmap_sha256 cannot be set without heightmap_file"; return false; }\n    if (parsed.coordinate_system != "gltf_y_up" && parsed.coordinate_system != "sl_z_up")
+    if (!parsed.collision_file.empty() && !isSha256Hex(parsed.collision_sha256))
+    { out_error = "collision_sha256 is required when collision_file is set"; return false; }
+    const bool heightmap_is_csv = parsed.heightmap_file.size() >= 4 && parsed.heightmap_file.substr(parsed.heightmap_file.size() - 4) == ".csv";
+    if (!parsed.heightmap_file.empty() && (!validRelativePath(parsed.heightmap_file) || !heightmap_is_csv || !isSha256Hex(parsed.heightmap_sha256)))
+    { out_error = "heightmap_file requires a safe .csv path and heightmap_sha256"; return false; }
+    if (parsed.heightmap_file.empty() && !parsed.heightmap_sha256.empty())
+    { out_error = "heightmap_sha256 cannot be set without heightmap_file"; return false; }
+    if (parsed.coordinate_system != "gltf_y_up" && parsed.coordinate_system != "sl_z_up")
     { out_error = "Unsupported coordinate_system"; return false; }
     if (parsed.license.empty() || parsed.license.size() > 256 ||
         parsed.source.empty() || parsed.source.size() > 512)
