@@ -128,10 +128,9 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 
     if (ptype == LLViewerRegion::PARTITION_VOLUME)
     {
-        // Alpha rendering is group-based. Be conservative: only admit a group
-        // when every drawable in it independently passes the object whitelist.
-        // Opaque draw infos are filtered individually in shouldRenderDrawInfo().
-        bool has_drawable = false;
+        // Alpha groups are admitted when they contain at least one eligible
+        // drawable. LLDrawPoolAlpha applies the same whitelist to each
+        // LLDrawInfo immediately before drawing, so mixed groups remain safe.
         for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
         {
             if (!(*it)->hasDrawable())
@@ -140,18 +139,13 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
             }
 
             LLDrawable* drawablep = (LLDrawable*)(*it)->getDrawable();
-            if (!drawablep || drawablep->getVObj().isNull())
+            if (drawablep && !drawablep->getVObj().isNull() &&
+                shouldRenderViewerObject(drawablep->getVObj()))
             {
-                continue;
-            }
-
-            has_drawable = true;
-            if (!shouldRenderViewerObject(drawablep->getVObj()))
-            {
-                return false;
+                return true;
             }
         }
-        return has_drawable;
+        return false;
     }
 
     if (ptype == LLViewerRegion::PARTITION_TERRAIN ||
