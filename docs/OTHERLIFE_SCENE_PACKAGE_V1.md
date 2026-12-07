@@ -1,8 +1,8 @@
 # Otherlife Scene Package v1 (local prototype)
 
-Status: implementation prototype; not approved for untrusted remote distribution.
+Status: local-file prototype. Do not treat unsigned packages from untrusted sources as authenticated.
 
-A package is a directory containing a manifest, one glTF/GLB scene asset, and an optional collision CSV:
+A package is a directory containing a manifest, a GLB/glTF render asset, and optional collision and heightmap data:
 
 ```text
 starter_forest/
@@ -11,11 +11,13 @@ starter_forest/
     main.glb
   collision/
     boxes.csv
+  terrain/
+    height.csv
 ```
 
 ## Manifest
 
-The current parser accepts a flat JSON object with these fields:
+The v1 manifest is a flat JSON object. Unknown keys and duplicate known keys are rejected.
 
 ```json
 {
@@ -23,8 +25,12 @@ The current parser accepts a flat JSON object with these fields:
   "scene_id": "starter_forest",
   "scene_version": "1.0.0",
   "scene_file": "scene/main.glb",
+  "scene_sha256": "<64-character SHA-256>",
   "coordinate_system": "gltf_y_up",
   "collision_file": "collision/boxes.csv",
+  "collision_sha256": "<64-character SHA-256>",
+  "heightmap_file": "terrain/height.csv",
+  "heightmap_sha256": "<64-character SHA-256>",
   "spawn_x": 1.0,
   "spawn_y": 2.0,
   "spawn_z": 3.0,
@@ -37,18 +43,16 @@ The current parser accepts a flat JSON object with these fields:
 - `scene_id`: lowercase ASCII letters, digits, underscore and hyphen.
 - `scene_version`: package content version.
 - `scene_file`: package-relative `.glb` or `.gltf` file.
-- `scene_sha256`: required SHA-256 digest of the exact scene file bytes.
-- `collision_sha256`: required when `collision_file` is set.
-- `heightmap_file` / `heightmap_sha256`: optional terrain heightfield CSV and its required digest.
+- `scene_sha256`: required SHA-256 digest of the exact render-asset bytes.
 - `coordinate_system`: `gltf_y_up` or `sl_z_up`.
-- `collision_file`: optional package-relative CSV. Collision coordinates are already in the runtime's scene-local Z-up coordinate system, regardless of the render asset's declared up-axis.
+- `collision_file`: optional package-relative CSV; if present, `collision_sha256` is required.
+- `heightmap_file`: optional package-relative CSV; if present, `heightmap_sha256` is required.
 - `spawn_x/y/z` and `ground_z`: scene-local Z-up values.
 - `license` and `source`: required provenance metadata.
-- Unknown manifest keys are rejected by the v1 field validator.
 
-The v1 parser rejects duplicate known fields, unsupported schema/coordinate versions, absolute paths, drive-qualified paths, backslashes, dot segments, malformed numbers, and coordinates outside the supported range. Resolved files are canonicalized and must remain inside the package directory. Scene assets are limited to 512 MiB; manifests to 64 KiB.
+The parser accepts only the documented field set, rejects duplicate keys and unsupported schema/coordinate versions, and rejects absolute paths, drive-qualified paths, backslashes and dot segments. Resolved files are canonicalized and must remain inside the package directory. The manifest is limited to 64 KiB, GLB/glTF to 512 MiB, collision CSV to 4 MiB and heightmap CSV to 16 MiB.
 
-This is intentionally a small flat manifest subset, not a general-purpose JSON parser. Unknown JSON members are currently ignored. Do not treat this prototype as a secure remote-package format.
+SHA-256 is streamed in bounded chunks and verified for each declared asset before it is used. This detects corruption or mismatch against the manifest. It does **not** authenticate the manifest author: remote distribution still requires signed manifests and a trusted entitlement/download service.
 
 ## Collision CSV
 
@@ -60,14 +64,11 @@ One collider per line:
 3,-1,0,4,1,2,0
 ```
 
-- Coordinates are local to the scene and use Z-up.
-- `is_ramp` is `0` for an axis-aligned solid AABB or `1` for the existing simple ramp approximation (height varies along +X).
-- Up to 10,000 colliders and 4 MiB are accepted.
-- This is not arbitrary triangle-mesh collision. Keep collision geometry deliberately simplified.
+Coordinates are scene-local Z-up. `is_ramp=0` is an axis-aligned AABB; `is_ramp=1` uses the existing simple +X ramp approximation. Up to 10,000 colliders are accepted. This is not arbitrary triangle-mesh collision.
 
 ## Heightmap CSV
 
-The first line is `width,height,origin_x,origin_y,cell_size`; the remaining values are row-major heights in scene-local Z-up units. Example:
+The first line is `width,height,origin_x,origin_y,cell_size`; remaining values are row-major height samples in scene-local Z-up units:
 
 ```text
 2,2,0,0,1
@@ -75,11 +76,12 @@ The first line is `width,height,origin_x,origin_y,cell_size`; the remaining valu
 2,3
 ```
 
-Dimensions must be between 2 and 2048 per axis, sample count must match exactly, and values must be finite. Runtime sampling uses bilinear interpolation. The heightfield is collision/movement data; it does not itself generate visible terrain geometry.
+Each dimension must be 2–2048, total samples must match exactly, and all values must be finite and within the supported coordinate range. The local character controller samples the heightfield with bilinear interpolation. The heightfield currently drives grounding only; it does not generate visible terrain geometry.
 
 ## Current limitations
 
-- SHA-256 verification is implemented for the scene, collision CSV and heightmap files. It detects accidental corruption or mismatch against the manifest; it does not authenticate who authored the manifest. Remote packages still need signed manifests and trusted distribution.
-- The prototype does not implement remote package download, InRealm entitlement checks, package signatures, or a general-purpose JSON parser. The manifest accepts a constrained flat JSON field set.
-- glTF/GLB render loading remains the Viewer GLTF loader's responsibility.
-- Avatar movement remains local to the scene controller. No SL authoritative transform is written by this package loader.
+- Local package loading only; no remote catalog, download, InRealm entitlement check or signature verification.
+- Heightfield collision/grounding only; visible terrain mesh generation, terrain LOD and streaming remain future work.
+- Collision uses AABBs and simple ramps, not arbitrary triangle-mesh physics.
+- GLB/glTF rendering remains the Viewer GLTF loader's responsibility.
+- Avatar movement remains local to the scene controller; the package loader does not write the SL authoritative transform.
