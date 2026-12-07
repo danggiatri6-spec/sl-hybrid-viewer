@@ -8,6 +8,7 @@
 #include "hybridworld_scene.h"
 #include "hybridworld_settings.h"
 #include "hybridworld_state.h"
+#include "hybridworld_space_transform.h"
 #include "hybridworld_sync_client.h"
 #include <memory>
 #include <string>
@@ -25,6 +26,21 @@ public:
     void setLocomotionProvider(std::unique_ptr<ILocomotionProvider> provider);
     void setSyncProvider(std::unique_ptr<ISyncProvider> provider);
 
+    // Explicit entry contract: the SL anchor is an immutable SL-space snapshot;
+    // realm_spawn is expressed in scene-local InRealm units.
+    struct EntryContext
+    {
+        HybridTransform sl_anchor;
+        HybridTransform realm_spawn;
+        float world_to_sl_scale = 1.0f;
+    };
+
+    bool enterHybridWorld(const std::string& scene_path,
+                          const std::string& self_avatar_id,
+                          const EntryContext& entry,
+                          std::string& out_error);
+
+    // Legacy adapter retained for existing callers until scene spawn metadata is wired.
     bool enterHybridWorld(const std::string& scene_path,
                           const std::string& self_avatar_id,
                           const HWVec3& spawn_pos,
@@ -37,6 +53,9 @@ public:
 
     bool isActive() const { return mState.isActive(); }
     HybridModeState getMode() const { return mState.getMode(); }
+
+    bool hasSpaceTransform() const { return mHasSpaceTransform; }
+    const HybridWorldSpaceTransform& spaceTransform() const { return mSpaceTransform; }
 
     HybridWorldSettings& settings() { return mSettings; }
     const HybridWorldSettings& settings() const { return mSettings; }
@@ -65,6 +84,8 @@ private:
     std::unique_ptr<ILocomotionProvider> mLocomotionProvider;
     std::unique_ptr<ISyncProvider> mSyncProvider;
     uint64_t mOutgoingSeq = 0;
+    HybridWorldSpaceTransform mSpaceTransform;
+    bool mHasSpaceTransform = false;
 };
 
 } // namespace hybridworld
