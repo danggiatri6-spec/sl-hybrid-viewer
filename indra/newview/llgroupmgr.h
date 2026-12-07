@@ -32,6 +32,7 @@
 #include <vector>
 #include <string>
 #include <map>
+#include <set>
 #include "lleventcoro.h"
 #include "llcoros.h"
 
@@ -329,6 +330,9 @@ private:
     F32                 mHybridWorldMemberDataTime;
     bool                mHybridWorldMemberRequestIssued;
     F32                 mHybridWorldMemberRequestTime;
+    LLUUID              mHybridWorldMemberRequestID;
+    S32                 mHybridWorldMemberExpectedCount;
+    std::set<LLUUID>    mHybridWorldMemberIDs;
     bool                mRoleDataComplete;
     bool                mRoleMemberDataComplete;
     bool                mGroupPropertiesDataComplete;
@@ -393,6 +397,7 @@ public:
     void sendGroupRoleMembersRequest(const LLUUID& group_id);
     void sendGroupMembersRequest(const LLUUID& group_id);
     bool hasFreshHybridWorldMemberRoster(const LLUUID& group_id);
+    bool isHybridWorldMember(const LLUUID& group_id, const LLUUID& member_id);
     void requestHybridWorldMemberRoster(const LLUUID& group_id);
     void sendGroupTitlesRequest(const LLUUID& group_id);
     void sendGroupTitleUpdate(const LLUUID& group_id, const LLUUID& title_role_id);
