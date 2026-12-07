@@ -5643,6 +5643,53 @@ void LLAppViewer::idle()
         {
             gObjectList.update(gAgent);
             LL::GLTFSceneManager::instance().update();
+            if (LLStartUp::getStartupState() >= STATE_STARTED)
+            {
+                static bool sPrevHybridEnabled = false;
+                const bool hybrid_enabled = gSavedSettings.getBOOL("HybridWorldEnabled");
+                auto& hw = hybridworld::HybridWorldController::instance();
+                if (hybrid_enabled && !hw.isActive())
+                {
+                    if (!sPrevHybridEnabled)
+                    {
+                        const std::string scene_path = gSavedSettings.getString("HybridWorldScenePath");
+                        std::string hw_err;
+                        if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), { 0.f, 0.f, 0.f }, hw_err))
+                        {
+                            LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
+                            if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
+                            {
+                                const std::string sync_host = gSavedSettings.getString("HybridWorldSyncHost");
+                                const S32 sync_port = gSavedSettings.getS32("HybridWorldSyncPort");
+                                if (!hw.startSync(sync_host, static_cast<uint16_t>(sync_port)))
+                                {
+                                    LL_WARNS("HybridWorld") << "Failed to start HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
+                                }
+                                else
+                                {
+                                    LL_INFOS("HybridWorld") << "Started HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            LL_WARNS("HybridWorld") << "Failed to enter HybridWorld mode: " << hw_err << LL_ENDL;
+                            gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
+                        }
+                    }
+                    else
+                    {
+                        gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
+                    }
+                }
+                else if (!hybrid_enabled && hw.isActive())
+                {
+                    hw.stopSync();
+                    hw.exitHybridWorld();
+                    LL_INFOS("HybridWorld") << "Exited HybridWorld mode" << LL_ENDL;
+                }
+                sPrevHybridEnabled = hybrid_enabled && hw.isActive();
+            }
             if (hybridworld::HybridWorldController::instance().isActive())
             {
                 static LLFrameTimer sHybridFrameTimer;
