@@ -147,6 +147,13 @@ static void testExplicitEntryCoordinateContract()
     entry.world_to_sl_scale = 1.5f;
 
     std::string err;
+    HybridWorldController::EntryContext invalid_entry = entry;
+    invalid_entry.realm_spawn.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "invalid-entry-av", invalid_entry, err));
+    assert(!ctrl.isActive());
+    assert(!ctrl.hasSpaceTransform());
+
+    err.clear();
     assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "entry-contract-av", entry, err));
     assert(ctrl.hasSpaceTransform());
     assert(approxEqual(ctrl.spaceTransform().getScale(), 1.5f));
@@ -166,6 +173,12 @@ static void testExplicitEntryCoordinateContract()
 
     ctrl.exitHybridWorld();
     assert(!ctrl.hasSpaceTransform());
+
+    // The compatibility overload keeps historical behavior without claiming
+    // that an explicit SL<->InRealm coordinate frame was supplied.
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "legacy-entry-av", {12.f, 8.f, 3.f}, err));
+    assert(!ctrl.hasSpaceTransform());
+    ctrl.exitHybridWorld();
 }
 
 static void testM2DualCoordinateIsolation()
