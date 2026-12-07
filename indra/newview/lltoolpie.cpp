@@ -1721,6 +1721,11 @@ bool LLToolPie::handleMediaDblClick(const LLPickInfo& pick)
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     LLPointer<LLViewerObject> objectp = pick.getObject();
 
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearFocus();
+        return false;
+    }
 
     if (!parcel ||
         objectp.isNull() ||
