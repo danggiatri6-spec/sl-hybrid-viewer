@@ -261,7 +261,9 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     if (!parseScenePackageManifest(manifest_json, manifest, out_error))
         return false;
 
-    const std::string package_root = fs::path(manifest_path).parent_path().string();
+    fs::path package_root_path = fs::path(manifest_path).parent_path();
+    if (package_root_path.empty()) package_root_path = fs::current_path();
+    const std::string package_root = package_root_path.string();
     std::string scene_path;
     if (!resolveScenePackagePath(package_root, manifest.scene_file, scene_path, out_error))
         return false;
