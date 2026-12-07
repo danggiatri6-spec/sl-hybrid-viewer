@@ -43,9 +43,9 @@ static void testManifestValidation()
     assert(std::abs(manifest.spawn_yaw - 1.25f) < 0.0001f);
 
     std::string legacy_manifest = validManifest;
-    const size_t yaw_field = legacy_manifest.find("  \\\"spawn_yaw\\\": 1.25,\\n");
+    const size_t yaw_field = legacy_manifest.find("  \"spawn_yaw\": 1.25,\n");
     assert(yaw_field != std::string::npos);
-    legacy_manifest.erase(yaw_field, std::string("  \\\"spawn_yaw\\\": 1.25,\\n").size());
+    legacy_manifest.erase(yaw_field, std::string("  \"spawn_yaw\": 1.25,\n").size());
     assert(parseScenePackageManifest(legacy_manifest, manifest, error));
     assert(manifest.spawn_yaw == 0.0f);
     std::string unknown = validManifest;
