@@ -43,6 +43,8 @@ public:
     HybridWorldState& state() { return mState; }
     const HybridWorldState& state() const { return mState; }
     IWorldSceneProvider& scene() { return *mSceneProvider; }
+    // Returns the concrete editable scene when the default HybridWorld backend is installed.
+    HybridWorldScene* getHybridWorldScene() { return dynamic_cast<HybridWorldScene*>(mSceneProvider.get()); }
     HybridWorldInputRouter& inputRouter() { return mInputRouter; }
     ILocomotionProvider& locomotion() { return *mLocomotionProvider; }
     ISyncProvider& syncClient() { return *mSyncProvider; }
