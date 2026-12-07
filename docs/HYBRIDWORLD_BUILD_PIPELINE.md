@@ -162,7 +162,7 @@ No compile, CI, packet-capture, multiplayer convergence or GUI acceptance is cla
 
 The scene now exposes a world-local raycast and pick-and-select API. Rays are normalized, transformed into each object's local frame using inverse quaternion rotation and non-uniform scale, then tested against a conservative unit-box bound. The nearest hit returns Otherlife object ID, world-space hit position, distance and transformed normal. A miss through `pickObject()` clears the HybridWorld selection; a hit selects only the matched HybridWorld object. The native SL `LLSelectMgr` is not involved.
 
-Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but no camera-ray conversion, mouse event routing, visual selection outline or gizmo has been connected. No compile/runtime verification is claimed.
+Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but it is not yet geometry-accurate and the camera-ray conversion has not yet been verified against the live viewport/DPI behavior. No compile/runtime verification is claimed.
 
 
 ### Native select tool routing — first interactive connection — code committed, not runtime-verified
