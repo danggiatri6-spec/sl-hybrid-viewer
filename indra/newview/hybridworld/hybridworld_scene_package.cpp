@@ -157,7 +157,7 @@ bool rejectUnknownManifestFields(const std::string& json, std::string& error)
     static const std::vector<std::string> allowed = {
         "schema_version", "scene_id", "scene_version", "scene_file", "scene_sha256",
         "coordinate_system", "collision_file", "collision_sha256", "heightmap_file",
-        "heightmap_sha256", "spawn_x", "spawn_y", "spawn_z", "ground_z", "license", "source"
+        "heightmap_sha256", "spawn_x", "spawn_y", "spawn_z", "spawn_yaw", "ground_z", "license", "source"
     };
     const std::regex key_pattern("\\\"([A-Za-z_][A-Za-z0-9_]*)\\\"\\s*:");
     for (std::sregex_iterator it(json.begin(), json.end(), key_pattern), end; it != end; ++it)
@@ -214,7 +214,7 @@ bool parseScenePackageManifest(const std::string& json,
     if (!rejectUnknownManifestFields(json, out_error)) return false;
 
     HybridWorldScenePackageManifest parsed;
-    double schema = 0.0, sx = 0.0, sy = 0.0, sz = 0.0, ground = 0.0;
+    double schema = 0.0, sx = 0.0, sy = 0.0, sz = 0.0, spawn_yaw = 0.0, ground = 0.0;
     if (!readNumberField(json, "schema_version", schema, true, out_error) ||
         !readStringField(json, "scene_id", parsed.scene_id, true, out_error) ||
         !readStringField(json, "scene_version", parsed.scene_version, true, out_error) ||
@@ -230,6 +230,7 @@ bool parseScenePackageManifest(const std::string& json,
         !readNumberField(json, "spawn_x", sx, true, out_error) ||
         !readNumberField(json, "spawn_y", sy, true, out_error) ||
         !readNumberField(json, "spawn_z", sz, true, out_error) ||
+        !readNumberField(json, "spawn_yaw", spawn_yaw, false, out_error) ||
         !readNumberField(json, "ground_z", ground, true, out_error))
         return false;
 
@@ -265,12 +266,16 @@ bool parseScenePackageManifest(const std::string& json,
     { out_error = "license and source metadata are required"; return false; }
 
     constexpr double kCoordinateLimit = 1000000.0;
+    constexpr double kMaxAbsSpawnYaw = 6.28318530717958647692;
+    if (std::abs(spawn_yaw) > kMaxAbsSpawnYaw)
+    { out_error = "spawn_yaw must be expressed in radians within [-2*pi, 2*pi]"; return false; }
     for (double v : {sx, sy, sz, ground})
     {
         if (std::abs(v) > kCoordinateLimit)
         { out_error = "Scene coordinates exceed the supported range"; return false; }
     }
     parsed.spawn = {static_cast<float>(sx), static_cast<float>(sy), static_cast<float>(sz)};
+    parsed.spawn_yaw = static_cast<float>(spawn_yaw);
     parsed.ground_z = static_cast<float>(ground);
     out_manifest = std::move(parsed);
     return true;
