@@ -6669,8 +6669,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
                 if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
                     (hw_settings.hide_sl_world_objects &&
-                     (j == LLViewerRegion::PARTITION_VOLUME ||
-                      j == LLViewerRegion::PARTITION_TREE ||
+                     (j == LLViewerRegion::PARTITION_TREE ||
                       j == LLViewerRegion::PARTITION_GRASS)))
                 {
                     continue;
