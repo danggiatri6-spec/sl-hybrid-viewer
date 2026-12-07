@@ -229,6 +229,8 @@ LLGroupMgrGroupData::LLGroupMgrGroupData(const LLUUID& id) :
     mMemberDataComplete(false),
     mHybridWorldMemberDataVerified(false),
     mHybridWorldMemberDataTime(0.0f),
+    mHybridWorldMemberRequestIssued(false),
+    mHybridWorldMemberRequestTime(0.0f),
     mRoleDataComplete(false),
     mRoleMemberDataComplete(false),
     mGroupPropertiesDataComplete(false),
@@ -432,6 +434,8 @@ void LLGroupMgrGroupData::removeMemberData()
     mMemberDataComplete = false;
     mHybridWorldMemberDataVerified = false;
     mHybridWorldMemberDataTime = 0.0f;
+    mHybridWorldMemberRequestIssued = false;
+    mHybridWorldMemberRequestTime = 0.0f;
     mMemberVersion.generate();
 }
 
@@ -1038,6 +1042,8 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
         group_datap->mMemberDataComplete = true;
         group_datap->mHybridWorldMemberDataVerified = true;
         group_datap->mHybridWorldMemberDataTime = LLFrameTimer::getTotalSeconds();
+        group_datap->mHybridWorldMemberRequestIssued = false;
+        group_datap->mHybridWorldMemberRequestTime = 0.0f;
         group_datap->mMemberRequestID.setNull();
         // We don't want to make role-member data requests until we have all the members
         if (group_datap->mPendingRoleMemberRequest)
@@ -1711,16 +1717,26 @@ bool LLGroupMgr::hasFreshHybridWorldMemberRoster(const LLUUID& group_id)
 void LLGroupMgr::requestHybridWorldMemberRoster(const LLUUID& group_id)
 {
     LLGroupMgrGroupData* group_datap = createGroupData(group_id);
-    // Do not replace an in-flight capability or UDP request. Once it finishes,
-    // the next caller can start the authoritative UDP refresh if still needed.
+    // Do not replace an in-flight capability request. UDP requests issued for
+    // HybridWorld are retried after a bounded timeout if the Simulator never replies.
+    const F32 now = LLFrameTimer::getTotalSeconds();
+    static const F32 HYBRIDWORLD_MEMBER_REQUEST_TIMEOUT_SECONDS = 10.0f;
     if (group_datap->mMemberRequestID.notNull())
     {
-        return;
+        if (!group_datap->mHybridWorldMemberRequestIssued ||
+            (now - group_datap->mHybridWorldMemberRequestTime) < HYBRIDWORLD_MEMBER_REQUEST_TIMEOUT_SECONDS)
+        {
+            return;
+        }
+        group_datap->mMemberRequestID.setNull();
+        group_datap->mHybridWorldMemberRequestIssued = false;
     }
 
     group_datap->mHybridWorldMemberDataVerified = false;
     group_datap->mHybridWorldMemberDataTime = 0.0f;
     sendGroupMembersRequest(group_id);
+    group_datap->mHybridWorldMemberRequestIssued = group_datap->mMemberRequestID.notNull();
+    group_datap->mHybridWorldMemberRequestTime = now;
 }
 
 void LLGroupMgr::sendGroupMembersRequest(const LLUUID& group_id)
@@ -2286,6 +2302,11 @@ void LLGroupMgr::groupMembersRequestCoro(std::string url, LLUUID group_id, U32 p
     if (!status)
     {
         LL_WARNS("GrpMgr") << "Error receiving group member data " << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            group_datap->mHybridWorldMemberRequestIssued = false;
+        }
         return;
     }
 
@@ -2370,6 +2391,11 @@ void LLGroupMgr::processCapGroupMembersResponse(const LLSD& response, const std:
     if (!response.size())
     {
         LL_INFOS("GrpMgr") << "No group member data received." << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            group_datap->mHybridWorldMemberRequestIssued = false;
+        }
         return;
     }
 
