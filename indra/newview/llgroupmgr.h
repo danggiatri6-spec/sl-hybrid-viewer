@@ -328,6 +328,7 @@ private:
     bool                mHybridWorldMemberDataVerified;
     F32                 mHybridWorldMemberDataTime;
     LLUUID              mHybridWorldMemberRequestID;
+    F32                 mHybridWorldMemberRequestTime;
     S32                 mHybridWorldMemberExpectedCount;
     std::set<LLUUID>    mHybridWorldMemberIDs;
     bool                mRoleDataComplete;
