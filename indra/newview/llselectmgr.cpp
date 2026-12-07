@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // file include
 #define LLSELECTMGR_CPP
@@ -4703,6 +4704,12 @@ void LLSelectMgr::packDuplicateOnRayHead(void *user_data)
 
 void LLSelectMgr::sendMultipleUpdate(U32 type)
 {
+    // Defense in depth: numeric panels and other callers may bypass the manipulators.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     if (type == UPD_NONE) return;
     // send individual updates when selecting textures or individual objects
     ESendType send_type = (!gSavedSettings.getBOOL("EditLinkedParts") && !getTEMode()) ? SEND_ONLY_ROOTS : SEND_ROOTS_FIRST;
