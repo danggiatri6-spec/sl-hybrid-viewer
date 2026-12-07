@@ -43,13 +43,16 @@ static void testManifestValidation()
     unknown.insert(unknown.rfind('}'), ",\"unexpected_field\": true");
     assert(!parseScenePackageManifest(unknown, manifest, error));
 
-    const std::string traversal = R"({"schema_version":1,"scene_id":"x","scene_version":"1","scene_file":"../escape.glb","coordinate_system":"sl_z_up","spawn_x":0,"spawn_y":0,"spawn_z":0,"ground_z":0,"license":"owned","source":"test"})";
+    std::string traversal = validManifest;
+    traversal.replace(traversal.find("scene/main.glb"), std::string("scene/main.glb").size(), "../escape.glb");
     assert(!parseScenePackageManifest(traversal, manifest, error));
 
-    const std::string duplicate = R"({"schema_version":1,"scene_id":"x","scene_id":"y","scene_version":"1","scene_file":"scene.glb","coordinate_system":"sl_z_up","spawn_x":0,"spawn_y":0,"spawn_z":0,"ground_z":0,"license":"owned","source":"test"})";
+    std::string duplicate = validManifest;
+    duplicate.insert(duplicate.find("\\n  \\"scene_version\\""), "\\n  \\"scene_id\\": \\"duplicate\\",");
     assert(!parseScenePackageManifest(duplicate, manifest, error));
 
-    const std::string unsupported = R"({"schema_version":2,"scene_id":"x","scene_version":"1","scene_file":"scene.glb","coordinate_system":"sl_z_up","spawn_x":0,"spawn_y":0,"spawn_z":0,"ground_z":0,"license":"owned","source":"test"})";
+    std::string unsupported = validManifest;
+    unsupported.replace(unsupported.find("\\"schema_version\\": 1"), std::string("\\"schema_version\\": 1").size(), "\\"schema_version\\": 2");
     assert(!parseScenePackageManifest(unsupported, manifest, error));
 }
 
