@@ -255,7 +255,6 @@ public:
     void recalcAgentPowers(const LLUUID& agent_id);
 
     bool isMemberDataComplete() { return mMemberDataComplete; }
-    bool isHybridWorldMemberRosterFresh() const;
     bool isRoleDataComplete() { return mRoleDataComplete; }
     bool isRoleMemberDataComplete() { return mRoleMemberDataComplete; }
     bool isGroupPropertiesDataComplete() { return mGroupPropertiesDataComplete; }
@@ -328,8 +327,6 @@ private:
     bool                mMemberDataComplete;
     bool                mHybridWorldMemberDataVerified;
     F32                 mHybridWorldMemberDataTime;
-    bool                mHybridWorldMemberRequestIssued;
-    F32                 mHybridWorldMemberRequestTime;
     LLUUID              mHybridWorldMemberRequestID;
     S32                 mHybridWorldMemberExpectedCount;
     std::set<LLUUID>    mHybridWorldMemberIDs;
