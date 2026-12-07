@@ -32,10 +32,13 @@
 #include "llsingleton.h"
 #include "llparcelselection.h"
 #include "llui.h"
+#include "lluuid.h"
 
 #include <boost/signals2.hpp>
 
 #include <functional>
+#include <map>
+#include <string>
 
 class LLUUID;
 class LLMessageSystem;
@@ -135,6 +138,14 @@ public:
     void setSelectionVisible(bool visible) { mRenderSelection = visible; }
 
     bool    isOwnedAt(const LLVector3d& pos_global) const;
+
+    // Resolve authoritative parcel ownership/group data without changing
+    // the user's selected or hovered parcel. Returns false while a request
+    // is pending or when the point cannot be resolved.
+    bool getParcelOwnershipAt(const LLVector3d& pos_global,
+                              LLUUID& owner_id,
+                              LLUUID& group_id,
+                              bool& is_group_owned);
     bool    isOwnedSelfAt(const LLVector3d& pos_global) const;
     bool    isOwnedOtherAt(const LLVector3d& pos_global) const;
     bool    isSoundLocal(const LLVector3d &pos_global) const;
@@ -333,6 +344,18 @@ private:
     LLViewerTexture* getPassImage() const;
 
 private:
+    struct ParcelOwnershipInfo
+    {
+        LLUUID owner_id;
+        LLUUID group_id;
+        S32 local_id = INVALID_PARCEL_ID;
+        bool is_group_owned = false;
+    };
+
+    std::map<std::string, ParcelOwnershipInfo> mParcelOwnershipCache;
+    std::map<S32, std::string> mParcelOwnershipRequests;
+    S32 mNextParcelOwnershipSequenceID = -60001;
+
     bool                        mSelected;
 
     LLParcel*                   mCurrentParcel;         // selected parcel info
