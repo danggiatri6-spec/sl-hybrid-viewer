@@ -23,18 +23,25 @@ enum class HybridWorldPrimitiveShape : uint8_t
 };
 
 // IDs are Otherlife-issued UUID strings. SL local IDs and asset UUIDs are never used here.
+struct HybridWorldObjectTransform
+{
+    HWVec3 position;
+    HWQuat rotation;
+    HWVec3 scale{1.0f, 1.0f, 1.0f};
+};
+
 struct HybridWorldObject
 {
     std::string id;
     HybridWorldObjectKind kind = HybridWorldObjectKind::Primitive;
     HybridWorldPrimitiveShape primitive_shape = HybridWorldPrimitiveShape::Box;
-    HybridTransform transform;
+    HybridWorldObjectTransform transform;
     std::string asset_uri;
     uint64_t revision = 1;
 };
 
 bool isValidHybridWorldObjectId(const std::string& id);
-bool isValidHybridWorldTransform(const HybridTransform& transform);
+bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& transform);
 bool isApprovedHybridWorldAssetUri(const std::string& uri);
 
 } // namespace hybridworld
