@@ -907,11 +907,7 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
         parent = object->getRootEdit();
     }
 
-    if (hybrid_world_hover)
-    {
-        gViewerWindow->setCursor(UI_CURSOR_ARROW);
-    }
-    else if (!handleMediaHover(mHoverPick)
+    if ((hybrid_world_hover || !handleMediaHover(mHoverPick))
         && !mMouseOutsideSlop
         && mMouseButtonDown
         // disable camera steering if click on land is not used for moving
@@ -934,6 +930,10 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
     {
         steerCameraWithMouse(x, y);
         gViewerWindow->setCursor(UI_CURSOR_TOOLGRAB);
+    }
+    else if (hybrid_world_hover)
+    {
+        gViewerWindow->setCursor(UI_CURSOR_ARROW);
     }
     else
     {
