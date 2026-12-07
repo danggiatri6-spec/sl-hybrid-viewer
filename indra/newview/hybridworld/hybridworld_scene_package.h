@@ -14,8 +14,12 @@ struct HybridWorldScenePackageManifest
     std::string scene_id;
     std::string scene_version;
     std::string scene_file;
+    std::string scene_sha256;
     std::string coordinate_system;
     std::string collision_file;
+    std::string collision_sha256;
+    std::string heightmap_file;
+    std::string heightmap_sha256;
     std::string license;
     std::string source;
     HWVec3 spawn{0.0f, 0.0f, 0.0f};
@@ -37,6 +41,10 @@ bool resolveScenePackagePath(const std::string& package_root,
 
 // CSV format: min_x,min_y,min_z,max_x,max_y,max_z,is_ramp
 // Blank lines and lines beginning with '#' are ignored.
+bool parseSceneHeightmapCsv(const std::string& csv, HeightField& out_heightfield, std::string& out_error);
+
+bool verifyScenePackageFileSha256(const std::string& path, const std::string& expected_hex, std::string& out_error);
+
 bool parseSceneCollisionCsv(const std::string& csv,
                             std::vector<AABBCollider>& out_colliders,
                             std::string& out_error);
