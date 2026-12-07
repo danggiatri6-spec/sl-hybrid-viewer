@@ -33,6 +33,21 @@ static void testM1StateMachineAndSceneLifecycle()
     assert(ctrl.getMode() == HybridModeState::Active);
     assert(ctrl.scene().isLoaded());
 
+    // Registered-object raycasts return the closest surface hit in world units.
+    auto* editable_scene = ctrl.getHybridWorldScene();
+    assert(editable_scene != nullptr);
+    const std::string ray_test_id = "11111111-1111-4111-8111-111111111111";
+    HybridWorldObjectTransform ray_test_transform;
+    ray_test_transform.position = {128.f, 128.f, 25.f};
+    assert(editable_scene->createPrimitive(ray_test_id, HybridWorldPrimitiveShape::Box,
+                                           ray_test_transform, err));
+    HybridWorldRay test_ray{{128.f, 128.f, 30.f}, {0.f, 0.f, -1.f}};
+    HybridWorldRayHit test_hit;
+    assert(editable_scene->raycast(test_ray, test_hit, 100.f));
+    assert(test_hit.kind == HybridWorldRayHitKind::RegisteredObject);
+    assert(test_hit.object_id == ray_test_id);
+    assert(approxEqual(test_hit.distance, 4.5f));
+
     // Repeated enter while Active must be rejected cleanly
     bool reenter = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {0.f, 0.f, 0.f}, err);
     assert(!reenter);
