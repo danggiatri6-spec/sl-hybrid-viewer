@@ -23,6 +23,7 @@ static const char* validManifest = R"({
   "spawn_x": 1.0,
   "spawn_y": 2.0,
   "spawn_z": 3.0,
+  "spawn_yaw": 1.25,
   "ground_z": 0.0,
   "license": "CC0-1.0",
   "source": "InRealm test scene"
@@ -39,6 +40,14 @@ static void testManifestValidation()
     assert(manifest.collision_file == "collision/boxes.csv");
     assert(manifest.coordinate_system == "gltf_y_up");
     assert(manifest.spawn.x == 1.0f && manifest.spawn.y == 2.0f && manifest.spawn.z == 3.0f);
+    assert(std::abs(manifest.spawn_yaw - 1.25f) < 0.0001f);
+
+    std::string legacy_manifest = validManifest;
+    const size_t yaw_field = legacy_manifest.find("  \\\"spawn_yaw\\\": 1.25,\\n");
+    assert(yaw_field != std::string::npos);
+    legacy_manifest.erase(yaw_field, std::string("  \\\"spawn_yaw\\\": 1.25,\\n").size());
+    assert(parseScenePackageManifest(legacy_manifest, manifest, error));
+    assert(manifest.spawn_yaw == 0.0f);
     std::string unknown = validManifest;
     unknown.insert(unknown.rfind('}'), ",\"unexpected_field\": true");
     assert(!parseScenePackageManifest(unknown, manifest, error));
@@ -172,12 +181,14 @@ static void testScenePackageLoadBindsCollision()
     assert(scene.hasPackageGroundZ());
     assert(scene.getPackageGroundZ() == 0.0f);
     assert(scene.getPackageSpawn().x == 1.0f);
+    assert(std::abs(scene.getPackageSpawnYaw() - 1.25f) < 0.0001f);
     assert(scene.hasPackageHeightField());
     assert(scene.getPackageHeightField().samples.size() == 4);
 
     scene.unloadScene();
     assert(!scene.isLoaded());
     assert(scene.getPackageColliders().empty());
+    assert(scene.getPackageSpawnYaw() == 0.0f);
 
     const std::string external_json = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"../../outside.png\"}]}  ";
     {
