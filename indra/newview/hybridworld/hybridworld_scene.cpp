@@ -199,6 +199,74 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
         found = true;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
+    // The imported scene asset is rendered at the Agent's current region-local
+    // position. Convert the same world-space ray into the Asset's local frame
+    // and delegate triangle tests to the Viewer GLTF primitive octrees.
+    if (mAsset)
+    {
+        const LLVector3 anchor = gAgent.getPositionAgent();
+        const HWVec3 anchor_hw(anchor.mV[VX], anchor.mV[VY], anchor.mV[VZ]);
+        const HWVec3 relative_start = ray.origin - anchor_hw;
+        const HWVec3 relative_end = ray.origin + world_direction * nearest - anchor_hw;
+
+        const auto to_asset_space = [this](const HWVec3& p) -> HWVec3
+        {
+            return mConvertYUpToZUp ? HWVec3(p.x, p.z, -p.y) : p;
+        };
+        const auto from_asset_space = [this](const HWVec3& p) -> HWVec3
+        {
+            return mConvertYUpToZUp ? HWVec3(p.x, -p.z, p.y) : p;
+        };
+
+        const HWVec3 asset_start_hw = to_asset_space(relative_start);
+        const HWVec3 asset_end_hw = to_asset_space(relative_end);
+        const LLVector3 asset_start_vec(asset_start_hw.x, asset_start_hw.y, asset_start_hw.z);
+        const LLVector3 asset_end_vec(asset_end_hw.x, asset_end_hw.y, asset_end_hw.z);
+        LLVector4a asset_start;
+        LLVector4a asset_end;
+        LLVector4a asset_intersection;
+        LLVector4a asset_normal;
+        asset_start.load3(asset_start_vec.mV);
+        asset_end.load3(asset_end_vec.mV);
+
+        S32 primitive_index = -1;
+        const S32 node_index = mAsset->lineSegmentIntersect(
+            asset_start, asset_end, &asset_intersection, nullptr,
+            &asset_normal, nullptr, &primitive_index);
+
+        if (node_index >= 0)
+        {
+            const F32* hit = asset_intersection.getF32ptr();
+            const F32* normal = asset_normal.getF32ptr();
+            const HWVec3 asset_hit(hit[0], hit[1], hit[2]);
+            const HWVec3 world_hit = anchor_hw + from_asset_space(asset_hit);
+            const float world_distance = (world_hit - ray.origin).length();
+
+            if (world_distance <= nearest)
+            {
+                HWVec3 world_normal = from_asset_space(HWVec3(normal[0], normal[1], normal[2]));
+                const float normal_length = world_normal.length();
+                if (normal_length > 0.000001f)
+                {
+                    world_normal = world_normal * (1.0f / normal_length);
+                }
+
+                nearest_hit.kind = HybridWorldRayHitKind::SceneAsset;
+                nearest_hit.object_id.clear();
+                nearest_hit.asset_uri = mScenePath;
+                nearest_hit.asset_node_index = node_index;
+                nearest_hit.asset_primitive_index = primitive_index;
+                nearest_hit.distance = world_distance;
+                nearest_hit.world_position = world_hit;
+                nearest_hit.world_normal = world_normal;
+                nearest = world_distance;
+                found = true;
+            }
+        }
+    }
+#endif
+
     if (found) out_hit = nearest_hit;
     return found;
 }
