@@ -50,9 +50,9 @@ static void testManifestValidation()
     assert(manifest.spawn_yaw == 0.0f);
 
     std::string invalid_yaw = validManifest;
-    invalid_yaw.replace(invalid_yaw.find("\\\"spawn_yaw\\\": 1.25"),
-                         std::string("\\\"spawn_yaw\\\": 1.25").size(),
-                         "\\\"spawn_yaw\\\": 7.0");
+    invalid_yaw.replace(invalid_yaw.find("\"spawn_yaw\": 1.25"),
+                         std::string("\"spawn_yaw\": 1.25").size(),
+                         "\"spawn_yaw\": 7.0");
     assert(!parseScenePackageManifest(invalid_yaw, manifest, error));
 
     std::string unknown = validManifest;
