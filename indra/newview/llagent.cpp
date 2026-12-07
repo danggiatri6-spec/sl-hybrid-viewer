@@ -1574,6 +1574,49 @@ void LLAgent::resetControlFlags()
 }
 
 //-----------------------------------------------------------------------------
+// clearHybridWorldLocomotionState()
+//-----------------------------------------------------------------------------
+void LLAgent::clearHybridWorldLocomotionState()
+{
+    // resetControlFlags() intentionally preserves FLY and does not own these
+    // user-mode fields. HybridWorld must leave no transient SL locomotion state
+    // behind when entering or leaving its independent character controller.
+    mCrouch = false;
+    mbRunning = false;
+    mDoubleTapRunMode = DOUBLETAP_NONE;
+    mDoubleTapRunTimer.reset();
+
+    setFlying(false);
+    clearControlFlags(AGENT_CONTROL_AT_POS |
+                      AGENT_CONTROL_AT_NEG |
+                      AGENT_CONTROL_LEFT_POS |
+                      AGENT_CONTROL_LEFT_NEG |
+                      AGENT_CONTROL_UP_POS |
+                      AGENT_CONTROL_UP_NEG |
+                      AGENT_CONTROL_PITCH_POS |
+                      AGENT_CONTROL_PITCH_NEG |
+                      AGENT_CONTROL_YAW_POS |
+                      AGENT_CONTROL_YAW_NEG |
+                      AGENT_CONTROL_FAST_AT |
+                      AGENT_CONTROL_FAST_LEFT |
+                      AGENT_CONTROL_FAST_UP |
+                      AGENT_CONTROL_STAND_UP |
+                      AGENT_CONTROL_SIT_ON_GROUND |
+                      AGENT_CONTROL_NUDGE_AT_POS |
+                      AGENT_CONTROL_NUDGE_AT_NEG |
+                      AGENT_CONTROL_NUDGE_LEFT_POS |
+                      AGENT_CONTROL_NUDGE_LEFT_NEG |
+                      AGENT_CONTROL_NUDGE_UP_POS |
+                      AGENT_CONTROL_NUDGE_UP_NEG |
+                      AGENT_CONTROL_TURN_LEFT |
+                      AGENT_CONTROL_TURN_RIGHT |
+                      AGENT_CONTROL_FLY);
+
+    gAgentCamera.clearGeneralKeys();
+}
+
+
+//-----------------------------------------------------------------------------
 // setAFK()
 //-----------------------------------------------------------------------------
 void LLAgent::setAFK()
