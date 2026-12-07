@@ -2,6 +2,7 @@
 #include "../hybridworld_scene.h"
 
 #include <cassert>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -85,6 +86,25 @@ static void testHeightmapCsvAndSha256()
     fs::remove(file);
 }
 
+
+static void testControllerWalksOnHeightField()
+{
+    HybridWorldCharacterController controller;
+    HeightField field;
+    field.width = 2;
+    field.height = 2;
+    field.origin_x = 0.0f;
+    field.origin_y = 0.0f;
+    field.cell_size = 1.0f;
+    field.samples = {0.0f, 1.0f, 2.0f, 3.0f};
+    controller.setGroundZ(0.0f);
+    controller.setHeightField(field);
+    controller.reset({0.5f, 0.5f, 1.0f});
+    controller.step(0.016f, MovementInputState{});
+    assert(std::abs(controller.getPosition().z - 1.5f) < 0.0001f);
+    assert(controller.isGrounded());
+}
+
 static void testScenePackageLoadBindsCollision()
 {
     namespace fs = std::filesystem;
@@ -143,6 +163,7 @@ int main()
     testManifestValidation();
     testCollisionCsvValidation();
     testHeightmapCsvAndSha256();
+    testControllerWalksOnHeightField();
     testPackagePathContainment();
     testScenePackageLoadBindsCollision();
     std::cout << "ALL SCENE PACKAGE TESTS PASSED" << std::endl;
