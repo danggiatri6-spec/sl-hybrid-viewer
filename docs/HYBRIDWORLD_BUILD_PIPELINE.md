@@ -230,3 +230,12 @@ Scope and remaining risks: E/C vertical movement is currently effective only whi
 The scanKey action-name interlock now also blocks teleport_to and every game_control_button_* binding while HybridWorld is active. The guard intentionally does not consume key-up dispatch: native action callbacks receive their release edge so previously held Agent controls can clear, while key-down/level execution remains blocked. This avoids leaving a latched SL movement/game-control button state merely because HybridWorld became active before the physical key was released.
 
 Source audit confirmed existing focus-loss hooks in LLViewerWindow::handleFocusLost() and handleActivate(false), existing main-loop suppression of SL autopilot and LLGameControl while HybridWorld is active, and the existing LLViewerJoystick::moveAvatar() guard for SpaceNavigator/3D-mouse avatar movement. These were pre-existing protections discovered during this pass; they were not newly added here. They remain unverified in a running Windows Viewer, especially across real device hotplug, focus transitions and simulator GameControlData behavior.
+
+
+### P0 — clear transient SL Agent state at HybridWorld boundaries — code committed, not runtime-verified
+
+`LLAgent::clearHybridWorldLocomotionState()` now clears crouch, transient run state, double-tap run state/timer, all native Agent movement/turn/jump/sit/stand/fly control bits, and the AgentCamera general movement keys. It deliberately preserves user preferences such as Always Run and unrelated Away/MouseLook state. This is separate from `resetControlFlags()`, which intentionally preserves `AGENT_CONTROL_FLY` and does not own the crouch/run mode fields.
+
+The explicit HybridWorld enter and exit paths now drain keyboard down-state through the same `resetKeyDownAndHandle()` / `resetKeys()` mechanism used by Viewer focus-loss handling, then clear transient Agent locomotion. This prevents a key held across the boundary from resuming native SL movement as a key-level event after exit. The region-change/teleport exit path performs the same cleanup before the HybridWorld input router releases its native SL interlock.
+
+The outgoing AgentUpdate mask remains a final defensive layer while HybridWorld is active; the new lifecycle cleanup also clears the underlying local Agent state rather than merely masking the packet copy. Source inspection only: Windows compile, AgentUpdate packet capture, teleport transition, and live SL/HybridWorld movement tests remain outstanding.
