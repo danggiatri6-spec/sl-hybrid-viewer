@@ -1,0 +1,100 @@
+#pragma once
+
+#include "hybridworld_types.h"
+#include <cmath>
+
+namespace hybridworld
+{
+
+// Defines one immutable coordinate frame for a HybridWorld instance.
+// world_to_sl_scale is the number of SL metres represented by one realm unit.
+class HybridWorldSpaceTransform
+{
+public:
+    HybridWorldSpaceTransform() = default;
+
+    HybridWorldSpaceTransform(const HybridTransform& sl_anchor, float world_to_sl_scale = 1.0f)
+        : mAnchor(sl_anchor), mScale(world_to_sl_scale)
+    {
+        mValid = std::isfinite(mScale) && mScale > 1e-6f &&
+                 normalize(mAnchor.rotation);
+    }
+
+    bool isValid() const { return mValid; }
+    const HybridTransform& getAnchor() const { return mAnchor; }
+    float getScale() const { return mScale; }
+
+    bool realmToSL(const HybridTransform& realm, HybridTransform& sl) const
+    {
+        if (!mValid) return false;
+        sl.position = mAnchor.position + rotate(realm.position * mScale, mAnchor.rotation);
+        sl.rotation = multiply(mAnchor.rotation, normalized(realm.rotation));
+        return true;
+    }
+
+    bool slToRealm(const HybridTransform& sl, HybridTransform& realm) const
+    {
+        if (!mValid) return false;
+        const HWQuat inverse_anchor = conjugate(mAnchor.rotation);
+        realm.position = rotate(sl.position - mAnchor.position, inverse_anchor) * (1.0f / mScale);
+        realm.rotation = multiply(inverse_anchor, normalized(sl.rotation));
+        return true;
+    }
+
+    bool realmDirectionToSL(const HWVec3& direction, HWVec3& sl_direction) const
+    {
+        if (!mValid) return false;
+        sl_direction = rotate(direction, mAnchor.rotation);
+        return true;
+    }
+
+    bool slDirectionToRealm(const HWVec3& direction, HWVec3& realm_direction) const
+    {
+        if (!mValid) return false;
+        realm_direction = rotate(direction, conjugate(mAnchor.rotation));
+        return true;
+    }
+
+private:
+    static HWQuat normalized(const HWQuat& q)
+    {
+        const float length_sq = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+        if (!std::isfinite(length_sq) || length_sq <= 1e-12f) return HWQuat{};
+        const float inv_length = 1.0f / std::sqrt(length_sq);
+        return {q.x*inv_length, q.y*inv_length, q.z*inv_length, q.w*inv_length};
+    }
+
+    static bool normalize(HWQuat& q)
+    {
+        const float length_sq = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+        if (!std::isfinite(length_sq) || length_sq <= 1e-12f) return false;
+        const float inv_length = 1.0f / std::sqrt(length_sq);
+        q = {q.x*inv_length, q.y*inv_length, q.z*inv_length, q.w*inv_length};
+        return true;
+    }
+
+    static HWQuat conjugate(const HWQuat& q) { return {-q.x, -q.y, -q.z, q.w}; }
+
+    static HWQuat multiply(const HWQuat& a, const HWQuat& b)
+    {
+        return {
+            a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
+            a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
+            a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w,
+            a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z
+        };
+    }
+
+    static HWVec3 rotate(const HWVec3& v, const HWQuat& q)
+    {
+        const HWQuat p{v.x, v.y, v.z, 0.0f};
+        const HWQuat r = multiply(multiply(q, p), conjugate(q));
+        return {r.x, r.y, r.z};
+    }
+
+    HybridTransform mAnchor{};
+    float mScale = 1.0f;
+    bool mValid = false;
+};
+
+} // namespace hybridworld
