@@ -428,6 +428,7 @@ void LLGroupMgrGroupData::removeMemberData()
     mHybridWorldMemberDataVerified = false;
     mHybridWorldMemberDataTime = 0.0f;
     mHybridWorldMemberRequestID.setNull();
+    mHybridWorldMemberRequestTime = 0.0f;
     mHybridWorldMemberExpectedCount = -1;
     mHybridWorldMemberIDs.clear();
     mMemberVersion.generate();
