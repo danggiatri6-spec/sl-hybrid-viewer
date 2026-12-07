@@ -5834,7 +5834,7 @@ void LLAppViewer::idle()
                                     }
                                 }
                             }
-                                else
+                            else
                             {
                                 LL_WARNS("HybridWorld") << "Failed to enter HybridWorld mode: " << hw_err << LL_ENDL;
                                 sHybridWorldSLAnchor.reset();
@@ -5850,6 +5850,10 @@ void LLAppViewer::idle()
                     }
                     else
                     {
+                        // A teleport/region lifecycle may have already stopped the
+                        // controller. Do not retain the old parcel anchor or re-enter
+                        // automatically after the teleport completes.
+                        sHybridWorldSLAnchor.reset();
                         gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
                     }
                 }
