@@ -400,6 +400,10 @@ void HybridWorldScene::unloadScene()
     mAsset.reset();
 #endif
     mScenePath.clear();
+    mPackageColliders.clear();
+    mHasPackageGroundZ = false;
+    mPackageGroundZ = 0.0f;
+    mPackageSpawn = {0.0f, 0.0f, 0.0f};
     mLoaded = false;
 }
 
