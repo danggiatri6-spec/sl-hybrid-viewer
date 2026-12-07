@@ -5675,6 +5675,12 @@ void LLAppViewer::idle()
                         const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
                         if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
                         {
+                            // The SL avatar remains anchored in its connection parcel.
+                            // Clear any pre-existing SL flight state; HybridWorld flight
+                            // is local to its own character controller and is never sent
+                            // as AgentControl FLY to the simulator.
+                            gAgent.setFlying(false);
+
                             // Cancel any native SL autopilot already in flight.
                             gAgent.stopAutoPilot(true);
                             gAgent.setControlFlags(AGENT_CONTROL_STOP);
