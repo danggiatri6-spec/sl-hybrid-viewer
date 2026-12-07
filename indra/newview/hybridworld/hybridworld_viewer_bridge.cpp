@@ -77,7 +77,8 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
                     // A deeded object is eligible only when deeded to this exact parcel group.
                     eligible = parcel_group.notNull() && root->mOwnerID == parcel_group;
                 }
-                else if (parcel_owner.notNull() && root->mOwnerID == parcel_owner)
+                else if (!parcel_is_group_owned && !root->flagObjectGroupOwned() &&
+                         parcel_owner.notNull() && root->mOwnerID == parcel_owner)
                 {
                     // The parcel owner's personally owned objects are explicitly allowed.
                     eligible = true;
