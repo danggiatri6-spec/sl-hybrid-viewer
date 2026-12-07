@@ -165,6 +165,13 @@ The scene now exposes a world-local raycast and pick-and-select API. Rays are no
 Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but it is not yet geometry-accurate and the camera-ray conversion has not yet been verified against the live viewport/DPI behavior. No compile/runtime verification is claimed.
 
 
+### P1-F — native Object tab numeric transform routing — code committed, not runtime-verified
+
+The existing LLPanelObject position, scale and rotation commit callbacks now branch to the selected HybridWorld scene object while HybridWorld is active. Position and scale fields update the scene object's local transform; Euler degree fields are converted to a quaternion and update its rotation. The scene setter validates the resulting transform and increments the object's revision. These callbacks no longer call the SL object's send/update methods in HybridWorld mode.
+
+Important limitation: this wires the existing callbacks but does not yet complete the UI presentation lifecycle (populating the fields from the HybridWorld selection, refreshing them after ray selection, mixed/multi-selection handling, or server synchronization). The Translate/Rotate/Scale mouse manipulators still fail closed in HybridWorld mode; their drag input is not yet routed. No compile or GUI verification is claimed.
+
+
 ### P1-E — native Create tool local routing — code committed, not runtime-verified
 
 The existing `LLToolPlacer::addObject()` now checks HybridWorld mode before entering the SL placement/raycast/network path. In HybridWorld mode it maps the native Create tool's box, sphere, cylinder, cone and torus choices to the HybridWorld primitive registry, derives a camera ray using the same Agent-anchor coordinate frame as native selection, places the object against the local ground-height plane (with a bounded forward fallback for near-horizontal rays), creates a local UUID-keyed pending object and selects it. It returns before constructing or sending the SL `ObjectAdd` message. The object therefore appears through the new proxy renderer and can be clicked with the HybridWorld selection path.
