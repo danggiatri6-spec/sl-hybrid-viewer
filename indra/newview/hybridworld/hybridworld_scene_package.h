@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hybridworld_types.h"
+#include "hybridworld_character_controller.h"
 
 #include <string>
 #include <vector>
