@@ -239,3 +239,19 @@ Source audit confirmed existing focus-loss hooks in LLViewerWindow::handleFocusL
 The explicit HybridWorld enter and exit paths now drain keyboard down-state through the same `resetKeyDownAndHandle()` / `resetKeys()` mechanism used by Viewer focus-loss handling, then clear transient Agent locomotion. This prevents a key held across the boundary from resuming native SL movement as a key-level event after exit. The region-change exit path performs the same cleanup in `LLAgent::setRegion()`. `process_teleport_start()` also performs it before exiting HybridWorld, covering same-region teleports that do not call `setRegion()`; `process_agent_movement_complete()` then applies the new simulator position only after the HybridWorld lifecycle has ended.
 
 The outgoing AgentUpdate mask remains a final defensive layer while HybridWorld is active; the new lifecycle cleanup also clears the underlying local Agent state rather than merely masking the packet copy. Source inspection only: Windows compile, AgentUpdate packet capture, teleport transition, and live SL/HybridWorld movement tests remain outstanding.
+
+
+## SL Agent Anchor — connection parcel validation
+
+The Viewer now captures a native SL anchor before entering HybridWorld and validates it while the mode is active.
+
+- Entry requires a live current parcel and region, a parcel area of exactly 16 m², and parcel AABB dimensions of 4 m × 4 m (±0.05 m).
+- The anchor is derived from the parcel AABB center converted from region-local coordinates to global coordinates. The current Agent must already be within 0.5 m horizontally of that center; the Viewer does not teleport or reposition the Agent to manufacture a valid anchor.
+- The captured identity includes Region UUID and handle, parcel local ID, owner UUID, group UUID, and group-owned state.
+- While HybridWorld is active, the Viewer checks the captured identity and horizontal displacement from the parcel center. A displacement greater than 1.5 m or any identity change releases HybridWorld, drains held keyboard state, clears transient SL locomotion, stops sync, and resets the anchor.
+- Small simulator position corrections are tolerated. The Viewer deliberately does not force-write the Agent position or fight server reconciliation.
+- The anchor is cleared on normal HybridWorld exit and on failed entry.
+
+This is a client-side guard and lifecycle boundary, not a server-enforced land lock or a guarantee against all simulator-side movement. Region/teleport lifecycle cleanup remains independently active.
+
+**Verification still required:** Windows ReleaseOS compile; live test on a verified 4 m × 4 m parcel; confirm center tolerance, ordinary small server corrections, >1.5 m displacement fail-safe, parcel identity change, same-region teleport, cross-region teleport, and normal exit. No compile or live runtime verification is claimed by this source change.
