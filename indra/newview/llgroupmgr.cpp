@@ -229,6 +229,7 @@ LLGroupMgrGroupData::LLGroupMgrGroupData(const LLUUID& id) :
     mMemberDataComplete(false),
     mHybridWorldMemberDataVerified(false),
     mHybridWorldMemberDataTime(0.0f),
+    mHybridWorldMemberRequestTime(0.0f),
     mHybridWorldMemberExpectedCount(-1),
     mRoleDataComplete(false),
     mRoleMemberDataComplete(false),
@@ -959,7 +960,6 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
     msg->getUUIDFast(_PREHASH_GroupData, _PREHASH_RequestID, request_id);
 
     LLGroupMgrGroupData* group_datap = LLGroupMgr::getInstance()->getGroupData(group_id);
-    LLGroupMgrGroupData* group_datap = LLGroupMgr::getInstance()->getGroupData(group_id);
     if (!group_datap)
     {
         LL_WARNS() << "Received group members reply for unknown group " << group_id << LL_ENDL;
@@ -982,7 +982,6 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
             if (member_id.isNull())
             {
                 group_datap->mHybridWorldMemberRequestID.setNull();
-                group_datap->mHybridWorldMemberRequestIssued = false;
                 group_datap->mHybridWorldMemberIDs.clear();
                 group_datap->mHybridWorldMemberDataVerified = false;
                 return;
@@ -991,7 +990,6 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
         }
 
         group_datap->mHybridWorldMemberRequestID.setNull();
-        group_datap->mHybridWorldMemberRequestIssued = false;
         group_datap->mHybridWorldMemberRequestTime = 0.0f;
         if (expected_count < 0 || received_members.size() != static_cast<size_t>(expected_count))
         {
@@ -1788,7 +1786,6 @@ void LLGroupMgr::requestHybridWorldMemberRoster(const LLUUID& group_id)
     group_datap->mHybridWorldMemberIDs.clear();
     group_datap->mHybridWorldMemberExpectedCount = -1;
     group_datap->mHybridWorldMemberRequestID.generate();
-    group_datap->mHybridWorldMemberRequestIssued = true;
     group_datap->mHybridWorldMemberRequestTime = now;
 
     LLMessageSystem* msg = gMessageSystem;
@@ -2368,8 +2365,7 @@ void LLGroupMgr::groupMembersRequestCoro(std::string url, LLUUID group_id, U32 p
         if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
         {
             group_datap->mMemberRequestID.setNull();
-            group_datap->mHybridWorldMemberRequestIssued = false;
-        }
+            }
         return;
     }
 
@@ -2380,8 +2376,7 @@ void LLGroupMgr::groupMembersRequestCoro(std::string url, LLUUID group_id, U32 p
         if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
         {
             group_datap->mMemberRequestID.setNull();
-            group_datap->mHybridWorldMemberRequestIssued = false;
-        }
+            }
         return;
     }
     processCapGroupMembersResponse(response, url, page_size, page_start, sort_column, sort_descending);
@@ -2467,8 +2462,7 @@ void LLGroupMgr::processCapGroupMembersResponse(const LLSD& response, const std:
         if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
         {
             group_datap->mMemberRequestID.setNull();
-            group_datap->mHybridWorldMemberRequestIssued = false;
-        }
+            }
         return;
     }
 
