@@ -68,6 +68,12 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
 
     mSettings.scene_path = scene_path;
     mLocomotionProvider->reset(spawn_pos, 0.0f);
+    // The local frame is anchored to the SL position the user entered from:
+    // use the spawn height as the default floor so the avatar is not snapped to z = 0.
+    if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+    {
+        cc->setGroundZ(spawn_pos.z);
+    }
     mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
     mInputRouter.setHybridModeActive(true);
 

@@ -217,7 +217,25 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
             }
             else
             {
-                gGL.diffuseColor4f(0.2f, 0.55f, 0.85f, 1.0f);
+                // Forward fallback (GLTF PBR shaders unavailable): immediate-mode flat-colour draw
+                // straight from the CPU copy of the primitive. No vertex-attribute mask required.
+                if (primitive.mMode == LL::GLTF::Primitive::Mode::TRIANGLES)
+                {
+                    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+                    gGL.diffuseColor4f(0.15f, 0.35f, 0.55f, 1.0f);
+                    gGL.begin(LLRender::TRIANGLES);
+                    gGL.color4f(0.15f, 0.35f, 0.55f, 1.0f);
+                    for (U32 idx : primitive.mIndexArray)
+                    {
+                        if (idx < primitive.mPositions.size())
+                        {
+                            gGL.vertex3fv(primitive.mPositions[idx].getF32ptr());
+                        }
+                    }
+                    gGL.end();
+                    gGL.flush();
+                }
+                continue;
             }
 
             primitive.mVertexBuffer->setBuffer();
