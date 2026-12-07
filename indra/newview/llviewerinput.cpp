@@ -1312,6 +1312,11 @@ bool LLViewerInput::handleKey(KEY translated_key, MASK translated_mask, bool rep
             if (!mKeyHandledByUI[translated_key] &&
                 hw.inputRouter().handleMovementKey(static_cast<char>(translated_key), true) == hybridworld::InputRouteResult::HandledByHybridWorld)
             {
+                // HybridWorld consumed this key. Keep scanKey() from dispatching
+                // the same movement to the native SL Agent later in this frame.
+                // The flag remains set through key-up, so the SL release binding
+                // is suppressed as well; the next key-down refreshes the flag.
+                mKeyHandledByUI[translated_key] = true;
                 return true;
             }
         }
