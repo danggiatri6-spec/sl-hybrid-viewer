@@ -5406,11 +5406,18 @@ void LLAppViewer::idle()
         // Update simulator agent state
         //
 
-        if (gSavedSettings.getBOOL("RotateRight"))
+        const bool hybrid_world_active = hybridworld::HybridWorldController::instance().isActive();
+
+        if (!hybrid_world_active && gSavedSettings.getBOOL("RotateRight"))
         {
             gAgent.moveYaw(-1.f);
         }
 
+        // SL autopilot and game-controller actions are separate from keyboard
+        // routing. Suppress these native movement producers while HybridWorld
+        // owns locomotion; AgentUpdate/heartbeat continues below.
+        if (!hybrid_world_active)
+        {
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
             // Handle automatic walking towards points
@@ -5479,6 +5486,7 @@ void LLAppViewer::idle()
                 LLGameControl::AgentActions game_control_actions = LLGameControl::computeAgentActions();
                 gAgent.applyExternalActions(game_control_actions);
             }
+        }
         }
 
         send_agent_update(false);
@@ -5660,6 +5668,9 @@ void LLAppViewer::idle()
                         const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
                         if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
                         {
+                            // Cancel any native SL autopilot already in flight.
+                            gAgent.stopAutoPilot(true);
+                            gAgent.setControlFlags(AGENT_CONTROL_STOP);
                             LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                             if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
                             {
