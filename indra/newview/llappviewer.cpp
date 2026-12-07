@@ -5408,6 +5408,13 @@ void LLAppViewer::idle()
 
         const bool hybrid_world_active = hybridworld::HybridWorldController::instance().isActive();
 
+        // Cancel in-flight click-to-walk, sit and attach approach autopilots
+        // through their normal failure callback before they can add movement.
+        if (hybrid_world_active && gAgent.getAutoPilot())
+        {
+            gAgent.stopAutoPilot(true);
+        }
+
         if (!hybrid_world_active && gSavedSettings.getBOOL("RotateRight"))
         {
             gAgent.moveYaw(-1.f);
