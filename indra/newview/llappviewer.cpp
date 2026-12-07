@@ -5654,7 +5654,11 @@ void LLAppViewer::idle()
                     {
                         const std::string scene_path = gSavedSettings.getString("HybridWorldScenePath");
                         std::string hw_err;
-                        if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), { 0.f, 0.f, 0.f }, hw_err))
+                        const LLVector3 root_pos = (gAgentAvatarp && gAgentAvatarp->mRoot)
+                            ? gAgentAvatarp->mRoot->getWorldPosition()
+                            : gAgent.getPositionAgent();
+                        const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
+                        if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
                         {
                             LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                             if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))

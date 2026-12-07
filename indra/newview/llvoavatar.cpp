@@ -3033,12 +3033,15 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
             hw.state().updateSLAuthoritativePose(av_id, sl_pose, !isDead());
 
             hybridworld::HWVec3 offset;
-            if (hybridworld::HybridWorldPresentationAdapter::computePresentationOffset(hw.state(), av_id, offset))
+            if (hybridworld::HybridWorldPresentationAdapter::computePresentationOffset(hw.state(), av_id, offset) &&
+                (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z) > 1e-6f)
             {
                 LLVector3 pres_pos = sl_pos + LLVector3(offset.x, offset.y, offset.z);
                 mRoot->touch();
                 mRoot->setWorldPosition(pres_pos);
+                mRoot->updateWorldMatrixChildren();
                 mLastRootPos = pres_pos;
+                mNeedsSkin = true;
             }
         }
     }
