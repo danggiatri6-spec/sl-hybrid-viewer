@@ -1103,6 +1103,11 @@ void LLPanelVolume::onCopyFeatures()
 
 void LLPanelVolume::onPasteFeatures()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp && mClipboardParams.has("features"))
     {
@@ -1248,6 +1253,11 @@ void LLPanelVolume::onCopyLight()
 
 void LLPanelVolume::onPasteLight()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp && mClipboardParams.has("light"))
     {
@@ -1320,6 +1330,11 @@ void LLPanelVolume::onPasteLight()
 
 void LLPanelVolume::menuDoToSelected(const LLSD& userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     std::string command = userdata.asString();
 
     // paste
