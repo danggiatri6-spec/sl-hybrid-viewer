@@ -5676,14 +5676,21 @@ void LLAppViewer::idle()
                         const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
                         if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
                         {
-                            // The SL avatar remains anchored in its connection parcel.
-                            // Clear any pre-existing SL flight state; HybridWorld flight
-                            // is local to its own character controller and is never sent
-                            // as AgentControl FLY to the simulator.
-                            gAgent.setFlying(false);
+                            // Release any keys held across the mode transition while
+                            // HybridWorld is active, so their later key-level events cannot
+                            // restart native SL movement after the transition.
+                            if (gKeyboard)
+                            {
+                                gKeyboard->resetKeyDownAndHandle();
+                                gKeyboard->resetKeys();
+                            }
 
-                            // Cancel any native SL autopilot already in flight.
+                            // Cancel native autopilot first (user-cancel avoids restoring
+                            // its previous fly state), then clear all transient Agent
+                            // locomotion state while preserving user preferences such as
+                            // Always Run and non-locomotion Away/MouseLook state.
                             gAgent.stopAutoPilot(true);
+                            gAgent.clearHybridWorldLocomotionState();
                             gAgent.setControlFlags(AGENT_CONTROL_STOP);
 
                             // Clear any latched game-controller output and send
@@ -5724,6 +5731,15 @@ void LLAppViewer::idle()
                 }
                 else if (!hybrid_enabled && hw.isActive())
                 {
+                    // Drain held keyboard state before releasing the native SL
+                    // movement interlock. This prevents a key held during the
+                    // HybridWorld session from becoming a fresh SL key-level input.
+                    if (gKeyboard)
+                    {
+                        gKeyboard->resetKeyDownAndHandle();
+                        gKeyboard->resetKeys();
+                    }
+                    gAgent.clearHybridWorldLocomotionState();
                     hw.stopSync();
                     hw.exitHybridWorld();
                     LL_INFOS("HybridWorld") << "Exited HybridWorld mode" << LL_ENDL;
