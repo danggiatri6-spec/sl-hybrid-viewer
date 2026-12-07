@@ -59,6 +59,27 @@ static void testM1StateMachineAndSceneLifecycle()
     assert(test_hit.kind == HybridWorldRayHitKind::RegisteredObject);
     assert(test_hit.object_id == nearer_ray_test_id);
     assert(approxEqual(test_hit.distance, 2.5f));
+    assert(editable_scene->selectHit(test_hit));
+    assert(editable_scene->getSelectedHit() != nullptr);
+    assert(editable_scene->getSelectedHit()->object_id == nearer_ray_test_id);
+
+    // Imported scene hits retain a typed, asset-scoped identity; they never
+    // masquerade as registry UUIDs or SL object IDs.
+    HybridWorldRayHit asset_hit;
+    asset_hit.kind = HybridWorldRayHitKind::SceneAsset;
+    asset_hit.asset_uri = editable_scene->getScenePath();
+    asset_hit.asset_node_index = 0;
+    asset_hit.asset_primitive_index = 0;
+    assert(editable_scene->selectHit(asset_hit));
+    assert(editable_scene->getSelectedObjectId().empty());
+    assert(editable_scene->getSelectedHit() != nullptr);
+    assert(editable_scene->getSelectedHit()->kind == HybridWorldRayHitKind::SceneAsset);
+    assert(editable_scene->getSelectedHit()->asset_uri == editable_scene->getScenePath());
+
+    HybridWorldRayHit foreign_asset_hit = asset_hit;
+    foreign_asset_hit.asset_uri = "https://otherlife.invalid/foreign.glb";
+    assert(!editable_scene->selectHit(foreign_asset_hit));
+    assert(editable_scene->getSelectedHit()->asset_uri == editable_scene->getScenePath());
 
     // Repeated enter while Active must be rejected cleanly
     bool reenter = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {0.f, 0.f, 0.f}, err);
