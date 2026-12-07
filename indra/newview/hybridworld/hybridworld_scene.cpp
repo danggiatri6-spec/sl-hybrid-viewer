@@ -250,7 +250,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         return false;
     }
     manifest_stream.seekg(0, std::ios::beg);
-    std::string manifest_json(static_cast<size_t>(manifest_size), '\\0');
+    std::string manifest_json(static_cast<size_t>(manifest_size), '\0');
     if (!manifest_stream.read(&manifest_json[0], manifest_size))
     {
         out_error = "Failed to read scene package manifest";
@@ -293,7 +293,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
             return false;
         }
         collision_stream.seekg(0, std::ios::beg);
-        std::string collision_csv(static_cast<size_t>(collision_size), '\\0');
+        std::string collision_csv(static_cast<size_t>(collision_size), '\0');
         if (collision_size > 0 && !collision_stream.read(&collision_csv[0], collision_size))
         {
             out_error = "Failed to read scene collision data";
