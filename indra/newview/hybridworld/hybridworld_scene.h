@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
 namespace LL { namespace GLTF { class Asset; } }
