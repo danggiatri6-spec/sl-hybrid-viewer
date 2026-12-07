@@ -1961,11 +1961,6 @@ void LLPanelObject::onCommitLock(LLUICtrl *ctrl, void *data)
 // static
 void LLPanelObject::onCommitPosition( LLUICtrl* ctrl, void* userdata )
 {
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        return;
-    }
-
     LLPanelObject* self = (LLPanelObject*) userdata;
     if (hybridworld::HybridWorldController::instance().isActive())
     {
@@ -1984,11 +1979,6 @@ void LLPanelObject::onCommitPosition( LLUICtrl* ctrl, void* userdata )
 // static
 void LLPanelObject::onCommitScale( LLUICtrl* ctrl, void* userdata )
 {
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        return;
-    }
-
     LLPanelObject* self = (LLPanelObject*) userdata;
     if (hybridworld::HybridWorldController::instance().isActive())
     {
@@ -2007,11 +1997,6 @@ void LLPanelObject::onCommitScale( LLUICtrl* ctrl, void* userdata )
 // static
 void LLPanelObject::onCommitRotation( LLUICtrl* ctrl, void* userdata )
 {
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        return;
-    }
-
     LLPanelObject* self = (LLPanelObject*) userdata;
     if (hybridworld::HybridWorldController::instance().isActive())
     {
