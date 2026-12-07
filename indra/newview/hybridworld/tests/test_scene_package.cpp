@@ -111,6 +111,26 @@ static void testControllerWalksOnHeightField()
     assert(controller.isGrounded());
 }
 
+
+static void testControllerBlocksHeightfieldCliffs()
+{
+    HybridWorldCharacterController controller;
+    HeightField field;
+    field.width = 2;
+    field.height = 2;
+    field.origin_x = 0.0f;
+    field.origin_y = 0.0f;
+    field.cell_size = 1.0f;
+    field.samples = {0.0f, 3.0f, 0.0f, 3.0f};
+    controller.setGroundZ(0.0f);
+    controller.setHeightField(field);
+    controller.reset({0.2f, 0.5f, 0.6f});
+    MovementInputState input;
+    input.forward = true;
+    controller.step(0.1f, input);
+    assert(std::abs(controller.getPosition().x - 0.2f) < 0.0001f);
+}
+
 static void testScenePackageLoadBindsCollision()
 {
     namespace fs = std::filesystem;
@@ -208,6 +228,7 @@ int main()
     testCollisionCsvValidation();
     testHeightmapCsvAndSha256();
     testControllerWalksOnHeightField();
+    testControllerBlocksHeightfieldCliffs();
     testPackagePathContainment();
     testScenePackageLoadBindsCollision();
     std::cout << "ALL SCENE PACKAGE TESTS PASSED" << std::endl;
