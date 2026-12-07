@@ -9,6 +9,7 @@
 #include <limits>
 #include <system_error>
 #include <vector>
+#include <utility>
 
 namespace hybridworld
 {
@@ -150,6 +151,12 @@ bool HybridWorldAssetCache::verifyFile(const std::filesystem::path& path,
     if (ec || std::filesystem::is_symlink(root_status) || !std::filesystem::is_directory(root_status))
     {
         out_error = "HybridWorld cache root is unavailable or unsafe";
+        return false;
+    }
+    const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
+    if (ec || std::filesystem::is_symlink(object_root_status) || !std::filesystem::is_directory(object_root_status))
+    {
+        out_error = "HybridWorld object directory is unavailable or unsafe";
         return false;
     }
     const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
@@ -548,17 +555,6 @@ bool HybridWorldAssetCache::clearUnused(std::string& out_error)
         }
     }
     return true;
-}
-
-void HybridWorldAssetCache::release(const std::string& hash)
-{
-    std::lock_guard<std::mutex> lock(mLeaseState->mutex);
-    auto it = mLeaseState->active.find(hash);
-    if (it != mLeaseState->active.end())
-    {
-        if (it->second > 1) --it->second;
-        else mLeaseState->active.erase(it);
-    }
 }
 
 } // namespace hybridworld
