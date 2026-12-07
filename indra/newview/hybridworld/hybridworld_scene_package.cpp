@@ -185,7 +185,11 @@ bool parseScenePackageManifest(const std::string& json,
                                std::string& out_error)
 {
     out_error.clear();
-    if (json.empty() || json.size() > 64 * 1024 || json.front() != '{' || json.back() != '}')
+    size_t first = 0;
+    size_t last = json.size();
+    while (first < last && std::isspace(static_cast<unsigned char>(json[first]))) ++first;
+    while (last > first && std::isspace(static_cast<unsigned char>(json[last - 1]))) --last;
+    if (last - first < 2 || json.size() > 64 * 1024 || json[first] != '{' || json[last - 1] != '}')
     {
         out_error = "Manifest must be a JSON object no larger than 64 KiB";
         return false;
