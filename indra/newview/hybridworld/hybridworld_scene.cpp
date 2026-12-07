@@ -462,20 +462,93 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
     gGL.popMatrix();
     gGL.syncMatrices();
 }
+
+// First visible pass for scene-owned authoring objects. All registered shapes currently
+// use a unit-box proxy; exact sphere/cylinder/cone/torus meshes follow in the mesh pass.
+void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
+                             const std::string& selected_id)
+{
+    if (objects.empty()) return;
+
+    const LLVector3 anchor = gAgent.getPositionAgent();
+    LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
+    LLGLDisable cull_face(GL_CULL_FACE);
+    gDebugProgram.bind();
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+    gGL.translatef(anchor.mV[VX], anchor.mV[VY], anchor.mV[VZ]);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    static const S32 triangles[36] = {
+        0,2,1, 0,3,2, 4,5,6, 4,6,7,
+        0,1,5, 0,5,4, 3,7,6, 3,6,2,
+        0,4,7, 0,7,3, 1,2,6, 1,6,5
+    };
+    static const HWVec3 corners[8] = {
+        HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
+        HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
+        HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
+        HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
+    };
+    static const S32 edges[24] = {
+        0,1, 1,2, 2,3, 3,0, 4,5, 5,6, 6,7, 7,4, 0,4, 1,5, 2,6, 3,7
+    };
+
+    for (const auto& entry : objects)
+    {
+        const HybridWorldObject& object = entry.second;
+        const bool selected = object.id == selected_id;
+        HWVec3 world[8];
+        for (S32 i = 0; i < 8; ++i)
+        {
+            const HWVec3 scaled(corners[i].x * object.transform.scale.x,
+                                corners[i].y * object.transform.scale.y,
+                                corners[i].z * object.transform.scale.z);
+            world[i] = object.transform.position + rotateByQuaternion(object.transform.rotation, scaled);
+        }
+
+        gGL.diffuseColor4f(selected ? 0.95f : 0.18f,
+                           selected ? 0.72f : 0.42f,
+                           selected ? 0.12f : 0.62f, 1.0f);
+        gGL.begin(LLRender::TRIANGLES);
+        for (S32 i = 0; i < 36; ++i)
+        {
+            const HWVec3& v = world[triangles[i]];
+            gGL.vertex3f(v.x, v.y, v.z);
+        }
+        gGL.end();
+
+        if (selected)
+        {
+            gGL.diffuseColor4f(1.0f, 0.85f, 0.15f, 1.0f);
+            gGL.begin(LLRender::LINES);
+            for (S32 i = 0; i < 24; ++i)
+            {
+                const HWVec3& v = world[edges[i]];
+                gGL.vertex3f(v.x, v.y, v.z);
+            }
+            gGL.end();
+        }
+    }
+
+    gGL.popMatrix();
+    gGL.syncMatrices();
+}
+
 } // namespace
 
 void HybridWorldScene::renderOpaque(bool unlit)
 {
-    if (!mLoaded || !mAsset)
+    if (!mLoaded) return;
+
+    if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
-        return;
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
     }
-    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
-    {
-        // Deferred G-buffer requires PBR shaders; forward fallback runs in renderAlpha()
-        return;
-    }
-    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
+
+    // Scene-owned objects are drawn independently of the imported glTF scene asset.
+    // This first pass uses unit-box proxies for every primitive kind and glTF instance.
+    renderRegisteredObjects(mObjects, mSelectedObjectId);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
