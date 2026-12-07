@@ -85,6 +85,11 @@ float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) cons
 
 bool HybridWorldCharacterController::overlapsWall(const HWVec3& pos) const
 {
+    // A heightfield cliff higher than the allowed step height is treated as a wall.
+    const float terrain_surface = sampleGroundHeight(pos);
+    if (terrain_surface > mPosition.z + mMaxStepHeight)
+        return true;
+
     for (const auto& c : mColliders)
     {
         if (c.is_ramp)
