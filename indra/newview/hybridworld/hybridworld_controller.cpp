@@ -68,12 +68,27 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
 
     mSettings.scene_path = scene_path;
-    mLocomotionProvider->reset(spawn_pos, 0.0f);
-    // The local frame is anchored to the SL position the user entered from:
-    // use the spawn height as the default floor so the avatar is not snapped to z = 0.
+    HWVec3 resolved_spawn = spawn_pos;
+    auto* package_scene = dynamic_cast<HybridWorldScene*>(mSceneProvider.get());
+    if (package_scene && package_scene->hasPackageGroundZ())
+        resolved_spawn = package_scene->getPackageSpawn();
+
+    const float resolved_spawn_yaw = package_scene && package_scene->hasPackageGroundZ()
+        ? package_scene->getPackageSpawnYaw()
+        : 0.0f;
+    mLocomotionProvider->reset(resolved_spawn, resolved_spawn_yaw);
+    // Package collision and spawn data are scene-local; they never write to the SL agent transform.
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
     {
-        cc->setGroundZ(spawn_pos.z);
+        cc->setGroundZ(package_scene && package_scene->hasPackageGroundZ()
+                           ? package_scene->getPackageGroundZ()
+                           : resolved_spawn.z);
+        cc->setColliders(package_scene ? package_scene->getPackageColliders()
+                                       : std::vector<AABBCollider>{});
+        if (package_scene && package_scene->hasPackageHeightField())
+            cc->setHeightField(package_scene->getPackageHeightField());
+        else
+            cc->clearHeightField();
     }
     mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
     mInputRouter.setHybridModeActive(true);

@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <filesystem>
 #include <vector>
-
+#include <regex>
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llviewerprecompiledheaders.h"
+#include <boost/json.hpp>
 #include "../llagent.h"
 #include "../gltfscenemanager.h"
 #include "../gltf/asset.h"
@@ -227,13 +229,252 @@ const HybridWorldObject* HybridWorldScene::getSelectedObject() const
     return findObject(mSelectedObjectId);
 }
 
+
+namespace
+{
+bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& out_error)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+    {
+        out_error = "Unable to open GLB package asset";
+        return false;
+    }
+
+    uint8_t header[20]{};
+    if (!input.read(reinterpret_cast<char*>(header), sizeof(header)))
+    {
+        out_error = "GLB package asset is missing its JSON chunk header";
+        return false;
+    }
+
+    const auto read_u32 = [](const uint8_t* p) {
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+               (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    };
+    if (header[0] != 'g' || header[1] != 'l' || header[2] != 'T' || header[3] != 'F' ||
+        read_u32(header + 4) != 2 || read_u32(header + 16) != 0x4E4F534A)
+    {
+        out_error = "Scene package requires a GLB v2 file with a leading JSON chunk";
+        return false;
+    }
+
+    std::error_code ec;
+    const uint64_t file_size = std::filesystem::file_size(path, ec);
+    const uint32_t declared_size = read_u32(header + 8);
+    const uint32_t json_size = read_u32(header + 12);
+    if (ec || declared_size != file_size || json_size == 0 ||
+        json_size > 64 * 1024 * 1024 || uint64_t(json_size) > file_size - 20)
+    {
+        out_error = "Invalid GLB length or oversized JSON chunk";
+        return false;
+    }
+
+    std::string json(json_size, '\0');
+    if (!input.read(&json[0], json_size))
+    {
+        out_error = "Unable to read GLB JSON chunk";
+        return false;
+    }
+
+#ifndef HYBRIDWORLD_STANDALONE
+    // Regex scanning can mistake text inside string values and cannot safely
+    // interpret escaped strings. Parse the complete GLB JSON document.
+    boost::system::error_code parse_error;
+    const boost::json::value document = boost::json::parse(json, parse_error);
+    if (parse_error || !document.is_object())
+    {
+        out_error = "GLB JSON chunk is not a valid JSON object";
+        return false;
+    }
+
+    const auto reject_external_uris = [&out_error](
+        const boost::json::object& root, const char* collection_name) -> bool
+    {
+        const auto collection_it = root.find(collection_name);
+        if (collection_it == root.end()) return true;
+        if (!collection_it->value().is_array())
+        {
+            out_error = std::string("GLB ") + collection_name + " must be an array";
+            return false;
+        }
+        for (const boost::json::value& element : collection_it->value().as_array())
+        {
+            if (!element.is_object())
+            {
+                out_error = std::string("GLB ") + collection_name + " entries must be objects";
+                return false;
+            }
+            const auto uri_it = element.as_object().find("uri");
+            if (uri_it == element.as_object().end()) continue;
+            if (!uri_it->value().is_string())
+            {
+                out_error = std::string("GLB ") + collection_name + " URI must be a string";
+                return false;
+            }
+            const std::string uri(uri_it->value().as_string());
+            if (uri.rfind("data:", 0) != 0)
+            {
+                out_error = "Scene package GLB must embed all buffers and images; external URIs are forbidden";
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const boost::json::object& root = document.as_object();
+    return reject_external_uris(root, "buffers") &&
+           reject_external_uris(root, "images");
+#else
+    // Keep the dependency-free standalone harness buildable. Production Viewer
+    // builds use Boost.JSON above; this conservative fallback is for local tests.
+    const std::regex uri_key(R"REGEX("uri"\s*:)REGEX");
+    const std::regex uri_value(R"REGEX("uri"\s*:\s*"([^"\\]*)")REGEX");
+    const auto key_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_key), std::sregex_iterator());
+    const auto value_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_value), std::sregex_iterator());
+    if (key_count != value_count)
+    {
+        out_error = "GLB contains an escaped or unsupported URI value";
+        return false;
+    }
+    for (std::sregex_iterator it(json.begin(), json.end(), uri_value), end; it != end; ++it)
+    {
+        if ((*it)[1].str().rfind("data:", 0) != 0)
+        {
+            out_error = "Scene package GLB must embed all buffers and images; external URIs are forbidden";
+            return false;
+        }
+    }
+    return true;
+#endif
+}
+} // namespace
+
 HybridWorldScene::~HybridWorldScene()
 {
     unloadScene();
 }
 
+bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::string& out_error)
+{
+    namespace fs = std::filesystem;
+    unloadScene();
+
+    std::ifstream manifest_stream(manifest_path, std::ios::binary | std::ios::ate);
+    if (!manifest_stream.is_open())
+    {
+        out_error = "Failed to open scene package manifest: " + manifest_path;
+        return false;
+    }
+    const std::streamsize manifest_size = manifest_stream.tellg();
+    if (manifest_size <= 0 || manifest_size > 64 * 1024)
+    {
+        out_error = "Scene package manifest size is invalid";
+        return false;
+    }
+    manifest_stream.seekg(0, std::ios::beg);
+    std::string manifest_json(static_cast<size_t>(manifest_size), '\0');
+    if (!manifest_stream.read(&manifest_json[0], manifest_size))
+    {
+        out_error = "Failed to read scene package manifest";
+        return false;
+    }
+
+    HybridWorldScenePackageManifest manifest;
+    if (!parseScenePackageManifest(manifest_json, manifest, out_error))
+        return false;
+
+    fs::path package_root_path = fs::path(manifest_path).parent_path();
+    if (package_root_path.empty()) package_root_path = fs::current_path();
+    const std::string package_root = package_root_path.string();
+    std::string scene_path;
+    if (!resolveScenePackagePath(package_root, manifest.scene_file, scene_path, out_error))
+        return false;
+
+    std::error_code size_error;
+    const auto scene_size = fs::file_size(scene_path, size_error);
+    if (size_error || scene_size < 12 || scene_size > 512ULL * 1024ULL * 1024ULL)
+    {
+        out_error = "Scene asset is missing, too small, or exceeds the 512 MiB limit";
+        return false;
+    }
+
+    if (!verifyScenePackageFileSha256(scene_path, manifest.scene_sha256, out_error))
+        return false;
+    if (!validatePackageGlbHasNoExternalUris(scene_path, out_error))
+        return false;
+
+    std::vector<AABBCollider> colliders;
+    if (!manifest.collision_file.empty())
+    {
+        std::string collision_path;
+        if (!resolveScenePackagePath(package_root, manifest.collision_file, collision_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(collision_path, manifest.collision_sha256, out_error))
+            return false;
+        std::ifstream collision_stream(collision_path, std::ios::binary | std::ios::ate);
+        if (!collision_stream.is_open())
+        {
+            out_error = "Failed to open scene collision data";
+            return false;
+        }
+        const std::streamsize collision_size = collision_stream.tellg();
+        if (collision_size < 0 || collision_size > 4 * 1024 * 1024)
+        {
+            out_error = "Scene collision data exceeds the 4 MiB limit";
+            return false;
+        }
+        collision_stream.seekg(0, std::ios::beg);
+        std::string collision_csv(static_cast<size_t>(collision_size), '\0');
+        if (collision_size > 0 && !collision_stream.read(&collision_csv[0], collision_size))
+        {
+            out_error = "Failed to read scene collision data";
+            return false;
+        }
+        if (!parseSceneCollisionCsv(collision_csv, colliders, out_error))
+            return false;
+    }
+
+
+    HeightField height_field;
+    if (!manifest.heightmap_file.empty())
+    {
+        std::string heightmap_path;
+        if (!resolveScenePackagePath(package_root, manifest.heightmap_file, heightmap_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(heightmap_path, manifest.heightmap_sha256, out_error))
+            return false;
+        std::ifstream heightmap_stream(heightmap_path, std::ios::binary | std::ios::ate);
+        if (!heightmap_stream.is_open()) { out_error = "Failed to open scene heightmap"; return false; }
+        const std::streamsize heightmap_size = heightmap_stream.tellg();
+        if (heightmap_size <= 0 || heightmap_size > 16 * 1024 * 1024)
+        { out_error = "Scene heightmap exceeds the 16 MiB limit or is empty"; return false; }
+        heightmap_stream.seekg(0, std::ios::beg);
+        std::string heightmap_csv(static_cast<size_t>(heightmap_size), '\0');
+        if (!heightmap_stream.read(&heightmap_csv[0], heightmap_size))
+        { out_error = "Failed to read scene heightmap"; return false; }
+        if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
+    }
+
+    const bool y_up = manifest.coordinate_system == "gltf_y_up";
+    if (!loadScene(scene_path, y_up, out_error))
+        return false;
+
+    mPackageColliders = std::move(colliders);
+    mHasPackageGroundZ = true;
+    mPackageGroundZ = manifest.ground_z;
+    mPackageSpawn = manifest.spawn;
+    mPackageSpawnYaw = manifest.spawn_yaw;
+    mHasPackageHeightField = !height_field.samples.empty();
+    mPackageHeightField = std::move(height_field);
+    return true;
+}
+
 bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error)
 {
+    if (std::filesystem::path(file_path).extension() == ".json")
+        return loadScenePackage(file_path, out_error);
+
     unloadScene();
 
     if (file_path.empty())
@@ -260,8 +501,7 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
     char header[4] = {0};
     ifs.read(header, 4);
     const bool is_glb = (header[0] == 'g' && header[1] == 'l' && header[2] == 'T' && header[3] == 'F');
-    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '
-' || header[0] == '\r' || header[0] == '\t');
+    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '\n' || header[0] == '\r' || header[0] == '\t');
     if (!is_glb && !is_json_gltf)
     {
         out_error = "Unsupported file header (expected .glb or .gltf): " + file_path;
@@ -316,6 +556,13 @@ void HybridWorldScene::unloadScene()
     mAsset.reset();
 #endif
     mScenePath.clear();
+    mPackageColliders.clear();
+    mHasPackageGroundZ = false;
+    mPackageGroundZ = 0.0f;
+    mPackageSpawn = {0.0f, 0.0f, 0.0f};
+    mPackageSpawnYaw = 0.0f;
+    mHasPackageHeightField = false;
+    mPackageHeightField = HeightField{};
     mLoaded = false;
 }
 
