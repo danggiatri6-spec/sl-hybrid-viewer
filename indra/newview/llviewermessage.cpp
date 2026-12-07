@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 #include "llviewermessage.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "llkeyboard.h"
 
 // Linden libraries
 #include "llanimationstates.h"
@@ -2628,9 +2629,19 @@ void process_chat_from_simulator(LLMessageSystem *msg, void **user_data)
 void process_teleport_start(LLMessageSystem *msg, void**)
 {
     // TeleportStart can arrive even for a same-region teleport, where
-    // LLAgent::setRegion() will not run. Exit HybridWorld before the SL
-    // teleport lifecycle changes Agent position or flying state.
-    hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
+    // LLAgent::setRegion() will not run. Drain held keys and clear transient
+    // Agent locomotion before the router releases its native-input interlock.
+    auto& hybrid_controller = hybridworld::HybridWorldController::instance();
+    if (hybrid_controller.isActive())
+    {
+        if (gKeyboard)
+        {
+            gKeyboard->resetKeyDownAndHandle();
+            gKeyboard->resetKeys();
+        }
+        gAgent.clearHybridWorldLocomotionState();
+        hybrid_controller.onTeleportOrRegionChange();
+    }
 
     // on teleport, don't tell them about destination guide anymore
     LLFirstUse::notUsingDestinationGuide(false);
