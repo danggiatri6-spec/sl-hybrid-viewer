@@ -141,6 +141,8 @@ Do not restore stale HybridWorld selection into SL selection.
 
 The following defensive routing guards are now present on `hybridworld-dev`:
 
+The native LLFloaterMove controls and their LLJoystickAgentTurn/LLJoystickAgentSlide button handlers also fail closed while HybridWorld is active, preventing mouse-operated Move floater controls from writing SL Agent movement flags.
+
 - `LLToolPlacer::addObject()` and `addDuplicate()` refuse to invoke SL object creation/duplication while HybridWorld is active.
 - Translate, rotate and scale manipulators refuse new SL drags in HybridWorld mode. If the mode becomes active during a drag, they release mouse capture and clear the active manipulator part.
 - `LLSelectMgr::sendMultipleUpdate()` drops SL position/rotation/scale updates while HybridWorld is active.
@@ -202,7 +204,7 @@ LLViewerInput::handleKey() now applies the HybridWorld movement-router decision 
 
 On key-up, the current keyboard-focus state is refreshed before releasing the HybridWorld movement key. If focus has moved to a UI control, HybridWorldInputRouter::setUIFocusActive(true) clears all held movement state, preventing a stale direction from remaining active.
 
-This change preserves the existing behavior that UI-consumed keys are not converted into character movement. It does not yet prove all keyboard paths are isolated: global key bindings, controller/gamepad input, window-focus-loss callbacks and platform-specific key-up delivery still need a dedicated audit. HybridWorldInputRouter::onWindowFocusLost() currently has no confirmed call site in the inspected source. No compile, runtime, keyboard-focus, or packet-capture verification is claimed.
+This change preserves the existing behavior that UI-consumed keys are not converted into character movement. The global keybinding path uses the same guarded scanKey(binding, ...) dispatcher, but the complete registered Agent-action list and platform-specific key-up delivery still require audit. HybridWorldInputRouter::onWindowFocusLost() currently has no confirmed call site in the inspected source. No compile, runtime, keyboard-focus, or packet-capture verification is claimed.
 
 
 ### P0 — scanKey custom-binding interlock — code committed, not runtime-verified
@@ -220,4 +222,4 @@ HybridWorldCharacterController now owns the local flight boolean and vertical ph
 
 The native SL action-name interlock is also applied to controller/gamepad binding dispatch, not only keyboard scanKey(). The independent SpaceNavigator/3D-mouse path is guarded at LLViewerJoystick::moveAvatar(), which holds its reset flag while HybridWorld is active so stale device deltas are discarded on exit. The main-loop crouch continuation is also disabled while HybridWorld is active. Window focus loss clears router state through both LLViewerWindow::handleFocusLost() and handleActivate(false). On HybridWorld entry, the local SL Agent flight flag is cleared. The outgoing AgentUpdate locomotion mask now also strips AGENT_CONTROL_FLY while HybridWorld is active, so local HybridWorld flight is not sent as SL Agent flight.
 
-Scope and remaining risks: E/C vertical movement is currently effective only while local flight is enabled; this is intentional. The default key route does not yet translate arbitrary user-remapped movement bindings into HybridWorld input (those SL Agent actions remain fail-closed). GameControl and SpaceNavigator movement are fail-closed rather than mapped into HybridWorld axes/buttons; the camera-only flycam path remains separate. The flight controller is a simple kinematic mode; ceiling collision, full 3D collision, animation presentation, configurable flight physics, and server-side authority/reconciliation are not implemented. No compile, CI, runtime, packet-capture, or multiplayer verification is claimed.
+Scope and remaining risks: E/C vertical movement is currently effective only while local flight is enabled; this is intentional. The default key route does not yet translate arbitrary user-remapped movement bindings into HybridWorld input (those SL Agent actions remain fail-closed). GameControl, SpaceNavigator, and native Move-floater movement are fail-closed rather than mapped into HybridWorld axes/buttons; the camera-only flycam path remains separate. The flight controller is a simple kinematic mode; ceiling collision, full 3D collision, animation presentation, configurable flight physics, and server-side authority/reconciliation are not implemented. No compile, CI, runtime, packet-capture, or multiplayer verification is claimed.
