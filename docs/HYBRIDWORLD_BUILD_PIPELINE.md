@@ -282,3 +282,11 @@ Conclusion: do not add a blanket guard to `LLAgent::setPositionAgent()`, `LLVOAv
 A further rotation path exists in `LLViewerObject` rotation updates: when an avatar object update carries `FLAGS_SERVER_AUTOPILOT` for the self avatar, the Viewer calls `gAgent.resetAxes()`, `gAgent.rotate(new_rot)`, and resets the camera. This is server-driven avatar rotation, not keyboard input, and is separate from the local `LLAgent::updateAgentPosition()` yaw path already disabled in HybridWorld.
 
 Do not simply suppress the `gAgent.rotate()` call while leaving the avatar object's rotation update intact: that would split the Agent frame/AgentUpdate orientation from the avatar object's authoritative transform. This path needs a deliberate policy and live simulator testing before modification. Current anchor validation protects position only; fixed SL yaw is not yet guaranteed. Keep this limitation explicit rather than claiming a complete position-and-heading lock.
+
+### SL Agent heading anchor — client-side drift guard
+
+The anchor now captures the Agent frame yaw from `gAgent.getQuat()` at HybridWorld entry and validates it during the existing anchor check. Yaw comparison is wrap-safe (using atan2(sin(delta), cos(delta))) and permits up to 20 degrees of deviation to avoid treating small simulator corrections as a hard failure. A larger heading change exits HybridWorld through the existing fail-closed recovery path; it does not rotate or snap the SL avatar back.
+
+Only Agent body-frame yaw is checked. Camera look remains independent. Roll and pitch are intentionally not constrained. This is a client-side heading-drift detector, not a server-side orientation lock. The `FLAGS_SERVER_AUTOPILOT` object-update path remains authoritative and may change the avatar/Agent heading; the new guard detects that conflict rather than suppressing half of the authoritative transform.
+
+Compile and live simulator validation are still required. In particular, verify that `gAgent.getQuat()` reflects the intended body-frame heading under standing, sitting, animation, and server-autopilot updates, and tune the 20-degree tolerance only from observed behavior.
