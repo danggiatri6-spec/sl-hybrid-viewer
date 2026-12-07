@@ -170,13 +170,20 @@ bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const 
     {
         return true;
     }
-    if (info && info->mAvatar != nullptr)
+    if (info)
     {
-        return true;
-    }
-    if (info && info->mDrawable != nullptr)
-    {
-        return shouldRenderViewerObject(info->mDrawable->getVObj());
+        if (info->mAvatar != nullptr)
+        {
+            return true;
+        }
+        if (info->mDrawable != nullptr)
+        {
+            return shouldRenderViewerObject(info->mDrawable->getVObj());
+        }
+
+        // Missing per-draw ownership metadata must never inherit a mixed
+        // spatial group's allow decision.
+        return false;
     }
     return shouldRenderSpatialGroup(group);
 }
