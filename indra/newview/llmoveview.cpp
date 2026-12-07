@@ -698,6 +698,9 @@ LLPanelStandStopFlying* LLPanelStandStopFlying::getStandStopFlyingPanel()
 
 void LLPanelStandStopFlying::onStandButtonClick()
 {
+    // Do not issue stand/fly commands to the anchored SL Agent in HybridWorld.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     LLFirstUse::sit(false);
 
     LLSelectMgr::getInstance()->deselectAllForStandingUp();
@@ -708,6 +711,9 @@ void LLPanelStandStopFlying::onStandButtonClick()
 
 void LLPanelStandStopFlying::onStopFlyingButtonClick()
 {
+    // Do not issue stand/fly commands to the anchored SL Agent in HybridWorld.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     gAgent.setFlying(false);
 
     setFocus(false); // EXT-482
