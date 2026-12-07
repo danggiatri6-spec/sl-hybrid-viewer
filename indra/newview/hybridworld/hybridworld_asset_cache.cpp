@@ -145,6 +145,24 @@ bool HybridWorldAssetCache::verifyFile(const std::filesystem::path& path,
     }
 
     std::error_code ec;
+    const auto root_status = std::filesystem::symlink_status(mRoot, ec);
+    if (ec || std::filesystem::is_symlink(root_status) || !std::filesystem::is_directory(root_status))
+    {
+        out_error = "HybridWorld cache root is unavailable or unsafe";
+        return false;
+    }
+    const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
+    if (ec || std::filesystem::is_symlink(object_root_status) || !std::filesystem::is_directory(object_root_status))
+    {
+        out_error = "HybridWorld object directory is unavailable or unsafe";
+        return false;
+    }
+    const auto shard_status = std::filesystem::symlink_status(path.parent_path(), ec);
+    if (ec || std::filesystem::is_symlink(shard_status) || !std::filesystem::is_directory(shard_status))
+    {
+        out_error = "HybridWorld cache shard is unavailable or unsafe";
+        return false;
+    }
     const auto status = std::filesystem::symlink_status(path, ec);
     if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
     {
@@ -365,6 +383,12 @@ bool HybridWorldAssetCache::scan(Usage& usage, std::unordered_map<std::string, E
     entries.clear();
     std::error_code ec;
     if (!std::filesystem::exists(mObjectRoot, ec)) return !ec;
+    const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
+    if (ec || std::filesystem::is_symlink(object_root_status) || !std::filesystem::is_directory(object_root_status))
+    {
+        out_error = "HybridWorld object directory is unavailable or unsafe";
+        return false;
+    }
     if (ec)
     {
         out_error = "Unable to inspect cache directory: " + ec.message();
