@@ -73,6 +73,7 @@
 #include "pipeline.h"   // setHighlightObject
 #include "lluiusage.h"
 #include "llcallingcard.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "hybridworld/hybridworld_viewer_bridge.h"
 
 extern bool gDebugClicks;
@@ -211,40 +212,43 @@ bool LLToolPie::handleRightMouseUp(S32 x, S32 y, MASK mask)
 bool LLToolPie::handleScrollWheelAny(S32 x, S32 y, S32 clicks_x, S32 clicks_y)
 {
     LLViewerMediaFocus* media_focus = LLViewerMediaFocus::getInstance();
-
-    // A media focus/hover target can outlive the pick that originally created
-    // it. Revalidate both references before forwarding wheel input so a hidden
-    // SL object cannot continue receiving input through stale media state.
-    LLViewerObject* focused_object = media_focus->getFocusedObject();
-    if ((!focused_object && media_focus->getFocusedMediaImpl() != nullptr) ||
-        (focused_object &&
-         !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(focused_object)))
-    {
-        media_focus->clearFocus();
-        media_focus->clearHover();
-        focused_object = nullptr;
-    }
-
-    LLViewerObject* hover_object = media_focus->getHoverObject();
-    if ((!hover_object && media_focus->getHoverMediaImpl() != nullptr) ||
-        (hover_object &&
-         !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hover_object)))
-    {
-        media_focus->clearHover();
-    }
-
-    LLViewerObject* picked_object = mHoverPick.getObject();
-    const bool picked_object_eligible =
-        hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(picked_object);
     bool use_texture_coords =
-        mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f &&
-        picked_object_eligible;
-    if (!picked_object_eligible)
+        mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f;
+
+    if (hybridworld::HybridWorldController::instance().isActive())
     {
-        media_focus->clearHover();
-        if (picked_object && picked_object == focused_object)
+        // A media focus/hover target can outlive the pick that originally
+        // created it. Revalidate these references before forwarding input.
+        LLViewerObject* focused_object = media_focus->getFocusedObject();
+        if ((!focused_object && media_focus->getFocusedMediaImpl() != nullptr) ||
+            (focused_object &&
+             !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(focused_object)))
         {
             media_focus->clearFocus();
+            media_focus->clearHover();
+            focused_object = nullptr;
+        }
+
+        LLViewerObject* hover_object = media_focus->getHoverObject();
+        if ((!hover_object && media_focus->getHoverMediaImpl() != nullptr) ||
+            (hover_object &&
+             !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hover_object)))
+        {
+            media_focus->clearHover();
+        }
+
+        LLViewerObject* picked_object = mHoverPick.getObject();
+        const bool picked_object_eligible =
+            picked_object &&
+            hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(picked_object);
+        if (!picked_object_eligible)
+        {
+            media_focus->clearHover();
+            if (picked_object && picked_object == focused_object)
+            {
+                media_focus->clearFocus();
+            }
+            use_texture_coords = false;
         }
     }
 
