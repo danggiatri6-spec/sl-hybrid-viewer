@@ -1925,8 +1925,10 @@ static bool isHybridWorldBlockedAgentBinding(const std::string& name)
         || name == "spin_over_agent"
         || name == "spin_under_agent"
         || name == "toggle_sit"
+        || name == "teleport_to"
         || name == "walk_to"
         || name == "stop_moving"
+        || name.rfind("game_control_button_", 0) == 0
         || name == "spin_around_ccw_sitting"
         || name == "spin_around_cw_sitting"
         || name == "spin_over_sitting"
@@ -1958,6 +1960,7 @@ bool LLViewerInput::scanKey(const std::vector<LLKeyboardBinding> &binding,
                 // active. This catches user-remapped movement actions whose
                 // physical key is not one of the default WASD/arrow keys.
                 if (hybridworld::HybridWorldController::instance().isActive() &&
+                    !key_up &&
                     isHybridWorldBlockedAgentBinding(binding[i].mFunctionName))
                 {
                     return true;
