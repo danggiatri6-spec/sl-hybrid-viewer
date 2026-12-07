@@ -27,6 +27,8 @@ public:
     bool hasPackageGroundZ() const { return mHasPackageGroundZ; }
     float getPackageGroundZ() const { return mPackageGroundZ; }
     const HWVec3& getPackageSpawn() const { return mPackageSpawn; }
+    bool hasPackageHeightField() const { return mHasPackageHeightField; }
+    const HeightField& getPackageHeightField() const { return mPackageHeightField; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -61,6 +63,8 @@ private:
     bool mHasPackageGroundZ = false;
     float mPackageGroundZ = 0.0f;
     HWVec3 mPackageSpawn{0.0f, 0.0f, 0.0f};
+    bool mHasPackageHeightField = false;
+    HeightField mPackageHeightField;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
