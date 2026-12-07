@@ -2094,19 +2094,6 @@ void LLAgent::updateAgentPosition(const F32 dt, const F32 yaw_radians, const S32
         LLFirstUse::notMoving();
     }
 
-    // HybridWorld owns locomotion while active. Keep the native SL Agent as a
-    // stationary anchor so SL collision geometry, autopilot, scripted controls,
-    // and stale key flags cannot move or obstruct the local HybridWorld avatar.
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        if (getAutoPilot())
-        {
-            stopAutoPilot(true);
-        }
-        resetControlFlags();
-        setControlFlags(AGENT_CONTROL_STOP);
-    }
-
     propagate(dt);
 
     // static S32 cameraUpdateCount = 0;
