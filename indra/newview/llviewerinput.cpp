@@ -1898,6 +1898,35 @@ EKeyboardMode LLViewerInput::getMode() const
     }
 }
 
+static bool isHybridWorldBlockedAgentBinding(const std::string& name)
+{
+    // These actions can directly mutate SL Agent locomotion/control state.
+    // Standard movement keys are routed to HybridWorld in handleKey(); this
+    // guard also covers custom key assignments that bypass the key-based map.
+    return name == "jump"
+        || name == "push_down"
+        || name == "push_forward"
+        || name == "push_backward"
+        || name == "look_up"
+        || name == "look_down"
+        || name == "toggle_fly"
+        || name == "turn_left"
+        || name == "turn_right"
+        || name == "slide_left"
+        || name == "slide_right"
+        || name == "run_forward"
+        || name == "run_backward"
+        || name == "run_left"
+        || name == "run_right"
+        || name == "stop_moving"
+        || name == "spin_around_ccw_sitting"
+        || name == "spin_around_cw_sitting"
+        || name == "spin_over_sitting"
+        || name == "spin_under_sitting"
+        || name == "move_forward_sitting"
+        || name == "move_backward_sitting";
+}
+
 bool LLViewerInput::scanKey(const std::vector<LLKeyboardBinding> &binding,
                                S32 binding_count,
                                KEY key,
@@ -1917,6 +1946,15 @@ bool LLViewerInput::scanKey(const std::vector<LLKeyboardBinding> &binding,
         {
             if ((binding[i].mMask & mask) == binding[i].mMask)
             {
+                // Fail closed for Agent-mutating bindings while HybridWorld is
+                // active. This catches user-remapped movement actions whose
+                // physical key is not one of the default WASD/arrow keys.
+                if (hybridworld::HybridWorldController::instance().isActive() &&
+                    isHybridWorldBlockedAgentBinding(binding[i].mFunctionName))
+                {
+                    return true;
+                }
+
                 state.mElapsedTime = gKeyboard->getCurKeyElapsedTime();
                 state.mElapsedFrames = gKeyboard->getCurKeyElapsedFrameCount();
                 bool res = false;
