@@ -885,13 +885,33 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
     mHoverPick = gViewerWindow->pickImmediate(x, y, false, pick_rigged);
     LLViewerObject *parent = NULL;
     LLViewerObject *object = mHoverPick.getObject();
-    LLSelectMgr::getInstance()->setHoverObject(object, mHoverPick.mObjectFace);
+
+    // A nearer HybridWorld surface owns the hover target. Clear the SL hover
+    // and media references so an eligible SL object behind it cannot receive
+    // media hover, click-action cursor feedback, or subsequent wheel input.
+    bool hybrid_world_hover = false;
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mHoverPick, hybrid_hit))
+    {
+        hybrid_world_hover = true;
+        mHoverPick = LLPickInfo();
+        object = nullptr;
+        LLViewerMediaFocus* media_focus = LLViewerMediaFocus::getInstance();
+        media_focus->clearFocus();
+        media_focus->clearHover();
+    }
+
+    LLSelectMgr::getInstance()->setHoverObject(object, object ? mHoverPick.mObjectFace : -1);
     if (object)
     {
         parent = object->getRootEdit();
     }
 
-    if (!handleMediaHover(mHoverPick)
+    if (hybrid_world_hover)
+    {
+        gViewerWindow->setCursor(UI_CURSOR_ARROW);
+    }
+    else if (!handleMediaHover(mHoverPick)
         && !mMouseOutsideSlop
         && mMouseButtonDown
         // disable camera steering if click on land is not used for moving
