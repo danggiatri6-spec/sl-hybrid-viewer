@@ -2,6 +2,7 @@
 
 #include "hybridworld_interfaces.h"
 #include "hybridworld_object.h"
+#include "hybridworld_scene_package.h"
 #include "hybridworld_types.h"
 #include <map>
 #include <memory>
@@ -21,6 +22,10 @@ public:
     ~HybridWorldScene() override;
 
     bool loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error) override;
+    bool loadScenePackage(const std::string& manifest_path, std::string& out_error);
+    const std::vector<AABBCollider>& getPackageColliders() const { return mPackageColliders; }
+    bool hasPackageGroundZ() const { return mHasPackageGroundZ; }
+    float getPackageGroundZ() const { return mPackageGroundZ; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -51,6 +56,9 @@ private:
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
     std::string mSelectedObjectId;
+    std::vector<AABBCollider> mPackageColliders;
+    bool mHasPackageGroundZ = false;
+    float mPackageGroundZ = 0.0f;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
