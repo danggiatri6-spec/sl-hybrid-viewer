@@ -352,8 +352,14 @@ private:
         bool is_group_owned = false;
     };
 
+    struct PendingParcelOwnershipRequest
+    {
+        std::string cell_key;
+        U32 request_frame = 0;
+    };
+
     std::map<std::string, ParcelOwnershipInfo> mParcelOwnershipCache;
-    std::map<S32, std::string> mParcelOwnershipRequests;
+    std::map<S32, PendingParcelOwnershipRequest> mParcelOwnershipRequests;
     S32 mNextParcelOwnershipSequenceID = -60001;
 
     bool                        mSelected;
