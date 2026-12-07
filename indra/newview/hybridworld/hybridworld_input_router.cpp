@@ -1,6 +1,5 @@
 #include "hybridworld_input_router.h"
 #include "llkeyboard.h"
-#include <cctype>
 
 namespace hybridworld
 {
@@ -40,15 +39,19 @@ InputRouteResult HybridWorldInputRouter::handleMovementKey(S32 key, bool is_down
         return InputRouteResult::PassToSL;
     }
 
-    char normalized = static_cast<char>(std::toupper(static_cast<unsigned char>(key_upper)));
-    switch (normalized)
+    switch (key)
     {
-        case 'W': mInput.forward = is_down; return InputRouteResult::HandledByHybridWorld;
-        case 'S': mInput.backward = is_down; return InputRouteResult::HandledByHybridWorld;
-        case 'A': mInput.left = is_down; return InputRouteResult::HandledByHybridWorld;
-        case 'D': mInput.right = is_down; return InputRouteResult::HandledByHybridWorld;
-        case ' ': mInput.jump = is_down; return InputRouteResult::HandledByHybridWorld;
-        case '\x10': // Shift
+        case 'W': case 'w': case KEY_UP:
+            mInput.forward = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'S': case 's': case KEY_DOWN:
+            mInput.backward = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'A': case 'a': case KEY_LEFT:
+            mInput.left = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'D': case 'd': case KEY_RIGHT:
+            mInput.right = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'E': case 'e': case KEY_PAGE_UP: case ' ':
+            mInput.jump = is_down; return InputRouteResult::HandledByHybridWorld;
+        case KEY_SHIFT: // Shift
             mInput.run = is_down;
             return InputRouteResult::HandledByHybridWorld;
         default:
