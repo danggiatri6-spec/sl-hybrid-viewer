@@ -511,10 +511,53 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 // Inspired by add_object().  JC
 bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 {
-    // SL selection duplication must never create an SL object in HybridWorld mode.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
-        return false;
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        if (!scene) return false;
+        const hybridworld::HybridWorldObject* source = scene->getSelectedObject();
+        if (!source) return false;
+
+        LLVector3 screen_point;
+        gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = gViewerCamera.getOrigin();
+        const LLVector3 anchor_origin = gAgent.getPositionAgent();
+        LLVector3 direction = screen_point - camera_origin;
+        if (direction.normalize() < 0.0001f) return false;
+
+        F32 distance = 5.0f;
+        const F32 dir_z = direction.mV[VZ];
+        if (llabs(dir_z) > 0.0001f)
+        {
+            const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
+            if (t > 0.0f) distance = llclamp(t, 2.0f, 64.0f);
+        }
+        const LLVector3 placement = camera_origin + direction * distance;
+
+        hybridworld::HybridWorldObjectTransform transform = source->transform;
+        transform.position = hybridworld::HWVec3(
+            placement.mV[VX] - anchor_origin.mV[VX],
+            placement.mV[VY] - anchor_origin.mV[VY],
+            placement.mV[VZ] - anchor_origin.mV[VZ]);
+
+        const std::string pending_id = LLUUID::generateNewID().asString();
+        std::string error;
+        bool created = false;
+        if (source->kind == hybridworld::HybridWorldObjectKind::GltfInstance)
+        {
+            created = scene->createGltfInstance(pending_id, source->asset_uri, transform, error);
+        }
+        else
+        {
+            created = scene->createPrimitive(pending_id, source->primitive_shape, transform, error);
+        }
+        if (!created)
+        {
+            LL_WARNS("HybridWorld") << "Could not duplicate local object: " << error << LL_ENDL;
+            return false;
+        }
+        scene->selectObject(pending_id);
+        return true;
     }
 
     LLVector3 ray_start_region;
