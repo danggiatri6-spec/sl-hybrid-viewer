@@ -1550,7 +1550,8 @@ bool LLAppViewer::doFrame()
                     gKeyboard->scanKeyboard();
                     gViewerInput.scanMouse();
 
-                    if (gAgent.isCrouching())
+                    if (!hybridworld::HybridWorldController::instance().isActive() &&
+                        gAgent.isCrouching())
                     {
                         gAgent.moveUp(-1);
                     }
