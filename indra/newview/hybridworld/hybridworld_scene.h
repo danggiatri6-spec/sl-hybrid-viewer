@@ -26,6 +26,7 @@ public:
     const std::vector<AABBCollider>& getPackageColliders() const { return mPackageColliders; }
     bool hasPackageGroundZ() const { return mHasPackageGroundZ; }
     float getPackageGroundZ() const { return mPackageGroundZ; }
+    const HWVec3& getPackageSpawn() const { return mPackageSpawn; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -59,6 +60,7 @@ private:
     std::vector<AABBCollider> mPackageColliders;
     bool mHasPackageGroundZ = false;
     float mPackageGroundZ = 0.0f;
+    HWVec3 mPackageSpawn{0.0f, 0.0f, 0.0f};
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
