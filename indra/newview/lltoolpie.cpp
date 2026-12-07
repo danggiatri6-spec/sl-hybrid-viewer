@@ -26,6 +26,8 @@
 
 #include "llviewerprecompiledheaders.h"
 
+#include <cmath>
+
 #include "lltoolpie.h"
 
 #include "indra_constants.h"
