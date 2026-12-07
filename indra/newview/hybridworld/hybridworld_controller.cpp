@@ -132,6 +132,7 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
 
     mSettings.scene_path = scene_path;
+    mSpaceTransform = HybridWorldSpaceTransform();
     mHasSpaceTransform = false;
     mLocomotionProvider->reset(spawn_pos, 0.0f);
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
