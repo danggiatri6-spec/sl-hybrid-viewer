@@ -74,8 +74,8 @@ static void testScenePackageLoadBindsCollision()
         glb.write(header, sizeof(header));
     }
     std::ofstream(root / "collision" / "boxes.csv")
-        << "-2,-2,0,2,2,0,0\\n"
-        << "3,-1,0,4,1,2,0\\n";
+        << "-2,-2,0,2,2,0,0\n"
+        << "3,-1,0,4,1,2,0\n";
     std::ofstream(root / "scene_manifest.json") << validManifest;
 
     HybridWorldScene scene;
