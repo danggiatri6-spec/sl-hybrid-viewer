@@ -1,0 +1,54 @@
+#include "hybridworld_object.h"
+
+#include <cmath>
+
+namespace hybridworld
+{
+
+bool isValidHybridWorldObjectId(const std::string& id)
+{
+    // Accept canonical UUID text only; identity is allocated by Otherlife, not by the Viewer.
+    if (id.size() != 36) return false;
+    for (size_t i = 0; i < id.size(); ++i)
+    {
+        if (i == 8 || i == 13 || i == 18 || i == 23)
+        {
+            if (id[i] != '-') return false;
+        }
+        else
+        {
+            const char c = id[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                return false;
+        }
+    }
+    return true;
+}
+
+bool isValidHybridWorldTransform(const HybridTransform& t)
+{
+    const HWVec3& p = t.position;
+    const HWQuat& q = t.rotation;
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+        !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w))
+        return false;
+    const float norm = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+    return norm > 0.000001f && norm < 1000000.0f &&
+           std::abs(p.x) <= 100000.0f && std::abs(p.y) <= 100000.0f &&
+           std::abs(p.z) <= 100000.0f;
+}
+
+bool isApprovedHybridWorldAssetUri(const std::string& uri)
+{
+    if (uri.empty() || uri.size() > 2048) return false;
+    // Initial allowlist: HTTPS remote assets or explicitly managed otherlife:// references.
+    if (uri.compare(0, 8, "https://") != 0 && uri.compare(0, 11, "otherlife://") != 0)
+        return false;
+    for (unsigned char c : uri)
+    {
+        if (c <= 0x20 || c == 0x7f) return false;
+    }
+    return true;
+}
+
+} // namespace hybridworld
