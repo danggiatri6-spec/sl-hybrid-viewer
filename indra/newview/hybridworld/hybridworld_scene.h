@@ -55,6 +55,7 @@ public:
 
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
+    void renderRegisteredObjectsForward();
     void renderAlpha(bool unlit = false) override;
 #endif
 
