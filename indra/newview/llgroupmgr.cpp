@@ -229,8 +229,6 @@ LLGroupMgrGroupData::LLGroupMgrGroupData(const LLUUID& id) :
     mMemberDataComplete(false),
     mHybridWorldMemberDataVerified(false),
     mHybridWorldMemberDataTime(0.0f),
-    mHybridWorldMemberRequestIssued(false),
-    mHybridWorldMemberRequestTime(0.0f),
     mHybridWorldMemberExpectedCount(-1),
     mRoleDataComplete(false),
     mRoleMemberDataComplete(false),
@@ -245,13 +243,6 @@ LLGroupMgrGroupData::LLGroupMgrGroupData(const LLUUID& id) :
 void LLGroupMgrGroupData::setAccessed()
 {
     mAccessTime = (F32)LLFrameTimer::getTotalSeconds();
-}
-
-bool LLGroupMgrGroupData::isHybridWorldMemberRosterFresh() const
-{
-    static const F32 HYBRIDWORLD_MEMBER_ROSTER_TTL_SECONDS = 15.0f;
-    return mHybridWorldMemberDataVerified && mMemberDataComplete &&
-        (LLFrameTimer::getTotalSeconds() - mHybridWorldMemberDataTime) <= HYBRIDWORLD_MEMBER_ROSTER_TTL_SECONDS;
 }
 
 bool LLGroupMgrGroupData::getRoleData(const LLUUID& role_id, LLRoleData& role_data)
@@ -435,8 +426,6 @@ void LLGroupMgrGroupData::removeMemberData()
     mMemberDataComplete = false;
     mHybridWorldMemberDataVerified = false;
     mHybridWorldMemberDataTime = 0.0f;
-    mHybridWorldMemberRequestIssued = false;
-    mHybridWorldMemberRequestTime = 0.0f;
     mHybridWorldMemberRequestID.setNull();
     mHybridWorldMemberExpectedCount = -1;
     mHybridWorldMemberIDs.clear();
@@ -1093,10 +1082,6 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
     if (group_datap->mMembers.size() == (U32)group_datap->mMemberCount)
     {
         group_datap->mMemberDataComplete = true;
-        group_datap->mHybridWorldMemberDataVerified = true;
-        group_datap->mHybridWorldMemberDataTime = LLFrameTimer::getTotalSeconds();
-        group_datap->mHybridWorldMemberRequestIssued = false;
-        group_datap->mHybridWorldMemberRequestTime = 0.0f;
         group_datap->mMemberRequestID.setNull();
         // We don't want to make role-member data requests until we have all the members
         if (group_datap->mPendingRoleMemberRequest)
