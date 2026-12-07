@@ -5,7 +5,7 @@
 #include <fstream>
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <limits>\n#include <filesystem>
 #include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -232,8 +232,92 @@ HybridWorldScene::~HybridWorldScene()
     unloadScene();
 }
 
+bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::string& out_error)
+{
+    namespace fs = std::filesystem;
+    unloadScene();
+
+    std::ifstream manifest_stream(manifest_path, std::ios::binary | std::ios::ate);
+    if (!manifest_stream.is_open())
+    {
+        out_error = "Failed to open scene package manifest: " + manifest_path;
+        return false;
+    }
+    const std::streamsize manifest_size = manifest_stream.tellg();
+    if (manifest_size <= 0 || manifest_size > 64 * 1024)
+    {
+        out_error = "Scene package manifest size is invalid";
+        return false;
+    }
+    manifest_stream.seekg(0, std::ios::beg);
+    std::string manifest_json(static_cast<size_t>(manifest_size), '\\0');
+    if (!manifest_stream.read(&manifest_json[0], manifest_size))
+    {
+        out_error = "Failed to read scene package manifest";
+        return false;
+    }
+
+    HybridWorldScenePackageManifest manifest;
+    if (!parseScenePackageManifest(manifest_json, manifest, out_error))
+        return false;
+
+    const std::string package_root = fs::path(manifest_path).parent_path().string();
+    std::string scene_path;
+    if (!resolveScenePackagePath(package_root, manifest.scene_file, scene_path, out_error))
+        return false;
+
+    std::error_code size_error;
+    const auto scene_size = fs::file_size(scene_path, size_error);
+    if (size_error || scene_size < 12 || scene_size > 512ULL * 1024ULL * 1024ULL)
+    {
+        out_error = "Scene asset is missing, too small, or exceeds the 512 MiB limit";
+        return false;
+    }
+
+    std::vector<AABBCollider> colliders;
+    if (!manifest.collision_file.empty())
+    {
+        std::string collision_path;
+        if (!resolveScenePackagePath(package_root, manifest.collision_file, collision_path, out_error))
+            return false;
+        std::ifstream collision_stream(collision_path, std::ios::binary | std::ios::ate);
+        if (!collision_stream.is_open())
+        {
+            out_error = "Failed to open scene collision data";
+            return false;
+        }
+        const std::streamsize collision_size = collision_stream.tellg();
+        if (collision_size < 0 || collision_size > 4 * 1024 * 1024)
+        {
+            out_error = "Scene collision data exceeds the 4 MiB limit";
+            return false;
+        }
+        collision_stream.seekg(0, std::ios::beg);
+        std::string collision_csv(static_cast<size_t>(collision_size), '\\0');
+        if (collision_size > 0 && !collision_stream.read(&collision_csv[0], collision_size))
+        {
+            out_error = "Failed to read scene collision data";
+            return false;
+        }
+        if (!parseSceneCollisionCsv(collision_csv, colliders, out_error))
+            return false;
+    }
+
+    const bool y_up = manifest.coordinate_system == "gltf_y_up";
+    if (!loadScene(scene_path, y_up, out_error))
+        return false;
+
+    mPackageColliders = std::move(colliders);
+    mHasPackageGroundZ = true;
+    mPackageGroundZ = manifest.ground_z;
+    return true;
+}
+
 bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error)
 {
+    if (std::filesystem::path(file_path).extension() == ".json")
+        return loadScenePackage(file_path, out_error);
+
     unloadScene();
 
     if (file_path.empty())
