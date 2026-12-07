@@ -14,7 +14,7 @@ static const char* validManifest = R"({
   "scene_id": "starter_forest",
   "scene_version": "1.0.0",
   "scene_file": "scene/main.glb",
-  "scene_sha256": "54267b825b3110a5cdaba82e19d4a7a89a2fa1fc73f37efa0b56e496120e22f6",
+  "scene_sha256": "d52ea15ab28b6a8dbc5a7623dd23c044eaa0f6460322c22030cc6b976e365637",
   "coordinate_system": "gltf_y_up",
   "collision_file": "collision/boxes.csv",
   "collision_sha256": "19d95cdb701a5a350806d196695981dfecea51ed9025aac6bf865ba2f8695b68",
@@ -123,8 +123,20 @@ static void testScenePackageLoadBindsCollision()
     // Minimal GLB header is sufficient for the standalone scene loader's file validation.
     {
         std::ofstream glb(root / "scene" / "main.glb", std::ios::binary);
-        const char header[12] = {'g','l','T','F', 2,0,0,0, 12,0,0,0};
-        glb.write(header, sizeof(header));
+        const std::string json = "{\\"asset\\":{\\"version\\":\\"2.0\\"}} ";
+        const auto write_u32 = [&glb](uint32_t value) {
+            const char bytes[4] = {
+                static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff),
+                static_cast<char>((value >> 16) & 0xff), static_cast<char>((value >> 24) & 0xff)
+            };
+            glb.write(bytes, sizeof(bytes));
+        };
+        glb.write("glTF", 4);
+        write_u32(2);
+        write_u32(static_cast<uint32_t>(12 + 8 + json.size()));
+        write_u32(static_cast<uint32_t>(json.size()));
+        write_u32(0x4E4F534A);
+        glb.write(json.data(), static_cast<std::streamsize>(json.size()));
     }
     std::ofstream(root / "collision" / "boxes.csv")
         << "-2,-2,0,2,2,0,0\n"
