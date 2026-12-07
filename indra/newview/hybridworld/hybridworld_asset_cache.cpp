@@ -4,7 +4,6 @@
 #include <array>
 #include <chrono>
 #include <atomic>
-#include <cctype>
 #include <fstream>
 #include <limits>
 #include <system_error>
@@ -159,12 +158,6 @@ bool HybridWorldAssetCache::verifyFile(const std::filesystem::path& path,
         out_error = "HybridWorld object directory is unavailable or unsafe";
         return false;
     }
-    const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
-    if (ec || std::filesystem::is_symlink(object_root_status) || !std::filesystem::is_directory(object_root_status))
-    {
-        out_error = "HybridWorld object directory is unavailable or unsafe";
-        return false;
-    }
     const auto shard_status = std::filesystem::symlink_status(path.parent_path(), ec);
     if (ec || std::filesystem::is_symlink(shard_status) || !std::filesystem::is_directory(shard_status))
     {
@@ -222,6 +215,12 @@ bool HybridWorldAssetCache::acquire(const std::string& sha256, Lease& out_lease,
     if (ec || std::filesystem::is_symlink(root_status) || !std::filesystem::is_directory(root_status))
     {
         out_error = "HybridWorld cache root is unavailable or unsafe";
+        return false;
+    }
+    const auto object_root_status = std::filesystem::symlink_status(mObjectRoot, ec);
+    if (ec || std::filesystem::is_symlink(object_root_status) || !std::filesystem::is_directory(object_root_status))
+    {
+        out_error = "HybridWorld object directory is unavailable or unsafe";
         return false;
     }
     const auto shard_status = std::filesystem::symlink_status(path.parent_path(), ec);
