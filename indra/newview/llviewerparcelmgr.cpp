@@ -797,6 +797,9 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
     {
         if ((U32)(gFrameCount - cached->second.received_frame) <= 600)
         {
+            if (!cached->second.valid)
+                return false;
+
             owner_id = cached->second.owner_id;
             group_id = cached->second.group_id;
             is_group_owned = cached->second.is_group_owned;
@@ -1730,33 +1733,26 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
         parcel_mgr.mParcelOwnershipRequests.erase(ownership_request);
 
         // The query is a single 4m x 4m cell, aligned to the simulator parcel grid.
-        // Only a single-parcel success is authoritative for this cell.
-        if (request_result == PARCEL_RESULT_SUCCESS)
+        // A negative result is cached briefly too, preventing a request every render frame.
+        LLViewerRegion* reply_region = LLWorld::getInstance()->getRegion(msg->getSender());
+        if (reply_region && cell_key.compare(0, reply_region->getRegionID().asString().size(),
+                                             reply_region->getRegionID().asString()) == 0)
         {
-            S32 local_id = INVALID_PARCEL_ID;
-            LLUUID owner_id;
-            LLUUID group_id;
-            bool is_group_owned = false;
-            msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_LocalID, local_id);
-            msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_OwnerID, owner_id);
-            msg->getBOOLFast(_PREHASH_ParcelData, _PREHASH_IsGroupOwned, is_group_owned);
-            msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_GroupID, group_id);
+            LLViewerParcelMgr::ParcelOwnershipInfo info;
+            info.received_frame = gFrameCount;
 
-            LLViewerRegion* reply_region = LLWorld::getInstance()->getRegion(msg->getSender());
-            if (reply_region && cell_key.compare(0, reply_region->getRegionID().asString().size(),
-                                                 reply_region->getRegionID().asString()) == 0)
+            if (request_result == PARCEL_RESULT_SUCCESS)
             {
-                LLViewerParcelMgr::ParcelOwnershipInfo info;
-                info.owner_id = owner_id;
-                info.group_id = group_id;
-                info.local_id = local_id;
-                info.received_frame = gFrameCount;
-                info.is_group_owned = is_group_owned;
-
-                parcel_mgr.mParcelOwnershipCache[cell_key] = info;
-                if (parcel_mgr.mParcelOwnershipCache.size() > 8192)
-                    parcel_mgr.mParcelOwnershipCache.erase(parcel_mgr.mParcelOwnershipCache.begin());
+                msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_LocalID, info.local_id);
+                msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_OwnerID, info.owner_id);
+                msg->getBOOLFast(_PREHASH_ParcelData, _PREHASH_IsGroupOwned, info.is_group_owned);
+                msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_GroupID, info.group_id);
+                info.valid = info.local_id != INVALID_PARCEL_ID;
             }
+
+            parcel_mgr.mParcelOwnershipCache[cell_key] = info;
+            if (parcel_mgr.mParcelOwnershipCache.size() > 8192)
+                parcel_mgr.mParcelOwnershipCache.erase(parcel_mgr.mParcelOwnershipCache.begin());
         }
         return;
     }
