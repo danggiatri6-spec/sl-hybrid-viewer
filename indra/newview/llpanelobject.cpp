@@ -2023,11 +2023,11 @@ void LLPanelObject::onCommitRotation( LLUICtrl* ctrl, void* userdata )
         const F32 hz = self->mCtrlRotZ->get() * DEG_TO_RAD * 0.5f;
         const F32 cx = cosf(hx), sx = sinf(hx), cy = cosf(hy), sy = sinf(hy), cz = cosf(hz), sz = sinf(hz);
         auto transform = selected->transform;
-        transform.rotation = hybridworld::HWQuat(
+        transform.rotation = hybridworld::HWQuat{
             sx * cy * cz - cx * sy * sz,
             cx * sy * cz + sx * cy * sz,
             cx * cy * sz - sx * sy * cz,
-            cx * cy * cz + sx * sy * sz);
+            cx * cy * cz + sx * sy * sz};
         scene->setObjectTransform(selected->id, transform);
         return;
     }
