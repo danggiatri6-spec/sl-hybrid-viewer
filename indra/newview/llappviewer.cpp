@@ -249,6 +249,7 @@
 #include "llchatservicehistory.h"
 #include "llviewerthrottle.h"
 #include "llparcel.h"
+#include "llviewerregion.h"
 #include "llavatariconctrl.h"
 #include "llgroupiconctrl.h"
 #include "llviewerassetstats.h"
@@ -425,7 +426,7 @@ struct HybridWorldSLAnchor
         owner_id.setNull();
         group_id.setNull();
         group_owned = false;
-        center_global.clear();
+        center_global = LLVector3d(0.0, 0.0, 0.0);
     }
 
     bool capture(std::string& error)
@@ -5790,50 +5791,50 @@ void LLAppViewer::idle()
                                 : gAgent.getPositionAgent();
                             const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
                             if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
-                        {
-                            // Release any keys held across the mode transition while
-                            // HybridWorld is active, so their later key-level events cannot
-                            // restart native SL movement after the transition.
-                            if (gKeyboard)
                             {
-                                gKeyboard->resetKeyDownAndHandle();
-                                gKeyboard->resetKeys();
-                            }
-
-                            // Cancel native autopilot first (user-cancel avoids restoring
-                            // its previous fly state), then clear all transient Agent
-                            // locomotion state while preserving user preferences such as
-                            // Always Run and non-locomotion Away/MouseLook state.
-                            gAgent.stopAutoPilot(true);
-                            gAgent.clearHybridWorldLocomotionState();
-                            gAgent.setControlFlags(AGENT_CONTROL_STOP);
-
-                            // Clear any latched game-controller output and send
-                            // a neutral GameControlData state to capable regions.
-                            LLGameControl::clearAllStates();
-                            LLGameControl::computeFinalState();
-                            LLViewerRegion* anchor_region = gAgent.getRegion();
-                            if (anchor_region && anchor_region->gameControlEnabled())
-                            {
-                                sendGameControlData();
-                            }
-
-                            LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
-                            if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
-                            {
-                                const std::string sync_host = gSavedSettings.getString("HybridWorldSyncHost");
-                                const S32 sync_port = gSavedSettings.getS32("HybridWorldSyncPort");
-                                if (!hw.startSync(sync_host, static_cast<uint16_t>(sync_port)))
+                                // Release any keys held across the mode transition while
+                                // HybridWorld is active, so their later key-level events cannot
+                                // restart native SL movement after the transition.
+                                if (gKeyboard)
                                 {
-                                    LL_WARNS("HybridWorld") << "Failed to start HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
+                                    gKeyboard->resetKeyDownAndHandle();
+                                    gKeyboard->resetKeys();
                                 }
+    
+                                // Cancel native autopilot first (user-cancel avoids restoring
+                                // its previous fly state), then clear all transient Agent
+                                // locomotion state while preserving user preferences such as
+                                // Always Run and non-locomotion Away/MouseLook state.
+                                gAgent.stopAutoPilot(true);
+                                gAgent.clearHybridWorldLocomotionState();
+                                gAgent.setControlFlags(AGENT_CONTROL_STOP);
+    
+                                // Clear any latched game-controller output and send
+                                // a neutral GameControlData state to capable regions.
+                                LLGameControl::clearAllStates();
+                                LLGameControl::computeFinalState();
+                                LLViewerRegion* anchor_region = gAgent.getRegion();
+                                if (anchor_region && anchor_region->gameControlEnabled())
+                                {
+                                    sendGameControlData();
+                                }
+    
+                                LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
+                                if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
+                                {
+                                    const std::string sync_host = gSavedSettings.getString("HybridWorldSyncHost");
+                                    const S32 sync_port = gSavedSettings.getS32("HybridWorldSyncPort");
+                                    if (!hw.startSync(sync_host, static_cast<uint16_t>(sync_port)))
+                                    {
+                                        LL_WARNS("HybridWorld") << "Failed to start HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
+                                    }
+                                    else
+                                    {
+                                        LL_INFOS("HybridWorld") << "Started HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
+                                    }
+                                }
+                            }
                                 else
-                                {
-                                    LL_INFOS("HybridWorld") << "Started HybridWorld sync to " << sync_host << ":" << sync_port << LL_ENDL;
-                                }
-                            }
-                        }
-                            else
                             {
                                 LL_WARNS("HybridWorld") << "Failed to enter HybridWorld mode: " << hw_err << LL_ENDL;
                                 sHybridWorldSLAnchor.reset();
