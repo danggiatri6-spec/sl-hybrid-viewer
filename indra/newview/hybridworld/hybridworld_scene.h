@@ -40,9 +40,18 @@ public:
     bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);
 
     bool selectObject(const std::string& id);
-    void clearSelection() { mSelectedObjectId.clear(); }
+    // Preserve the typed target identity for action dispatch. Scene-asset node and
+    // primitive indices are valid only for the currently loaded asset revision.
+    bool selectHit(const HybridWorldRayHit& hit);
+    void clearSelection()
+    {
+        mSelectedObjectId.clear();
+        mSelectedHit = HybridWorldRayHit{};
+        mHasSelectedHit = false;
+    }
     const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
     const HybridWorldObject* getSelectedObject() const;
+    const HybridWorldRayHit* getSelectedHit() const { return mHasSelectedHit ? &mSelectedHit : nullptr; }
 
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
@@ -55,6 +64,8 @@ private:
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
     std::string mSelectedObjectId;
+    HybridWorldRayHit mSelectedHit;
+    bool mHasSelectedHit = false;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
