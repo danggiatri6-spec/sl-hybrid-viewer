@@ -14,6 +14,45 @@ static bool approxEqual(float a, float b, float eps = 1e-4f)
     return std::abs(a - b) <= eps;
 }
 
+static void testM0ReversibleSpaceTransform()
+{
+    const float half_pi = 1.57079632679f;
+    HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
+    HybridWorldSpaceTransform frame(anchor, 1.0f);
+    assert(frame.isValid());
+
+    // Realm +X maps to SL +Y after a 90-degree anchor yaw.
+    HybridTransform realm{{10.f, 0.f, 2.f}, HWQuat::fromYaw(0.25f)};
+    HybridTransform sl;
+    assert(frame.realmToSL(realm, sl));
+    assert(approxEqual(sl.position.x, 100.f, 1e-3f));
+    assert(approxEqual(sl.position.y, 210.f, 1e-3f));
+    assert(approxEqual(sl.position.z, 32.f, 1e-3f));
+
+    HybridTransform round_trip;
+    assert(frame.slToRealm(sl, round_trip));
+    assert(approxEqual(round_trip.position.x, realm.position.x, 1e-3f));
+    assert(approxEqual(round_trip.position.y, realm.position.y, 1e-3f));
+    assert(approxEqual(round_trip.position.z, realm.position.z, 1e-3f));
+
+    // Orientation composition and inverse must also round-trip.
+    const float dot = round_trip.rotation.x*realm.rotation.x +
+                      round_trip.rotation.y*realm.rotation.y +
+                      round_trip.rotation.z*realm.rotation.z +
+                      round_trip.rotation.w*realm.rotation.w;
+    assert(approxEqual(std::abs(dot), 1.f, 1e-3f));
+
+    HybridWorldSpaceTransform scaled(anchor, 2.0f);
+    assert(scaled.realmToSL(realm, sl));
+    assert(approxEqual(sl.position.y, 220.f, 1e-3f));
+    assert(scaled.slToRealm(sl, round_trip));
+    assert(approxEqual(round_trip.position.x, 10.f, 1e-3f));
+
+    HybridWorldSpaceTransform invalid(anchor, 0.0f);
+    assert(!invalid.isValid());
+    assert(!invalid.realmToSL(realm, sl));
+}
+
 static void testM1StateMachineAndSceneLifecycle()
 {
     auto& ctrl = HybridWorldController::instance();
