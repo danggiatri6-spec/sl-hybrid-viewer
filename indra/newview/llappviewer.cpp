@@ -418,6 +418,7 @@ struct HybridWorldSLAnchor
     LLVector3 parcel_min;
     LLVector3 parcel_max;
     LLVector3d center_global;
+    F32 anchor_yaw = 0.f;
 
     void reset()
     {
@@ -431,6 +432,7 @@ struct HybridWorldSLAnchor
         parcel_min.setVec(0.f, 0.f, 0.f);
         parcel_max.setVec(0.f, 0.f, 0.f);
         center_global = LLVector3d(0.0, 0.0, 0.0);
+        anchor_yaw = 0.f;
     }
 
     bool capture(std::string& error)
@@ -487,6 +489,9 @@ struct HybridWorldSLAnchor
         this->parcel_min = parcel_min;
         this->parcel_max = parcel_max;
         center_global = center;
+        F32 anchor_roll = 0.f;
+        F32 anchor_pitch = 0.f;
+        gAgent.getQuat().getEulerAngles(&anchor_roll, &anchor_pitch, &anchor_yaw);
         valid = true;
         return true;
     }
@@ -526,6 +531,20 @@ struct HybridWorldSLAnchor
             fabsf(current_max.mV[VY] - parcel_max.mV[VY]) > 0.05f)
         {
             error = "SL connection parcel geometry changed after anchor capture";
+            return false;
+        }
+
+        F32 current_roll = 0.f;
+        F32 current_pitch = 0.f;
+        F32 current_yaw = 0.f;
+        gAgent.getQuat().getEulerAngles(&current_roll, &current_pitch, &current_yaw);
+        const F32 yaw_delta = atan2f(sinf(current_yaw - anchor_yaw),
+                                     cosf(current_yaw - anchor_yaw));
+        // Camera look is independent; validate the Agent body-frame heading only.
+        // A 20-degree tolerance absorbs small simulator/animation corrections.
+        if (!llfinite(current_yaw) || fabsf(yaw_delta) > 0.34906585f)
+        {
+            error = "SL Agent heading changed more than 20 degrees from its connection-parcel anchor";
             return false;
         }
 
