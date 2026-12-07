@@ -1655,13 +1655,6 @@ void LLAgent::startAutoPilotGlobal(
     F32 rot_threshold,
     bool allow_flying)
 {
-    // HybridWorld owns locomotion while active. Do not queue SL autopilot
-    // requests (including click-to-walk, sit and attach approach paths).
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        return;
-    }
-
     if (!isAgentAvatarValid())
     {
         return;
