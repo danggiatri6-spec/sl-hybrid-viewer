@@ -9,6 +9,9 @@
 #include <filesystem>
 #include <vector>
 #include <regex>
+#ifndef HYBRIDWORLD_STANDALONE
+#include <boost/json.hpp>
+#endif
 
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llviewerprecompiledheaders.h"
@@ -277,8 +280,9 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
         return false;
     }
 
-    // Regex scanning can mistake text inside string values for URI keys and
-    // cannot safely interpret escaped strings. Parse the complete JSON document.
+#ifndef HYBRIDWORLD_STANDALONE
+    // Regex scanning can mistake text inside string values and cannot safely
+    // interpret escaped strings. Parse the complete GLB JSON document.
     boost::system::error_code parse_error;
     const boost::json::value document = boost::json::parse(json, parse_error);
     if (parse_error || !document.is_object())
@@ -291,16 +295,12 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
         const boost::json::object& root, const char* collection_name) -> bool
     {
         const auto collection_it = root.find(collection_name);
-        if (collection_it == root.end())
-        {
-            return true;
-        }
+        if (collection_it == root.end()) return true;
         if (!collection_it->value().is_array())
         {
             out_error = std::string("GLB ") + collection_name + " must be an array";
             return false;
         }
-
         for (const boost::json::value& element : collection_it->value().as_array())
         {
             if (!element.is_object())
@@ -308,12 +308,8 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
                 out_error = std::string("GLB ") + collection_name + " entries must be objects";
                 return false;
             }
-            const boost::json::object& entry = element.as_object();
-            const auto uri_it = entry.find("uri");
-            if (uri_it == entry.end())
-            {
-                continue; // A bufferView-backed resource has no external URI.
-            }
+            const auto uri_it = element.as_object().find("uri");
+            if (uri_it == element.as_object().end()) continue;
             if (!uri_it->value().is_string())
             {
                 out_error = std::string("GLB ") + collection_name + " URI must be a string";
@@ -332,6 +328,28 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
     const boost::json::object& root = document.as_object();
     return reject_external_uris(root, "buffers") &&
            reject_external_uris(root, "images");
+#else
+    // Keep the dependency-free standalone harness buildable. Production Viewer
+    // builds use Boost.JSON above; this conservative fallback is for local tests.
+    const std::regex uri_key(R"REGEX("uri"\s*:)REGEX");
+    const std::regex uri_value(R"REGEX("uri"\s*:\s*"([^"\\]*)")REGEX");
+    const auto key_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_key), std::sregex_iterator());
+    const auto value_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_value), std::sregex_iterator());
+    if (key_count != value_count)
+    {
+        out_error = "GLB contains an escaped or unsupported URI value";
+        return false;
+    }
+    for (std::sregex_iterator it(json.begin(), json.end(), uri_value), end; it != end; ++it)
+    {
+        if ((*it)[1].str().rfind("data:", 0) != 0)
+        {
+            out_error = "Scene package GLB must embed all buffers and images; external URIs are forbidden";
+            return false;
+        }
+    }
+    return true;
+#endif
 }
 } // namespace
 
