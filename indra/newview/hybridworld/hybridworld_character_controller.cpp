@@ -57,7 +57,7 @@ float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) cons
             };
             const float a = sample(x0, y0) * (1.0f - tx) + sample(x0 + 1, y0) * tx;
             const float b = sample(x0, y0 + 1) * (1.0f - tx) + sample(x0 + 1, y0 + 1) * tx;
-            best_z = std::max(best_z, a * (1.0f - ty) + b * ty);
+            best_z = a * (1.0f - ty) + b * ty;
         }
     }
     for (const auto& c : mColliders)
