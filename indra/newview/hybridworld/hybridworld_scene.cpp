@@ -8,6 +8,7 @@
 #include <limits>
 #include <filesystem>
 #include <vector>
+#include <regex>
 
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llviewerprecompiledheaders.h"
@@ -228,6 +229,52 @@ const HybridWorldObject* HybridWorldScene::getSelectedObject() const
     return findObject(mSelectedObjectId);
 }
 
+
+namespace
+{
+bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& out_error)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { out_error = "Unable to open GLB package asset"; return false; }
+    uint8_t header[20]{};
+    if (!input.read(reinterpret_cast<char*>(header), sizeof(header)))
+    { out_error = "GLB package asset is missing its JSON chunk header"; return false; }
+    const auto read_u32 = [](const uint8_t* p) {
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    };
+    if (header[0] != 'g' || header[1] != 'l' || header[2] != 'T' || header[3] != 'F' ||
+        read_u32(header + 4) != 2 || read_u32(header + 16) != 0x4E4F534A)
+    { out_error = "Scene package requires a GLB v2 file with a leading JSON chunk"; return false; }
+
+    std::error_code ec;
+    const uint64_t file_size = std::filesystem::file_size(path, ec);
+    const uint32_t declared_size = read_u32(header + 8);
+    const uint32_t json_size = read_u32(header + 12);
+    if (ec || declared_size != file_size || json_size == 0 ||
+        json_size > 64 * 1024 * 1024 || uint64_t(json_size) > file_size - 20)
+    { out_error = "Invalid GLB length or oversized JSON chunk"; return false; }
+
+    std::string json(json_size, '\\0');
+    if (!input.read(&json[0], json_size))
+    { out_error = "Unable to read GLB JSON chunk"; return false; }
+
+    const std::regex uri_key("\\\"uri\\\"\\s*:");
+    const std::regex uri_value("\\\"uri\\\"\\s*:\\s*\\\"([^\\\"\\\\\\\\]*)\\\"");
+    const auto key_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_key), std::sregex_iterator());
+    const auto value_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_value), std::sregex_iterator());
+    if (key_count != value_count)
+    { out_error = "GLB contains an escaped or unsupported URI value"; return false; }
+
+    for (std::sregex_iterator it(json.begin(), json.end(), uri_value), end; it != end; ++it)
+    {
+        const std::string uri = (*it)[1].str();
+        if (uri.rfind("data:", 0) != 0)
+        { out_error = "Scene package GLB must embed all buffers and images as data URIs or bufferViews"; return false; }
+    }
+    return true;
+}
+} // namespace
+
 HybridWorldScene::~HybridWorldScene()
 {
     unloadScene();
@@ -278,6 +325,8 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     }
 
     if (!verifyScenePackageFileSha256(scene_path, manifest.scene_sha256, out_error))
+        return false;
+    if (!validatePackageGlbHasNoExternalUris(scene_path, out_error))
         return false;
 
     std::vector<AABBCollider> colliders;
