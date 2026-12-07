@@ -25,9 +25,10 @@ bool isValidHybridWorldObjectId(const std::string& id)
     return true;
 }
 
-bool isValidHybridWorldTransform(const HybridTransform& t)
+bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& t)
 {
     const HWVec3& p = t.position;
+    const HWVec3& s = t.scale;
     const HWQuat& q = t.rotation;
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
         !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w))
@@ -35,7 +36,10 @@ bool isValidHybridWorldTransform(const HybridTransform& t)
     const float norm = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
     return norm > 0.000001f && norm < 1000000.0f &&
            std::abs(p.x) <= 100000.0f && std::abs(p.y) <= 100000.0f &&
-           std::abs(p.z) <= 100000.0f;
+           std::abs(p.z) <= 100000.0f &&
+           std::isfinite(s.x) && std::isfinite(s.y) && std::isfinite(s.z) &&
+           s.x > 0.0001f && s.y > 0.0001f && s.z > 0.0001f &&
+           s.x <= 10000.0f && s.y <= 10000.0f && s.z <= 10000.0f;
 }
 
 bool isApprovedHybridWorldAssetUri(const std::string& uri)
