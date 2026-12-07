@@ -163,3 +163,12 @@ No compile, CI, packet-capture, multiplayer convergence or GUI acceptance is cla
 The scene now exposes a world-local raycast and pick-and-select API. Rays are normalized, transformed into each object's local frame using inverse quaternion rotation and non-uniform scale, then tested against a conservative unit-box bound. The nearest hit returns Otherlife object ID, world-space hit position, distance and transformed normal. A miss through `pickObject()` clears the HybridWorld selection; a hit selects only the matched HybridWorld object. The native SL `LLSelectMgr` is not involved.
 
 Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but no camera-ray conversion, mouse event routing, visual selection outline or gizmo has been connected. No compile/runtime verification is claimed.
+
+
+### Native select tool routing — first interactive connection — code committed, not runtime-verified
+
+
+
+The native `LLToolSelect` now checks HybridWorld mode before calling `pickImmediate()`. In HybridWorld mode it unprojects the click through the active viewer camera, builds a ray relative to the SL Agent Anchor used by the current scene render path, and calls `HybridWorldScene::pickObject()`. Mouse-up is consumed as well, so the native SL selection handler is not entered. This connects the existing selection tool to the independent scene registry without using `LLSelectMgr`.
+
+This first connection assumes the current scene-local origin is the Agent Anchor and that scene object coordinates use the Viewer agent-space up-axis. It does not yet route modifier-click multi-select, drag selection, object manipulation or selection visualization. Camera viewport/DPI behavior and actual hit alignment still require GUI verification. The ray uses conservative unit-box bounds, not exact primitive or glTF mesh geometry. No compile/runtime verification is claimed.
