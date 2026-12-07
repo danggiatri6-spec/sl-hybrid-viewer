@@ -117,10 +117,11 @@ bool parseScenePackageManifest(const std::string& json,
     if (!validIdentifier(parsed.scene_id)) { out_error = "scene_id must use lowercase letters, digits, '-' or '_'"; return false; }
     if (parsed.scene_version.empty() || parsed.scene_version.size() > 48)
     { out_error = "Invalid scene_version"; return false; }
-    if (!validRelativePath(parsed.scene_file) ||
-        !(parsed.scene_file.size() >= 4 &&
-          (parsed.scene_file.substr(parsed.scene_file.size() - 4) == ".glb" ||
-           parsed.scene_file.substr(parsed.scene_file.size() - 5) == ".gltf")))
+    const bool is_glb = parsed.scene_file.size() >= 4 &&
+        parsed.scene_file.substr(parsed.scene_file.size() - 4) == ".glb";
+    const bool is_gltf = parsed.scene_file.size() >= 5 &&
+        parsed.scene_file.substr(parsed.scene_file.size() - 5) == ".gltf";
+    if (!validRelativePath(parsed.scene_file) || !(is_glb || is_gltf))
     { out_error = "scene_file must be a safe package-relative .glb or .gltf path"; return false; }
     if (!parsed.collision_file.empty() &&
         (!validRelativePath(parsed.collision_file) ||
