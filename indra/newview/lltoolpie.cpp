@@ -75,12 +75,101 @@
 #include "llcallingcard.h"
 #include "hybridworld/hybridworld_controller.h"
 #include "hybridworld/hybridworld_viewer_bridge.h"
+#include "hybridworld/hybridworld_scene.h"
 
 extern bool gDebugClicks;
 
 static void handle_click_action_play();
 static void handle_click_action_open_media(LLPointer<LLViewerObject> objectp);
 static ECursorType cursor_from_parcel_media(U8 click_action);
+
+static bool pickHybridWorldTarget(const LLPickInfo& pick, hybridworld::HybridWorldRayHit& out_hit)
+{
+    auto& controller = hybridworld::HybridWorldController::instance();
+    if (!controller.isActive())
+    {
+        return false;
+    }
+
+    hybridworld::HybridWorldScene* scene = controller.getHybridWorldScene();
+    if (!scene || !scene->isLoaded() || !gViewerWindow)
+    {
+        return false;
+    }
+
+    // Reuse the Viewer camera ray and native SL intersection path. The bridge
+    // already filters ineligible SL objects while traversing the octree.
+    LLVector4a ray_start;
+    LLVector4a ray_end;
+    LLVector4a sl_intersection;
+    ray_start.clear();
+    ray_end.clear();
+    sl_intersection.clear();
+    S32 face_hit = -1;
+
+    LLViewerObject* sl_hit = gViewerWindow->cursorIntersect(
+        pick.mMousePt.mX, pick.mMousePt.mY, 1024.f,
+        nullptr, -1, pick.mPickTransparent, pick.mPickRigged,
+        pick.mPickUnselectable, pick.mPickReflectionProbe,
+        &face_hit, nullptr, nullptr, &sl_intersection, nullptr,
+        nullptr, nullptr, &ray_start, &ray_end);
+
+    const F32* start_values = ray_start.getF32ptr();
+    const F32* end_values = ray_end.getF32ptr();
+    const hybridworld::HWVec3 start(start_values[0], start_values[1], start_values[2]);
+    const hybridworld::HWVec3 end(end_values[0], end_values[1], end_values[2]);
+    const hybridworld::HWVec3 direction = end - start;
+    const float ray_length = direction.length();
+    if (!std::isfinite(ray_length) || ray_length <= 0.000001f)
+    {
+        return false;
+    }
+
+    const float sl_distance = sl_hit
+        ? (hybridworld::HWVec3(sl_intersection.getF32ptr()[0],
+                              sl_intersection.getF32ptr()[1],
+                              sl_intersection.getF32ptr()[2]) - start).length()
+        : ray_length;
+
+    hybridworld::HybridWorldRay ray{start, direction};
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (!scene->raycast(ray, hybrid_hit, ray_length))
+    {
+        return false;
+    }
+
+    // Strictly nearer HybridWorld geometry wins. Ties stay with the native SL
+    // hit to preserve established SL click-action behavior at coincident surfaces.
+    if (sl_hit && hybrid_hit.distance + 0.001f >= sl_distance)
+    {
+        return false;
+    }
+
+    out_hit = hybrid_hit;
+    return true;
+}
+
+static void selectHybridWorldHit(const hybridworld::HybridWorldRayHit& hit)
+{
+    hybridworld::HybridWorldScene* scene =
+        hybridworld::HybridWorldController::instance().getHybridWorldScene();
+    if (!scene)
+    {
+        return;
+    }
+
+    if (hit.kind == hybridworld::HybridWorldRayHitKind::RegisteredObject &&
+        !hit.object_id.empty())
+    {
+        scene->selectObject(hit.object_id);
+    }
+    else
+    {
+        // Imported scene geometry blocks objects behind it but is not itself an
+        // Otherlife registry object and must not acquire a fabricated UUID.
+        scene->clearSelection();
+    }
+}
 
 LLToolPie::LLToolPie()
 :   LLTool(std::string("Pie")),
@@ -305,6 +394,15 @@ bool LLToolPie::handleLeftClickPick()
 
         gFocusMgr.setKeyboardFocus(NULL);
         return LLTool::handleMouseDown(x, y, mask);
+    }
+
+    // Resolve HybridWorld geometry against the same camera ray as native SL.
+    // A nearer HybridWorld hit consumes this click before any SL action dispatch.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
     }
 
     // didn't click in any UI object, so must have clicked in the world
@@ -1967,6 +2065,15 @@ bool LLToolPie::handleRightClickPick()
     if (mPick.mPickType != LLPickInfo::PICK_LAND)
     {
         LLViewerParcelMgr::getInstance()->deselectLand();
+    }
+
+    // Resolve HybridWorld geometry against the same camera ray as native SL.
+    // Do not show an SL context menu for an occluded object behind a nearer mesh.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
     }
 
     // didn't click in any UI object, so must have clicked in the world
