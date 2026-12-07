@@ -134,6 +134,10 @@ bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const 
     {
         return true;
     }
+    if (info && info->mDrawable != nullptr)
+    {
+        return shouldRenderViewerObject(info->mDrawable->getVObj());
+    }
     return shouldRenderSpatialGroup(group);
 }
 
