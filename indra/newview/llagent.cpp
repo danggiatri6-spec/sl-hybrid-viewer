@@ -92,6 +92,7 @@
 #include "llviewerregion.h"
 #include "llviewerstats.h"
 #include "llviewerwindow.h"
+#include "llkeyboard.h"
 #include "llvoavatarself.h"
 #include "llwindow.h"
 #include "llworld.h"
@@ -1026,6 +1027,18 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
     {
         if (mRegionp)
         {
+            // Region changes are an independent HybridWorld exit path. Drain
+            // held keys and transient Agent locomotion before the router unlocks
+            // native SL input, just as the explicit UI exit path does.
+            if (hybridworld::HybridWorldController::instance().isActive())
+            {
+                if (gKeyboard)
+                {
+                    gKeyboard->resetKeyDownAndHandle();
+                    gKeyboard->resetKeys();
+                }
+                clearHybridWorldLocomotionState();
+            }
             hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
         }
 
