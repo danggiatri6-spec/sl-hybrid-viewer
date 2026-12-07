@@ -83,3 +83,10 @@ The cache must not know SL object IDs, SL inventory, SL permissions or SL cache 
 - Room changes/unloads never clear the persistent cache.
 - LRU respects budget, free-space reserve, active leases and pins.
 - SL cache paths and contents are untouched.
+
+
+## Current code status (Phase 1)
+
+The Viewer now contains a standalone `HybridWorldAssetCache` storage primitive registered in `indra/newview/CMakeLists.txt`. It provides hash-key validation, stream size limits, temporary-file writes, injected SHA-256 verification before atomic installation, RAII active-use leases, per-process verified-hit metadata, filesystem-timestamp LRU ordering, configurable budget enforcement, usage reporting and clear-unused behavior.
+
+The cache module deliberately requires an injected vetted SHA-256 file provider and fails initialization without one. This repository branch has not yet wired a production crypto provider or instantiated the cache from the HybridWorld controller. The current implementation also does not yet provide network/manifest integration, cross-process single-flight, crash-temp scavenging, fsync-level durability, persistent pins, decoder integration, settings UI or automated tests. Those are follow-on tasks, not completed functionality.
