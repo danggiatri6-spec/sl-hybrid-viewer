@@ -136,6 +136,38 @@ static void testM1ObjectOwnershipFilterAndCoordinateConversion()
     assert(approxEqual(back.x, gltf_pt.x) && approxEqual(back.y, gltf_pt.y) && approxEqual(back.z, gltf_pt.z));
 }
 
+static void testExplicitEntryCoordinateContract()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+
+    HybridWorldController::EntryContext entry;
+    entry.sl_anchor = {{128.f, 96.f, 24.f}, HWQuat::fromYaw(0.5f)};
+    entry.realm_spawn = {{4.f, -3.f, 2.f}, HWQuat::fromYaw(1.25f)};
+    entry.world_to_sl_scale = 1.5f;
+
+    std::string err;
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "entry-contract-av", entry, err));
+    assert(ctrl.hasSpaceTransform());
+    assert(approxEqual(ctrl.spaceTransform().getScale(), 1.5f));
+
+    HybridTransform mapped;
+    assert(ctrl.spaceTransform().realmToSL(entry.realm_spawn, mapped));
+    assert(approxEqual(mapped.position.x, 128.f + 1.5f * (std::cos(0.5f) * 4.f - std::sin(0.5f) * -3.f)));
+    assert(approxEqual(mapped.position.y, 96.f + 1.5f * (std::sin(0.5f) * 4.f + std::cos(0.5f) * -3.f)));
+
+    auto* character = dynamic_cast<HybridWorldCharacterController*>(&ctrl.locomotion());
+    assert(character != nullptr);
+    const HybridTransform initial = character->getTransform();
+    assert(approxEqual(initial.position.x, 4.f));
+    assert(approxEqual(initial.position.y, -3.f));
+    assert(approxEqual(initial.position.z, 2.f));
+    assert(approxEqual(character->getYaw(), 1.25f));
+
+    ctrl.exitHybridWorld();
+    assert(!ctrl.hasSpaceTransform());
+}
+
 static void testM2DualCoordinateIsolation()
 {
     HybridWorldState state;
@@ -387,6 +419,7 @@ int main()
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
+    testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
