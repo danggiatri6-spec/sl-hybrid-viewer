@@ -135,6 +135,27 @@ bool readNumberField(const std::string& json, const std::string& key,
     return true;
 }
 
+
+bool rejectUnknownManifestFields(const std::string& json, std::string& error)
+{
+    static const std::vector<std::string> allowed = {
+        "schema_version", "scene_id", "scene_version", "scene_file", "scene_sha256",
+        "coordinate_system", "collision_file", "collision_sha256", "heightmap_file",
+        "heightmap_sha256", "spawn_x", "spawn_y", "spawn_z", "ground_z", "license", "source"
+    };
+    const std::regex key_pattern("\\\"([A-Za-z_][A-Za-z0-9_]*)\\\"\\s*:");
+    for (std::sregex_iterator it(json.begin(), json.end(), key_pattern), end; it != end; ++it)
+    {
+        const std::string key = (*it)[1].str();
+        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
+        {
+            error = "Unknown scene manifest field: " + key;
+            return false;
+        }
+    }
+    return true;
+}
+
 bool validIdentifier(const std::string& value)
 {
     return !value.empty() && value.size() <= 96 &&
@@ -169,6 +190,8 @@ bool parseScenePackageManifest(const std::string& json,
         out_error = "Manifest must be a JSON object no larger than 64 KiB";
         return false;
     }
+
+    if (!rejectUnknownManifestFields(json, out_error)) return false;
 
     HybridWorldScenePackageManifest parsed;
     double schema = 0.0, sx = 0.0, sy = 0.0, sz = 0.0, ground = 0.0;
@@ -208,7 +231,7 @@ bool parseScenePackageManifest(const std::string& json,
     if (!parsed.collision_file.empty() &&
         (!validRelativePath(parsed.collision_file) || !collision_is_csv))
     { out_error = "collision_file must be a safe package-relative .csv path"; return false; }
-    if (!parsed.collision_file.empty() && !isSha256Hex(parsed.collision_sha256))
+    if (parsed.collision_file.empty() && !parsed.collision_sha256.empty())\n    { out_error = "collision_sha256 cannot be set without collision_file"; return false; }\n    if (!parsed.collision_file.empty() && !isSha256Hex(parsed.collision_sha256))
     { out_error = "collision_sha256 is required when collision_file is set"; return false; }
     const bool heightmap_is_csv = parsed.heightmap_file.size() >= 4 && parsed.heightmap_file.substr(parsed.heightmap_file.size() - 4) == ".csv";
     if (!parsed.heightmap_file.empty() && (!validRelativePath(parsed.heightmap_file) || !heightmap_is_csv || !isSha256Hex(parsed.heightmap_sha256)))
