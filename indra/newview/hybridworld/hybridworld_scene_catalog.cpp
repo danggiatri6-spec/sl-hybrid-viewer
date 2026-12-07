@@ -32,8 +32,31 @@ bool isUuid(const std::string& value)
 
 bool isHttpsUrl(const std::string& value)
 {
-    static const std::regex pattern(R"(^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::[0-9]{1,5})?(?:/[^\s#]*)?$)");
-    return std::regex_match(value, pattern) && value.find('@') == std::string::npos;
+    static const std::regex pattern(
+        R"(^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::([0-9]{1,5}))?(?:/[^\s#]*)?(?:\?[^\s#]*)?$)");
+    std::smatch match;
+    if (!std::regex_match(value, match, pattern) ||
+        value.find('@') != std::string::npos)
+    {
+        return false;
+    }
+
+    if (match[1].matched)
+    {
+        try
+        {
+            const unsigned long port = std::stoul(match[1].str());
+            if (port == 0 || port > 65535)
+            {
+                return false;
+            }
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool requiredString(const LLSD& map, const char* key, std::string& value)
