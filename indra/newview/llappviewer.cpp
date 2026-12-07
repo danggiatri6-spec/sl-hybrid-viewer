@@ -544,19 +544,11 @@ struct HybridWorldSLAnchor
             return false;
         }
 
-        F32 current_roll = 0.f;
-        F32 current_pitch = 0.f;
-        F32 current_yaw = 0.f;
-        gAgent.getQuat().getEulerAngles(&current_roll, &current_pitch, &current_yaw);
-        const F32 yaw_delta = atan2f(sinf(current_yaw - anchor_yaw),
-                                     cosf(current_yaw - anchor_yaw));
-        // Camera look is independent; validate the Agent body-frame heading only.
-        // A 20-degree tolerance absorbs small simulator/animation corrections.
-        if (!llfinite(current_yaw) || fabsf(yaw_delta) > 0.34906585f)
-        {
-            error = "SL Agent heading changed more than 20 degrees from its connection-parcel anchor";
-            return false;
-        }
+        // HybridWorld locomotion owns the presented avatar heading while active.
+        // The SL Agent remains a transport anchor and must not constrain local
+        // turning; enforcing anchor_yaw here made normal free-look/turning abort
+        // the HybridWorld session. Keep validating the SL anchor's identity and
+        // position below, but deliberately do not validate its heading.
 
         const LLVector3d current = gAgent.getPositionGlobal();
         const F64 dx = current.mdV[VX] - center_global.mdV[VX];
