@@ -83,7 +83,7 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
                     // The parcel owner's personally owned objects are explicitly allowed.
                     eligible = true;
                 }
-                else if (parcel_group.notNull())
+                else if (!root->flagObjectGroupOwned() && parcel_group.notNull())
                 {
                     // Personal objects of actual members of the parcel's group are allowed.
                     LLGroupMgr* group_mgr = LLGroupMgr::getInstance();
