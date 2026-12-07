@@ -158,6 +158,32 @@ static void testScenePackageLoadBindsCollision()
     scene.unloadScene();
     assert(!scene.isLoaded());
     assert(scene.getPackageColliders().empty());
+
+    const std::string external_json = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"../../outside.png\"}]}  ";
+    {
+        std::ofstream glb(root / "scene" / "external.glb", std::ios::binary);
+        const auto write_u32 = [&glb](uint32_t value) {
+            const char bytes[4] = {
+                static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff),
+                static_cast<char>((value >> 16) & 0xff), static_cast<char>((value >> 24) & 0xff)
+            };
+            glb.write(bytes, sizeof(bytes));
+        };
+        glb.write("glTF", 4);
+        write_u32(2);
+        write_u32(static_cast<uint32_t>(12 + 8 + external_json.size()));
+        write_u32(static_cast<uint32_t>(external_json.size()));
+        write_u32(0x4E4F534A);
+        glb.write(external_json.data(), static_cast<std::streamsize>(external_json.size()));
+    }
+    std::string external_manifest = validManifest;
+    external_manifest.replace(external_manifest.find("scene/main.glb"), std::string("scene/main.glb").size(), "scene/external.glb");
+    external_manifest.replace(external_manifest.find("d52ea15ab28b6a8dbc5a7623dd23c044eaa0f6460322c22030cc6b976e365637"),
+                              64, "da9ae5df09fd1b2eb89c0e6714f0206e64fa68a86784e0d304f9631d3973bdcb");
+    std::ofstream(root / "scene_manifest.json") << external_manifest;
+    assert(!scene.loadScene((root / "scene_manifest.json").string(), true, error));
+    assert(!scene.isLoaded());
+    assert(error.find("external") != std::string::npos || error.find("embed") != std::string::npos);
     fs::remove_all(root);
 }
 
