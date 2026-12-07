@@ -298,3 +298,11 @@ Source audit of `LLAgent::setPositionAgent()` confirms that a parented self-avat
 The anchor now fails closed if the self avatar is already parented when entering HybridWorld, and the active validator exits if the avatar becomes parented later. This intentionally requires the resident to stand on the 4m x 4m connection parcel before entry. It avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
 
 This guard is source-implemented but not compiled or live-tested. Verify the relevant avatar-parent lifecycle on the target viewer build, including sit/stand transitions and vehicle boarding, before treating it as runtime-proven.
+
+### Avatar presentation-offset feedback and exit restoration
+
+A source audit found that `LLVOAvatar::idleUpdate()` previously read `mRoot->getWorldPosition()` as the next frame's SL pose after applying a presentation-only offset to that same root. This creates a feedback path: a world-space presentation position can be written back into `sl_transform` on the following frame, contaminating the SL anchor.
+
+The avatar now tracks its own last-applied presentation translation. Before publishing the next SL pose, it subtracts that translation from the root position. It then computes and applies the new presentation offset from the clean SL baseline. When the offset becomes zero/unavailable, or HybridWorld becomes inactive, it restores the root to the baseline and clears the tracked offset. This is per-avatar state so local and remote avatar presentation offsets are independently reversible.
+
+The change does not modify SL network position messages or force a simulator teleport. It only manages the Viewer-side skeleton-root presentation transform. Verify with runtime instrumentation that repeated world movement does not change the recorded SL baseline, and that explicit exit restores every affected avatar without a one-frame pop or stale offset. Build and live SL validation remain outstanding.
