@@ -132,8 +132,7 @@ LLViewerParcelMgr::LLViewerParcelMgr()
     mCollisionBanned(0),
     mCollisionTimer(),
     mMediaParcelId(0),
-    mMediaRegionId(0),
-    mNextParcelOwnershipSequenceID(-60001)
+    mMediaRegionId(0)
 {
     mCurrentParcel = new LLParcel();
     mCurrentParcelSelection = new LLParcelSelection(mCurrentParcel);
@@ -802,11 +801,17 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
         return true;
     }
 
-    for (const auto& pending : mParcelOwnershipRequests)
+    // Expire requests that never received a reply so a lost UDP response
+    // cannot leave a cell permanently unresolved.
+    for (auto it = mParcelOwnershipRequests.begin(); it != mParcelOwnershipRequests.end(); )
     {
-        if (pending.second == cell_key)
+        if ((U32)(gFrameCount - it->second.request_frame) > 600)
+            it = mParcelOwnershipRequests.erase(it);
+        else
         {
-            return false;
+            if (it->second.cell_key == cell_key)
+                return false;
+            ++it;
         }
     }
 
@@ -836,7 +841,10 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
         }
     }
 
-    mParcelOwnershipRequests[sequence_id] = cell_key;
+    PendingParcelOwnershipRequest pending;
+    pending.cell_key = cell_key;
+    pending.request_frame = gFrameCount;
+    mParcelOwnershipRequests[sequence_id] = pending;
 
     const F32 west = PARCEL_GRID_STEP_METERS * column;
     const F32 south = PARCEL_GRID_STEP_METERS * row;
@@ -1649,7 +1657,7 @@ void LLViewerParcelMgr::processParcelOverlay(LLMessageSystem *msg, void **user)
         }
         for (auto it = parcel_mgr.mParcelOwnershipRequests.begin(); it != parcel_mgr.mParcelOwnershipRequests.end(); )
         {
-            if (it->second.compare(0, region_prefix.size(), region_prefix) == 0)
+            if (it->second.cell_key.compare(0, region_prefix.size(), region_prefix) == 0)
                 it = parcel_mgr.mParcelOwnershipRequests.erase(it);
             else
                 ++it;
@@ -1714,7 +1722,7 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
     auto ownership_request = parcel_mgr.mParcelOwnershipRequests.find(sequence_id);
     if (ownership_request != parcel_mgr.mParcelOwnershipRequests.end())
     {
-        const std::string cell_key = ownership_request->second;
+        const std::string cell_key = ownership_request->second.cell_key;
         parcel_mgr.mParcelOwnershipRequests.erase(ownership_request);
 
         // The query is a single 4m x 4m cell, aligned to the simulator parcel grid.
