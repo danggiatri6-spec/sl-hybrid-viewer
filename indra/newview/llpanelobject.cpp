@@ -2101,6 +2101,11 @@ void LLPanelObject::onCommitSculptType(LLUICtrl *ctrl, void* userdata)
 
 void LLPanelObject::menuDoToSelected(const LLSD& userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     std::string command = userdata.asString();
 
     // paste
