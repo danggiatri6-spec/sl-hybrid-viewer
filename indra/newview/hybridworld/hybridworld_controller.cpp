@@ -1,4 +1,5 @@
 #include "hybridworld_controller.h"
+#include "llselectmgr.h"
 #include <chrono>
 
 namespace hybridworld
@@ -85,6 +86,9 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         out_error = "State transition failure";
         return false;
     }
+
+    // The native SL selection is not a HybridWorld selection. Clear it locally on entry.
+    LLSelectMgr::getInstance()->clearSelections();
 
     return true;
 }
