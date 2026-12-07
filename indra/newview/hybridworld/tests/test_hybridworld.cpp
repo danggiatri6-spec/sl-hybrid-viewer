@@ -51,6 +51,13 @@ static void testM0ReversibleSpaceTransform()
     HybridWorldSpaceTransform invalid(anchor, 0.0f);
     assert(!invalid.isValid());
     assert(!invalid.realmToSL(realm, sl));
+
+    HybridTransform malformed = realm;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.realmToSL(malformed, sl));
+    malformed = sl;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.slToRealm(malformed, round_trip));
 }
 
 static void testM1StateMachineAndSceneLifecycle()
