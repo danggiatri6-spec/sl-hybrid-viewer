@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewermessage.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // Linden libraries
 #include "llanimationstates.h"
@@ -3243,6 +3244,34 @@ void send_agent_update(bool force_send, bool send_reliable)
     // LBUTTON and ML_LBUTTON so that using the camera (alt-key) doesn't
     // trigger a control event.
     U32 control_flags = gAgent.getControlFlags();
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        // Preserve non-locomotion state and STOP, but never ask the simulator
+        // to move, turn, jump, sit or stand the anchored SL Agent.
+        control_flags &= ~(AGENT_CONTROL_AT_POS |
+                           AGENT_CONTROL_AT_NEG |
+                           AGENT_CONTROL_LEFT_POS |
+                           AGENT_CONTROL_LEFT_NEG |
+                           AGENT_CONTROL_UP_POS |
+                           AGENT_CONTROL_UP_NEG |
+                           AGENT_CONTROL_PITCH_POS |
+                           AGENT_CONTROL_PITCH_NEG |
+                           AGENT_CONTROL_YAW_POS |
+                           AGENT_CONTROL_YAW_NEG |
+                           AGENT_CONTROL_FAST_AT |
+                           AGENT_CONTROL_FAST_LEFT |
+                           AGENT_CONTROL_FAST_UP |
+                           AGENT_CONTROL_STAND_UP |
+                           AGENT_CONTROL_SIT_ON_GROUND |
+                           AGENT_CONTROL_NUDGE_AT_POS |
+                           AGENT_CONTROL_NUDGE_AT_NEG |
+                           AGENT_CONTROL_NUDGE_LEFT_POS |
+                           AGENT_CONTROL_NUDGE_LEFT_NEG |
+                           AGENT_CONTROL_NUDGE_UP_POS |
+                           AGENT_CONTROL_NUDGE_UP_NEG |
+                           AGENT_CONTROL_TURN_LEFT |
+                           AGENT_CONTROL_TURN_RIGHT);
+    }
     MASK key_mask = gKeyboard->currentMask(true);
     if (key_mask & MASK_ALT || key_mask & MASK_CONTROL)
     {
