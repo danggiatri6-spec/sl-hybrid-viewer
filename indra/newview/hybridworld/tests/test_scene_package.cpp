@@ -48,6 +48,13 @@ static void testManifestValidation()
     legacy_manifest.erase(yaw_field, std::string("  \"spawn_yaw\": 1.25,\n").size());
     assert(parseScenePackageManifest(legacy_manifest, manifest, error));
     assert(manifest.spawn_yaw == 0.0f);
+
+    std::string invalid_yaw = validManifest;
+    invalid_yaw.replace(invalid_yaw.find("\\\"spawn_yaw\\\": 1.25"),
+                         std::string("\\\"spawn_yaw\\\": 1.25").size(),
+                         "\\\"spawn_yaw\\\": 7.0");
+    assert(!parseScenePackageManifest(invalid_yaw, manifest, error));
+
     std::string unknown = validManifest;
     unknown.insert(unknown.rfind('}'), ",\"unexpected_field\": true");
     assert(!parseScenePackageManifest(unknown, manifest, error));
