@@ -101,6 +101,16 @@ bool HybridWorldAssetCache::initialize(std::string& out_error)
 {
     std::lock_guard<std::mutex> lock(mMutex);
     mVerified.clear(); // Re-verify disk contents after every process start.
+    if (mRoot.empty())
+    {
+        out_error = "HybridWorld cache root path is empty";
+        return false;
+    }
+    if (!mSha256File)
+    {
+        out_error = "A vetted SHA-256 provider is required before cache initialization";
+        return false;
+    }
     try
     {
         std::error_code ec;
