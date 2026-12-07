@@ -3318,7 +3318,10 @@ void send_agent_update(bool force_send, bool send_reliable)
     {
         flags |= AU_FLAGS_HIDETITLE;
     }
-    if (gAgent.getAutoPilot())
+    // The SL Agent remains anchored while HybridWorld owns locomotion.
+    // Do not advertise client autopilot state even if a stale or external
+    // autopilot flag survives a transition; the main loop normally cancels it.
+    if (!hybridworld::HybridWorldController::instance().isActive() && gAgent.getAutoPilot())
     {
         flags |= AU_FLAGS_CLIENT_AUTOPILOT;
     }
