@@ -21,11 +21,11 @@ namespace hybridworld
 {
 
 bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
-                                         const HybridTransform& transform, std::string& out_error)
+                                         const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
     if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
-    if (!isValidHybridWorldTransform(transform)) { out_error = "Invalid object transform"; return false; }
+    if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
