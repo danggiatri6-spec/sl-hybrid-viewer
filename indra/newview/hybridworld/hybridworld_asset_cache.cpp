@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <atomic>
 #include <cctype>
 #include <fstream>
@@ -102,6 +103,16 @@ bool HybridWorldAssetCache::initialize(std::string& out_error)
     try
     {
         std::error_code ec;
+        if (std::filesystem::exists(mRoot, ec) && !ec)
+        {
+            const auto existing_status = std::filesystem::symlink_status(mRoot, ec);
+            if (ec || std::filesystem::is_symlink(existing_status) || !std::filesystem::is_directory(existing_status))
+            {
+                out_error = "HybridWorld cache root must be a real directory, not a symlink";
+                return false;
+            }
+        }
+        ec.clear();
         std::filesystem::create_directories(mObjectRoot, ec);
         if (ec)
         {
@@ -239,7 +250,8 @@ bool HybridWorldAssetCache::store(const std::string& sha256, std::istream& input
     }
 
     const uint64_t sequence = sTemporarySequence.fetch_add(1);
-    const auto temp_path = shard / (sha256 + ".part." + std::to_string(sequence));
+    const auto nonce = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto temp_path = shard / (sha256 + ".part." + std::to_string(nonce) + "." + std::to_string(sequence));
     std::ofstream output(temp_path, std::ios::binary | std::ios::out | std::ios::trunc);
     if (!output)
     {
