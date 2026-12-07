@@ -402,6 +402,119 @@ const std::string INITED_MARKER_FILE_NAME("SecondLife.inited_marker");
 const std::string CLOSE_EVENT_MARKER_FILE_NAME("SecondLife.close_marker");
 static std::string gLaunchFileOnQuit;
 
+
+namespace
+{
+struct HybridWorldSLAnchor
+{
+    bool valid = false;
+    LLUUID region_id;
+    U64 region_handle = 0;
+    S32 parcel_local_id = -1;
+    LLUUID owner_id;
+    LLUUID group_id;
+    bool group_owned = false;
+    LLVector3d center_global;
+
+    void reset()
+    {
+        valid = false;
+        region_id.setNull();
+        region_handle = 0;
+        parcel_local_id = -1;
+        owner_id.setNull();
+        group_id.setNull();
+        group_owned = false;
+        center_global.clear();
+    }
+
+    bool capture(std::string& error)
+    {
+        reset();
+        LLViewerRegion* regionp = gAgent.getRegion();
+        LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (!regionp || !parcelp)
+        {
+            error = "SL anchor unavailable: region or current parcel data is missing";
+            return false;
+        }
+
+        const LLVector3& parcel_min = parcelp->getAABBMin();
+        const LLVector3& parcel_max = parcelp->getAABBMax();
+        const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
+        const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
+        if (parcelp->getArea() != 16 ||
+            fabsf(width - 4.f) > 0.05f ||
+            fabsf(height - 4.f) > 0.05f)
+        {
+            error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
+            return false;
+        }
+
+        const LLVector3 parcel_center(
+            (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
+            (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
+            (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
+        const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
+        const LLVector3d current = gAgent.getPositionGlobal();
+        const F64 dx = current.mdV[VX] - center.mdV[VX];
+        const F64 dy = current.mdV[VY] - center.mdV[VY];
+        if (dx * dx + dy * dy > 0.25)
+        {
+            error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
+            return false;
+        }
+
+        region_id = regionp->getRegionID();
+        region_handle = regionp->getHandle();
+        parcel_local_id = parcelp->getLocalID();
+        owner_id = parcelp->getOwnerID();
+        group_id = parcelp->getGroupID();
+        group_owned = parcelp->getIsGroupOwned();
+        center_global = center;
+        valid = true;
+        return true;
+    }
+
+    bool validate(std::string& error) const
+    {
+        if (!valid)
+        {
+            error = "SL anchor was not captured";
+            return false;
+        }
+
+        LLViewerRegion* regionp = gAgent.getRegion();
+        LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (!regionp || !parcelp ||
+            regionp->getRegionID() != region_id ||
+            regionp->getHandle() != region_handle ||
+            parcelp->getLocalID() != parcel_local_id ||
+            parcelp->getOwnerID() != owner_id ||
+            parcelp->getGroupID() != group_id ||
+            parcelp->getIsGroupOwned() != group_owned)
+        {
+            error = "SL anchor region or parcel identity changed";
+            return false;
+        }
+
+        const LLVector3d current = gAgent.getPositionGlobal();
+        const F64 dx = current.mdV[VX] - center_global.mdV[VX];
+        const F64 dy = current.mdV[VY] - center_global.mdV[VY];
+        // Allow small simulator corrections; a larger displacement means the
+        // native SL anchor is no longer trustworthy. Never snap the Agent back.
+        if (dx * dx + dy * dy > 2.25)
+        {
+            error = "SL Agent drifted more than 1.5m from its connection-parcel anchor";
+            return false;
+        }
+        return true;
+    }
+};
+
+HybridWorldSLAnchor sHybridWorldSLAnchor;
+} // anonymous namespace
+
 //----------------------------------------------------------------------------
 
 // List of entries from strings.xml to always replace
@@ -5670,11 +5783,13 @@ void LLAppViewer::idle()
                     {
                         const std::string scene_path = gSavedSettings.getString("HybridWorldScenePath");
                         std::string hw_err;
-                        const LLVector3 root_pos = (gAgentAvatarp && gAgentAvatarp->mRoot)
-                            ? gAgentAvatarp->mRoot->getWorldPosition()
-                            : gAgent.getPositionAgent();
-                        const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
-                        if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
+                        if (sHybridWorldSLAnchor.capture(hw_err))
+                        {
+                            const LLVector3 root_pos = (gAgentAvatarp && gAgentAvatarp->mRoot)
+                                ? gAgentAvatarp->mRoot->getWorldPosition()
+                                : gAgent.getPositionAgent();
+                            const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
+                            if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
                         {
                             // Release any keys held across the mode transition while
                             // HybridWorld is active, so their later key-level events cannot
@@ -5718,9 +5833,17 @@ void LLAppViewer::idle()
                                 }
                             }
                         }
+                            else
+                            {
+                                LL_WARNS("HybridWorld") << "Failed to enter HybridWorld mode: " << hw_err << LL_ENDL;
+                                sHybridWorldSLAnchor.reset();
+                                gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
+                            }
+                        }
                         else
                         {
-                            LL_WARNS("HybridWorld") << "Failed to enter HybridWorld mode: " << hw_err << LL_ENDL;
+                            LL_WARNS("HybridWorld") << "Refusing HybridWorld entry: " << hw_err << LL_ENDL;
+                            sHybridWorldSLAnchor.reset();
                             gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
                         }
                     }
@@ -5742,9 +5865,29 @@ void LLAppViewer::idle()
                     gAgent.clearHybridWorldLocomotionState();
                     hw.stopSync();
                     hw.exitHybridWorld();
+                    sHybridWorldSLAnchor.reset();
                     LL_INFOS("HybridWorld") << "Exited HybridWorld mode" << LL_ENDL;
                 }
                 sPrevHybridEnabled = hybrid_enabled && hw.isActive();
+            }
+            if (hybridworld::HybridWorldController::instance().isActive())
+            {
+                std::string anchor_error;
+                if (!sHybridWorldSLAnchor.validate(anchor_error))
+                {
+                    if (gKeyboard)
+                    {
+                        gKeyboard->resetKeyDownAndHandle();
+                        gKeyboard->resetKeys();
+                    }
+                    gAgent.clearHybridWorldLocomotionState();
+                    hw.stopSync();
+                    hw.exitHybridWorld();
+                    sHybridWorldSLAnchor.reset();
+                    gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
+                    LL_WARNS("HybridWorld") << "Released HybridWorld after SL anchor validation failed: "
+                                             << anchor_error << LL_ENDL;
+                }
             }
             if (hybridworld::HybridWorldController::instance().isActive())
             {
