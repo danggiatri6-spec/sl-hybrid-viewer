@@ -194,3 +194,12 @@ Deliberate scope limit: this is a bootstrap proxy renderer, not the final primit
 The native `LLToolSelect` now checks HybridWorld mode before calling `pickImmediate()`. In HybridWorld mode it unprojects the click through the active viewer camera, builds a ray relative to the SL Agent Anchor used by the current scene render path, and calls `HybridWorldScene::pickObject()`. Mouse-up is consumed as well, so the native SL selection handler is not entered. This connects the existing selection tool to the independent scene registry without using `LLSelectMgr`.
 
 This first connection assumes the current scene-local origin is the Agent Anchor and that scene object coordinates use the Viewer agent-space up-axis. It does not yet route modifier-click multi-select, drag selection, object manipulation or selection visualization. Camera viewport/DPI behavior and actual hit alignment still require GUI verification. The ray uses conservative unit-box bounds, not exact primitive or glTF mesh geometry. No compile/runtime verification is claimed.
+
+
+### P0 — keyboard movement routing hardening — code committed, not runtime-verified
+
+LLViewerInput::handleKey() now applies the HybridWorld movement-router decision after both normal UI dispatch and the mKeysSkippedByUI branch. Previously, a key skipped by UI processing could bypass the HybridWorld movement router and continue toward native scanKey() bindings. The movement route therefore now remains the final keyboard gate before native SL key bindings.
+
+On key-up, the current keyboard-focus state is refreshed before releasing the HybridWorld movement key. If focus has moved to a UI control, HybridWorldInputRouter::setUIFocusActive(true) clears all held movement state, preventing a stale direction from remaining active.
+
+This change preserves the existing behavior that UI-consumed keys are not converted into character movement. It does not yet prove all keyboard paths are isolated: global key bindings, controller/gamepad input, window-focus-loss callbacks and platform-specific key-up delivery still need a dedicated audit. HybridWorldInputRouter::onWindowFocusLost() currently has no confirmed call site in the inspected source. No compile, runtime, keyboard-focus, or packet-capture verification is claimed.
