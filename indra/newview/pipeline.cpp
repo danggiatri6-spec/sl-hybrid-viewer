@@ -6804,6 +6804,11 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
     S32 node_hit = -1;
     S32 primitive_hit = -1;
     LLDrawable* hit = LL::GLTFSceneManager::instance().lineSegmentIntersect(start, local_end, pick_transparent, pick_rigged, pick_unselectable, pick_reflection_probe, &node_hit, &primitive_hit, &position, tex_coord, normal, tangent);
+    if (hit && hybridworld::HybridWorldController::instance().isActive() &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hit->getVObj()))
+    {
+        hit = nullptr;
+    }
     if (hit)
     {
         drawable = hit;
