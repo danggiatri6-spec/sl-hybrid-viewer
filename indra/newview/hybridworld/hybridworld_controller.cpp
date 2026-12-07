@@ -73,7 +73,10 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     if (package_scene && package_scene->hasPackageGroundZ())
         resolved_spawn = package_scene->getPackageSpawn();
 
-    mLocomotionProvider->reset(resolved_spawn, 0.0f);
+    const float resolved_spawn_yaw = package_scene && package_scene->hasPackageGroundZ()
+        ? package_scene->getPackageSpawnYaw()
+        : 0.0f;
+    mLocomotionProvider->reset(resolved_spawn, resolved_spawn_yaw);
     // Package collision and spawn data are scene-local; they never write to the SL agent transform.
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
     {
