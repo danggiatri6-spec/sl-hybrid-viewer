@@ -422,9 +422,10 @@ void HybridWorldScene::unloadScene()
 #ifndef HYBRIDWORLD_STANDALONE
 namespace
 {
-void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bool want_alpha, bool unlit)
+void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bool want_alpha, bool unlit, bool forward_unlit = false)
 {
-    U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
+    U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND :
+        ((unlit || forward_unlit) ? LLGLSLShader::GLTFVariant::UNLIT : 0);
     if (unlit)
     {
         base_variant |= LLGLSLShader::GLTFVariant::UNLIT;
@@ -471,6 +472,13 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
             const bool is_alpha = (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::ALPHA_BLEND) != 0;
             if (is_alpha != want_alpha)
             {
+                continue;
+            }
+            const bool material_unlit = (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::UNLIT) != 0;
+            if (!want_alpha && (unlit || material_unlit) != forward_unlit)
+            {
+                // Lit opaque primitives belong in the deferred G-buffer. Unlit opaque
+                // primitives write final colour and belong in the forward screen pass.
                 continue;
             }
             // Skip rigged primitives in static scene pass (no skin UBO bound)
@@ -659,12 +667,18 @@ void HybridWorldScene::renderOpaque(bool unlit)
 
 }
 
-void HybridWorldScene::renderRegisteredObjectsForward()
+void HybridWorldScene::renderForwardOpaque(bool unlit)
 {
     if (!mLoaded) return;
 
-    // Registered scene objects use the simple debug shader, which writes only
-    // the final colour target. They must not be drawn into the deferred G-buffer.
+    // KHR_materials_unlit primitives use a single final-colour output, not the
+    // deferred G-buffer layout, so render them alongside registered proxies.
+    if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    {
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, true);
+    }
+
+    // Registered scene objects use gDebugProgram (single final-colour output).
     renderRegisteredObjects(mObjects, mSelectedObjectId);
 }
 
