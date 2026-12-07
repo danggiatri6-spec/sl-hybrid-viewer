@@ -82,6 +82,10 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                            : resolved_spawn.z);
         cc->setColliders(package_scene ? package_scene->getPackageColliders()
                                        : std::vector<AABBCollider>{});
+        if (package_scene && package_scene->hasPackageHeightField())
+            cc->setHeightField(package_scene->getPackageHeightField());
+        else
+            cc->clearHeightField();
     }
     mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
     mInputRouter.setHybridModeActive(true);
