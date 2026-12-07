@@ -105,6 +105,14 @@ bool readStringField(const std::string& json, const std::string& key,
         error = "Manifest field must be a plain JSON string: " + key;
         return false;
     }
+    const size_t value_end = static_cast<size_t>(match.position() + match.length());
+    if (value_end < json.size() &&
+        !std::isspace(static_cast<unsigned char>(json[value_end])) &&
+        json[value_end] != ',' && json[value_end] != '}')
+    {
+        error = "Unexpected characters after manifest string field: " + key;
+        return false;
+    }
     value = match[1].str();
     return true;
 }
@@ -127,6 +135,14 @@ bool readNumberField(const std::string& json, const std::string& key,
     if (!std::regex_search(json, match, field))
     {
         error = "Manifest field must be a finite JSON number: " + key;
+        return false;
+    }
+    const size_t value_end = static_cast<size_t>(match.position() + match.length());
+    if (value_end < json.size() &&
+        !std::isspace(static_cast<unsigned char>(json[value_end])) &&
+        json[value_end] != ',' && json[value_end] != '}')
+    {
+        error = "Unexpected characters after manifest number field: " + key;
         return false;
     }
     try { value = std::stod(match[1].str()); }
