@@ -69,12 +69,12 @@ static void testHeightmapCsvAndSha256()
 {
     HeightField field;
     std::string error;
-    assert(parseSceneHeightmapCsv("2,2,0,0,1\\n0,1\\n2,3\\n", field, error));
+    assert(parseSceneHeightmapCsv("2,2,0,0,1\n0,1\n2,3\n", field, error));
     assert(field.width == 2 && field.height == 2);
     assert(field.samples.size() == 4);
     assert(field.samples[0] == 0.0f && field.samples[3] == 3.0f);
-    assert(!parseSceneHeightmapCsv("2,2,0,0,1\\n0,1\\n2\\n", field, error));
-    assert(!parseSceneHeightmapCsv("1,2,0,0,1\\n0,1\\n", field, error));
+    assert(!parseSceneHeightmapCsv("2,2,0,0,1\n0,1\n2\n", field, error));
+    assert(!parseSceneHeightmapCsv("1,2,0,0,1\n0,1\n", field, error));
 
     namespace fs = std::filesystem;
     const fs::path file = fs::temp_directory_path() / "hybridworld_sha256_test.txt";
@@ -103,7 +103,7 @@ static void testScenePackageLoadBindsCollision()
     std::ofstream(root / "collision" / "boxes.csv")
         << "-2,-2,0,2,2,0,0\n"
         << "3,-1,0,4,1,2,0\n";
-    std::ofstream(root / "terrain" / "height.csv") << "2,2,0,0,1\\n0,1\\n2,3\\n";
+    std::ofstream(root / "terrain" / "height.csv") << "2,2,0,0,1\n0,1\n2,3\n";
     std::ofstream(root / "scene_manifest.json") << validManifest;
 
     HybridWorldScene scene;
