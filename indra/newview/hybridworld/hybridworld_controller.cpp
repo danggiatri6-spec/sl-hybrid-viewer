@@ -115,12 +115,43 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                                              const HWVec3& spawn_pos,
                                              std::string& out_error)
 {
-    EntryContext entry;
-    entry.sl_anchor.position = spawn_pos;
-    entry.sl_anchor.rotation = HWQuat{};
-    entry.realm_spawn.position = spawn_pos;
-    entry.realm_spawn.rotation = HWQuat{};
-    return enterHybridWorld(scene_path, self_avatar_id, entry, out_error);
+    // Compatibility path: retain the historical spawn behavior, but do not
+    // advertise a valid SL<->InRealm transform because this caller supplied
+    // neither a distinct SL anchor nor an explicit realm-local spawn contract.
+    if (!mState.beginEnter())
+    {
+        out_error = "Cannot enter Hybrid World from current state";
+        return false;
+    }
+
+    if (!mSceneProvider->loadScene(scene_path, mSettings.convert_gltf_y_up_to_z_up, out_error))
+    {
+        mState.fail(out_error);
+        mInputRouter.setHybridModeActive(false);
+        return false;
+    }
+
+    mSettings.scene_path = scene_path;
+    mHasSpaceTransform = false;
+    mLocomotionProvider->reset(spawn_pos, 0.0f);
+    if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+    {
+        cc->setGroundZ(spawn_pos.z);
+    }
+    mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
+    mInputRouter.setHybridModeActive(true);
+
+    if (!mState.completeEnter())
+    {
+        mSceneProvider->unloadScene();
+        mInputRouter.setHybridModeActive(false);
+        mState.fail("Failed to transition to Active state");
+        out_error = "State transition failure";
+        return false;
+    }
+
+    LLSelectMgr::getInstance()->clearSelections();
+    return true;
 }
 
 void HybridWorldController::exitHybridWorld()
