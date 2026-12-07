@@ -5,6 +5,7 @@
 #include "../llviewerobject.h"
 #include "../llviewerregion.h"
 #include "../llviewerparcelmgr.h"
+#include "../llgroupmgr.h"
 #include "../llspatialpartition.h"
 #include "../lldrawable.h"
 
@@ -53,21 +54,52 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
         desc.category = RenderObjectCategory::UnknownWorldObject;
     }
 
-    // Reuse the SL Viewer object's native render resources only when both
-    // object ownership and parcel ownership are positively verified.
-    // Unknown ownership, other residents' objects, and group-owned land
-    // remain excluded by the default HybridWorld policy.
+    // Reuse native SL render resources only when the linkset root's actual
+    // parcel owner/group and the object's authoritative owner are verified.
+    // The parcel lookup is asynchronous and does not alter Viewer selection.
     if (!desc.is_avatar &&
         !desc.is_attachment &&
         !desc.has_avatar_ancestor)
     {
-        // Ownership is linkset-wide; test the root object's parcel location
-        // rather than a child prim's local/global position.
         LLViewerObject* root = vobj->getRootEdit();
-        if (root && root->permYouOwner() && root->getRegion() != nullptr)
+        if (root && root->mOwnerID.notNull() && root->getRegion() != nullptr)
         {
-            desc.is_owned_by_agent_on_self_owned_parcel =
-                LLViewerParcelMgr::getInstance()->isOwnedSelfAt(root->getPositionGlobal());
+            LLUUID parcel_owner;
+            LLUUID parcel_group;
+            bool parcel_is_group_owned = false;
+            if (LLViewerParcelMgr::getInstance()->getParcelOwnershipAt(
+                    root->getPositionGlobal(), parcel_owner, parcel_group, parcel_is_group_owned))
+            {
+                bool eligible = false;
+
+                if (root->flagObjectGroupOwned())
+                {
+                    // A deeded object is eligible only when deeded to this exact parcel group.
+                    eligible = parcel_group.notNull() && root->mOwnerID == parcel_group;
+                }
+                else if (parcel_owner.notNull() && root->mOwnerID == parcel_owner)
+                {
+                    // The parcel owner's personally owned objects are explicitly allowed.
+                    eligible = true;
+                }
+                else if (parcel_group.notNull())
+                {
+                    // Personal objects of actual members of the parcel's group are allowed.
+                    LLGroupMgr* group_mgr = LLGroupMgr::getInstance();
+                    LLGroupMgrGroupData* group_data = group_mgr->getGroupData(parcel_group);
+                    if (!group_data || !group_data->isMemberDataComplete())
+                    {
+                        group_mgr->sendGroupMembersRequest(parcel_group);
+                    }
+                    else
+                    {
+                        auto member = group_data->mMembers.find(root->mOwnerID);
+                        eligible = member != group_data->mMembers.end() && member->second != nullptr;
+                    }
+                }
+
+                desc.is_allowed_by_parcel_ownership_policy = eligible;
+            }
         }
     }
 
