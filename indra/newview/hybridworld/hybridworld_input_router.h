@@ -1,5 +1,7 @@
 #pragma once
 
+#include "llkeyboard.h"
+
 namespace hybridworld
 {
 
@@ -27,7 +29,7 @@ public:
     void onWindowFocusLost();
     void clearAllKeys();
 
-    InputRouteResult handleMovementKey(S32 key, bool is_down);
+    InputRouteResult handleMovementKey(KEY key, bool is_down);
     const MovementInputState& getMovementInput() const { return mInput; }
     bool isHybridModeActive() const { return mHybridActive; }
     bool isUIFocusActive() const { return mUIFocusActive; }
