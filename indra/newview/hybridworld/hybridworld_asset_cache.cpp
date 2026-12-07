@@ -447,12 +447,17 @@ bool HybridWorldAssetCache::scan(Usage& usage, std::unordered_map<std::string, E
     {
         const auto shard_status = shard_it->symlink_status(ec);
         if (ec) break;
-        if (std::filesystem::is_symlink(shard_status) || !std::filesystem::is_directory(shard_status)) continue;
+        const std::string shard_name = shard_it->path().filename().string();
+        const bool valid_shard_name = shard_name.size() == 2 &&
+            ((shard_name[0] >= '0' && shard_name[0] <= '9') || (shard_name[0] >= 'a' && shard_name[0] <= 'f')) &&
+            ((shard_name[1] >= '0' && shard_name[1] <= '9') || (shard_name[1] >= 'a' && shard_name[1] <= 'f'));
+        if (!valid_shard_name || std::filesystem::is_symlink(shard_status) ||
+            !std::filesystem::is_directory(shard_status)) continue;
         for (std::filesystem::directory_iterator file_it(shard_it->path(), ec), file_end; !ec && file_it != file_end; file_it.increment(ec))
         {
             if (!isRegularFileNoFollow(*file_it)) continue;
             const std::string hash = file_it->path().filename().string();
-            if (!isValidSha256(hash)) continue;
+            if (!isValidSha256(hash) || hash.compare(0, 2, shard_name) != 0) continue;
             const uint64_t size = file_it->file_size(ec);
             if (ec) break;
             const auto access = file_it->last_write_time(ec);
