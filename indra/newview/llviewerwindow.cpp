@@ -47,6 +47,7 @@
 #include "llsetkeybinddialog.h"
 #include "llviewerinput.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llviewermenu.h"
 
 #include "llviewquery.h"
@@ -4770,6 +4771,15 @@ LLViewerObject* LLViewerWindow::cursorIntersect(S32 mouse_x, S32 mouse_y, F32 de
     }
 
     LLViewerObject* found = NULL;
+
+    // Some pick paths test a supplied object directly instead of traversing
+    // spatial partitions. Apply the same visibility policy here so hidden SL
+    // objects cannot remain clickable in HybridWorld.
+    if (this_object && hybridworld::HybridWorldController::instance().isActive() &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(this_object))
+    {
+        return nullptr;
+    }
 
     if (this_object)  // check only this object
     {
