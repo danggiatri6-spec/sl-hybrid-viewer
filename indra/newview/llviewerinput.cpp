@@ -2030,6 +2030,14 @@ bool LLViewerInput::scanControllerInput(const LLGameControl::ActionType actionTy
             continue;
         }
 
+        // Controller bindings can call the same Agent movement callbacks as
+        // keyboard bindings. Keep that path under the same HybridWorld interlock.
+        if (hybridworld::HybridWorldController::instance().isActive() &&
+            isHybridWorldBlockedAgentBinding(binding.mFunctionName))
+        {
+            return true;
+        }
+
         LL_DEBUGS("UserInput") << "Controller Val " << LLGameControl::stringFromAction(actionType, action) << state.mValue << LL_ENDL;
 
         bool res = binding.mFunction(state);
