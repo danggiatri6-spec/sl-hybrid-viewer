@@ -51,9 +51,17 @@ void HybridWorldController::setSyncProvider(std::unique_ptr<ISyncProvider> provi
 
 bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                                              const std::string& self_avatar_id,
-                                             const HWVec3& spawn_pos,
+                                             const EntryContext& entry,
                                              std::string& out_error)
 {
+    HybridWorldSpaceTransform candidate_space(entry.sl_anchor, entry.world_to_sl_scale);
+    HybridTransform spawn_in_sl;
+    if (!candidate_space.isValid() || !candidate_space.realmToSL(entry.realm_spawn, spawn_in_sl))
+    {
+        out_error = "Invalid SL anchor or InRealm spawn transform";
+        return false;
+    }
+
     if (!mState.beginEnter())
     {
         out_error = "Cannot enter Hybrid World from current state";
@@ -68,9 +76,14 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
 
     mSettings.scene_path = scene_path;
-    mLocomotionProvider->reset(spawn_pos, 0.0f);
-    // The local frame is anchored to the SL position the user entered from:
-    // use the spawn height as the default floor so the avatar is not snapped to z = 0.
+    mSpaceTransform = candidate_space;
+    mHasSpaceTransform = true;
+    const HWQuat& q = entry.realm_spawn.rotation;
+    const float spawn_yaw = std::atan2(2.0f * (q.w * q.z + q.x * q.y),
+                                       1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+    const HWVec3& spawn_pos = entry.realm_spawn.position;
+    mLocomotionProvider->reset(spawn_pos, spawn_yaw);
+    // Keep the legacy floor fallback local to the selected InRealm spawn.
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
     {
         cc->setGroundZ(spawn_pos.z);
@@ -93,6 +106,19 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     return true;
 }
 
+bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
+                                             const std::string& self_avatar_id,
+                                             const HWVec3& spawn_pos,
+                                             std::string& out_error)
+{
+    EntryContext entry;
+    entry.sl_anchor.position = spawn_pos;
+    entry.sl_anchor.rotation = HWQuat{};
+    entry.realm_spawn.position = spawn_pos;
+    entry.realm_spawn.rotation = HWQuat{};
+    return enterHybridWorld(scene_path, self_avatar_id, entry, out_error);
+}
+
 void HybridWorldController::exitHybridWorld()
 {
     if (!mState.beginExit())
@@ -105,6 +131,8 @@ void HybridWorldController::exitHybridWorld()
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.clearAvatars();
+    mSpaceTransform = HybridWorldSpaceTransform();
+    mHasSpaceTransform = false;
     mState.completeExit();
 }
 
@@ -122,6 +150,8 @@ void HybridWorldController::onSLDisconnect()
     mSyncProvider->disconnect();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
+    mSpaceTransform = HybridWorldSpaceTransform();
+    mHasSpaceTransform = false;
     mState.resetToDisabled();
 }
 
