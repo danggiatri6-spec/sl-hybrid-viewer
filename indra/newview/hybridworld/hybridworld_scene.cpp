@@ -659,6 +659,7 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
+    mOpaqueUnlit = unlit;
 
     if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
@@ -667,7 +668,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
 
 }
 
-void HybridWorldScene::renderForwardOpaque(bool unlit)
+void HybridWorldScene::renderForwardOpaque()
 {
     if (!mLoaded) return;
 
@@ -675,7 +676,7 @@ void HybridWorldScene::renderForwardOpaque(bool unlit)
     // deferred G-buffer layout, so render them alongside registered proxies.
     if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, true);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, mOpaqueUnlit, true);
     }
 
     // Registered scene objects use gDebugProgram (single final-colour output).
