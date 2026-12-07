@@ -240,10 +240,8 @@ bool parseScenePackageManifest(const std::string& json,
     { out_error = "Invalid scene_version"; return false; }
     const bool is_glb = parsed.scene_file.size() >= 4 &&
         parsed.scene_file.substr(parsed.scene_file.size() - 4) == ".glb";
-    const bool is_gltf = parsed.scene_file.size() >= 5 &&
-        parsed.scene_file.substr(parsed.scene_file.size() - 5) == ".gltf";
-    if (!validRelativePath(parsed.scene_file) || !(is_glb || is_gltf))
-    { out_error = "scene_file must be a safe package-relative .glb or .gltf path"; return false; }
+    if (!validRelativePath(parsed.scene_file) || !is_glb)
+    { out_error = "scene_file must be a safe package-relative .glb file"; return false; }
     if (!isSha256Hex(parsed.scene_sha256))
     { out_error = "scene_sha256 must be a 64-character hexadecimal SHA-256 digest"; return false; }
     const bool collision_is_csv = parsed.collision_file.size() >= 4 &&
