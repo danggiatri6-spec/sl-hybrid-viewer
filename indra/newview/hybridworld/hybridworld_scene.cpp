@@ -10,11 +10,8 @@
 #include <vector>
 #include <regex>
 #ifndef HYBRIDWORLD_STANDALONE
-#include <boost/json.hpp>
-#endif
-
-#ifndef HYBRIDWORLD_STANDALONE
 #include "../llviewerprecompiledheaders.h"
+#include <boost/json.hpp>
 #include "../llagent.h"
 #include "../gltfscenemanager.h"
 #include "../gltf/asset.h"
