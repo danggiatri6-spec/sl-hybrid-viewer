@@ -290,3 +290,11 @@ The anchor now captures the Agent frame yaw from `gAgent.getQuat()` at HybridWor
 Only Agent body-frame yaw is checked. Camera look remains independent. Roll and pitch are intentionally not constrained. This is a client-side heading-drift detector, not a server-side orientation lock. The `FLAGS_SERVER_AUTOPILOT` object-update path remains authoritative and may change the avatar/Agent heading; the new guard detects that conflict rather than suppressing half of the authoritative transform.
 
 Compile and live simulator validation are still required. In particular, verify that `gAgent.getQuat()` reflects the intended body-frame heading under standing, sitting, animation, and server-autopilot updates, and tune the 20-degree tolerance only from observed behavior.
+
+### Parent/seat/vehicle transform guard
+
+Source audit of `LLAgent::setPositionAgent()` confirms that a parented self-avatar position is derived from the parent object's rotation and position. `LLAgent::getPositionGlobal()` also reads the avatar render position when its drawable is valid. A moving seat or vehicle can therefore move the SL anchor without keyboard input; relying only on the 1.5m drift threshold would detect this late.
+
+The anchor now fails closed if the self avatar is already parented when entering HybridWorld, and the active validator exits if the avatar becomes parented later. This intentionally requires the resident to stand on the 4m x 4m connection parcel before entry. It avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
+
+This guard is source-implemented but not compiled or live-tested. Verify the relevant avatar-parent lifecycle on the target viewer build, including sit/stand transitions and vehicle boarding, before treating it as runtime-proven.
