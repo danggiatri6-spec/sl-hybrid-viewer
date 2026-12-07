@@ -120,7 +120,7 @@ static void testScenePackageLoadBindsCollision()
     fs::create_directories(root / "collision");
     fs::create_directories(root / "terrain");
 
-    // Minimal GLB header is sufficient for the standalone scene loader's file validation.
+    // Minimal valid GLB v2 JSON-only asset for the standalone scene loader.
     {
         std::ofstream glb(root / "scene" / "main.glb", std::ios::binary);
         const std::string json = "{\"asset\":{\"version\":\"2.0\"}} ";
@@ -142,7 +142,7 @@ static void testScenePackageLoadBindsCollision()
         << "-2,-2,0,2,2,0,0\n"
         << "3,-1,0,4,1,2,0\n";
     std::ofstream(root / "terrain" / "height.csv") << "2,2,0,0,1\n0,1\n2,3\n";
-    std::ofstream(root / "scene_manifest.json") << validManifest;
+    std::ofstream(root / "scene_manifest.json") << validManifest << "\n";
 
     HybridWorldScene scene;
     std::string error;
