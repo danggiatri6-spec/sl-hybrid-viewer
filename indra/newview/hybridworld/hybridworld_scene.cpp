@@ -2,7 +2,7 @@
 #include "hybridworld_object.h"
 
 #include <cstdint>
-#include <fstream>
+#include <fstream>\n#include <algorithm>\n#include <cmath>\n#include <limits>
 #include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -80,7 +80,127 @@ const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) con
     return it == mObjects.end() ? nullptr : &it->second;
 }
 
-bool HybridWorldScene::selectObject(const std::string& id)
+
+namespace
+{
+HWVec3 rotateByQuaternion(const HWQuat& input, const HWVec3& v)
+{
+    const float n = std::sqrt(input.x*input.x + input.y*input.y + input.z*input.z + input.w*input.w);
+    if (n < 0.000001f) return v;
+    const float x = input.x/n, y = input.y/n, z = input.z/n, w = input.w/n;
+    const HWVec3 qv(x, y, z);
+    const HWVec3 t(
+        2.0f * (qv.y*v.z - qv.z*v.y),
+        2.0f * (qv.z*v.x - qv.x*v.z),
+        2.0f * (qv.x*v.y - qv.y*v.x));
+    return v + t*w + HWVec3(
+        qv.y*t.z - qv.z*t.y,
+        qv.z*t.x - qv.x*t.z,
+        qv.x*t.y - qv.y*t.x);
+}
+
+bool intersectUnitBox(const HWVec3& origin, const HWVec3& direction, float& distance, HWVec3& normal)
+{
+    const float o[3] = {origin.x, origin.y, origin.z};
+    const float d[3] = {direction.x, direction.y, direction.z};
+    float t_min = -std::numeric_limits<float>::infinity();
+    float t_max = std::numeric_limits<float>::infinity();
+    int near_axis = -1;
+    float near_sign = 0.0f;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (std::abs(d[axis]) < 0.000001f)
+        {
+            if (o[axis] < -0.5f || o[axis] > 0.5f) return false;
+            continue;
+        }
+        float t1 = (-0.5f - o[axis]) / d[axis];
+        float t2 = ( 0.5f - o[axis]) / d[axis];
+        float sign = -1.0f;
+        if (t1 > t2) { std::swap(t1, t2); sign = 1.0f; }
+        if (t1 > t_min) { t_min = t1; near_axis = axis; near_sign = sign; }
+        t_max = std::min(t_max, t2);
+        if (t_min > t_max) return false;
+    }
+    const float t = t_min >= 0.0f ? t_min : t_max;
+    if (t < 0.0f || !std::isfinite(t)) return false;
+    distance = t;
+    normal = HWVec3(0,0,0);
+    if (near_axis >= 0)
+    {
+        if (near_axis == 0) normal.x = near_sign;
+        if (near_axis == 1) normal.y = near_sign;
+        if (near_axis == 2) normal.z = near_sign;
+    }
+    return true;
+}
+} // namespace
+
+bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance) const
+{
+    const float direction_length = ray.direction.length();
+    if (!std::isfinite(direction_length) || direction_length < 0.000001f ||
+        !std::isfinite(max_distance) || max_distance <= 0.0f)
+        return false;
+
+    const HWVec3 world_direction = ray.direction * (1.0f / direction_length);
+    bool found = false;
+    float nearest = max_distance;
+    HybridWorldRayHit nearest_hit;
+
+    for (const auto& entry : mObjects)
+    {
+        const HybridWorldObject& object = entry.second;
+        const HybridWorldObjectTransform& transform = object.transform;
+        if (!isValidHybridWorldObjectTransform(transform)) continue;
+
+        const HWQuat inverse_rotation(
+            -transform.rotation.x, -transform.rotation.y,
+            -transform.rotation.z, transform.rotation.w);
+        const HWVec3 relative_origin = ray.origin - transform.position;
+        HWVec3 local_origin = rotateByQuaternion(inverse_rotation, relative_origin);
+        HWVec3 local_direction = rotateByQuaternion(inverse_rotation, world_direction);
+        local_origin = HWVec3(local_origin.x / transform.scale.x,
+                              local_origin.y / transform.scale.y,
+                              local_origin.z / transform.scale.z);
+        local_direction = HWVec3(local_direction.x / transform.scale.x,
+                                 local_direction.y / transform.scale.y,
+                                 local_direction.z / transform.scale.z);
+
+        float local_t = 0.0f;
+        HWVec3 local_normal;
+        if (!intersectUnitBox(local_origin, local_direction, local_t, local_normal)) continue;
+
+        const HWVec3 local_hit = local_origin + local_direction * local_t;
+        const HWVec3 world_hit = transform.position + rotateByQuaternion(
+            transform.rotation,
+            HWVec3(local_hit.x * transform.scale.x,
+                   local_hit.y * transform.scale.y,
+                   local_hit.z * transform.scale.z));
+        const float world_distance = (world_hit - ray.origin).length();
+        if (world_distance > nearest) continue;
+
+        HWVec3 world_normal = rotateByQuaternion(
+            transform.rotation,
+            HWVec3(local_normal.x / transform.scale.x,
+                   local_normal.y / transform.scale.y,
+                   local_normal.z / transform.scale.z));
+        const float normal_length = world_normal.length();
+        if (normal_length > 0.000001f) world_normal = world_normal * (1.0f / normal_length);
+
+        nearest = world_distance;
+        nearest_hit.object_id = object.id;
+        nearest_hit.distance = world_distance;
+        nearest_hit.world_position = world_hit;
+        nearest_hit.world_normal = world_normal;
+        found = true;
+    }
+
+    if (found) out_hit = nearest_hit;
+    return found;
+}
+
+\nbool HybridWorldScene::selectObject(const std::string& id)
 {
     if (mObjects.find(id) == mObjects.end()) return false;
     mSelectedObjectId = id;
