@@ -13,8 +13,12 @@ static const char* validManifest = R"({
   "scene_id": "starter_forest",
   "scene_version": "1.0.0",
   "scene_file": "scene/main.glb",
+  "scene_sha256": "54267b825b3110a5cdaba82e19d4a7a89a2fa1fc73f37efa0b56e496120e22f6",
   "coordinate_system": "gltf_y_up",
   "collision_file": "collision/boxes.csv",
+  "collision_sha256": "19d95cdb701a5a350806d196695981dfecea51ed9025aac6bf865ba2f8695b68",
+  "heightmap_file": "terrain/height.csv",
+  "heightmap_sha256": "ef992d69142e05d7a32b0af9ba7a0769e6a68ccb12a82023d6e8521af8caf355",
   "spawn_x": 1.0,
   "spawn_y": 2.0,
   "spawn_z": 3.0,
@@ -30,6 +34,7 @@ static void testManifestValidation()
     assert(parseScenePackageManifest(validManifest, manifest, error));
     assert(manifest.scene_id == "starter_forest");
     assert(manifest.scene_file == "scene/main.glb");
+    assert(manifest.scene_sha256.size() == 64);
     assert(manifest.collision_file == "collision/boxes.csv");
     assert(manifest.coordinate_system == "gltf_y_up");
     assert(manifest.spawn.x == 1.0f && manifest.spawn.y == 2.0f && manifest.spawn.z == 3.0f);
@@ -59,6 +64,27 @@ static void testCollisionCsvValidation()
 }
 
 
+
+static void testHeightmapCsvAndSha256()
+{
+    HeightField field;
+    std::string error;
+    assert(parseSceneHeightmapCsv("2,2,0,0,1\\n0,1\\n2,3\\n", field, error));
+    assert(field.width == 2 && field.height == 2);
+    assert(field.samples.size() == 4);
+    assert(field.samples[0] == 0.0f && field.samples[3] == 3.0f);
+    assert(!parseSceneHeightmapCsv("2,2,0,0,1\\n0,1\\n2\\n", field, error));
+    assert(!parseSceneHeightmapCsv("1,2,0,0,1\\n0,1\\n", field, error));
+
+    namespace fs = std::filesystem;
+    const fs::path file = fs::temp_directory_path() / "hybridworld_sha256_test.txt";
+    std::ofstream(file, std::ios::binary) << "abc";
+    assert(verifyScenePackageFileSha256(file.string(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", error));
+    assert(!verifyScenePackageFileSha256(file.string(), std::string(64, '0'), error));
+    fs::remove(file);
+}
+
 static void testScenePackageLoadBindsCollision()
 {
     namespace fs = std::filesystem;
@@ -66,6 +92,7 @@ static void testScenePackageLoadBindsCollision()
     fs::remove_all(root);
     fs::create_directories(root / "scene");
     fs::create_directories(root / "collision");
+    fs::create_directories(root / "terrain");
 
     // Minimal GLB header is sufficient for the standalone scene loader's file validation.
     {
@@ -76,6 +103,7 @@ static void testScenePackageLoadBindsCollision()
     std::ofstream(root / "collision" / "boxes.csv")
         << "-2,-2,0,2,2,0,0\n"
         << "3,-1,0,4,1,2,0\n";
+    std::ofstream(root / "terrain" / "height.csv") << "2,2,0,0,1\\n0,1\\n2,3\\n";
     std::ofstream(root / "scene_manifest.json") << validManifest;
 
     HybridWorldScene scene;
@@ -85,6 +113,9 @@ static void testScenePackageLoadBindsCollision()
     assert(scene.getPackageColliders().size() == 2);
     assert(scene.hasPackageGroundZ());
     assert(scene.getPackageGroundZ() == 0.0f);
+    assert(scene.getPackageSpawn().x == 1.0f);
+    assert(scene.hasPackageHeightField());
+    assert(scene.getPackageHeightField().samples.size() == 4);
 
     scene.unloadScene();
     assert(!scene.isLoaded());
@@ -111,6 +142,7 @@ int main()
 {
     testManifestValidation();
     testCollisionCsvValidation();
+    testHeightmapCsvAndSha256();
     testPackagePathContainment();
     testScenePackageLoadBindsCollision();
     std::cout << "ALL SCENE PACKAGE TESTS PASSED" << std::endl;
