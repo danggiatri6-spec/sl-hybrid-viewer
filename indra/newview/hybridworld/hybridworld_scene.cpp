@@ -285,8 +285,40 @@ bool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)
 
 bool HybridWorldScene::selectObject(const std::string& id)
 {
-    if (mObjects.find(id) == mObjects.end()) return false;
-    mSelectedObjectId = id;
+    HybridWorldRayHit hit;
+    hit.kind = HybridWorldRayHitKind::RegisteredObject;
+    hit.object_id = id;
+    return selectHit(hit);
+}
+
+bool HybridWorldScene::selectHit(const HybridWorldRayHit& hit)
+{
+    if (!mLoaded)
+    {
+        return false;
+    }
+
+    if (hit.kind == HybridWorldRayHitKind::RegisteredObject)
+    {
+        if (hit.object_id.empty() || mObjects.find(hit.object_id) == mObjects.end())
+        {
+            return false;
+        }
+        mSelectedObjectId = hit.object_id;
+    }
+    else
+    {
+        // Node/primitive indices are scoped to this exact loaded scene asset.
+        if (hit.asset_uri.empty() || hit.asset_uri != mScenePath ||
+            hit.asset_node_index < 0 || hit.asset_primitive_index < 0)
+        {
+            return false;
+        }
+        mSelectedObjectId.clear();
+    }
+
+    mSelectedHit = hit;
+    mHasSelectedHit = true;
     return true;
 }
 
