@@ -3270,7 +3270,8 @@ void send_agent_update(bool force_send, bool send_reliable)
                            AGENT_CONTROL_NUDGE_UP_POS |
                            AGENT_CONTROL_NUDGE_UP_NEG |
                            AGENT_CONTROL_TURN_LEFT |
-                           AGENT_CONTROL_TURN_RIGHT);
+                           AGENT_CONTROL_TURN_RIGHT |
+                           AGENT_CONTROL_FLY);
     }
     MASK key_mask = gKeyboard->currentMask(true);
     if (key_mask & MASK_ALT || key_mask & MASK_CONTROL)
