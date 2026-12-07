@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llviewerobject.h"
 #include "llscripteditorws.h"
@@ -5278,6 +5279,12 @@ void LLViewerObject::setNumTEs(const U8 num_tes)
 
 void LLViewerObject::sendMaterialUpdate() const
 {
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerRegion* regionp = getRegion();
     if(!regionp) return;
     gMessageSystem->newMessageFast(_PREHASH_ObjectMaterial);
@@ -5294,6 +5301,12 @@ void LLViewerObject::sendMaterialUpdate() const
 //formerly send_object_shape(LLViewerObject *object)
 void LLViewerObject::sendShapeUpdate()
 {
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     gMessageSystem->newMessageFast(_PREHASH_ObjectShape);
     gMessageSystem->nextBlockFast(_PREHASH_AgentData);
     gMessageSystem->addUUIDFast(_PREHASH_AgentID, gAgent.getID() );
@@ -5310,6 +5323,12 @@ void LLViewerObject::sendShapeUpdate()
 
 void LLViewerObject::sendTEUpdate() const
 {
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLMessageSystem* msg = gMessageSystem;
     msg->newMessageFast(_PREHASH_ObjectImage);
 
