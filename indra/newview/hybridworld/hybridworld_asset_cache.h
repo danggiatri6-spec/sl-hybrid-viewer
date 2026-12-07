@@ -16,6 +16,7 @@ namespace hybridworld
 // The digest callback MUST compute SHA-256 over the exact file bytes.
 class HybridWorldAssetCache
 {
+    struct SharedState;
 public:
     using Sha256File = std::function<bool(const std::filesystem::path&, std::string&)>;
 
@@ -42,9 +43,8 @@ public:
 
     private:
         friend class HybridWorldAssetCache;
-        struct State;
-        Lease(std::shared_ptr<State> state, std::string hash, std::filesystem::path path);
-        std::shared_ptr<State> mState;
+        Lease(std::shared_ptr<SharedState> state, std::string hash, std::filesystem::path path);
+        std::shared_ptr<SharedState> mState;
         std::string mHash;
         std::filesystem::path mPath;
     };
@@ -75,7 +75,7 @@ private:
         std::filesystem::file_time_type last_access{};
     };
 
-    struct Lease::State
+    struct SharedState
     {
         std::mutex mutex;
         std::unordered_map<std::string, uint64_t> active;
@@ -94,7 +94,7 @@ private:
     std::filesystem::path mObjectRoot;
     uint64_t mBudgetBytes;
     Sha256File mSha256File;
-    std::shared_ptr<Lease::State> mLeaseState;
+    std::shared_ptr<SharedState> mLeaseState;
     mutable std::mutex mMutex;
 };
 
