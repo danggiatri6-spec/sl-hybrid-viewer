@@ -351,6 +351,7 @@ private:
         S32 local_id = INVALID_PARCEL_ID;
         U32 received_frame = 0;
         bool is_group_owned = false;
+        bool valid = false;
     };
 
     struct PendingParcelOwnershipRequest
