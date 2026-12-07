@@ -33,9 +33,31 @@ void HybridWorldInputRouter::clearAllKeys()
 
 InputRouteResult HybridWorldInputRouter::handleMovementKey(KEY key, bool is_down)
 {
-    if (!mHybridActive || mUIFocusActive)
+    if (!mHybridActive)
     {
         return InputRouteResult::PassToSL;
+    }
+
+    // UI gets the first chance to process the key in LLViewerInput::handleKey().
+    // If it was not consumed there, still keep movement keys out of SL's
+    // native bindings while a text field or another UI control has focus.
+    // Do not update locomotion state while UI focus is active.
+    if (mUIFocusActive)
+    {
+        switch (key)
+        {
+            case 'W': case 'w': case KEY_UP:
+            case 'S': case 's': case KEY_DOWN:
+            case 'A': case 'a': case KEY_LEFT:
+            case 'D': case 'd': case KEY_RIGHT:
+            case 'E': case 'e': case KEY_PAGE_UP:
+            case ' ':
+            case KEY_SHIFT:
+                clearAllKeys();
+                return InputRouteResult::HandledByHybridWorld;
+            default:
+                return InputRouteResult::PassToSL;
+        }
     }
 
     switch (key)
