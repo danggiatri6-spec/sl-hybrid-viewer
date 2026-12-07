@@ -1,5 +1,4 @@
 #include "hybridworld_input_router.h"
-#include "llkeyboard.h"
 
 namespace hybridworld
 {
@@ -32,7 +31,7 @@ void HybridWorldInputRouter::clearAllKeys()
     mInput = MovementInputState{};
 }
 
-InputRouteResult HybridWorldInputRouter::handleMovementKey(S32 key, bool is_down)
+InputRouteResult HybridWorldInputRouter::handleMovementKey(KEY key, bool is_down)
 {
     if (!mHybridActive || mUIFocusActive)
     {
@@ -49,8 +48,12 @@ InputRouteResult HybridWorldInputRouter::handleMovementKey(S32 key, bool is_down
             mInput.left = is_down; return InputRouteResult::HandledByHybridWorld;
         case 'D': case 'd': case KEY_RIGHT:
             mInput.right = is_down; return InputRouteResult::HandledByHybridWorld;
-        case 'E': case 'e': case KEY_PAGE_UP: case ' ':
+        case 'E': case 'e': case KEY_PAGE_UP:
             mInput.jump = is_down; return InputRouteResult::HandledByHybridWorld;
+        case ' ':
+            // Match the default SL Space binding: stop movement, not jump.
+            clearAllKeys();
+            return InputRouteResult::HandledByHybridWorld;
         case KEY_SHIFT: // Shift
             mInput.run = is_down;
             return InputRouteResult::HandledByHybridWorld;
