@@ -258,8 +258,8 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
     if (!input.read(&json[0], json_size))
     { out_error = "Unable to read GLB JSON chunk"; return false; }
 
-    const std::regex uri_key("\\\"uri\\\"\\s*:");
-    const std::regex uri_value("\\\"uri\\\"\\s*:\\s*\\\"([^\\\"\\\\\\\\]*)\\\"");
+    const std::regex uri_key(R"REGEX("uri"\s*:)REGEX");
+    const std::regex uri_value(R"REGEX("uri"\s*:\s*"([^"\\]*)")REGEX");
     const auto key_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_key), std::sregex_iterator());
     const auto value_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_value), std::sregex_iterator());
     if (key_count != value_count)
