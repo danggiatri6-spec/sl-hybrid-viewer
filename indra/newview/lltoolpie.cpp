@@ -210,17 +210,52 @@ bool LLToolPie::handleRightMouseUp(S32 x, S32 y, MASK mask)
 
 bool LLToolPie::handleScrollWheelAny(S32 x, S32 y, S32 clicks_x, S32 clicks_y)
 {
-    bool res = false;
-    // mHoverPick should have updated on its own and we should have a face
-    // in LLViewerMediaFocus in case of media, so just reuse mHoverPick
-    if (mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f)
+    LLViewerMediaFocus* media_focus = LLViewerMediaFocus::getInstance();
+
+    // A media focus/hover target can outlive the pick that originally created
+    // it. Revalidate both references before forwarding wheel input so a hidden
+    // SL object cannot continue receiving input through stale media state.
+    LLViewerObject* focused_object = media_focus->getFocusedObject();
+    if (focused_object &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(focused_object))
     {
-        res = LLViewerMediaFocus::getInstance()->handleScrollWheel(mHoverPick.mUVCoords, clicks_x, clicks_y);
+        media_focus->clearFocus();
+        media_focus->clearHover();
+        focused_object = nullptr;
+    }
+
+    LLViewerObject* hover_object = media_focus->getHoverObject();
+    if (hover_object &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hover_object))
+    {
+        media_focus->clearHover();
+    }
+
+    LLViewerObject* picked_object = mHoverPick.getObject();
+    bool use_texture_coords =
+        mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f;
+    if (picked_object &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(picked_object))
+    {
+        media_focus->clearHover();
+        if (picked_object == focused_object)
+        {
+            media_focus->clearFocus();
+        }
+        use_texture_coords = false;
+    }
+
+    bool res = false;
+    if (use_texture_coords)
+    {
+        // Reuse the current pick's UV coordinates only after its object has
+        // passed the active HybridWorld visibility/ownership policy.
+        res = media_focus->handleScrollWheel(mHoverPick.mUVCoords, clicks_x, clicks_y);
     }
     else
     {
-        // this won't provide correct coordinates in case of object selection
-        res = LLViewerMediaFocus::getInstance()->handleScrollWheel(x, y, clicks_x, clicks_y);
+        // This won't provide correct coordinates in case of object selection.
+        res = media_focus->handleScrollWheel(x, y, clicks_x, clicks_y);
     }
     return res;
 }
