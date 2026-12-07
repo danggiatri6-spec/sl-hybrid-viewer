@@ -72,7 +72,8 @@ enum class MotionState : uint8_t
     Run,
     Jump,
     Fall,
-    Land
+    Land,
+    Fly
 };
 
 inline const char* motionStateToString(MotionState state)
@@ -85,6 +86,7 @@ inline const char* motionStateToString(MotionState state)
         case MotionState::Jump: return "jump";
         case MotionState::Fall: return "fall";
         case MotionState::Land: return "land";
+        case MotionState::Fly:  return "fly";
     }
     return "idle";
 }
@@ -96,6 +98,7 @@ inline MotionState motionStateFromString(const std::string& str)
     if (str == "jump") return MotionState::Jump;
     if (str == "fall") return MotionState::Fall;
     if (str == "land") return MotionState::Land;
+    if (str == "fly")  return MotionState::Fly;
     return MotionState::Idle;
 }
 
