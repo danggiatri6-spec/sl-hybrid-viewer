@@ -193,7 +193,8 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
         gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
         const LLVector3 camera_origin = gViewerCamera.getOrigin();
         const LLVector3 anchor_origin = gAgent.getPositionAgent();
-        const LLVector3 direction = screen_point - camera_origin;
+        LLVector3 direction = screen_point - camera_origin;
+        if (direction.normalize() < 0.0001f) return false;
         const F32 dir_z = direction.mV[VZ];
         F32 distance = 5.0f;
         if (llabs(dir_z) > 0.0001f)
