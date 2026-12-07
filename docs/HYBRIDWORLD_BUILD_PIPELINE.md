@@ -165,6 +165,14 @@ The scene now exposes a world-local raycast and pick-and-select API. Rays are no
 Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but it is not yet geometry-accurate and the camera-ray conversion has not yet been verified against the live viewport/DPI behavior. No compile/runtime verification is claimed.
 
 
+### P1-D — first independent object render pass — code committed, not runtime-verified
+
+The opaque HybridWorld scene pass now draws scene-registry objects independently of the imported glTF scene asset. It uses the current SL Agent position as the render anchor, applies each object's world-local position, quaternion and non-uniform scale, and draws a selected object's edge outline. This makes the registry and the first ray-pick selection state visible through the existing HybridWorld scene render hook.
+
+Deliberate scope limit: this is a bootstrap proxy renderer, not the final primitive renderer. Box geometry is used as a visible unit-bound proxy for every registered primitive kind and glTF instance; it does not yet render true sphere/cylinder/cone/torus geometry or load each glTF instance asset. It uses the Viewer debug shader and immediate LLRender triangle/line submission, so it is a functional integration step rather than the planned VBO/mesh-cache implementation. Depth ordering, shader compatibility, coordinate alignment, selection outline quality and performance remain unverified in a running Viewer. No compile or GUI verification is claimed.
+
+
+
 ### Native select tool routing — first interactive connection — code committed, not runtime-verified
 
 
