@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <cmath>
+#include <cctype>
 #include <filesystem>
 #include <regex>
 #include <sstream>
