@@ -256,3 +256,11 @@ The Viewer now captures a native SL anchor before entering HybridWorld and valid
 This is a client-side guard and lifecycle boundary, not a server-enforced land lock or a guarantee against all simulator-side movement. Region/teleport lifecycle cleanup remains independently active.
 
 **Verification still required:** Windows ReleaseOS compile; live test on a verified 4 m × 4 m parcel; confirm center tolerance, ordinary small server corrections, >1.5 m displacement fail-safe, parcel identity change, same-region teleport, cross-region teleport, and normal exit. No compile or live runtime verification is claimed by this source change.
+
+### AgentUpdate network-path audit — autopilot state fail-closed
+
+The outgoing `AgentUpdate` path was audited separately from keyboard and controller input. While HybridWorld is active, the Viewer continues sending the normal AgentUpdate heartbeat and camera/render metadata, but strips SL locomotion control bits from the transmitted `ControlFlags`. The packet still carries body/head rotations and camera axes; these are not position writes, and camera look remains available.
+
+The main loop already cancels an in-flight SL autopilot and skips autopilot/game-controller action production while HybridWorld is active. A final defensive guard now also suppresses `AU_FLAGS_CLIENT_AUTOPILOT` in AgentUpdate during HybridWorld, even if a stale autopilot state survives a lifecycle transition. This prevents the packet from advertising an SL client-autopilot state while the SL Agent is meant to remain anchored.
+
+This does **not** freeze server-authoritative position corrections, nor does it force body rotation to a captured yaw. It is an input/protocol interlock, not a server-side anchor. Still outstanding: audit all non-AgentUpdate position writers and body-frame rotation writers; Windows compile; packet capture; live simulator tests for server correction and anchor drift. No runtime verification is claimed.
