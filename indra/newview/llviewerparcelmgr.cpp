@@ -795,7 +795,7 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
     auto cached = mParcelOwnershipCache.find(cell_key);
     if (cached != mParcelOwnershipCache.end())
     {
-        if ((U32)(gFrameCount - cached->second.received_frame) <= 600)
+        if ((U32)(gFrameCount - cached->second.received_frame) <= 600 && !cached->second.stale)
         {
             if (!cached->second.valid)
                 return false;
@@ -805,7 +805,8 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
             is_group_owned = cached->second.is_group_owned;
             return true;
         }
-        mParcelOwnershipCache.erase(cached);
+        // Keep the last known ownership record for fast revalidation, but never
+        // use an expired record to authorize an object.
     }
 
     // Expire requests that never received a reply so a lost UDP response
@@ -1655,13 +1656,16 @@ void LLViewerParcelMgr::processParcelOverlay(LLMessageSystem *msg, void **user)
 
         const std::string region_prefix = region->getRegionID().asString() + ":";
         LLViewerParcelMgr& parcel_mgr = LLViewerParcelMgr::instance();
-        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); )
+        // Overlay chunks describe parcel topology, not ownership. Retain the
+        // last known records for fast revalidation, but mark them unusable for
+        // authorization until a fresh ParcelProperties reply arrives.
+        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); ++it)
         {
             if (it->first.compare(0, region_prefix.size(), region_prefix) == 0)
-                it = parcel_mgr.mParcelOwnershipCache.erase(it);
-            else
-                ++it;
+                it->second.stale = true;
         }
+        // Requests already in flight may complete against the previous overlay.
+        // Drop only those request tokens; retain all cached scene/ownership records.
         for (auto it = parcel_mgr.mParcelOwnershipRequests.begin(); it != parcel_mgr.mParcelOwnershipRequests.end(); )
         {
             if (it->second.cell_key.compare(0, region_prefix.size(), region_prefix) == 0)
@@ -1810,13 +1814,11 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
     if (update_region)
     {
         const std::string region_prefix = update_region->getRegionID().asString() + ":";
-        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); )
+        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); ++it)
         {
             if (it->first.compare(0, region_prefix.size(), region_prefix) == 0 &&
                 it->second.local_id == local_id)
-                it = parcel_mgr.mParcelOwnershipCache.erase(it);
-            else
-                ++it;
+                it->second.stale = true;
         }
     }
     msg->getBOOLFast(_PREHASH_ParcelData, _PREHASH_IsGroupOwned, is_group_owned);
