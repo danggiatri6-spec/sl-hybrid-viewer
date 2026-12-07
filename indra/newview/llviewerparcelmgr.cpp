@@ -795,10 +795,14 @@ bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
     auto cached = mParcelOwnershipCache.find(cell_key);
     if (cached != mParcelOwnershipCache.end())
     {
-        owner_id = cached->second.owner_id;
-        group_id = cached->second.group_id;
-        is_group_owned = cached->second.is_group_owned;
-        return true;
+        if ((U32)(gFrameCount - cached->second.received_frame) <= 600)
+        {
+            owner_id = cached->second.owner_id;
+            group_id = cached->second.group_id;
+            is_group_owned = cached->second.is_group_owned;
+            return true;
+        }
+        mParcelOwnershipCache.erase(cached);
     }
 
     // Expire requests that never received a reply so a lost UDP response
@@ -1746,6 +1750,7 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
                 info.owner_id = owner_id;
                 info.group_id = group_id;
                 info.local_id = local_id;
+                info.received_frame = gFrameCount;
                 info.is_group_owned = is_group_owned;
 
                 parcel_mgr.mParcelOwnershipCache[cell_key] = info;
