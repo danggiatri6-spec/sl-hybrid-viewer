@@ -499,10 +499,13 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
                 {
                     // Do not silently shade an explicitly unlit material with the lit
                     // G-buffer variant when its required permutation is unavailable.
-                    if ((variant & LLGLSLShader::GLTFVariant::UNLIT) != 0)
+                    if ((variant & LLGLSLShader::GLTFVariant::UNLIT) != 0 &&
+                        (base_variant & LLGLSLShader::GLTFVariant::UNLIT) == 0)
                     {
                         continue;
                     }
+                    // The base variant preserves UNLIT in the forward opaque pass;
+                    // only the optional multi-UV permutation may be dropped.
                     variant = base_variant;
                 }
 
