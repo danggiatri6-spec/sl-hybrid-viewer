@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llmoveview.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // Library includes
 #include "indra_constants.h"
@@ -258,6 +259,9 @@ void LLFloaterMove::setSittingMode(bool bSitting)
 // protected
 void LLFloaterMove::turnLeft()
 {
+    // The legacy Move floater controls the SL Agent, not the HybridWorld character.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     F32 time = mTurnLeftButton->getHeldDownTime();
     gAgent.moveYaw( getYawRate( time ) );
 }
@@ -265,6 +269,9 @@ void LLFloaterMove::turnLeft()
 // protected
 void LLFloaterMove::turnRight()
 {
+    // The legacy Move floater controls the SL Agent, not the HybridWorld character.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     F32 time = mTurnRightButton->getHeldDownTime();
     gAgent.moveYaw( -getYawRate( time ) );
 }
@@ -272,6 +279,9 @@ void LLFloaterMove::turnRight()
 // protected
 void LLFloaterMove::moveUp()
 {
+    // The legacy Move floater controls the SL Agent, not the HybridWorld character.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     // Jumps or flys up, depending on fly state
     gAgent.moveUp(1);
 }
@@ -279,6 +289,9 @@ void LLFloaterMove::moveUp()
 // protected
 void LLFloaterMove::moveDown()
 {
+    // The legacy Move floater controls the SL Agent, not the HybridWorld character.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     // Crouches or flys down, depending on fly state
     gAgent.moveUp(-1);
 }
@@ -302,6 +315,9 @@ void LLFloaterMove::onFlyButtonClick()
 
 void LLFloaterMove::setMovementMode(const EMovementMode mode)
 {
+    // The legacy Move floater controls the SL Agent, not the HybridWorld character.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     mCurrentMode = mode;
 
     if(MM_FLY == mode)
