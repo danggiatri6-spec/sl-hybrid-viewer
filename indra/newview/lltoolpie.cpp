@@ -1001,6 +1001,15 @@ bool LLToolPie::handleDoubleClick(S32 x, S32 y, MASK mask)
         LL_INFOS() << "LLToolPie handleDoubleClick (becoming mouseDown)" << LL_ENDL;
     }
 
+    // Resolve the double-click against the same nearest-hit policy as ordinary
+    // clicks before allowing an SL media double-click on geometry behind it.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
+    }
+
     if (handleMediaDblClick(mPick))
     {
         return true;
