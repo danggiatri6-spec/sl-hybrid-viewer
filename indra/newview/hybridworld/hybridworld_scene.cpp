@@ -124,7 +124,12 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
     {
         return;
     }
+    if (use_gltf_shader == false)
+    {
+        // Forward fallback (gDebugProgram) draws with depth test/write enabled
+    }
 
+    LLGLDepthTest depth_test(GL_TRUE, want_alpha ? GL_FALSE : GL_TRUE);
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
     const LLVector3 origin = gAgent.getPositionAgent();
@@ -236,6 +241,11 @@ void HybridWorldScene::renderOpaque(bool unlit)
     {
         return;
     }
+    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    {
+        // Deferred G-buffer requires PBR shaders; forward fallback runs in renderAlpha()
+        return;
+    }
     renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
 }
 
@@ -243,6 +253,11 @@ void HybridWorldScene::renderAlpha(bool unlit)
 {
     if (!mLoaded || !mAsset)
     {
+        return;
+    }
+    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    {
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
         return;
     }
     renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit);

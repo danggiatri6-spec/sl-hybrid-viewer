@@ -260,10 +260,6 @@ void LLDrawPoolAlpha::forwardRender(bool rigged)
         LL::GLTFSceneManager::instance().render(false, true);
         LL::GLTFSceneManager::instance().render(false, false, true);
         LL::GLTFSceneManager::instance().render(false, true, true);
-        if (hybridworld::HybridWorldController::instance().isActive())
-        {
-            hybridworld::HybridWorldController::instance().scene().renderAlpha();
-        }
     }
 
     // If the face is more than 90% transparent, then don't update the Depth buffer for Dof

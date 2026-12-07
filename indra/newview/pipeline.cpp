@@ -4247,6 +4247,17 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
         { // do atmospherics against depth buffer before rendering alpha
             doAtmospherics();
             done_atmospherics = true;
+            if (!LLPipeline::sRenderingHUDs && !gCubeSnapshot &&
+                hybridworld::HybridWorldController::instance().isActive())
+            {
+                gGLLastMatrix = NULL;
+                gGL.matrixMode(LLRender::MM_MODELVIEW);
+                gGL.loadMatrix(gGLModelView);
+                LLVertexBuffer::unbind();
+                hybridworld::HybridWorldController::instance().scene().renderAlpha();
+                LLVertexBuffer::unbind();
+                stop_glerror();
+            }
         }
 
         if (cur_type >= water_haze_pass && !done_water_haze)
