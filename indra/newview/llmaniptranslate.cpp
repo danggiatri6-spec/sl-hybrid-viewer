@@ -29,6 +29,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llmaniptranslate.h"
 
@@ -292,6 +293,11 @@ void LLManipTranslate::handleSelect()
 
 bool LLManipTranslate::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
+
     bool    handled = false;
 
     // didn't click in any UI object, so must have clicked in the world
@@ -405,6 +411,14 @@ bool LLManipTranslate::handleMouseDownOnPart( S32 x, S32 y, MASK mask )
 
 bool LLManipTranslate::handleHover(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return true;
+    }
+
     // Translation tool only works if mouse button is down.
     // Bail out if mouse not down.
     if( !hasMouseCapture() )
@@ -1039,6 +1053,14 @@ F32 LLManipTranslate::getMinGridScale()
 
 bool LLManipTranslate::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return LLManip::handleMouseUp(x, y, mask);
+    }
+
     // first, perform normal processing in case this was a quick-click
     handleHover(x, y, mask);
 
