@@ -88,11 +88,11 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
                     // Personal objects of actual members of the parcel's group are allowed.
                     LLGroupMgr* group_mgr = LLGroupMgr::getInstance();
                     LLGroupMgrGroupData* group_data = group_mgr->getGroupData(parcel_group);
-                    if (!group_data || !group_data->isMemberDataComplete())
+                    if (!group_mgr->hasFreshHybridWorldMemberRoster(parcel_group))
                     {
-                        group_mgr->sendGroupMembersRequest(parcel_group);
+                        group_mgr->requestHybridWorldMemberRoster(parcel_group);
                     }
-                    else
+                    else if (group_data)
                     {
                         auto member = group_data->mMembers.find(root->mOwnerID);
                         eligible = member != group_data->mMembers.end() && member->second != nullptr;
