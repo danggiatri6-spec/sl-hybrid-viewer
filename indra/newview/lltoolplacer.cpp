@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // self header
 #include "lltoolplacer.h"
@@ -158,6 +159,12 @@ bool LLToolPlacer::raycastForNewObjPos( S32 x, S32 y, LLViewerObject** hit_obj, 
 
 bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 {
+    // Fail closed until the HybridWorld primitive authoring adapter is available.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return false;
+    }
+
     LLVector3 ray_start_region;
     LLVector3 ray_end_region;
     LLViewerRegion* regionp = NULL;
@@ -444,6 +451,12 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 // Inspired by add_object().  JC
 bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 {
+    // SL selection duplication must never create an SL object in HybridWorld mode.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return false;
+    }
+
     LLVector3 ray_start_region;
     LLVector3 ray_end_region;
     LLViewerRegion* regionp = NULL;
