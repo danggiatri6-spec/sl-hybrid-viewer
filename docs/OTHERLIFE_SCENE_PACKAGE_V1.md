@@ -34,6 +34,7 @@ The v1 manifest is a flat JSON object. Unknown keys and duplicate known keys are
   "spawn_x": 1.0,
   "spawn_y": 2.0,
   "spawn_z": 3.0,
+  "spawn_yaw": 1.57079632679,
   "ground_z": 0.0,
   "license": "CC0-1.0",
   "source": "Creator or source URL"
@@ -48,6 +49,7 @@ The v1 manifest is a flat JSON object. Unknown keys and duplicate known keys are
 - `collision_file`: optional package-relative CSV; if present, `collision_sha256` is required.
 - `heightmap_file`: optional package-relative CSV; if present, `heightmap_sha256` is required.
 - `spawn_x/y/z` and `ground_z`: scene-local Z-up values.
+- `spawn_yaw`: optional scene-local yaw in radians around +Z, constrained to `[-2π, 2π]`; omitted fields default to `0` so existing v1 packages remain valid.
 - `license` and `source`: required provenance metadata.
 
 The parser accepts only the documented field set, rejects duplicate keys and unsupported schema/coordinate versions, and rejects absolute paths, drive-qualified paths, backslashes and dot segments. Resolved files are canonicalized and must remain inside the package directory. The manifest is limited to 64 KiB, GLB to 512 MiB, collision CSV to 4 MiB and heightmap CSV to 16 MiB.
