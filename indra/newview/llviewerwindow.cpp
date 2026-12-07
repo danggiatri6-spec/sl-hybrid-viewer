@@ -46,6 +46,7 @@
 #include "llpanellogin.h"
 #include "llsetkeybinddialog.h"
 #include "llviewerinput.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "llviewermenu.h"
 
 #include "llviewquery.h"
@@ -1798,6 +1799,10 @@ bool LLViewerWindow::handleActivate(LLWindow *window, bool activated)
     else
     {
         mActive = false;
+
+        // A window deactivation may prevent key-up events from reaching the viewer.
+        // Clear HybridWorld movement state so a held key cannot keep moving the avatar.
+        hybridworld::HybridWorldController::instance().inputRouter().onWindowFocusLost();
 
         // if the user has chosen to go Away automatically after some time, then go Away when minimizing
         static LLCachedControl<S32> afk_time(gSavedSettings, "AFKTimeout", 300);
