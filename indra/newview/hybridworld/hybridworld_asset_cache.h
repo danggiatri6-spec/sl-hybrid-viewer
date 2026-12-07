@@ -68,6 +68,12 @@ public:
     static bool isValidSha256(const std::string& value);
 
 private:
+    struct VerifiedFile
+    {
+        uint64_t size = 0;
+        std::filesystem::file_time_type write_time{};
+    };
+
     struct Entry
     {
         std::filesystem::path path;
@@ -95,6 +101,7 @@ private:
     uint64_t mBudgetBytes;
     Sha256File mSha256File;
     std::shared_ptr<SharedState> mLeaseState;
+    std::unordered_map<std::string, VerifiedFile> mVerified;
     mutable std::mutex mMutex;
 };
 
