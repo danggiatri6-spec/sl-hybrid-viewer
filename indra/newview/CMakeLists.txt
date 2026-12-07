@@ -88,6 +88,7 @@ set(viewer_SOURCE_FILES
     hybridworld/hybridworld_state.cpp
     hybridworld/hybridworld_render_adapter.cpp
     hybridworld/hybridworld_scene.cpp
+    hybridworld/hybridworld_scene_package.cpp
     hybridworld/hybridworld_presentation_adapter.cpp
     hybridworld/hybridworld_input_router.cpp
     hybridworld/hybridworld_character_controller.cpp
