@@ -54,6 +54,22 @@ The parser accepts only the documented field set, rejects duplicate keys and uns
 
 SHA-256 is streamed in bounded chunks and verified for each declared asset before it is used. This detects corruption or mismatch against the manifest. It does **not** authenticate the manifest author: remote distribution still requires signed manifests and a trusted entitlement/download service.
 
+## InRealm scene catalog contract
+
+The Viewer consumes the authenticated InRealm endpoint:
+
+`GET /api/v1/worlds/{worldID}/scenes`
+
+The response is an object with an `items` array. Each item includes `id`, `world_id`, `scene_id`, `version`, `name`, `description`, `manifest_url` and `manifest_sha256`. InRealm only returns published packages for active worlds the authenticated principal can view. Registration is owner-only through:
+
+`POST /api/v1/worlds/{worldID}/scenes`
+
+The Viewer-side `hybridworld_scene_catalog` adapter builds the catalog endpoint URL and validates response item fields, world binding, UUIDs, scene identifiers, HTTPS manifest URLs and lowercase SHA-256 digests. The caller must attach the authenticated InRealm bearer token; this parser does not store credentials or perform HTTP requests.
+
+The catalog digest is the SHA-256 of the exact manifest bytes. The Viewer must verify it before parsing the manifest, then verify the scene/collision/heightmap file digests declared inside the manifest before loading any asset. A valid digest is integrity checking, not author authentication. Until signed manifests and trusted asset-host policy are implemented, only use catalog entries from a trusted InRealm deployment and trusted package publishers.
+
+Backend contract implementation: [InRealm PR #1](https://github.com/danggiatri6-spec/inrealm/pull/1).
+
 ## Collision CSV
 
 One collider per line:
