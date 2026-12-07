@@ -6664,6 +6664,18 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
 
         for (U32 j = 0; j < LLViewerRegion::NUM_PARTITIONS; j++)
         {
+            if (hybridworld::HybridWorldController::instance().isActive())
+            {
+                const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
+                if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
+                    (hw_settings.hide_sl_world_objects &&
+                     (j == LLViewerRegion::PARTITION_VOLUME ||
+                      j == LLViewerRegion::PARTITION_TREE ||
+                      j == LLViewerRegion::PARTITION_GRASS)))
+                {
+                    continue;
+                }
+            }
             if ((j == LLViewerRegion::PARTITION_VOLUME) ||
                 (j == LLViewerRegion::PARTITION_BRIDGE) ||
                 (j == LLViewerRegion::PARTITION_AVATAR) || // for attachments
@@ -6676,6 +6688,11 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 if (part && hasRenderType(part->mDrawableType))
                 {
                     LLDrawable* hit = part->lineSegmentIntersect(start, local_end, pick_transparent, pick_rigged, pick_unselectable, pick_reflection_probe, face_hit, &position, tex_coord, normal, tangent);
+                    if (hit && hybridworld::HybridWorldController::instance().isActive() &&
+                        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hit->getVObj()))
+                    {
+                        hit = NULL;
+                    }
                     if (hit)
                     {
                         drawable = hit;
