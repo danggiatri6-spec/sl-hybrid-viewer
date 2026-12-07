@@ -58,10 +58,6 @@ void LLDrawPoolGLTFPBR::renderDeferred(S32 pass)
     if (mRenderType == LLPipeline::RENDER_TYPE_PASS_GLTF_PBR_ALPHA_MASK)
     {
         LL::GLTFSceneManager::instance().renderOpaque();
-        if (hybridworld::HybridWorldController::instance().isActive())
-        {
-            hybridworld::HybridWorldController::instance().scene().renderOpaque();
-        }
     }
 
     gDeferredPBROpaqueProgram.bind();

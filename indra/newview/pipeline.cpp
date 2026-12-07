@@ -4159,6 +4159,14 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
         gGL.matrixMode(LLRender::MM_MODELVIEW);
         gGL.loadMatrix(gGLModelView);
 
+        if (hybridworld::HybridWorldController::instance().isActive())
+        {
+            LLVertexBuffer::unbind();
+            hybridworld::HybridWorldController::instance().scene().renderOpaque();
+            LLVertexBuffer::unbind();
+            stop_glerror();
+        }
+
         gGL.setColorMask(true, false);
 
     } // Tracy ZoneScoped
