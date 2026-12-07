@@ -200,7 +200,7 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
     return found;
 }
 
-\nbool HybridWorldScene::selectObject(const std::string& id)
+\nbool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)\n{\n    HybridWorldRayHit hit;\n    if (!raycast(ray, hit, max_distance))\n    {\n        clearSelection();\n        return false;\n    }\n    return selectObject(hit.object_id);\n}\n\nbool HybridWorldScene::selectObject(const std::string& id)
 {
     if (mObjects.find(id) == mObjects.end()) return false;
     mSelectedObjectId = id;
