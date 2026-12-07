@@ -132,7 +132,8 @@ LLViewerParcelMgr::LLViewerParcelMgr()
     mCollisionBanned(0),
     mCollisionTimer(),
     mMediaParcelId(0),
-    mMediaRegionId(0)
+    mMediaRegionId(0),
+    mNextParcelOwnershipSequenceID(-60001)
 {
     mCurrentParcel = new LLParcel();
     mCurrentParcelSelection = new LLParcelSelection(mCurrentParcel);
@@ -756,6 +757,104 @@ bool LLViewerParcelMgr::allowAgentDamage(const LLViewerRegion* region, const LLP
 {
     return (region && region->getAllowDamage())
         || (parcel && parcel->getAllowDamage());
+}
+
+bool LLViewerParcelMgr::getParcelOwnershipAt(const LLVector3d& pos_global,
+                                                    LLUUID& owner_id,
+                                                    LLUUID& group_id,
+                                                    bool& is_group_owned)
+{
+    owner_id = LLUUID::null;
+    group_id = LLUUID::null;
+    is_group_owned = false;
+
+    LLViewerRegion* region = LLWorld::getInstance()->getRegionFromPosGlobal(pos_global);
+    if (!region)
+    {
+        return false;
+    }
+
+    const LLVector3 local_pos = region->getPosRegionFromGlobal(pos_global);
+    if (local_pos.mV[VX] < 0.f || local_pos.mV[VY] < 0.f ||
+        local_pos.mV[VX] >= REGION_WIDTH_METERS ||
+        local_pos.mV[VY] >= REGION_WIDTH_METERS)
+    {
+        return false;
+    }
+
+    const S32 column = (S32)floor(local_pos.mV[VX] / PARCEL_GRID_STEP_METERS);
+    const S32 row = (S32)floor(local_pos.mV[VY] / PARCEL_GRID_STEP_METERS);
+    if (row < 0 || column < 0 || row >= mParcelsPerEdge || column >= mParcelsPerEdge)
+    {
+        return false;
+    }
+
+    const std::string region_key = region->getRegionID().asString();
+    const std::string cell_key = region_key + ":" +
+        llformat("%d", row * mParcelsPerEdge + column);
+
+    auto cached = mParcelOwnershipCache.find(cell_key);
+    if (cached != mParcelOwnershipCache.end())
+    {
+        owner_id = cached->second.owner_id;
+        group_id = cached->second.group_id;
+        is_group_owned = cached->second.is_group_owned;
+        return true;
+    }
+
+    for (const auto& pending : mParcelOwnershipRequests)
+    {
+        if (pending.second == cell_key)
+        {
+            return false;
+        }
+    }
+
+    // Bound both outstanding requests and retained cell results.
+    if (mParcelOwnershipRequests.size() >= 512)
+    {
+        return false;
+    }
+
+    LLMessageSystem* msg = gMessageSystem;
+    if (!msg)
+    {
+        return false;
+    }
+
+    S32 sequence_id = mNextParcelOwnershipSequenceID--;
+    if (mNextParcelOwnershipSequenceID < -1000000)
+    {
+        mNextParcelOwnershipSequenceID = -60001;
+    }
+    while (mParcelOwnershipRequests.find(sequence_id) != mParcelOwnershipRequests.end())
+    {
+        sequence_id = mNextParcelOwnershipSequenceID--;
+        if (mNextParcelOwnershipSequenceID < -1000000)
+        {
+            mNextParcelOwnershipSequenceID = -60001;
+        }
+    }
+
+    mParcelOwnershipRequests[sequence_id] = cell_key;
+
+    const F32 west = PARCEL_GRID_STEP_METERS * column;
+    const F32 south = PARCEL_GRID_STEP_METERS * row;
+
+    msg->newMessageFast(_PREHASH_ParcelPropertiesRequest);
+    msg->nextBlockFast(_PREHASH_AgentData);
+    msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+    msg->nextBlockFast(_PREHASH_ParcelData);
+    msg->addS32Fast(_PREHASH_SequenceID, sequence_id);
+    msg->addF32Fast(_PREHASH_West, west);
+    msg->addF32Fast(_PREHASH_South, south);
+    msg->addF32Fast(_PREHASH_East, west + PARCEL_GRID_STEP_METERS);
+    msg->addF32Fast(_PREHASH_North, south + PARCEL_GRID_STEP_METERS);
+    msg->addBOOL("SnapSelection", false);
+    msg->sendReliable(region->getHost());
+
+    return false;
 }
 
 bool LLViewerParcelMgr::isOwnedAt(const LLVector3d& pos_global) const
@@ -1538,6 +1637,23 @@ void LLViewerParcelMgr::processParcelOverlay(LLMessageSystem *msg, void **user)
     if (region)
     {
         region->mParcelOverlay->uncompressLandOverlay( sequence_id, sPackedOverlay );
+
+        const std::string region_prefix = region->getRegionID().asString() + ":";
+        LLViewerParcelMgr& parcel_mgr = LLViewerParcelMgr::instance();
+        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); )
+        {
+            if (it->first.compare(0, region_prefix.size(), region_prefix) == 0)
+                it = parcel_mgr.mParcelOwnershipCache.erase(it);
+            else
+                ++it;
+        }
+        for (auto it = parcel_mgr.mParcelOwnershipRequests.begin(); it != parcel_mgr.mParcelOwnershipRequests.end(); )
+        {
+            if (it->second.compare(0, region_prefix.size(), region_prefix) == 0)
+                it = parcel_mgr.mParcelOwnershipRequests.erase(it);
+            else
+                ++it;
+        }
     }
 }
 
@@ -1595,6 +1711,43 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
     msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_RequestResult, request_result);
     msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_SequenceID, sequence_id);
 
+    auto ownership_request = parcel_mgr.mParcelOwnershipRequests.find(sequence_id);
+    if (ownership_request != parcel_mgr.mParcelOwnershipRequests.end())
+    {
+        const std::string cell_key = ownership_request->second;
+        parcel_mgr.mParcelOwnershipRequests.erase(ownership_request);
+
+        // The query is a single 4m x 4m cell, aligned to the simulator parcel grid.
+        // Only a single-parcel success is authoritative for this cell.
+        if (request_result == PARCEL_RESULT_SUCCESS)
+        {
+            S32 local_id = INVALID_PARCEL_ID;
+            LLUUID owner_id;
+            LLUUID group_id;
+            bool is_group_owned = false;
+            msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_LocalID, local_id);
+            msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_OwnerID, owner_id);
+            msg->getBOOLFast(_PREHASH_ParcelData, _PREHASH_IsGroupOwned, is_group_owned);
+            msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_GroupID, group_id);
+
+            LLViewerRegion* reply_region = LLWorld::getInstance()->getRegion(msg->getSender());
+            if (reply_region && cell_key.compare(0, reply_region->getRegionID().asString().size(),
+                                                 reply_region->getRegionID().asString()) == 0)
+            {
+                LLViewerParcelMgr::ParcelOwnershipInfo info;
+                info.owner_id = owner_id;
+                info.group_id = group_id;
+                info.local_id = local_id;
+                info.is_group_owned = is_group_owned;
+
+                parcel_mgr.mParcelOwnershipCache[cell_key] = info;
+                if (parcel_mgr.mParcelOwnershipCache.size() > 8192)
+                    parcel_mgr.mParcelOwnershipCache.erase(parcel_mgr.mParcelOwnershipCache.begin());
+            }
+        }
+        return;
+    }
+
     if (request_result == PARCEL_RESULT_NO_DATA)
     {
         // no valid parcel data
@@ -1644,6 +1797,19 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
     msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_PublicCount, public_count);
     msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_LocalID, local_id);
     msg->getUUIDFast(_PREHASH_ParcelData, _PREHASH_OwnerID, owner_id);
+    LLViewerRegion* update_region = LLWorld::getInstance()->getRegion(msg->getSender());
+    if (update_region)
+    {
+        const std::string region_prefix = update_region->getRegionID().asString() + ":";
+        for (auto it = parcel_mgr.mParcelOwnershipCache.begin(); it != parcel_mgr.mParcelOwnershipCache.end(); )
+        {
+            if (it->first.compare(0, region_prefix.size(), region_prefix) == 0 &&
+                it->second.local_id == local_id)
+                it = parcel_mgr.mParcelOwnershipCache.erase(it);
+            else
+                ++it;
+        }
+    }
     msg->getBOOLFast(_PREHASH_ParcelData, _PREHASH_IsGroupOwned, is_group_owned);
     msg->getU32Fast(_PREHASH_ParcelData, _PREHASH_AuctionID, auction_id);
     msg->getS32Fast(_PREHASH_ParcelData, _PREHASH_ClaimDate, claim_date);
