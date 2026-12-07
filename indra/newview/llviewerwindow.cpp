@@ -1699,6 +1699,9 @@ void LLViewerWindow::handleFocus(LLWindow *window)
 // The top-level window has lost focus (e.g. via ALT-TAB)
 void LLViewerWindow::handleFocusLost(LLWindow *window)
 {
+    // Some platforms report focus loss through this callback rather than
+    // handleActivate(false); clear held HybridWorld inputs in either path.
+    hybridworld::HybridWorldController::instance().inputRouter().onWindowFocusLost();
     gFocusMgr.setAppHasFocus(false);
     //LLModalDialog::onAppFocusLost();
     LLToolMgr::getInstance()->onAppFocusLost();
