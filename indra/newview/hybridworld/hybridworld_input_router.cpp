@@ -1,4 +1,5 @@
 #include "hybridworld_input_router.h"
+#include "llkeyboard.h"
 #include <cctype>
 
 namespace hybridworld
@@ -32,7 +33,7 @@ void HybridWorldInputRouter::clearAllKeys()
     mInput = MovementInputState{};
 }
 
-InputRouteResult HybridWorldInputRouter::handleMovementKey(char key_upper, bool is_down)
+InputRouteResult HybridWorldInputRouter::handleMovementKey(S32 key, bool is_down)
 {
     if (!mHybridActive || mUIFocusActive)
     {
