@@ -1,4 +1,5 @@
 #include "../hybridworld_scene_package.h"
+#include "../hybridworld_scene.h"
 
 #include <cassert>
 #include <filesystem>
@@ -57,6 +58,40 @@ static void testCollisionCsvValidation()
     assert(!parseSceneCollisionCsv("0,0,nan,1,1,1,0\n", colliders, error));
 }
 
+
+static void testScenePackageLoadBindsCollision()
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "hybridworld_scene_package_load_test";
+    fs::remove_all(root);
+    fs::create_directories(root / "scene");
+    fs::create_directories(root / "collision");
+
+    // Minimal GLB header is sufficient for the standalone scene loader's file validation.
+    {
+        std::ofstream glb(root / "scene" / "main.glb", std::ios::binary);
+        const char header[12] = {'g','l','T','F', 2,0,0,0, 12,0,0,0};
+        glb.write(header, sizeof(header));
+    }
+    std::ofstream(root / "collision" / "boxes.csv")
+        << "-2,-2,0,2,2,0,0\\n"
+        << "3,-1,0,4,1,2,0\\n";
+    std::ofstream(root / "scene_manifest.json") << validManifest;
+
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene((root / "scene_manifest.json").string(), true, error));
+    assert(scene.isLoaded());
+    assert(scene.getPackageColliders().size() == 2);
+    assert(scene.hasPackageGroundZ());
+    assert(scene.getPackageGroundZ() == 0.0f);
+
+    scene.unloadScene();
+    assert(!scene.isLoaded());
+    assert(scene.getPackageColliders().empty());
+    fs::remove_all(root);
+}
+
 static void testPackagePathContainment()
 {
     namespace fs = std::filesystem;
@@ -77,6 +112,7 @@ int main()
     testManifestValidation();
     testCollisionCsvValidation();
     testPackagePathContainment();
+    testScenePackageLoadBindsCollision();
     std::cout << "ALL SCENE PACKAGE TESTS PASSED" << std::endl;
     return 0;
 }
