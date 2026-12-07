@@ -53,6 +53,8 @@
 #include "llvolumemgr.h"
 #include "llviewershadermgr.h"
 #include "llcontrolavatar.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 extern bool gShiftFrame;
 
@@ -3740,6 +3742,16 @@ public:
             if (vobj &&
                 (!vobj->isReflectionProbe() || mPickReflectionProbe))
             {
+                // Apply HybridWorld's visibility/ownership policy before
+                // accepting this octree candidate. Returning false here lets
+                // the octree continue searching for an eligible object behind
+                // a hidden SL object instead of discarding the whole ray hit.
+                if (hybridworld::HybridWorldController::instance().isActive() &&
+                    !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(vobj))
+                {
+                    return false;
+                }
+
                 if (vobj->getClickAction() == CLICK_ACTION_IGNORE && !LLFloater::isVisible(gFloaterTools))
                 {
                     return false;
