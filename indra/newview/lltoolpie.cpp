@@ -73,6 +73,7 @@
 #include "pipeline.h"   // setHighlightObject
 #include "lluiusage.h"
 #include "llcallingcard.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 extern bool gDebugClicks;
 
@@ -276,6 +277,12 @@ bool LLToolPie::handleLeftClickPick()
     if (object)
     {
         parent = object->getRootEdit();
+    }
+
+    // A cached/stale pick must not trigger SL actions after HybridWorld eligibility changes.
+    if (object && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(object))
+    {
+        return true; // Consume the click; do not fall through to movement or another action.
     }
 
     if (handleMediaClick(mPick))
@@ -707,7 +714,8 @@ void LLToolPie::selectionPropertiesReceived()
         LLViewerObject* selected_object = selection->getPrimaryObject();
         // since we don't currently have a way to lock a selection, it could have changed
         // after we initially clicked on the object
-        if (selected_object == LLToolPie::getInstance()->getClickActionObject())
+        if (selected_object == LLToolPie::getInstance()->getClickActionObject()
+            && hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(selected_object))
         {
             U8 click_action = LLToolPie::getInstance()->getClickAction();
             switch (click_action)
@@ -1644,6 +1652,11 @@ bool LLToolPie::handleMediaClick(const LLPickInfo& pick)
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     LLPointer<LLViewerObject> objectp = pick.getObject();
 
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearFocus();
+        return false;
+    }
 
     if (!parcel ||
         objectp.isNull() ||
@@ -1763,6 +1776,12 @@ bool LLToolPie::handleMediaHover(const LLPickInfo& pick)
     if (!parcel) return false;
 
     LLPointer<LLViewerObject> objectp = pick.getObject();
+
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearHover();
+        return false;
+    }
 
     // Early out cases.  Must clear media hover.
     // did not hit an object or did not hit a valid face
@@ -1905,6 +1924,12 @@ bool LLToolPie::handleRightClickPick()
 
     // didn't click in any UI object, so must have clicked in the world
     LLViewerObject *object = mPick.getObject();
+
+    // Reject stale picks before selection or context-menu construction.
+    if (object && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(object))
+    {
+        return true;
+    }
 
     // Can't ignore children here.
     LLToolSelect::handleObjectSelection(mPick, false, true);
