@@ -48,6 +48,18 @@ static void testM1StateMachineAndSceneLifecycle()
     assert(test_hit.object_id == ray_test_id);
     assert(approxEqual(test_hit.distance, 4.5f));
 
+    // When registered objects overlap along the same ray, the nearest valid
+    // HybridWorld object must win independent of registry ordering.
+    const std::string nearer_ray_test_id = "22222222-2222-4222-8222-222222222222";
+    HybridWorldObjectTransform nearer_transform;
+    nearer_transform.position = {128.f, 128.f, 27.f};
+    assert(editable_scene->createPrimitive(nearer_ray_test_id, HybridWorldPrimitiveShape::Box,
+                                           nearer_transform, err));
+    assert(editable_scene->raycast(test_ray, test_hit, 100.f));
+    assert(test_hit.kind == HybridWorldRayHitKind::RegisteredObject);
+    assert(test_hit.object_id == nearer_ray_test_id);
+    assert(approxEqual(test_hit.distance, 2.5f));
+
     // Repeated enter while Active must be rejected cleanly
     bool reenter = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {0.f, 0.f, 0.f}, err);
     assert(!reenter);
