@@ -100,6 +100,7 @@ std::filesystem::path HybridWorldAssetCache::pathForHash(const std::string& hash
 bool HybridWorldAssetCache::initialize(std::string& out_error)
 {
     std::lock_guard<std::mutex> lock(mMutex);
+    mVerified.clear(); // Re-verify disk contents after every process start.
     try
     {
         std::error_code ec;
@@ -210,22 +211,45 @@ bool HybridWorldAssetCache::acquire(const std::string& sha256, Lease& out_lease,
     std::lock_guard<std::mutex> lock(mMutex);
     const auto path = pathForHash(sha256);
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec) || ec)
+    const auto root_status = std::filesystem::symlink_status(mRoot, ec);
+    if (ec || std::filesystem::is_symlink(root_status) || !std::filesystem::is_directory(root_status))
     {
-        out_error = "HybridWorld asset is not cached";
+        out_error = "HybridWorld cache root is unavailable or unsafe";
+        return false;
+    }
+    const auto shard_status = std::filesystem::symlink_status(path.parent_path(), ec);
+    if (ec || std::filesystem::is_symlink(shard_status) || !std::filesystem::is_directory(shard_status))
+    {
+        out_error = "HybridWorld cache shard is unavailable or unsafe";
+        return false;
+    }
+    const auto file_status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(file_status) || !std::filesystem::is_regular_file(file_status))
+    {
+        out_error = "HybridWorld asset is not cached as a regular file";
         return false;
     }
     const uint64_t size = std::filesystem::file_size(path, ec);
-    if (ec || !verifyFile(path, sha256, size, out_error))
+    const auto write_time = std::filesystem::last_write_time(path, ec);
+    if (ec)
     {
-        if (!ec)
-        {
-            std::error_code remove_error;
-            std::filesystem::remove(path, remove_error);
-        }
+        out_error = "Unable to inspect cached HybridWorld asset";
         return false;
     }
+    auto verified = mVerified.find(sha256);
+    const bool already_verified = verified != mVerified.end() &&
+        verified->second.size == size && verified->second.write_time == write_time;
+    if (!already_verified && !verifyFile(path, sha256, size, out_error))
+    {
+        mVerified.erase(sha256);
+        std::error_code remove_error;
+        std::filesystem::remove(path, remove_error);
+        return false;
+    }
+    if (!already_verified) mVerified[sha256] = VerifiedFile{size, write_time};
     if (!touch(path, out_error)) return false;
+    const auto touched_time = std::filesystem::last_write_time(path, ec);
+    if (!ec) mVerified[sha256] = VerifiedFile{size, touched_time};
     {
         std::lock_guard<std::mutex> lease_lock(mLeaseState->mutex);
         ++mLeaseState->active[sha256];
@@ -360,6 +384,14 @@ bool HybridWorldAssetCache::store(const std::string& sha256, std::istream& input
     }
 
     if (!touch(final_path, out_error)) return false;
+    const auto installed_size = std::filesystem::file_size(final_path, ec);
+    const auto installed_time = std::filesystem::last_write_time(final_path, ec);
+    if (ec)
+    {
+        out_error = "Unable to index installed HybridWorld cache object";
+        return false;
+    }
+    mVerified[sha256] = VerifiedFile{installed_size, installed_time};
     {
         std::lock_guard<std::mutex> lease_lock(mLeaseState->mutex);
         ++mLeaseState->active[sha256];
@@ -410,6 +442,11 @@ bool HybridWorldAssetCache::scan(Usage& usage, std::unordered_map<std::string, E
             const auto access = file_it->last_write_time(ec);
             if (ec) break;
             entries.emplace(hash, Entry{file_it->path(), size, access});
+            if (size > std::numeric_limits<uint64_t>::max() - usage.bytes)
+            {
+                out_error = "HybridWorld cache size accounting overflow";
+                return false;
+            }
             usage.bytes += size;
             ++usage.entries;
         }
@@ -455,6 +492,7 @@ bool HybridWorldAssetCache::enforceBudget(std::string& out_error)
         {
             usage.bytes -= candidate.second.size;
             --usage.entries;
+            mVerified.erase(candidate.first);
         }
     }
     if (usage.bytes > mBudgetBytes)
@@ -501,6 +539,7 @@ bool HybridWorldAssetCache::clearUnused(std::string& out_error)
         {
             std::error_code ec;
             std::filesystem::remove(item.second.path, ec);
+            if (!ec) mVerified.erase(item.first);
             if (ec)
             {
                 out_error = "Unable to clear unused cache object: " + ec.message();
