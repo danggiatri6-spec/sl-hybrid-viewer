@@ -1,4 +1,5 @@
 #include "hybridworld_scene.h"
+#include "hybridworld_object.h"
 
 #include <cstdint>
 #include <fstream>
@@ -18,6 +19,78 @@
 
 namespace hybridworld
 {
+
+bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
+                                         const HybridTransform& transform, std::string& out_error)
+{
+    if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isValidHybridWorldTransform(transform)) { out_error = "Invalid object transform"; return false; }
+    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+
+    HybridWorldObject object;
+    object.id = id;
+    object.kind = HybridWorldObjectKind::Primitive;
+    object.primitive_shape = shape;
+    object.transform = transform;
+    mObjects.emplace(id, object);
+    return true;
+}
+
+bool HybridWorldScene::createGltfInstance(const std::string& id, const std::string& asset_uri,
+                                          const HybridTransform& transform, std::string& out_error)
+{
+    if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
+    if (!isValidHybridWorldTransform(transform)) { out_error = "Invalid object transform"; return false; }
+    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+
+    HybridWorldObject object;
+    object.id = id;
+    object.kind = HybridWorldObjectKind::GltfInstance;
+    object.asset_uri = asset_uri;
+    object.transform = transform;
+    mObjects.emplace(id, object);
+    return true;
+}
+
+bool HybridWorldScene::removeObject(const std::string& id)
+{
+    auto it = mObjects.find(id);
+    if (it == mObjects.end()) return false;
+    if (mSelectedObjectId == id) clearSelection();
+    mObjects.erase(it);
+    return true;
+}
+
+bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridTransform& transform)
+{
+    if (!isValidHybridWorldTransform(transform)) return false;
+    auto it = mObjects.find(id);
+    if (it == mObjects.end()) return false;
+    it->second.transform = transform;
+    ++it->second.revision;
+    return true;
+}
+
+const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) const
+{
+    auto it = mObjects.find(id);
+    return it == mObjects.end() ? nullptr : &it->second;
+}
+
+bool HybridWorldScene::selectObject(const std::string& id)
+{
+    if (mObjects.find(id) == mObjects.end()) return false;
+    mSelectedObjectId = id;
+    return true;
+}
+
+const HybridWorldObject* HybridWorldScene::getSelectedObject() const
+{
+    return findObject(mSelectedObjectId);
+}
 
 HybridWorldScene::~HybridWorldScene()
 {
@@ -101,6 +174,8 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
 
 void HybridWorldScene::unloadScene()
 {
+    clearSelection();
+    mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mAsset.reset();
 #endif
