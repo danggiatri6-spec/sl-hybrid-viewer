@@ -51,6 +51,8 @@ InputRouteResult HybridWorldInputRouter::handleMovementKey(KEY key, bool is_down
             case 'A': case 'a': case KEY_LEFT:
             case 'D': case 'd': case KEY_RIGHT:
             case 'E': case 'e': case KEY_PAGE_UP:
+            case 'C': case 'c':
+            case 'F': case 'f':
             case ' ':
             case KEY_SHIFT:
                 clearAllKeys();
@@ -71,11 +73,13 @@ InputRouteResult HybridWorldInputRouter::handleMovementKey(KEY key, bool is_down
         case 'D': case 'd': case KEY_RIGHT:
             mInput.right = is_down; return InputRouteResult::HandledByHybridWorld;
         case 'E': case 'e': case KEY_PAGE_UP:
-            mInput.jump = is_down; return InputRouteResult::HandledByHybridWorld;
+            mInput.vertical_up = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'C': case 'c':
+            mInput.vertical_down = is_down; return InputRouteResult::HandledByHybridWorld;
+        case 'F': case 'f':
+            mInput.toggle_fly = is_down; return InputRouteResult::HandledByHybridWorld;
         case ' ':
-            // Match the default SL Space binding: stop movement, not jump.
-            clearAllKeys();
-            return InputRouteResult::HandledByHybridWorld;
+            mInput.jump = is_down; return InputRouteResult::HandledByHybridWorld;
         case KEY_SHIFT: // Shift
             mInput.run = is_down;
             return InputRouteResult::HandledByHybridWorld;
