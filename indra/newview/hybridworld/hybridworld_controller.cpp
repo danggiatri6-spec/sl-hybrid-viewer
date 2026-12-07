@@ -60,6 +60,7 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     if (!candidate_space.isValid() || !candidate_space.realmToSL(entry.realm_spawn, spawn_in_sl))
     {
         out_error = "Invalid SL anchor or InRealm spawn transform";
+        (void)spawn_in_sl; // Validation target; runtime consumers are wired in the next integration stage.
         return false;
     }
 
@@ -96,6 +97,8 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     {
         mSceneProvider->unloadScene();
         mInputRouter.setHybridModeActive(false);
+        mSpaceTransform = HybridWorldSpaceTransform();
+        mHasSpaceTransform = false;
         mState.fail("Failed to transition to Active state");
         out_error = "State transition failure";
         return false;
