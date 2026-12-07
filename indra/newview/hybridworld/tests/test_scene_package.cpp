@@ -39,6 +39,9 @@ static void testManifestValidation()
     assert(manifest.collision_file == "collision/boxes.csv");
     assert(manifest.coordinate_system == "gltf_y_up");
     assert(manifest.spawn.x == 1.0f && manifest.spawn.y == 2.0f && manifest.spawn.z == 3.0f);
+    std::string unknown = validManifest;
+    unknown.insert(unknown.rfind('}'), ",\\\"unexpected_field\\\": true");
+    assert(!parseScenePackageManifest(unknown, manifest, error));
 
     const std::string traversal = R"({"schema_version":1,"scene_id":"x","scene_version":"1","scene_file":"../escape.glb","coordinate_system":"sl_z_up","spawn_x":0,"spawn_y":0,"spawn_z":0,"ground_z":0,"license":"owned","source":"test"})";
     assert(!parseScenePackageManifest(traversal, manifest, error));
