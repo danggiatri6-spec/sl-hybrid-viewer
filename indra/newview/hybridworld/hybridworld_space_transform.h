@@ -17,7 +17,7 @@ public:
         : mAnchor(sl_anchor), mScale(world_to_sl_scale)
     {
         mValid = std::isfinite(mScale) && mScale > 1e-6f &&
-                 normalize(mAnchor.rotation);
+                 finite(mAnchor.position) && normalize(mAnchor.rotation);
     }
 
     bool isValid() const { return mValid; }
@@ -26,7 +26,7 @@ public:
 
     bool realmToSL(const HybridTransform& realm, HybridTransform& sl) const
     {
-        if (!mValid) return false;
+        if (!mValid || !finite(realm.position) || !validQuaternion(realm.rotation)) return false;
         sl.position = mAnchor.position + rotate(realm.position * mScale, mAnchor.rotation);
         sl.rotation = multiply(mAnchor.rotation, normalized(realm.rotation));
         return true;
@@ -34,7 +34,7 @@ public:
 
     bool slToRealm(const HybridTransform& sl, HybridTransform& realm) const
     {
-        if (!mValid) return false;
+        if (!mValid || !finite(sl.position) || !validQuaternion(sl.rotation)) return false;
         const HWQuat inverse_anchor = conjugate(mAnchor.rotation);
         realm.position = rotate(sl.position - mAnchor.position, inverse_anchor) * (1.0f / mScale);
         realm.rotation = multiply(inverse_anchor, normalized(sl.rotation));
@@ -56,6 +56,17 @@ public:
     }
 
 private:
+    static bool finite(const HWVec3& v)
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    static bool validQuaternion(const HWQuat& q)
+    {
+        const float length_sq = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+        return std::isfinite(length_sq) && length_sq > 1e-12f;
+    }
+
     static HWQuat normalized(const HWQuat& q)
     {
         const float length_sq = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
