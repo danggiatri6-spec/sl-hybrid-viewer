@@ -55,7 +55,7 @@ public:
 
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
-    void renderRegisteredObjectsForward();
+    void renderForwardOpaque();
     void renderAlpha(bool unlit = false) override;
 #endif
 
@@ -67,6 +67,9 @@ private:
     std::string mSelectedObjectId;
     HybridWorldRayHit mSelectedHit;
     bool mHasSelectedHit = false;
+#ifndef HYBRIDWORLD_STANDALONE
+    bool mOpaqueUnlit = false;
+#endif
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
