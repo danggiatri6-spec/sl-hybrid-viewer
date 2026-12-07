@@ -235,16 +235,29 @@ namespace
 bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& out_error)
 {
     std::ifstream input(path, std::ios::binary);
-    if (!input) { out_error = "Unable to open GLB package asset"; return false; }
+    if (!input)
+    {
+        out_error = "Unable to open GLB package asset";
+        return false;
+    }
+
     uint8_t header[20]{};
     if (!input.read(reinterpret_cast<char*>(header), sizeof(header)))
-    { out_error = "GLB package asset is missing its JSON chunk header"; return false; }
+    {
+        out_error = "GLB package asset is missing its JSON chunk header";
+        return false;
+    }
+
     const auto read_u32 = [](const uint8_t* p) {
-        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+               (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
     };
     if (header[0] != 'g' || header[1] != 'l' || header[2] != 'T' || header[3] != 'F' ||
         read_u32(header + 4) != 2 || read_u32(header + 16) != 0x4E4F534A)
-    { out_error = "Scene package requires a GLB v2 file with a leading JSON chunk"; return false; }
+    {
+        out_error = "Scene package requires a GLB v2 file with a leading JSON chunk";
+        return false;
+    }
 
     std::error_code ec;
     const uint64_t file_size = std::filesystem::file_size(path, ec);
@@ -252,26 +265,73 @@ bool validatePackageGlbHasNoExternalUris(const std::string& path, std::string& o
     const uint32_t json_size = read_u32(header + 12);
     if (ec || declared_size != file_size || json_size == 0 ||
         json_size > 64 * 1024 * 1024 || uint64_t(json_size) > file_size - 20)
-    { out_error = "Invalid GLB length or oversized JSON chunk"; return false; }
+    {
+        out_error = "Invalid GLB length or oversized JSON chunk";
+        return false;
+    }
 
     std::string json(json_size, '\0');
     if (!input.read(&json[0], json_size))
-    { out_error = "Unable to read GLB JSON chunk"; return false; }
-
-    const std::regex uri_key(R"REGEX("uri"\s*:)REGEX");
-    const std::regex uri_value(R"REGEX("uri"\s*:\s*"([^"\\]*)")REGEX");
-    const auto key_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_key), std::sregex_iterator());
-    const auto value_count = std::distance(std::sregex_iterator(json.begin(), json.end(), uri_value), std::sregex_iterator());
-    if (key_count != value_count)
-    { out_error = "GLB contains an escaped or unsupported URI value"; return false; }
-
-    for (std::sregex_iterator it(json.begin(), json.end(), uri_value), end; it != end; ++it)
     {
-        const std::string uri = (*it)[1].str();
-        if (uri.rfind("data:", 0) != 0)
-        { out_error = "Scene package GLB must embed all buffers and images as data URIs or bufferViews"; return false; }
+        out_error = "Unable to read GLB JSON chunk";
+        return false;
     }
-    return true;
+
+    // Regex scanning can mistake text inside string values for URI keys and
+    // cannot safely interpret escaped strings. Parse the complete JSON document.
+    boost::system::error_code parse_error;
+    const boost::json::value document = boost::json::parse(json, parse_error);
+    if (parse_error || !document.is_object())
+    {
+        out_error = "GLB JSON chunk is not a valid JSON object";
+        return false;
+    }
+
+    const auto reject_external_uris = [&out_error](
+        const boost::json::object& root, const char* collection_name) -> bool
+    {
+        const auto collection_it = root.find(collection_name);
+        if (collection_it == root.end())
+        {
+            return true;
+        }
+        if (!collection_it->value().is_array())
+        {
+            out_error = std::string("GLB ") + collection_name + " must be an array";
+            return false;
+        }
+
+        for (const boost::json::value& element : collection_it->value().as_array())
+        {
+            if (!element.is_object())
+            {
+                out_error = std::string("GLB ") + collection_name + " entries must be objects";
+                return false;
+            }
+            const boost::json::object& entry = element.as_object();
+            const auto uri_it = entry.find("uri");
+            if (uri_it == entry.end())
+            {
+                continue; // A bufferView-backed resource has no external URI.
+            }
+            if (!uri_it->value().is_string())
+            {
+                out_error = std::string("GLB ") + collection_name + " URI must be a string";
+                return false;
+            }
+            const std::string uri(uri_it->value().as_string());
+            if (uri.rfind("data:", 0) != 0)
+            {
+                out_error = "Scene package GLB must embed all buffers and images; external URIs are forbidden";
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const boost::json::object& root = document.as_object();
+    return reject_external_uris(root, "buffers") &&
+           reject_external_uris(root, "images");
 }
 } // namespace
 
