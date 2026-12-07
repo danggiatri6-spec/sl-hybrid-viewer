@@ -2,8 +2,8 @@
 
 #include "hybridworld_interfaces.h"
 #include "hybridworld_object.h"
-#include <map>
 #include "hybridworld_types.h"
+#include <map>
 #include <memory>
 #include <string>
 
@@ -29,9 +29,9 @@ public:
 
     // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
-    bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridTransform& transform, std::string& out_error);
+    bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
-    bool setObjectTransform(const std::string& id, const HybridTransform& transform);
+    bool setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform);
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
