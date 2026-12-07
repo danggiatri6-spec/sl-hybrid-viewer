@@ -47,6 +47,7 @@
 #include "llsetkeybinddialog.h"
 #include "llviewerinput.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llviewermenu.h"
 
 #include "llviewquery.h"
@@ -4770,6 +4771,16 @@ LLViewerObject* LLViewerWindow::cursorIntersect(S32 mouse_x, S32 mouse_y, F32 de
     if (end)
     {
         *end = mw_end;
+    }
+
+    // Surface-detail follow-up picks can target a previously selected object
+    // directly, bypassing octree candidate traversal. Keep this path aligned
+    // with the HybridWorld object visibility/ownership policy. Initialize the
+    // ray outputs first because callers may use the end point on a miss.
+    if (this_object && hybridworld::HybridWorldController::instance().isActive() &&
+        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(this_object))
+    {
+        return nullptr;
     }
 
     LLViewerObject* found = NULL;

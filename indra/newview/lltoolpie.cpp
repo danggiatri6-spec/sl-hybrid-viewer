@@ -26,6 +26,8 @@
 
 #include "llviewerprecompiledheaders.h"
 
+#include <cmath>
+
 #include "lltoolpie.h"
 
 #include "indra_constants.h"
@@ -73,12 +75,95 @@
 #include "pipeline.h"   // setHighlightObject
 #include "lluiusage.h"
 #include "llcallingcard.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
+#include "hybridworld/hybridworld_scene.h"
 
 extern bool gDebugClicks;
 
 static void handle_click_action_play();
 static void handle_click_action_open_media(LLPointer<LLViewerObject> objectp);
 static ECursorType cursor_from_parcel_media(U8 click_action);
+
+static bool pickHybridWorldTarget(const LLPickInfo& pick, hybridworld::HybridWorldRayHit& out_hit)
+{
+    auto& controller = hybridworld::HybridWorldController::instance();
+    if (!controller.isActive())
+    {
+        return false;
+    }
+
+    hybridworld::HybridWorldScene* scene = controller.getHybridWorldScene();
+    if (!scene || !scene->isLoaded() || !gViewerWindow)
+    {
+        return false;
+    }
+
+    // Reuse the Viewer camera ray and native SL intersection path. The bridge
+    // already filters ineligible SL objects while traversing the octree.
+    LLVector4a ray_start;
+    LLVector4a ray_end;
+    LLVector4a sl_intersection;
+    ray_start.clear();
+    ray_end.clear();
+    sl_intersection.clear();
+    S32 face_hit = -1;
+
+    LLViewerObject* sl_hit = gViewerWindow->cursorIntersect(
+        pick.mMousePt.mX, pick.mMousePt.mY, 512.f,
+        nullptr, -1, pick.mPickTransparent, pick.mPickRigged,
+        pick.mPickUnselectable, pick.mPickReflectionProbe,
+        &face_hit, nullptr, nullptr, &sl_intersection, nullptr,
+        nullptr, nullptr, &ray_start, &ray_end);
+
+    const F32* start_values = ray_start.getF32ptr();
+    const F32* end_values = ray_end.getF32ptr();
+    const hybridworld::HWVec3 start(start_values[0], start_values[1], start_values[2]);
+    const hybridworld::HWVec3 end(end_values[0], end_values[1], end_values[2]);
+    const hybridworld::HWVec3 direction = end - start;
+    const float ray_length = direction.length();
+    if (!std::isfinite(ray_length) || ray_length <= 0.000001f)
+    {
+        return false;
+    }
+
+    const float sl_distance = sl_hit
+        ? (hybridworld::HWVec3(sl_intersection.getF32ptr()[0],
+                              sl_intersection.getF32ptr()[1],
+                              sl_intersection.getF32ptr()[2]) - start).length()
+        : ray_length;
+
+    hybridworld::HybridWorldRay ray{start, direction};
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (!scene->raycast(ray, hybrid_hit, ray_length))
+    {
+        return false;
+    }
+
+    // Strictly nearer HybridWorld geometry wins. Ties stay with the native SL
+    // hit to preserve established SL click-action behavior at coincident surfaces.
+    if (sl_hit && hybrid_hit.distance + 0.001f >= sl_distance)
+    {
+        return false;
+    }
+
+    out_hit = hybrid_hit;
+    return true;
+}
+
+static void selectHybridWorldHit(const hybridworld::HybridWorldRayHit& hit)
+{
+    hybridworld::HybridWorldScene* scene =
+        hybridworld::HybridWorldController::instance().getHybridWorldScene();
+    if (!scene)
+    {
+        return;
+    }
+
+    // Keep imported-asset hits distinct from registry objects and SL UUIDs.
+    // The scene validates the asset URI and asset-local node/primitive identity.
+    scene->selectHit(hit);
+}
 
 LLToolPie::LLToolPie()
 :   LLTool(std::string("Pie")),
@@ -209,17 +294,58 @@ bool LLToolPie::handleRightMouseUp(S32 x, S32 y, MASK mask)
 
 bool LLToolPie::handleScrollWheelAny(S32 x, S32 y, S32 clicks_x, S32 clicks_y)
 {
-    bool res = false;
-    // mHoverPick should have updated on its own and we should have a face
-    // in LLViewerMediaFocus in case of media, so just reuse mHoverPick
-    if (mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f)
+    LLViewerMediaFocus* media_focus = LLViewerMediaFocus::getInstance();
+    bool use_texture_coords =
+        mHoverPick.mUVCoords.mV[VX] >= 0.f && mHoverPick.mUVCoords.mV[VY] >= 0.f;
+
+    if (hybridworld::HybridWorldController::instance().isActive())
     {
-        res = LLViewerMediaFocus::getInstance()->handleScrollWheel(mHoverPick.mUVCoords, clicks_x, clicks_y);
+        // A media focus/hover target can outlive the pick that originally
+        // created it. Revalidate these references before forwarding input.
+        LLViewerObject* focused_object = media_focus->getFocusedObject();
+        if ((!focused_object && media_focus->getFocusedMediaImpl() != nullptr) ||
+            (focused_object &&
+             !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(focused_object)))
+        {
+            media_focus->clearFocus();
+            media_focus->clearHover();
+            focused_object = nullptr;
+        }
+
+        LLViewerObject* hover_object = media_focus->getHoverObject();
+        if ((!hover_object && media_focus->getHoverMediaImpl() != nullptr) ||
+            (hover_object &&
+             !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hover_object)))
+        {
+            media_focus->clearHover();
+        }
+
+        LLViewerObject* picked_object = mHoverPick.getObject();
+        const bool picked_object_eligible =
+            picked_object &&
+            hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(picked_object);
+        if (!picked_object_eligible)
+        {
+            media_focus->clearHover();
+            if (picked_object && picked_object == focused_object)
+            {
+                media_focus->clearFocus();
+            }
+            use_texture_coords = false;
+        }
+    }
+
+    bool res = false;
+    if (use_texture_coords)
+    {
+        // Reuse the current pick's UV coordinates only after its object has
+        // passed the active HybridWorld visibility/ownership policy.
+        res = media_focus->handleScrollWheel(mHoverPick.mUVCoords, clicks_x, clicks_y);
     }
     else
     {
-        // this won't provide correct coordinates in case of object selection
-        res = LLViewerMediaFocus::getInstance()->handleScrollWheel(x, y, clicks_x, clicks_y);
+        // This won't provide correct coordinates in case of object selection.
+        res = media_focus->handleScrollWheel(x, y, clicks_x, clicks_y);
     }
     return res;
 }
@@ -264,6 +390,15 @@ bool LLToolPie::handleLeftClickPick()
         return LLTool::handleMouseDown(x, y, mask);
     }
 
+    // Resolve HybridWorld geometry against the same camera ray as native SL.
+    // A nearer HybridWorld hit consumes this click before any SL action dispatch.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
+    }
+
     // didn't click in any UI object, so must have clicked in the world
     LLViewerObject *object = mPick.getObject();
     LLViewerObject *parent = NULL;
@@ -276,6 +411,12 @@ bool LLToolPie::handleLeftClickPick()
     if (object)
     {
         parent = object->getRootEdit();
+    }
+
+    // A cached/stale pick must not trigger SL actions after HybridWorld eligibility changes.
+    if (object && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(object))
+    {
+        return true; // Consume the click; do not fall through to movement or another action.
     }
 
     if (handleMediaClick(mPick))
@@ -707,7 +848,8 @@ void LLToolPie::selectionPropertiesReceived()
         LLViewerObject* selected_object = selection->getPrimaryObject();
         // since we don't currently have a way to lock a selection, it could have changed
         // after we initially clicked on the object
-        if (selected_object == LLToolPie::getInstance()->getClickActionObject())
+        if (selected_object == LLToolPie::getInstance()->getClickActionObject()
+            && hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(selected_object))
         {
             U8 click_action = LLToolPie::getInstance()->getClickAction();
             switch (click_action)
@@ -743,13 +885,29 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
     mHoverPick = gViewerWindow->pickImmediate(x, y, false, pick_rigged);
     LLViewerObject *parent = NULL;
     LLViewerObject *object = mHoverPick.getObject();
-    LLSelectMgr::getInstance()->setHoverObject(object, mHoverPick.mObjectFace);
+
+    // A nearer HybridWorld surface owns the hover target. Clear the SL hover
+    // and media references so an eligible SL object behind it cannot receive
+    // media hover, click-action cursor feedback, or subsequent wheel input.
+    bool hybrid_world_hover = false;
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mHoverPick, hybrid_hit))
+    {
+        hybrid_world_hover = true;
+        mHoverPick = LLPickInfo();
+        object = nullptr;
+        LLViewerMediaFocus* media_focus = LLViewerMediaFocus::getInstance();
+        media_focus->clearFocus();
+        media_focus->clearHover();
+    }
+
+    LLSelectMgr::getInstance()->setHoverObject(object, object ? mHoverPick.mObjectFace : -1);
     if (object)
     {
         parent = object->getRootEdit();
     }
 
-    if (!handleMediaHover(mHoverPick)
+    if ((hybrid_world_hover || !handleMediaHover(mHoverPick))
         && !mMouseOutsideSlop
         && mMouseButtonDown
         // disable camera steering if click on land is not used for moving
@@ -772,6 +930,10 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
     {
         steerCameraWithMouse(x, y);
         gViewerWindow->setCursor(UI_CURSOR_TOOLGRAB);
+    }
+    else if (hybrid_world_hover)
+    {
+        gViewerWindow->setCursor(UI_CURSOR_ARROW);
     }
     else
     {
@@ -857,6 +1019,15 @@ bool LLToolPie::handleDoubleClick(S32 x, S32 y, MASK mask)
     if (gDebugClicks)
     {
         LL_INFOS() << "LLToolPie handleDoubleClick (becoming mouseDown)" << LL_ENDL;
+    }
+
+    // Resolve the double-click against the same nearest-hit policy as ordinary
+    // clicks before allowing an SL media double-click on geometry behind it.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
     }
 
     if (handleMediaDblClick(mPick))
@@ -1644,6 +1815,11 @@ bool LLToolPie::handleMediaClick(const LLPickInfo& pick)
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     LLPointer<LLViewerObject> objectp = pick.getObject();
 
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearFocus();
+        return false;
+    }
 
     if (!parcel ||
         objectp.isNull() ||
@@ -1708,6 +1884,11 @@ bool LLToolPie::handleMediaDblClick(const LLPickInfo& pick)
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     LLPointer<LLViewerObject> objectp = pick.getObject();
 
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearFocus();
+        return false;
+    }
 
     if (!parcel ||
         objectp.isNull() ||
@@ -1763,6 +1944,12 @@ bool LLToolPie::handleMediaHover(const LLPickInfo& pick)
     if (!parcel) return false;
 
     LLPointer<LLViewerObject> objectp = pick.getObject();
+
+    if (objectp.notNull() && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(objectp))
+    {
+        LLViewerMediaFocus::getInstance()->clearHover();
+        return false;
+    }
 
     // Early out cases.  Must clear media hover.
     // did not hit an object or did not hit a valid face
@@ -1903,8 +2090,23 @@ bool LLToolPie::handleRightClickPick()
         LLViewerParcelMgr::getInstance()->deselectLand();
     }
 
+    // Resolve HybridWorld geometry against the same camera ray as native SL.
+    // Do not show an SL context menu for an occluded object behind a nearer mesh.
+    hybridworld::HybridWorldRayHit hybrid_hit;
+    if (pickHybridWorldTarget(mPick, hybrid_hit))
+    {
+        selectHybridWorldHit(hybrid_hit);
+        return true;
+    }
+
     // didn't click in any UI object, so must have clicked in the world
     LLViewerObject *object = mPick.getObject();
+
+    // Reject stale picks before selection or context-menu construction.
+    if (object && !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(object))
+    {
+        return true;
+    }
 
     // Can't ignore children here.
     LLToolSelect::handleObjectSelection(mPick, false, true);

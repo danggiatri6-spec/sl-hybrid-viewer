@@ -199,6 +199,74 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
         found = true;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
+    // The imported scene asset is rendered at the Agent's current region-local
+    // position. Convert the same world-space ray into the Asset's local frame
+    // and delegate triangle tests to the Viewer GLTF primitive octrees.
+    if (mAsset)
+    {
+        const LLVector3 anchor = gAgent.getPositionAgent();
+        const HWVec3 anchor_hw(anchor.mV[VX], anchor.mV[VY], anchor.mV[VZ]);
+        const HWVec3 relative_start = ray.origin - anchor_hw;
+        const HWVec3 relative_end = ray.origin + world_direction * nearest - anchor_hw;
+
+        const auto to_asset_space = [this](const HWVec3& p) -> HWVec3
+        {
+            return mConvertYUpToZUp ? HWVec3(p.x, p.z, -p.y) : p;
+        };
+        const auto from_asset_space = [this](const HWVec3& p) -> HWVec3
+        {
+            return mConvertYUpToZUp ? HWVec3(p.x, -p.z, p.y) : p;
+        };
+
+        const HWVec3 asset_start_hw = to_asset_space(relative_start);
+        const HWVec3 asset_end_hw = to_asset_space(relative_end);
+        const LLVector3 asset_start_vec(asset_start_hw.x, asset_start_hw.y, asset_start_hw.z);
+        const LLVector3 asset_end_vec(asset_end_hw.x, asset_end_hw.y, asset_end_hw.z);
+        LLVector4a asset_start;
+        LLVector4a asset_end;
+        LLVector4a asset_intersection;
+        LLVector4a asset_normal;
+        asset_start.load3(asset_start_vec.mV);
+        asset_end.load3(asset_end_vec.mV);
+
+        S32 primitive_index = -1;
+        const S32 node_index = mAsset->lineSegmentIntersect(
+            asset_start, asset_end, &asset_intersection, nullptr,
+            &asset_normal, nullptr, &primitive_index);
+
+        if (node_index >= 0)
+        {
+            const F32* hit = asset_intersection.getF32ptr();
+            const F32* normal = asset_normal.getF32ptr();
+            const HWVec3 asset_hit(hit[0], hit[1], hit[2]);
+            const HWVec3 world_hit = anchor_hw + from_asset_space(asset_hit);
+            const float world_distance = (world_hit - ray.origin).length();
+
+            if (world_distance <= nearest)
+            {
+                HWVec3 world_normal = from_asset_space(HWVec3(normal[0], normal[1], normal[2]));
+                const float normal_length = world_normal.length();
+                if (normal_length > 0.000001f)
+                {
+                    world_normal = world_normal * (1.0f / normal_length);
+                }
+
+                nearest_hit.kind = HybridWorldRayHitKind::SceneAsset;
+                nearest_hit.object_id.clear();
+                nearest_hit.asset_uri = mScenePath;
+                nearest_hit.asset_node_index = node_index;
+                nearest_hit.asset_primitive_index = primitive_index;
+                nearest_hit.distance = world_distance;
+                nearest_hit.world_position = world_hit;
+                nearest_hit.world_normal = world_normal;
+                nearest = world_distance;
+                found = true;
+            }
+        }
+    }
+#endif
+
     if (found) out_hit = nearest_hit;
     return found;
 }
@@ -217,8 +285,40 @@ bool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)
 
 bool HybridWorldScene::selectObject(const std::string& id)
 {
-    if (mObjects.find(id) == mObjects.end()) return false;
-    mSelectedObjectId = id;
+    HybridWorldRayHit hit;
+    hit.kind = HybridWorldRayHitKind::RegisteredObject;
+    hit.object_id = id;
+    return selectHit(hit);
+}
+
+bool HybridWorldScene::selectHit(const HybridWorldRayHit& hit)
+{
+    if (!mLoaded)
+    {
+        return false;
+    }
+
+    if (hit.kind == HybridWorldRayHitKind::RegisteredObject)
+    {
+        if (hit.object_id.empty() || mObjects.find(hit.object_id) == mObjects.end())
+        {
+            return false;
+        }
+        mSelectedObjectId = hit.object_id;
+    }
+    else
+    {
+        // Node/primitive indices are scoped to this exact loaded scene asset.
+        if (hit.asset_uri.empty() || hit.asset_uri != mScenePath ||
+            hit.asset_node_index < 0 || hit.asset_primitive_index < 0)
+        {
+            return false;
+        }
+        mSelectedObjectId.clear();
+    }
+
+    mSelectedHit = hit;
+    mHasSelectedHit = true;
     return true;
 }
 
@@ -322,9 +422,10 @@ void HybridWorldScene::unloadScene()
 #ifndef HYBRIDWORLD_STANDALONE
 namespace
 {
-void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bool want_alpha, bool unlit)
+void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bool want_alpha, bool unlit, bool forward_unlit = false)
 {
-    U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
+    U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND :
+        ((unlit || forward_unlit) ? LLGLSLShader::GLTFVariant::UNLIT : 0);
     if (unlit)
     {
         base_variant |= LLGLSLShader::GLTFVariant::UNLIT;
@@ -373,6 +474,13 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
             {
                 continue;
             }
+            const bool material_unlit = (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::UNLIT) != 0;
+            if (!want_alpha && (unlit || material_unlit) != forward_unlit)
+            {
+                // Lit opaque primitives belong in the deferred G-buffer. Unlit opaque
+                // primitives write final colour and belong in the forward screen pass.
+                continue;
+            }
             // Skip rigged primitives in static scene pass (no skin UBO bound)
             if (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::RIGGED)
             {
@@ -381,9 +489,23 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
 
             if (use_gltf_shader)
             {
-                U8 variant = static_cast<U8>(base_variant | (primitive.mShaderVariant & LLGLSLShader::GLTFVariant::MULTI_UV));
+                // Preserve material-level KHR_materials_unlit as well as the
+                // multi-UV permutation. The global unlit argument remains an override.
+                U8 variant = static_cast<U8>(
+                    base_variant |
+                    (primitive.mShaderVariant & (LLGLSLShader::GLTFVariant::UNLIT |
+                                                 LLGLSLShader::GLTFVariant::MULTI_UV)));
                 if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() <= variant)
                 {
+                    // Do not silently shade an explicitly unlit material with the lit
+                    // G-buffer variant when its required permutation is unavailable.
+                    if ((variant & LLGLSLShader::GLTFVariant::UNLIT) != 0 &&
+                        (base_variant & LLGLSLShader::GLTFVariant::UNLIT) == 0)
+                    {
+                        continue;
+                    }
+                    // The base variant preserves UNLIT in the forward opaque pass;
+                    // only the optional multi-UV permutation may be dropped.
                     variant = base_variant;
                 }
 
@@ -540,14 +662,27 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
+    mOpaqueUnlit = unlit;
 
     if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
     }
 
-    // Scene-owned objects are drawn independently of the imported glTF scene asset.
-    // This first pass uses unit-box proxies for every primitive kind and glTF instance.
+}
+
+void HybridWorldScene::renderForwardOpaque()
+{
+    if (!mLoaded) return;
+
+    // KHR_materials_unlit primitives use a single final-colour output, not the
+    // deferred G-buffer layout, so render them alongside registered proxies.
+    if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    {
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, mOpaqueUnlit, true);
+    }
+
+    // Registered scene objects use gDebugProgram (single final-colour output).
     renderRegisteredObjects(mObjects, mSelectedObjectId);
 }
 

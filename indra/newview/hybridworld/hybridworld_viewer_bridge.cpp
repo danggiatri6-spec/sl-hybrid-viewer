@@ -4,6 +4,7 @@
 
 #include "../llviewerobject.h"
 #include "../llviewerregion.h"
+#include "../llviewerparcelmgr.h"
 #include "../llspatialpartition.h"
 #include "../lldrawable.h"
 
@@ -50,6 +51,24 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
     else
     {
         desc.category = RenderObjectCategory::UnknownWorldObject;
+    }
+
+    // Reuse the SL Viewer object's native render resources only when both
+    // object ownership and parcel ownership are positively verified.
+    // Unknown ownership, other residents' objects, and group-owned land
+    // remain excluded by the default HybridWorld policy.
+    if (!desc.is_avatar &&
+        !desc.is_attachment &&
+        !desc.has_avatar_ancestor)
+    {
+        // Ownership is linkset-wide; test the root object's parcel location
+        // rather than a child prim's local/global position.
+        LLViewerObject* root = vobj->getRootEdit();
+        if (root && root->permYouOwner() && root->getRegion() != nullptr)
+        {
+            desc.is_owned_by_agent_on_self_owned_parcel =
+                LLViewerParcelMgr::getInstance()->isOwnedSelfAt(root->getPositionGlobal());
+        }
     }
 
     return desc;
@@ -111,8 +130,29 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
         return false;
     }
 
-    if (ptype == LLViewerRegion::PARTITION_VOLUME ||
-        ptype == LLViewerRegion::PARTITION_TERRAIN ||
+    if (ptype == LLViewerRegion::PARTITION_VOLUME)
+    {
+        // Alpha groups are admitted when they contain at least one eligible
+        // drawable. LLDrawPoolAlpha applies the same whitelist to each
+        // LLDrawInfo immediately before drawing, so mixed groups remain safe.
+        for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+        {
+            if (!(*it)->hasDrawable())
+            {
+                continue;
+            }
+
+            LLDrawable* drawablep = (LLDrawable*)(*it)->getDrawable();
+            if (drawablep && !drawablep->getVObj().isNull() &&
+                shouldRenderViewerObject(drawablep->getVObj()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if (ptype == LLViewerRegion::PARTITION_TERRAIN ||
         ptype == LLViewerRegion::PARTITION_WATER ||
         ptype == LLViewerRegion::PARTITION_VOIDWATER ||
         ptype == LLViewerRegion::PARTITION_GRASS ||
@@ -130,13 +170,20 @@ bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const 
     {
         return true;
     }
-    if (info && info->mAvatar != nullptr)
+    if (info)
     {
-        return true;
-    }
-    if (info && info->mDrawable != nullptr)
-    {
-        return shouldRenderViewerObject(info->mDrawable->getVObj());
+        if (info->mAvatar != nullptr)
+        {
+            return true;
+        }
+        if (info->mDrawable != nullptr)
+        {
+            return shouldRenderViewerObject(info->mDrawable->getVObj());
+        }
+
+        // Missing per-draw ownership metadata must never inherit a mixed
+        // spatial group's allow decision.
+        return false;
     }
     return shouldRenderSpatialGroup(group);
 }

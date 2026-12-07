@@ -33,6 +33,54 @@ static void testM1StateMachineAndSceneLifecycle()
     assert(ctrl.getMode() == HybridModeState::Active);
     assert(ctrl.scene().isLoaded());
 
+    // Registered-object raycasts return the closest surface hit in world units.
+    auto* editable_scene = ctrl.getHybridWorldScene();
+    assert(editable_scene != nullptr);
+    const std::string ray_test_id = "11111111-1111-4111-8111-111111111111";
+    HybridWorldObjectTransform ray_test_transform;
+    ray_test_transform.position = {128.f, 128.f, 25.f};
+    assert(editable_scene->createPrimitive(ray_test_id, HybridWorldPrimitiveShape::Box,
+                                           ray_test_transform, err));
+    HybridWorldRay test_ray{{128.f, 128.f, 30.f}, {0.f, 0.f, -1.f}};
+    HybridWorldRayHit test_hit;
+    assert(editable_scene->raycast(test_ray, test_hit, 100.f));
+    assert(test_hit.kind == HybridWorldRayHitKind::RegisteredObject);
+    assert(test_hit.object_id == ray_test_id);
+    assert(approxEqual(test_hit.distance, 4.5f));
+
+    // When registered objects overlap along the same ray, the nearest valid
+    // HybridWorld object must win independent of registry ordering.
+    const std::string nearer_ray_test_id = "22222222-2222-4222-8222-222222222222";
+    HybridWorldObjectTransform nearer_transform;
+    nearer_transform.position = {128.f, 128.f, 27.f};
+    assert(editable_scene->createPrimitive(nearer_ray_test_id, HybridWorldPrimitiveShape::Box,
+                                           nearer_transform, err));
+    assert(editable_scene->raycast(test_ray, test_hit, 100.f));
+    assert(test_hit.kind == HybridWorldRayHitKind::RegisteredObject);
+    assert(test_hit.object_id == nearer_ray_test_id);
+    assert(approxEqual(test_hit.distance, 2.5f));
+    assert(editable_scene->selectHit(test_hit));
+    assert(editable_scene->getSelectedHit() != nullptr);
+    assert(editable_scene->getSelectedHit()->object_id == nearer_ray_test_id);
+
+    // Imported scene hits retain a typed, asset-scoped identity; they never
+    // masquerade as registry UUIDs or SL object IDs.
+    HybridWorldRayHit asset_hit;
+    asset_hit.kind = HybridWorldRayHitKind::SceneAsset;
+    asset_hit.asset_uri = editable_scene->getScenePath();
+    asset_hit.asset_node_index = 0;
+    asset_hit.asset_primitive_index = 0;
+    assert(editable_scene->selectHit(asset_hit));
+    assert(editable_scene->getSelectedObjectId().empty());
+    assert(editable_scene->getSelectedHit() != nullptr);
+    assert(editable_scene->getSelectedHit()->kind == HybridWorldRayHitKind::SceneAsset);
+    assert(editable_scene->getSelectedHit()->asset_uri == editable_scene->getScenePath());
+
+    HybridWorldRayHit foreign_asset_hit = asset_hit;
+    foreign_asset_hit.asset_uri = "https://otherlife.invalid/foreign.glb";
+    assert(!editable_scene->selectHit(foreign_asset_hit));
+    assert(editable_scene->getSelectedHit()->asset_uri == editable_scene->getScenePath());
+
     // Repeated enter while Active must be rejected cleanly
     bool reenter = ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "av-1", {0.f, 0.f, 0.f}, err);
     assert(!reenter);

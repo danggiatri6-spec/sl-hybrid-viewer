@@ -6669,8 +6669,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
                 if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
                     (hw_settings.hide_sl_world_objects &&
-                     (j == LLViewerRegion::PARTITION_VOLUME ||
-                      j == LLViewerRegion::PARTITION_TREE ||
+                     (j == LLViewerRegion::PARTITION_TREE ||
                       j == LLViewerRegion::PARTITION_GRASS)))
                 {
                     continue;
@@ -6688,11 +6687,6 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 if (part && hasRenderType(part->mDrawableType))
                 {
                     LLDrawable* hit = part->lineSegmentIntersect(start, local_end, pick_transparent, pick_rigged, pick_unselectable, pick_reflection_probe, face_hit, &position, tex_coord, normal, tangent);
-                    if (hit && hybridworld::HybridWorldController::instance().isActive() &&
-                        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hit->getVObj()))
-                    {
-                        hit = NULL;
-                    }
                     if (hit)
                     {
                         drawable = hit;
@@ -9007,6 +9001,13 @@ void LLPipeline::renderDeferredLighting()
                           LLPipeline::RENDER_TYPE_WATER,
                           LLPipeline::RENDER_TYPE_WATEREXCLUSION,
                           END_RENDER_TYPES);
+
+        if (hybridworld::HybridWorldController::instance().isActive())
+        {
+            // Unlit GLTF materials and registered HybridWorld proxies use single-colour
+            // outputs, so draw them to the final screen target, not the deferred G-buffer.
+            hybridworld::HybridWorldController::instance().scene().renderForwardOpaque();
+        }
 
         renderGeomPostDeferred(*LLViewerCamera::getInstance());
         popRenderTypeMask();

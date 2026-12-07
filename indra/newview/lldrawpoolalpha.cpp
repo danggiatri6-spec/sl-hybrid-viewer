@@ -44,6 +44,7 @@
 #include "llviewerwindow.h"
 #include "pipeline.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llviewershadermgr.h"
 #include "llviewerregion.h"
 #include "lldrawpoolwater.h"
@@ -346,6 +347,11 @@ void LLDrawPoolAlpha::renderAlphaHighlight()
                 for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
                 {
                     LLDrawInfo& params = **k;
+
+                    if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, &params))
+                    {
+                        continue;
+                    }
 
                     bool rigged = (params.mAvatar != nullptr);
                     gHighlightProgram.bind(rigged);
@@ -651,6 +657,14 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
             {
                 LLDrawInfo& params = **k;
                 if ((bool)params.mAvatar != rigged)
+                {
+                    continue;
+                }
+
+                // Alpha groups are sorted and queued as groups, but ownership
+                // must be enforced per draw info so mixed groups cannot leak
+                // other residents' objects when one eligible object is present.
+                if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, &params))
                 {
                     continue;
                 }

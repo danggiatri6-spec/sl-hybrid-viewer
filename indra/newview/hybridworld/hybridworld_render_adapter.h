@@ -32,6 +32,7 @@ struct ObjectOwnershipDescriptor
     bool is_hud = false;
     bool has_avatar_ancestor = false;
     bool is_control_avatar = false;
+    bool is_owned_by_agent_on_self_owned_parcel = false;
 };
 
 class HybridWorldRenderAdapter

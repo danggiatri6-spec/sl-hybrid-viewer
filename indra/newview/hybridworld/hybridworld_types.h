@@ -102,4 +102,32 @@ inline MotionState motionStateFromString(const std::string& str)
     return MotionState::Idle;
 }
 
+
+enum class HybridWorldRayHitKind : uint8_t
+{
+    RegisteredObject = 0,
+    SceneAsset
+};
+
+// A scene-asset hit is identified by the loaded scene path plus node/primitive
+// indices. Those indices are asset-local and must not be confused with an SL UUID
+// or an Otherlife object UUID.
+struct HybridWorldRay
+{
+    HWVec3 origin;
+    HWVec3 direction;
+};
+
+struct HybridWorldRayHit
+{
+    HybridWorldRayHitKind kind = HybridWorldRayHitKind::RegisteredObject;
+    std::string object_id;
+    std::string asset_uri;
+    int32_t asset_node_index = -1;
+    int32_t asset_primitive_index = -1;
+    float distance = 0.0f;
+    HWVec3 world_position;
+    HWVec3 world_normal;
+};
+
 } // namespace hybridworld
