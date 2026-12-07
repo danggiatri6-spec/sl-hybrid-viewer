@@ -1310,7 +1310,7 @@ bool LLViewerInput::handleKey(KEY translated_key, MASK translated_mask, bool rep
         {
             hw.inputRouter().setUIFocusActive(gFocusMgr.getKeyboardFocus() != nullptr);
             if (!mKeyHandledByUI[translated_key] &&
-                hw.inputRouter().handleMovementKey(static_cast<char>(translated_key), true) == hybridworld::InputRouteResult::HandledByHybridWorld)
+                hw.inputRouter().handleMovementKey(static_cast<S32>(translated_key), true) == hybridworld::InputRouteResult::HandledByHybridWorld)
             {
                 // Mark the key as consumed so scanKey() does not also dispatch
                 // the viewer's native SL movement binding while the key is held.
@@ -1327,7 +1327,7 @@ bool LLViewerInput::handleKeyUp(KEY translated_key, MASK translated_mask)
     auto& hw = hybridworld::HybridWorldController::instance();
     if (hw.isActive())
     {
-        hw.inputRouter().handleMovementKey(static_cast<char>(translated_key), false);
+        hw.inputRouter().handleMovementKey(static_cast<S32>(translated_key), false);
     }
     return gViewerWindow->handleKeyUp(translated_key, translated_mask);
 }
