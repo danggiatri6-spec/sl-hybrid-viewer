@@ -660,6 +660,8 @@ LLVOAvatar::LLVOAvatar(const LLUUID& id,
     mTurning(false),
     mLastSkeletonSerialNum( 0 ),
     mIsSitting(false),
+    mHybridWorldPresentationOffset(LLVector3::zero),
+    mHybridWorldPresentationOffsetApplied(false),
     mTimeVisible(),
     mTyping(false),
     mMeshValid(false),
@@ -3021,9 +3023,16 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
 
     {
         auto& hw = hybridworld::HybridWorldController::instance();
-        if (hw.isActive() && mRoot)
+        if (mRoot && hw.isActive())
         {
-            const LLVector3 sl_pos = mRoot->getWorldPosition();
+            // Remove last frame's presentation-only translation before recording
+            // the SL pose. Otherwise the displayed world pose feeds back into
+            // sl_transform on the next frame and corrupts the SL anchor.
+            LLVector3 sl_pos = mRoot->getWorldPosition();
+            if (mHybridWorldPresentationOffsetApplied)
+            {
+                sl_pos -= mHybridWorldPresentationOffset;
+            }
             const LLQuaternion sl_rot = mRoot->getWorldRotation();
             hybridworld::HybridTransform sl_pose{
                 {sl_pos.mV[VX], sl_pos.mV[VY], sl_pos.mV[VZ]},
@@ -3033,16 +3042,46 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
             hw.state().updateSLAuthoritativePose(av_id, sl_pose, !isDead());
 
             hybridworld::HWVec3 offset;
-            if (hybridworld::HybridWorldPresentationAdapter::computePresentationOffset(hw.state(), av_id, offset) &&
-                (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z) > 1e-6f)
+            const bool has_offset =
+                hybridworld::HybridWorldPresentationAdapter::computePresentationOffset(hw.state(), av_id, offset) &&
+                (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z) > 1e-6f;
+            if (has_offset)
             {
-                LLVector3 pres_pos = sl_pos + LLVector3(offset.x, offset.y, offset.z);
+                const LLVector3 new_offset(offset.x, offset.y, offset.z);
+                const LLVector3 pres_pos = sl_pos + new_offset;
                 mRoot->touch();
                 mRoot->setWorldPosition(pres_pos);
                 mRoot->updateWorldMatrixChildren();
                 mLastRootPos = pres_pos;
+                mHybridWorldPresentationOffset = new_offset;
+                mHybridWorldPresentationOffsetApplied = true;
                 mNeedsSkin = true;
             }
+            else if (mHybridWorldPresentationOffsetApplied)
+            {
+                // The world pose is back on the SL anchor (or no world pose is
+                // available); restore the skeleton root and clear our offset.
+                mRoot->touch();
+                mRoot->setWorldPosition(sl_pos);
+                mRoot->updateWorldMatrixChildren();
+                mLastRootPos = sl_pos;
+                mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+                mHybridWorldPresentationOffsetApplied = false;
+                mNeedsSkin = true;
+            }
+        }
+        else if (mRoot && mHybridWorldPresentationOffsetApplied)
+        {
+            // Restore the SL skeleton root on explicit exit, teleport recovery,
+            // or any other transition that deactivates HybridWorld.
+            const LLVector3 sl_pos = mRoot->getWorldPosition() - mHybridWorldPresentationOffset;
+            mRoot->touch();
+            mRoot->setWorldPosition(sl_pos);
+            mRoot->updateWorldMatrixChildren();
+            mLastRootPos = sl_pos;
+            mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+            mHybridWorldPresentationOffsetApplied = false;
+            mNeedsSkin = true;
         }
     }
 
