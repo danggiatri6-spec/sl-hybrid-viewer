@@ -227,6 +227,10 @@ LLGroupMgrGroupData::LLGroupMgrGroupData(const LLUUID& id) :
     mRoleCount(0),
     mReceivedRoleMemberPairs(0),
     mMemberDataComplete(false),
+    mHybridWorldMemberDataVerified(false),
+    mHybridWorldMemberDataTime(0.0f),
+    mHybridWorldMemberRequestTime(0.0f),
+    mHybridWorldMemberExpectedCount(-1),
     mRoleDataComplete(false),
     mRoleMemberDataComplete(false),
     mGroupPropertiesDataComplete(false),
@@ -421,6 +425,12 @@ void LLGroupMgrGroupData::removeMemberData()
     }
     mMembers.clear();
     mMemberDataComplete = false;
+    mHybridWorldMemberDataVerified = false;
+    mHybridWorldMemberDataTime = 0.0f;
+    mHybridWorldMemberRequestID.setNull();
+    mHybridWorldMemberRequestTime = 0.0f;
+    mHybridWorldMemberExpectedCount = -1;
+    mHybridWorldMemberIDs.clear();
     mMemberVersion.generate();
 }
 
@@ -951,6 +961,52 @@ void LLGroupMgr::processGroupMembersReply(LLMessageSystem* msg, void** data)
     msg->getUUIDFast(_PREHASH_GroupData, _PREHASH_RequestID, request_id);
 
     LLGroupMgrGroupData* group_datap = LLGroupMgr::getInstance()->getGroupData(group_id);
+    if (!group_datap)
+    {
+        LL_WARNS() << "Received group members reply for unknown group " << group_id << LL_ENDL;
+        return;
+    }
+
+    // HybridWorld owns a separate UDP request ID and member set. This path is
+    // intentionally isolated from Capability/UI pagination and mMembers.
+    if (group_datap->mHybridWorldMemberRequestID == request_id &&
+        request_id.notNull())
+    {
+        S32 expected_count = 0;
+        msg->getS32Fast(_PREHASH_GroupData, _PREHASH_MemberCount, expected_count);
+        const S32 num_members = msg->getNumberOfBlocksFast(_PREHASH_MemberData);
+        std::set<LLUUID> received_members;
+        for (S32 i = 0; i < num_members; ++i)
+        {
+            LLUUID member_id;
+            msg->getUUIDFast(_PREHASH_MemberData, _PREHASH_AgentID, member_id, i);
+            if (member_id.isNull())
+            {
+                group_datap->mHybridWorldMemberRequestID.setNull();
+                group_datap->mHybridWorldMemberIDs.clear();
+                group_datap->mHybridWorldMemberDataVerified = false;
+                return;
+            }
+            received_members.insert(member_id);
+        }
+
+        group_datap->mHybridWorldMemberRequestID.setNull();
+        group_datap->mHybridWorldMemberRequestTime = 0.0f;
+        if (expected_count < 0 || received_members.size() != static_cast<size_t>(expected_count))
+        {
+            group_datap->mHybridWorldMemberIDs.clear();
+            group_datap->mHybridWorldMemberExpectedCount = -1;
+            group_datap->mHybridWorldMemberDataVerified = false;
+            return;
+        }
+
+        group_datap->mHybridWorldMemberIDs.swap(received_members);
+        group_datap->mHybridWorldMemberExpectedCount = expected_count;
+        group_datap->mHybridWorldMemberDataVerified = true;
+        group_datap->mHybridWorldMemberDataTime = LLFrameTimer::getTotalSeconds();
+        return;
+    }
+
     if (!group_datap || (group_datap->mMemberRequestID != request_id))
     {
         LL_WARNS() << "Received incorrect (stale?) group or request id" << LL_ENDL;
@@ -1689,6 +1745,61 @@ void LLGroupMgr::sendGroupPropertiesRequest(const LLUUID& group_id)
     gAgent.sendReliableMessage();
 }
 
+bool LLGroupMgr::hasFreshHybridWorldMemberRoster(const LLUUID& group_id)
+{
+    LLGroupMgrGroupData* group_datap = getGroupData(group_id);
+    return group_datap && group_datap->mHybridWorldMemberDataVerified &&
+        group_datap->mHybridWorldMemberExpectedCount >= 0 &&
+        group_datap->mHybridWorldMemberIDs.size() ==
+            static_cast<size_t>(group_datap->mHybridWorldMemberExpectedCount) &&
+        (LLFrameTimer::getTotalSeconds() - group_datap->mHybridWorldMemberDataTime) <= 15.0f;
+}
+
+bool LLGroupMgr::isHybridWorldMember(const LLUUID& group_id, const LLUUID& member_id)
+{
+    if (member_id.isNull() || !hasFreshHybridWorldMemberRoster(group_id))
+    {
+        return false;
+    }
+    LLGroupMgrGroupData* group_datap = getGroupData(group_id);
+    return group_datap && group_datap->mHybridWorldMemberIDs.find(member_id) !=
+        group_datap->mHybridWorldMemberIDs.end();
+}
+
+void LLGroupMgr::requestHybridWorldMemberRoster(const LLUUID& group_id)
+{
+    LLGroupMgrGroupData* group_datap = createGroupData(group_id);
+    const F32 now = LLFrameTimer::getTotalSeconds();
+    static const F32 REQUEST_TIMEOUT_SECONDS = 10.0f;
+
+    if (group_datap->mHybridWorldMemberRequestID.notNull())
+    {
+        if ((now - group_datap->mHybridWorldMemberRequestTime) < REQUEST_TIMEOUT_SECONDS)
+        {
+            return;
+        }
+        // Invalidate the old request ID so a late reply cannot satisfy the new request.
+        group_datap->mHybridWorldMemberRequestID.setNull();
+    }
+
+    group_datap->mHybridWorldMemberDataVerified = false;
+    group_datap->mHybridWorldMemberDataTime = 0.0f;
+    group_datap->mHybridWorldMemberIDs.clear();
+    group_datap->mHybridWorldMemberExpectedCount = -1;
+    group_datap->mHybridWorldMemberRequestID.generate();
+    group_datap->mHybridWorldMemberRequestTime = now;
+
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessage("GroupMembersRequest");
+    msg->nextBlock("AgentData");
+    msg->addUUID("AgentID", gAgent.getID());
+    msg->addUUID("SessionID", gAgent.getSessionID());
+    msg->nextBlock("GroupData");
+    msg->addUUID("GroupID", group_id);
+    msg->addUUID("RequestID", group_datap->mHybridWorldMemberRequestID);
+    gAgent.sendReliableMessage();
+}
+
 void LLGroupMgr::sendGroupMembersRequest(const LLUUID& group_id)
 {
     LL_DEBUGS("GrpMgr") << "LLGroupMgr::sendGroupMembersRequest" << LL_ENDL;
@@ -2252,10 +2363,23 @@ void LLGroupMgr::groupMembersRequestCoro(std::string url, LLUUID group_id, U32 p
     if (!status)
     {
         LL_WARNS("GrpMgr") << "Error receiving group member data " << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            }
         return;
     }
 
     response.erase(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS);
+    if (!response.size())
+    {
+        LL_WARNS("GrpMgr") << "Empty GroupMemberData capability response" << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            }
+        return;
+    }
     processCapGroupMembersResponse(response, url, page_size, page_start, sort_column, sort_descending);
 }
 
@@ -2336,6 +2460,10 @@ void LLGroupMgr::processCapGroupMembersResponse(const LLSD& response, const std:
     if (!response.size())
     {
         LL_INFOS("GrpMgr") << "No group member data received." << LL_ENDL;
+        if (LLGroupMgrGroupData* group_datap = getGroupData(group_id))
+        {
+            group_datap->mMemberRequestID.setNull();
+            }
         return;
     }
 
@@ -2345,6 +2473,11 @@ void LLGroupMgr::processCapGroupMembersResponse(const LLSD& response, const std:
         LL_WARNS("GrpMgr") << "Received incorrect, possibly stale, group or request id" << LL_ENDL;
         return;
     }
+
+    // Capability responses (including paginated responses) are useful to the
+    // Viewer UI but are not an authorization proof for HybridWorld.
+    group_datap->mHybridWorldMemberDataVerified = false;
+    group_datap->mHybridWorldMemberDataTime = 0.0f;
 
     LLSD members = response["members"];
     LLSD titles = response["titles"];
