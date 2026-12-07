@@ -29,6 +29,7 @@ public:
     const HWVec3& getVelocity() const { return mVelocity; }
     float getYaw() const { return mYawRad; }
     bool isGrounded() const override { return mGrounded; }
+    bool isFlying() const { return mFlying; }
     MotionState getMotionState() const override { return mMotionState; }
 
 private:
@@ -39,6 +40,9 @@ private:
     HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
     float mYawRad = 0.0f;
     bool mGrounded = true;
+    bool mFlying = false;
+    bool mJumpWasDown = false;
+    bool mFlyToggleWasDown = false;
     MotionState mMotionState = MotionState::Idle;
 
     float mDefaultGroundZ = 0.0f;
@@ -47,6 +51,7 @@ private:
     float mWalkSpeed = 3.5f;
     float mRunSpeed = 6.5f;
     float mJumpSpeed = 5.5f;
+    float mFlySpeed = 5.5f;
     float mGravity = -15.0f;
     float mMaxStepHeight = 0.45f;
 
