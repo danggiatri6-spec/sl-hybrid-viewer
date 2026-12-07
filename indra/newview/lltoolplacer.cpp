@@ -159,10 +159,69 @@ bool LLToolPlacer::raycastForNewObjPos( S32 x, S32 y, LLViewerObject** hit_obj, 
 
 bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 {
-    // Fail closed until the HybridWorld primitive authoring adapter is available.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
-        return false;
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        if (!scene) return false;
+
+        hybridworld::HybridWorldPrimitiveShape shape = hybridworld::HybridWorldPrimitiveShape::Box;
+        switch (pcode)
+        {
+            case LL_PCODE_SPHERE:
+                shape = hybridworld::HybridWorldPrimitiveShape::Sphere;
+                break;
+            case LL_PCODE_CYLINDER:
+                shape = hybridworld::HybridWorldPrimitiveShape::Cylinder;
+                break;
+            case LL_PCODE_CONE:
+                shape = hybridworld::HybridWorldPrimitiveShape::Cone;
+                break;
+            case LL_PCODE_TORUS:
+            case LLViewerObject::LL_VO_SQUARE_TORUS:
+            case LLViewerObject::LL_VO_TRIANGLE_TORUS:
+                shape = hybridworld::HybridWorldPrimitiveShape::Torus;
+                break;
+            case LL_PCODE_CUBE:
+            default:
+                shape = hybridworld::HybridWorldPrimitiveShape::Box;
+                break;
+        }
+
+        // Place on the HybridWorld local ground plane. This ray is relative to the
+        // same SL Agent anchor used by the scene renderer and native select tool.
+        LLVector3 screen_point;
+        gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = gViewerCamera.getOrigin();
+        const LLVector3 anchor_origin = gAgent.getPositionAgent();
+        const LLVector3 direction = screen_point - camera_origin;
+        const F32 dir_z = direction.mV[VZ];
+        F32 distance = 5.0f;
+        if (llabs(dir_z) > 0.0001f)
+        {
+            const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
+            if (t > 0.0f) distance = llclamp(t, 2.0f, 64.0f);
+        }
+
+        const LLVector3 placement = camera_origin + direction * distance;
+        hybridworld::HybridWorldObjectTransform transform;
+        transform.position = hybridworld::HWVec3(
+            placement.mV[VX] - anchor_origin.mV[VX],
+            placement.mV[VY] - anchor_origin.mV[VY],
+            placement.mV[VZ] - anchor_origin.mV[VZ]);
+        transform.rotation = hybridworld::HWQuat();
+        transform.scale = hybridworld::HWVec3(0.5f, 0.5f, 0.5f);
+
+        // Until the server issues authoritative IDs, this UUID is a local pending
+        // object identity only. It is not an ownership or authorization claim.
+        const std::string pending_id = LLUUID::generateNewID().asString();
+        std::string error;
+        if (!scene->createPrimitive(pending_id, shape, transform, error))
+        {
+            LL_WARNS("HybridWorld") << "Could not create local primitive: " << error << LL_ENDL;
+            return false;
+        }
+        scene->selectObject(pending_id);
+        return true;
     }
 
     LLVector3 ray_start_region;
