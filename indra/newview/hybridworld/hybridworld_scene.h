@@ -35,7 +35,7 @@ public:
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
-    // Raycast against conservative unit local bounds transformed by each object.\n    bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;\n\n    bool selectObject(const std::string& id);
+    // Raycast against conservative unit local bounds transformed by each object.\n    bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;\n    bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);\n\n    bool selectObject(const std::string& id);
     void clearSelection() { mSelectedObjectId.clear(); }
     const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
     const HybridWorldObject* getSelectedObject() const;
