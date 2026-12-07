@@ -2,7 +2,10 @@
 #include "hybridworld_object.h"
 
 #include <cstdint>
-#include <fstream>\n#include <algorithm>\n#include <cmath>\n#include <limits>
+#include <fstream>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -154,9 +157,9 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
         const HybridWorldObjectTransform& transform = object.transform;
         if (!isValidHybridWorldObjectTransform(transform)) continue;
 
-        const HWQuat inverse_rotation(
+        const HWQuat inverse_rotation{
             -transform.rotation.x, -transform.rotation.y,
-            -transform.rotation.z, transform.rotation.w);
+            -transform.rotation.z, transform.rotation.w};
         const HWVec3 relative_origin = ray.origin - transform.position;
         HWVec3 local_origin = rotateByQuaternion(inverse_rotation, relative_origin);
         HWVec3 local_direction = rotateByQuaternion(inverse_rotation, world_direction);
@@ -200,7 +203,19 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
     return found;
 }
 
-\nbool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)\n{\n    HybridWorldRayHit hit;\n    if (!raycast(ray, hit, max_distance))\n    {\n        clearSelection();\n        return false;\n    }\n    return selectObject(hit.object_id);\n}\n\nbool HybridWorldScene::selectObject(const std::string& id)
+
+bool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)
+{
+    HybridWorldRayHit hit;
+    if (!raycast(ray, hit, max_distance))
+    {
+        clearSelection();
+        return false;
+    }
+    return selectObject(hit.object_id);
+}
+
+bool HybridWorldScene::selectObject(const std::string& id)
 {
     if (mObjects.find(id) == mObjects.end()) return false;
     mSelectedObjectId = id;
@@ -245,7 +260,8 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
     char header[4] = {0};
     ifs.read(header, 4);
     const bool is_glb = (header[0] == 'g' && header[1] == 'l' && header[2] == 'T' && header[3] == 'F');
-    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '\n' || header[0] == '\r' || header[0] == '\t');
+    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '
+' || header[0] == '\r' || header[0] == '\t');
     if (!is_glb && !is_json_gltf)
     {
         out_error = "Unsupported file header (expected .glb or .gltf): " + file_path;
