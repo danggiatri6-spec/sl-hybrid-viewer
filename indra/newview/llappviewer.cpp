@@ -415,6 +415,8 @@ struct HybridWorldSLAnchor
     LLUUID owner_id;
     LLUUID group_id;
     bool group_owned = false;
+    LLVector3 parcel_min;
+    LLVector3 parcel_max;
     LLVector3d center_global;
 
     void reset()
@@ -426,6 +428,8 @@ struct HybridWorldSLAnchor
         owner_id.setNull();
         group_id.setNull();
         group_owned = false;
+        parcel_min.setVec(0.f, 0.f, 0.f);
+        parcel_max.setVec(0.f, 0.f, 0.f);
         center_global = LLVector3d(0.0, 0.0, 0.0);
     }
 
@@ -444,7 +448,15 @@ struct HybridWorldSLAnchor
         const LLVector3& parcel_max = parcelp->getAABBMax();
         const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
         const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
-        if (parcelp->getArea() != 16 ||
+        // Parcel AABBs are region-local. Reject uninitialized or out-of-region
+        // bounds before converting the center to global coordinates.
+        const bool valid_bounds =
+            parcel_min.mV[VX] >= 0.f && parcel_min.mV[VY] >= 0.f &&
+            parcel_max.mV[VX] <= REGION_WIDTH_METERS &&
+            parcel_max.mV[VY] <= REGION_WIDTH_METERS &&
+            parcel_min.mV[VX] <= parcel_max.mV[VX] &&
+            parcel_min.mV[VY] <= parcel_max.mV[VY];
+        if (!valid_bounds || parcelp->getArea() != 16 ||
             fabsf(width - 4.f) > 0.05f ||
             fabsf(height - 4.f) > 0.05f)
         {
@@ -472,6 +484,8 @@ struct HybridWorldSLAnchor
         owner_id = parcelp->getOwnerID();
         group_id = parcelp->getGroupID();
         group_owned = parcelp->getIsGroupOwned();
+        this->parcel_min = parcel_min;
+        this->parcel_max = parcel_max;
         center_global = center;
         valid = true;
         return true;
@@ -496,6 +510,22 @@ struct HybridWorldSLAnchor
             parcelp->getIsGroupOwned() != group_owned)
         {
             error = "SL anchor region or parcel identity changed";
+            return false;
+        }
+
+        const LLVector3& current_min = parcelp->getAABBMin();
+        const LLVector3& current_max = parcelp->getAABBMax();
+        const F32 width = current_max.mV[VX] - current_min.mV[VX];
+        const F32 height = current_max.mV[VY] - current_min.mV[VY];
+        if (parcelp->getArea() != 16 ||
+            fabsf(width - 4.f) > 0.05f ||
+            fabsf(height - 4.f) > 0.05f ||
+            fabsf(current_min.mV[VX] - parcel_min.mV[VX]) > 0.05f ||
+            fabsf(current_min.mV[VY] - parcel_min.mV[VY]) > 0.05f ||
+            fabsf(current_max.mV[VX] - parcel_max.mV[VX]) > 0.05f ||
+            fabsf(current_max.mV[VY] - parcel_max.mV[VY]) > 0.05f)
+        {
+            error = "SL connection parcel geometry changed after anchor capture";
             return false;
         }
 
