@@ -2627,6 +2627,11 @@ void process_chat_from_simulator(LLMessageSystem *msg, void **user_data)
 // then this info is news to us.
 void process_teleport_start(LLMessageSystem *msg, void**)
 {
+    // TeleportStart can arrive even for a same-region teleport, where
+    // LLAgent::setRegion() will not run. Exit HybridWorld before the SL
+    // teleport lifecycle changes Agent position or flying state.
+    hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
+
     // on teleport, don't tell them about destination guide anymore
     LLFirstUse::notUsingDestinationGuide(false);
     U32 teleport_flags = 0x0;
