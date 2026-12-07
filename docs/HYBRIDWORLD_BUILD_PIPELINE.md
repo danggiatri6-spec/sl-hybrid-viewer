@@ -250,7 +250,7 @@ The Viewer now captures a native SL anchor before entering HybridWorld and valid
 - The captured identity includes Region UUID and handle, parcel local ID, owner UUID, group UUID, and group-owned state.
 - While HybridWorld is active, the Viewer checks the captured identity and horizontal displacement from the parcel center. A displacement greater than 1.5 m or any identity change releases HybridWorld, drains held keyboard state, clears transient SL locomotion, stops sync, and resets the anchor.
 - Small simulator position corrections are tolerated. The Viewer deliberately does not force-write the Agent position or fight server reconciliation.
-- The anchor is cleared on normal HybridWorld exit and on failed entry.
+- The anchor is cleared on normal HybridWorld exit, failed entry, anchor-validation fail-safe, and the main-loop recovery path after a teleport/Region lifecycle has already stopped the controller. The recovery path also disables automatic re-entry after teleport.
 
 This is a client-side guard and lifecycle boundary, not a server-enforced land lock or a guarantee against all simulator-side movement. Region/teleport lifecycle cleanup remains independently active.
 
