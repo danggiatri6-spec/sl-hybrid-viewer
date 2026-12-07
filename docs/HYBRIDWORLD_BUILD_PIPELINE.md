@@ -165,6 +165,13 @@ The scene now exposes a world-local raycast and pick-and-select API. Rays are no
 Important limitation: this is a **coarse picking bound**, not final geometry-accurate picking. Sphere/cylinder/cone/torus currently use the same unit-box bound, and glTF instances have no imported mesh bounds yet. It provides the first independent selection path, but it is not yet geometry-accurate and the camera-ray conversion has not yet been verified against the live viewport/DPI behavior. No compile/runtime verification is claimed.
 
 
+### P1-E — native Create tool local routing — code committed, not runtime-verified
+
+The existing `LLToolPlacer::addObject()` now checks HybridWorld mode before entering the SL placement/raycast/network path. In HybridWorld mode it maps the native Create tool's box, sphere, cylinder, cone and torus choices to the HybridWorld primitive registry, derives a camera ray using the same Agent-anchor coordinate frame as native selection, places the object against the local ground-height plane (with a bounded forward fallback for near-horizontal rays), creates a local UUID-keyed pending object and selects it. It returns before constructing or sending the SL `ObjectAdd` message. The object therefore appears through the new proxy renderer and can be clicked with the HybridWorld selection path.
+
+The generated UUID is explicitly a local pending identity, not a server-issued authoritative ID. No object-create network operation, server acknowledgement, ownership authorization, duplicate tool routing or undo transaction exists yet. Placement ray/viewport alignment, ground-plane assumptions and the interaction flow require running Viewer verification. The visible sphere/cylinder/cone/torus are still box proxies. No compile or GUI verification is claimed.
+
+
 ### P1-D — first independent object render pass — code committed, not runtime-verified
 
 The opaque HybridWorld scene pass now draws scene-registry objects independently of the imported glTF scene asset. It uses the current SL Agent position as the render anchor, applies each object's world-local position, quaternion and non-uniform scale, and draws a selected object's edge outline. This makes the registry and the first ray-pick selection state visible through the existing HybridWorld scene render hook.
