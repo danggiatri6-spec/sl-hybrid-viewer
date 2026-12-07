@@ -123,7 +123,7 @@ static void testScenePackageLoadBindsCollision()
     // Minimal GLB header is sufficient for the standalone scene loader's file validation.
     {
         std::ofstream glb(root / "scene" / "main.glb", std::ios::binary);
-        const std::string json = "{\\"asset\\":{\\"version\\":\\"2.0\\"}} ";
+        const std::string json = "{\"asset\":{\"version\":\"2.0\"}} ";
         const auto write_u32 = [&glb](uint32_t value) {
             const char bytes[4] = {
                 static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff),
