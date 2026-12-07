@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llagent.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "pipeline.h"
 
@@ -1654,6 +1655,13 @@ void LLAgent::startAutoPilotGlobal(
     F32 rot_threshold,
     bool allow_flying)
 {
+    // HybridWorld owns locomotion while active. Do not queue SL autopilot
+    // requests (including click-to-walk, sit and attach approach paths).
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     if (!isAgentAvatarValid())
     {
         return;
@@ -2094,11 +2102,19 @@ void LLAgent::updateAgentPosition(const F32 dt, const F32 yaw_radians, const S32
         LLFirstUse::notMoving();
     }
 
-    propagate(dt);
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        // Keep the SL Agent frame fixed. Camera look-at updates below remain
+        // enabled, but keyboard/game-control locomotion and body yaw are not.
+        gAgentCamera.clearGeneralKeys();
+    }
+    else
+    {
+        propagate(dt);
+        rotate(yaw_radians, 0, 0, 1);
+    }
 
     // static S32 cameraUpdateCount = 0;
-
-    rotate(yaw_radians, 0, 0, 1);
 
     //
     // Check for water and land collision, set underwater flag
