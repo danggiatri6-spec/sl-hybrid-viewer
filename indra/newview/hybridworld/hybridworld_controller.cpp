@@ -74,6 +74,12 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
     {
         cc->setGroundZ(spawn_pos.z);
+        if (auto* package_scene = dynamic_cast<HybridWorldScene*>(mSceneProvider.get()))
+        {
+            cc->setColliders(package_scene->getPackageColliders());
+            if (package_scene->hasPackageGroundZ())
+                cc->setGroundZ(package_scene->getPackageGroundZ());
+        }
     }
     mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
     mInputRouter.setHybridModeActive(true);
