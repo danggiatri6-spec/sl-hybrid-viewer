@@ -352,6 +352,7 @@ private:
         U32 received_frame = 0;
         bool is_group_owned = false;
         bool valid = false;
+        bool stale = false;
     };
 
     struct PendingParcelOwnershipRequest
