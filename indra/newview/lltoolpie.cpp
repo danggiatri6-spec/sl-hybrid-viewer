@@ -110,7 +110,7 @@ static bool pickHybridWorldTarget(const LLPickInfo& pick, hybridworld::HybridWor
     S32 face_hit = -1;
 
     LLViewerObject* sl_hit = gViewerWindow->cursorIntersect(
-        pick.mMousePt.mX, pick.mMousePt.mY, 1024.f,
+        pick.mMousePt.mX, pick.mMousePt.mY, 512.f,
         nullptr, -1, pick.mPickTransparent, pick.mPickRigged,
         pick.mPickUnselectable, pick.mPickReflectionProbe,
         &face_hit, nullptr, nullptr, &sl_intersection, nullptr,
