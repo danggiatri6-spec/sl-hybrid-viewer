@@ -123,9 +123,10 @@ bool parseScenePackageManifest(const std::string& json,
         parsed.scene_file.substr(parsed.scene_file.size() - 5) == ".gltf";
     if (!validRelativePath(parsed.scene_file) || !(is_glb || is_gltf))
     { out_error = "scene_file must be a safe package-relative .glb or .gltf path"; return false; }
+    const bool collision_is_csv = parsed.collision_file.size() >= 4 &&
+        parsed.collision_file.substr(parsed.collision_file.size() - 4) == ".csv";
     if (!parsed.collision_file.empty() &&
-        (!validRelativePath(parsed.collision_file) ||
-         parsed.collision_file.substr(parsed.collision_file.size() - 4) != ".csv"))
+        (!validRelativePath(parsed.collision_file) || !collision_is_csv))
     { out_error = "collision_file must be a safe package-relative .csv path"; return false; }
     if (parsed.coordinate_system != "gltf_y_up" && parsed.coordinate_system != "sl_z_up")
     { out_error = "Unsupported coordinate_system"; return false; }
