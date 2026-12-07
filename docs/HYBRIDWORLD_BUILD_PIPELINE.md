@@ -276,3 +276,9 @@ A source audit traced the main local Agent-frame position writers:
 - Parented/sitting avatars derive their Agent frame from the parent object's transform in `LLAgent::setPositionAgent()`. Movement of a seat/vehicle can therefore move the avatar without keyboard input. The existing anchor drift validator detects a sufficiently large displacement and fails closed; this is not prevented by the AgentUpdate locomotion mask.
 
 Conclusion: do not add a blanket guard to `LLAgent::setPositionAgent()`, `LLVOAvatar::idleUpdate()`, or avatar network interpolation. Those functions mirror authoritative avatar/parent transforms and are not equivalent to user locomotion input. A true server-side position lock would require simulator-side authority, which this Viewer-only patch does not provide. Outstanding validation: test seated/vehicle movement, server corrections, region crossing, and teleport on a live simulator; confirm anchor recovery behavior with packet capture.
+
+### Agent body-frame rotation audit — server autopilot remains authoritative
+
+A further rotation path exists in `LLViewerObject` rotation updates: when an avatar object update carries `FLAGS_SERVER_AUTOPILOT` for the self avatar, the Viewer calls `gAgent.resetAxes()`, `gAgent.rotate(new_rot)`, and resets the camera. This is server-driven avatar rotation, not keyboard input, and is separate from the local `LLAgent::updateAgentPosition()` yaw path already disabled in HybridWorld.
+
+Do not simply suppress the `gAgent.rotate()` call while leaving the avatar object's rotation update intact: that would split the Agent frame/AgentUpdate orientation from the avatar object's authoritative transform. This path needs a deliberate policy and live simulator testing before modification. Current anchor validation protects position only; fixed SL yaw is not yet guaranteed. Keep this limitation explicit rather than claiming a complete position-and-heading lock.
