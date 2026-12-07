@@ -440,6 +440,11 @@ struct HybridWorldSLAnchor
         reset();
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        {
+            error = "Stand on the SL connection parcel and leave any seat or vehicle before entering HybridWorld";
+            return false;
+        }
         if (!regionp || !parcelp)
         {
             error = "SL anchor unavailable: region or current parcel data is missing";
@@ -506,6 +511,11 @@ struct HybridWorldSLAnchor
 
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        {
+            error = "SL Agent became seated or parented to an object while HybridWorld was active";
+            return false;
+        }
         if (!regionp || !parcelp ||
             regionp->getRegionID() != region_id ||
             regionp->getHandle() != region_handle ||
