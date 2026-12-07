@@ -264,3 +264,15 @@ The outgoing `AgentUpdate` path was audited separately from keyboard and control
 The main loop already cancels an in-flight SL autopilot and skips autopilot/game-controller action production while HybridWorld is active. A final defensive guard now also suppresses `AU_FLAGS_CLIENT_AUTOPILOT` in AgentUpdate during HybridWorld, even if a stale autopilot state survives a lifecycle transition. This prevents the packet from advertising an SL client-autopilot state while the SL Agent is meant to remain anchored.
 
 This does **not** freeze server-authoritative position corrections, nor does it force body rotation to a captured yaw. It is an input/protocol interlock, not a server-side anchor. Still outstanding: audit all non-AgentUpdate position writers and body-frame rotation writers; Windows compile; packet capture; live simulator tests for server correction and anchor drift. No runtime verification is claimed.
+
+### SL Agent position-writer audit — authoritative paths preserved
+
+A source audit traced the main local Agent-frame position writers:
+
+- `LLAgent::setPositionAgent()` updates the local Agent frame/global-position cache. It does not send a position command to the simulator by itself.
+- `LLVOAvatar::idleUpdate()` calls `gAgent.setPositionAgent(getRenderPosition())` for the self avatar. This mirrors the avatar's interpolated/rendered position into the Agent frame; it is not an independent locomotion producer. Do not suppress it: doing so would make camera, frame, and avatar state disagree.
+- `LLVOAvatar::slamPosition()` mirrors the avatar position during explicit authoritative placement/teleport handling.
+- Teleport/region lifecycle handlers set the avatar position from simulator-provided movement-complete data. These paths must remain enabled; the HybridWorld lifecycle exits and clears its anchor on teleport/region change rather than trying to veto server placement.
+- Parented/sitting avatars derive their Agent frame from the parent object's transform in `LLAgent::setPositionAgent()`. Movement of a seat/vehicle can therefore move the avatar without keyboard input. The existing anchor drift validator detects a sufficiently large displacement and fails closed; this is not prevented by the AgentUpdate locomotion mask.
+
+Conclusion: do not add a blanket guard to `LLAgent::setPositionAgent()`, `LLVOAvatar::idleUpdate()`, or avatar network interpolation. Those functions mirror authoritative avatar/parent transforms and are not equivalent to user locomotion input. A true server-side position lock would require simulator-side authority, which this Viewer-only patch does not provide. Outstanding validation: test seated/vehicle movement, server corrections, region crossing, and teleport on a live simulator; confirm anchor recovery behavior with packet capture.
