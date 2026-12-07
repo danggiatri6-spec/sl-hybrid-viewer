@@ -85,11 +85,24 @@ bool parseSceneCatalogResponse(const LLSD& response,
             out_entries.clear();
             return false;
         }
-        if (item.has("description") && item["description"].isString())
+        if (item.has("description"))
+        {
+            if (!item["description"].isString())
+            {
+                out_error = "Scene catalog description must be a string when present";
+                out_entries.clear();
+                return false;
+            }
             entry.description = item["description"].asString();
+        }
 
-        if (!isUuid(entry.id) || entry.world_id != expected_world_id ||
-            !isSceneIdentifier(entry.scene_id) || entry.version.size() > 64 ||
+        const bool duplicate_id = std::any_of(
+            out_entries.begin(), out_entries.end(),
+            [&entry](const HybridWorldSceneCatalogEntry& existing) {
+                return existing.id == entry.id;
+            });
+        if (!isUuid(entry.id) || duplicate_id || entry.world_id != expected_world_id ||
+            !isSceneIdentifier(entry.scene_id) || entry.version.empty() || entry.version.size() > 64 ||
             entry.name.size() > 120 || entry.description.size() > 1000 ||
             !isHttpsUrl(entry.manifest_url) || !isLowerHexDigest(entry.manifest_sha256))
         {
