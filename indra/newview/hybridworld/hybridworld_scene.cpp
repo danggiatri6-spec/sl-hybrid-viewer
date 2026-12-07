@@ -376,8 +376,7 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
     char header[4] = {0};
     ifs.read(header, 4);
     const bool is_glb = (header[0] == 'g' && header[1] == 'l' && header[2] == 'T' && header[3] == 'F');
-    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '
-' || header[0] == '\r' || header[0] == '\t');
+    const bool is_json_gltf = (header[0] == '{' || header[0] == ' ' || header[0] == '\n' || header[0] == '\r' || header[0] == '\t');
     if (!is_glb && !is_json_gltf)
     {
         out_error = "Unsupported file header (expected .glb or .gltf): " + file_path;
