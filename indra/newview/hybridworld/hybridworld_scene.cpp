@@ -276,11 +276,16 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         return false;
     }
 
+    if (!verifyScenePackageFileSha256(scene_path, manifest.scene_sha256, out_error))
+        return false;
+
     std::vector<AABBCollider> colliders;
     if (!manifest.collision_file.empty())
     {
         std::string collision_path;
         if (!resolveScenePackagePath(package_root, manifest.collision_file, collision_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(collision_path, manifest.collision_sha256, out_error))
             return false;
         std::ifstream collision_stream(collision_path, std::ios::binary | std::ios::ate);
         if (!collision_stream.is_open())
@@ -305,6 +310,27 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
             return false;
     }
 
+
+    HeightField height_field;
+    if (!manifest.heightmap_file.empty())
+    {
+        std::string heightmap_path;
+        if (!resolveScenePackagePath(package_root, manifest.heightmap_file, heightmap_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(heightmap_path, manifest.heightmap_sha256, out_error))
+            return false;
+        std::ifstream heightmap_stream(heightmap_path, std::ios::binary | std::ios::ate);
+        if (!heightmap_stream.is_open()) { out_error = "Failed to open scene heightmap"; return false; }
+        const std::streamsize heightmap_size = heightmap_stream.tellg();
+        if (heightmap_size <= 0 || heightmap_size > 16 * 1024 * 1024)
+        { out_error = "Scene heightmap exceeds the 16 MiB limit or is empty"; return false; }
+        heightmap_stream.seekg(0, std::ios::beg);
+        std::string heightmap_csv(static_cast<size_t>(heightmap_size), '\\0');
+        if (!heightmap_stream.read(&heightmap_csv[0], heightmap_size))
+        { out_error = "Failed to read scene heightmap"; return false; }
+        if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
+    }
+
     const bool y_up = manifest.coordinate_system == "gltf_y_up";
     if (!loadScene(scene_path, y_up, out_error))
         return false;
@@ -312,6 +338,9 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     mPackageColliders = std::move(colliders);
     mHasPackageGroundZ = true;
     mPackageGroundZ = manifest.ground_z;
+    mPackageSpawn = manifest.spawn;
+    mHasPackageHeightField = !height_field.samples.empty();
+    mPackageHeightField = std::move(height_field);
     return true;
 }
 
@@ -406,6 +435,8 @@ void HybridWorldScene::unloadScene()
     mHasPackageGroundZ = false;
     mPackageGroundZ = 0.0f;
     mPackageSpawn = {0.0f, 0.0f, 0.0f};
+    mHasPackageHeightField = false;
+    mPackageHeightField = HeightField{};
     mLoaded = false;
 }
 
