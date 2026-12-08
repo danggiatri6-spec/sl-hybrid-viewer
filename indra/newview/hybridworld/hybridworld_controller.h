@@ -58,6 +58,7 @@ public:
 
     std::uint64_t requestDeviceAuthorization();
     std::uint64_t pollDeviceAuthorization(const std::string& device_code);
+    std::uint64_t pollDeviceAuthorizationIfDue();
     std::uint64_t refreshRuntimeAccessToken();
     std::uint64_t requestWorldEnter();
     std::uint64_t requestRuntimeCheckpoint(const HWVec3& position,
