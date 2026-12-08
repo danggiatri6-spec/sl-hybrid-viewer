@@ -297,6 +297,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         return;
     }
 
+    const HybridTransform pre_step_pose = mLocomotionProvider->getTransform();
+    if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+        character->setMovementHeading(mCameraRig.getViewYaw(pre_step_pose));
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
     // Start each sweep at the desired boom length; otherwise a previous

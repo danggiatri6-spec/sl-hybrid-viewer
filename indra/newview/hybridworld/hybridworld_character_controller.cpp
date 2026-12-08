@@ -11,6 +11,7 @@ void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_ra
     mPosition = spawn_pos;
     mVelocity = {0.0f, 0.0f, 0.0f};
     mYawRad = yaw_rad;
+    mMovementHeading = yaw_rad;
     mGrounded = true;
     mFlying = false;
     mJumpWasDown = false;
@@ -141,12 +142,27 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     if (input.strafe_left)  strafe_dir -= 1.0f;
 
     const float speed = input.run ? mRunSpeed : mWalkSpeed;
-    const float forward_x = std::cos(mYawRad);
-    const float forward_y = std::sin(mYawRad);
-    // Local +X is forward; local -Y is right. Normalize diagonal input so
-    // forward+strafe never exceeds the configured walk/run speed.
-    float move_x = forward_x * move_dir + std::sin(mYawRad) * strafe_dir;
-    float move_y = forward_y * move_dir - std::cos(mYawRad) * strafe_dir;
+    const float forward_x = std::cos(mMovementHeading);
+    const float forward_y = std::sin(mMovementHeading);
+    // Movement is camera-relative, while body yaw remains an independent
+    // presentation/animation heading. Camera orbit alone never rotates it.
+    float move_x = forward_x * move_dir + std::sin(mMovementHeading) * strafe_dir;
+    float move_y = forward_y * move_dir - std::cos(mMovementHeading) * strafe_dir;
+
+    // Forward/backward travel gradually turns the body toward its travel
+    // direction. Pure strafing preserves body orientation.
+    if (std::abs(move_dir) > 0.01f)
+    {
+        constexpr float body_turn_speed = 6.0f;
+        const float target_yaw = std::atan2(move_y, move_x);
+        constexpr float two_pi = 6.2831853071795864769f;
+        float yaw_delta = std::fmod(target_yaw - mYawRad + 3.14159265358979323846f, two_pi);
+        if (yaw_delta < 0.0f) yaw_delta += two_pi;
+        yaw_delta -= 3.14159265358979323846f;
+        const float max_delta = body_turn_speed * dt_sec;
+        mYawRad += std::clamp(yaw_delta, -max_delta, max_delta);
+        mYawRad = std::atan2(std::sin(mYawRad), std::cos(mYawRad));
+    }
     const float move_length = std::sqrt(move_x * move_x + move_y * move_y);
     if (move_length > 1.0f)
     {

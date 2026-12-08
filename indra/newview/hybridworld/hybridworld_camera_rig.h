@@ -68,6 +68,17 @@ public:
     float getDesiredDistance() const { return mDistance; }
     float getEffectiveDistance() const { return mMode == HybridWorldCameraMode::FirstPerson ? 0.0f : mCollisionDistance; }
 
+    float getViewYaw(const HybridTransform& avatar) const
+    {
+        const float qx = avatar.rotation.x;
+        const float qy = avatar.rotation.y;
+        const float qz = avatar.rotation.z;
+        const float qw = avatar.rotation.w;
+        const float base_yaw = std::atan2(2.0f * (qw*qz + qx*qy),
+                                          1.0f - 2.0f * (qy*qy + qz*qz));
+        return wrapAngle(base_yaw + mOrbitYaw);
+    }
+
     HybridWorldCameraPose buildPose(const HybridTransform& avatar, float eye_height = 1.55f) const
     {
         const float qx = avatar.rotation.x;
@@ -76,7 +87,7 @@ public:
         const float qw = avatar.rotation.w;
         const float base_yaw = std::atan2(2.0f * (qw*qz + qx*qy),
                                           1.0f - 2.0f * (qy*qy + qz*qz));
-        const float yaw = wrapAngle(base_yaw + mOrbitYaw);
+        const float yaw = getViewYaw(avatar);
         const HWVec3 focus{avatar.position.x, avatar.position.y, avatar.position.z + eye_height};
 
         HybridWorldCameraPose pose;

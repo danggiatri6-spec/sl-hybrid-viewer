@@ -588,6 +588,19 @@ static void testHybridWorldCameraRig()
 }
 
 
+static void testCameraRelativeMovementHeading()
+{
+    HybridWorldCharacterController character;
+    character.reset({0.f, 0.f, 0.f}, 0.f);
+    character.setMovementHeading(1.57079632679f);
+    MovementInputState input;
+    input.forward = true;
+    character.step(0.1f, input);
+    const auto pose = character.getTransform();
+    assert(character.getPosition().y > character.getPosition().x);
+    assert(pose.rotation.z > 0.0f);
+}
+
 static void testCameraModeAndOrbitLimits()
 {
     HybridWorldCameraRig camera;

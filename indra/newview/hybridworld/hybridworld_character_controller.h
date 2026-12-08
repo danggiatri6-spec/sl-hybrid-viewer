@@ -35,6 +35,12 @@ public:
     void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
 
     void step(float dt_sec, const MovementInputState& input) override;
+    void setMovementHeading(float yaw_rad)
+    {
+        if (std::isfinite(yaw_rad))
+            mMovementHeading = yaw_rad;
+    }
+
 
     HybridTransform getTransform() const override;
     const HWVec3& getPosition() const { return mPosition; }
@@ -51,6 +57,7 @@ private:
     HWVec3 mPosition{0.0f, 0.0f, 0.0f};
     HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
     float mYawRad = 0.0f;
+    float mMovementHeading = 0.0f;
     bool mGrounded = true;
     bool mFlying = false;
     bool mJumpWasDown = false;
