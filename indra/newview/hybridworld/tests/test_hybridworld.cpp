@@ -468,6 +468,23 @@ static void testAuthenticatedRuntimeSessionState()
     device.clear();
     assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
     assert(device.user_code.empty());
+
+    HybridWorldState remote_states;
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)},
+        1, 1000, MotionState::Walk, false);
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{10.f, 2.f, 0.f}, HWQuat::fromYaw(1.5707963f)},
+        2, 1100, MotionState::Run, true);
+    remote_states.interpolateRemotePoses(1150, 100);
+    AvatarWorldState remote;
+    assert(remote_states.getAvatarState("remote-session", remote));
+    assert(approxEqual(remote.presentation_transform.position.x, 5.f));
+    assert(approxEqual(remote.presentation_transform.position.y, 1.f));
+    assert(remote.remote_motion_state == MotionState::Run);
+    assert(remote.remote_grounded);
 }
 
 int main()
