@@ -122,7 +122,7 @@ void appendPrimitiveTriangle(std::vector<HWVec3>& vertices, const HWVec3& a, con
     vertices.push_back(a); vertices.push_back(b); vertices.push_back(c);
 }
 
-std::vector<HWVec3> buildPrimitiveTriangles(HybridWorldPrimitiveShape shape)
+std::vector<HWVec3> buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape shape)
 {
     std::vector<HWVec3> vertices;
     constexpr float pi = 3.14159265358979323846f;
@@ -198,6 +198,24 @@ std::vector<HWVec3> buildPrimitiveTriangles(HybridWorldPrimitiveShape shape)
     return vertices;
 }
 
+const std::vector<HWVec3>& primitiveTriangles(HybridWorldPrimitiveShape shape)
+{
+    static const std::vector<HWVec3> box = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Box);
+    static const std::vector<HWVec3> sphere = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Sphere);
+    static const std::vector<HWVec3> cylinder = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Cylinder);
+    static const std::vector<HWVec3> cone = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Cone);
+    static const std::vector<HWVec3> torus = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Torus);
+    switch (shape)
+    {
+        case HybridWorldPrimitiveShape::Sphere: return sphere;
+        case HybridWorldPrimitiveShape::Cylinder: return cylinder;
+        case HybridWorldPrimitiveShape::Cone: return cone;
+        case HybridWorldPrimitiveShape::Torus: return torus;
+        case HybridWorldPrimitiveShape::Box:
+        default: return box;
+    }
+}
+
 bool intersectTriangle(const HWVec3& origin, const HWVec3& direction,
                        const HWVec3& a, const HWVec3& b, const HWVec3& c,
                        float& distance, HWVec3& normal)
@@ -262,7 +280,7 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
                                  local_direction.y / transform.scale.y,
                                  local_direction.z / transform.scale.z);
 
-        const std::vector<HWVec3> triangles = buildPrimitiveTriangles(object.primitive_shape);
+        const std::vector<HWVec3>& triangles = primitiveTriangles(object.primitive_shape);
         float local_t = std::numeric_limits<float>::infinity();
         HWVec3 local_normal;
         for (size_t i = 0; i + 2 < triangles.size(); i += 3)
@@ -973,7 +991,7 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
         const HybridWorldObject& object = entry.second;
         const bool selected = object.id == selected_id;
         const HybridWorldMaterial& material = object.material;
-        const std::vector<HWVec3> local_vertices = buildPrimitiveTriangles(object.primitive_shape);
+        const std::vector<HWVec3>& local_vertices = primitiveTriangles(object.primitive_shape);
 
         std::vector<HWVec3> world_vertices;
         world_vertices.reserve(local_vertices.size());
