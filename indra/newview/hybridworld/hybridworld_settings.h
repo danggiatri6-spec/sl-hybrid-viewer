@@ -8,8 +8,17 @@ namespace hybridworld
 struct HybridWorldSettings
 {
     std::string scene_path;
-    std::string world_id = "otherlife_hub_001";
-    std::string sync_ws_url = "ws://127.0.0.1:8765";
+
+    // InRealm Control Plane configuration. Empty values mean not configured.
+    std::string api_base_url;
+    std::string device_client_id = "sl-hybrid-viewer";
+    std::string world_id;
+    std::string scene_package_id;
+    std::string room_key = "main";
+
+    // Explicitly test-only transport setting; never used for production runtime.
+    std::string test_sync_ws_url;
+
     bool hide_sl_terrain = true;
     bool hide_sl_water = true;
     bool hide_sl_sky_geometry = true;
