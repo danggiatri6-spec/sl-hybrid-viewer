@@ -5846,14 +5846,27 @@ void LLAppViewer::idle()
                 // the SL scene-entry path. This must run in native SL mode too,
                 // so the device-code flow and token refresh can make progress.
                 static std::string sInRealmConfiguredApiOrigin;
+                static std::string sInRealmConfiguredSceneOrigin;
+                static std::string sInRealmConfiguredSceneCacheRoot;
                 const std::string inrealm_api_origin = gSavedSettings.getString("InRealmApiBaseUrl");
+                const std::string scene_origin = gSavedSettings.getString("InRealmSceneOriginUrl");
+                // Keep verified scene packages in a dedicated subdirectory of the
+                // Viewer-managed per-user cache. Never use a shared/system path.
+                const std::string scene_cache_root =
+                    gDirUtilp->getExpandedFilename(LL_PATH_CACHE, "inrealm_scene_packages");
                 hw.settings().world_id = gSavedSettings.getString("InRealmWorldId");
                 hw.settings().scene_package_id = gSavedSettings.getString("InRealmScenePackageId");
                 hw.settings().room_key = gSavedSettings.getString("InRealmRoomKey");
                 hw.settings().device_client_id = gSavedSettings.getString("InRealmDeviceClientId");
-                if (inrealm_api_origin != sInRealmConfiguredApiOrigin)
+                hw.settings().scene_origin_url = scene_origin;
+                hw.settings().scene_cache_root = scene_cache_root;
+                if (inrealm_api_origin != sInRealmConfiguredApiOrigin ||
+                    scene_origin != sInRealmConfiguredSceneOrigin ||
+                    scene_cache_root != sInRealmConfiguredSceneCacheRoot)
                 {
                     sInRealmConfiguredApiOrigin = inrealm_api_origin;
+                    sInRealmConfiguredSceneOrigin = scene_origin;
+                    sInRealmConfiguredSceneCacheRoot = scene_cache_root;
                     if (!inrealm_api_origin.empty())
                     {
                         if (!hw.configureRuntimeApi(inrealm_api_origin))
