@@ -486,6 +486,36 @@ static void testHighSpeedFallSweepsIntermediatePlatform()
     assert(approxEqual(falling.getVelocity().z, 0.f));
 }
 
+static void testGroundSurfaceQueryReturnsNormalAndIdentity()
+{
+    HybridWorldCharacterController terrain;
+    HeightField field;
+    field.width = 2;
+    field.height = 2;
+    field.cell_size = 1.0f;
+    field.samples = {0.0f, 1.0f, 0.0f, 1.0f};
+    terrain.setHeightField(field);
+    terrain.setGroundZ(-10.0f);
+
+    const GroundSurfaceSample terrain_hit = terrain.queryGroundSurface({0.5f, 0.5f, 2.0f});
+    assert(terrain_hit.type == GroundSurfaceType::HeightField);
+    assert(terrain_hit.surface_id == 1);
+    assert(approxEqual(terrain_hit.height, 0.5f));
+    assert(terrain_hit.walkable);
+    assert(terrain_hit.normal.x < 0.0f);
+    assert(approxEqual(terrain_hit.normal.z, 1.0f / std::sqrt(2.0f), 1e-3f));
+
+    HybridWorldCharacterController ramp;
+    ramp.setGroundZ(-10.0f);
+    ramp.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    const GroundSurfaceSample ramp_hit = ramp.queryGroundSurface({1.f, 0.f, 2.f});
+    assert(ramp_hit.type == GroundSurfaceType::Ramp);
+    assert(ramp_hit.surface_id == 2);
+    assert(approxEqual(ramp_hit.height, 0.5f));
+    assert(ramp_hit.walkable);
+    assert(ramp_hit.normal.x < 0.0f && ramp_hit.normal.z > 0.0f);
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -796,6 +826,7 @@ int main()
     testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
+    testGroundSurfaceQueryReturnsNormalAndIdentity();
     testFixedStepFrameRateIndependence();
     testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();

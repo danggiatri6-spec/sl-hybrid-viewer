@@ -38,15 +38,33 @@ void HybridWorldCharacterController::setHeightField(HeightField height_field)
     mHeightField = std::move(height_field);
 }
 
-float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) const
+GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(const HWVec3& pos) const
 {
-    float best_z = mDefaultGroundZ;
+    GroundSurfaceSample best;
+    best.height = mDefaultGroundZ;
+    best.type = GroundSurfaceType::DefaultPlane;
+    best.surface_id = 0;
+
+    const auto consider = [&best, &pos, this](float height, const HWVec3& normal,
+                                               GroundSurfaceType type, uint32_t surface_id,
+                                               bool walkable) {
+        if (!std::isfinite(height) || !std::isfinite(normal.x) ||
+            !std::isfinite(normal.y) || !std::isfinite(normal.z) ||
+            height > pos.z + mMaxStepHeight || height <= best.height)
+            return;
+        best.height = height;
+        best.normal = normal;
+        best.type = type;
+        best.surface_id = surface_id;
+        best.walkable = walkable;
+    };
+
     if (mHeightField.width >= 2 && mHeightField.height >= 2 &&
         mHeightField.samples.size() == static_cast<size_t>(mHeightField.width) * mHeightField.height)
     {
         const float gx = (pos.x - mHeightField.origin_x) / mHeightField.cell_size;
         const float gy = (pos.y - mHeightField.origin_y) / mHeightField.cell_size;
-        if (gx >= 0.0f && gy >= 0.0f &&
+        if (std::isfinite(gx) && std::isfinite(gy) && gx >= 0.0f && gy >= 0.0f &&
             gx <= static_cast<float>(mHeightField.width - 1) &&
             gy <= static_cast<float>(mHeightField.height - 1))
         {
@@ -57,32 +75,65 @@ float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) cons
             const auto sample = [this](uint32_t x, uint32_t y) {
                 return mHeightField.samples[static_cast<size_t>(y) * mHeightField.width + x];
             };
-            const float a = sample(x0, y0) * (1.0f - tx) + sample(x0 + 1, y0) * tx;
-            const float b = sample(x0, y0 + 1) * (1.0f - tx) + sample(x0 + 1, y0 + 1) * tx;
-            best_z = a * (1.0f - ty) + b * ty;
+            const float h00 = sample(x0, y0);
+            const float h10 = sample(x0 + 1, y0);
+            const float h01 = sample(x0, y0 + 1);
+            const float h11 = sample(x0 + 1, y0 + 1);
+            const float a = h00 * (1.0f - tx) + h10 * tx;
+            const float b = h01 * (1.0f - tx) + h11 * tx;
+            const float height = a * (1.0f - ty) + b * ty;
+            const float dh_dx = ((h10 - h00) * (1.0f - ty) + (h11 - h01) * ty) / mHeightField.cell_size;
+            const float dh_dy = ((h01 - h00) * (1.0f - tx) + (h11 - h10) * tx) / mHeightField.cell_size;
+            HWVec3 normal{-dh_dx, -dh_dy, 1.0f};
+            const float normal_length = normal.length();
+            if (normal_length > 1e-6f)
+                normal = normal * (1.0f / normal_length);
+            constexpr float max_slope_tangent = 1.1917536f; // tan(50 degrees)
+            const bool walkable = std::sqrt(dh_dx * dh_dx + dh_dy * dh_dy) <= max_slope_tangent;
+            consider(height, normal, GroundSurfaceType::HeightField, 1, walkable);
         }
     }
-    for (const auto& c : mColliders)
-    {
-        if (pos.x + mRadius >= c.min_pt.x && pos.x - mRadius <= c.max_pt.x &&
-            pos.y + mRadius >= c.min_pt.y && pos.y - mRadius <= c.max_pt.y)
-        {
-            float surface_z = c.max_pt.z;
-            if (c.is_ramp && (c.max_pt.x - c.min_pt.x) > 0.001f)
-            {
-                float t = (pos.x - c.min_pt.x) / (c.max_pt.x - c.min_pt.x);
-                t = std::clamp(t, 0.0f, 1.0f);
-                surface_z = c.min_pt.z + t * (c.max_pt.z - c.min_pt.z);
-            }
 
-            // Only snap up if within step height or already above
-            if (surface_z <= pos.z + mMaxStepHeight && surface_z > best_z)
-            {
-                best_z = surface_z;
-            }
+    for (size_t i = 0; i < mColliders.size(); ++i)
+    {
+        const auto& c = mColliders[i];
+        if (pos.x + mRadius < c.min_pt.x || pos.x - mRadius > c.max_pt.x ||
+            pos.y + mRadius < c.min_pt.y || pos.y - mRadius > c.max_pt.y)
+            continue;
+
+        float surface_z = c.max_pt.z;
+        HWVec3 normal{0.0f, 0.0f, 1.0f};
+        bool walkable = true;
+        GroundSurfaceType type = GroundSurfaceType::Collider;
+        if (c.is_ramp)
+        {
+            const float run = c.max_pt.x - c.min_pt.x;
+            const float rise = c.max_pt.z - c.min_pt.z;
+            if (run <= 0.001f)
+                continue;
+            const float t = std::clamp((pos.x - c.min_pt.x) / run, 0.0f, 1.0f);
+            surface_z = c.min_pt.z + t * rise;
+            normal = {-rise / run, 0.0f, 1.0f};
+            const float normal_length = normal.length();
+            if (normal_length > 1e-6f)
+                normal = normal * (1.0f / normal_length);
+            constexpr float max_slope_tangent = 1.1917536f;
+            walkable = std::abs(rise / run) <= max_slope_tangent;
+            type = GroundSurfaceType::Ramp;
         }
+        consider(surface_z, normal, type, static_cast<uint32_t>(i + 2), walkable);
     }
-    return best_z;
+    return best;
+}
+
+GroundSurfaceSample HybridWorldCharacterController::queryGroundSurface(const HWVec3& pos) const
+{
+    return sampleGroundSurfaceInternal(pos);
+}
+
+float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) const
+{
+    return sampleGroundSurfaceInternal(pos).height;
 }
 
 bool HybridWorldCharacterController::blocksHorizontalMove(const HWVec3& from, const HWVec3& pos) const
