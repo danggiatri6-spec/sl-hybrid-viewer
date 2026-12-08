@@ -67,7 +67,7 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
 #ifndef HYBRIDWORLD_STANDALONE
     if (controller.isRuntimeApiConfigured())
     {
-        if (!controller.runtimeSession().hasRuntimeBinding())
+        if (!controller.isRuntimeEntityEditingReady())
         {
             out_error = "InRealm Runtime session is not ready; object creation is disabled";
             return false;
@@ -115,7 +115,7 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
 #ifndef HYBRIDWORLD_STANDALONE
     if (controller.isRuntimeApiConfigured())
     {
-        if (!controller.runtimeSession().hasRuntimeBinding())
+        if (!controller.isRuntimeEntityEditingReady())
         {
             out_error = "InRealm Runtime session is not ready; object creation is disabled";
             return false;
@@ -181,7 +181,7 @@ bool HybridWorldScene::removeObject(const std::string& id)
     auto& controller = HybridWorldController::instance();
     if (controller.isRuntimeApiConfigured())
     {
-        if (!controller.runtimeSession().hasRuntimeBinding() ||
+        if (!controller.isRuntimeEntityEditingReady() ||
             controller.requestDeleteEntity(id, it->second.revision) == 0)
             return false;
         return true; // Keep the object until the authoritative delete is acknowledged.
@@ -204,7 +204,7 @@ bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWor
     auto& controller = HybridWorldController::instance();
     if (controller.isRuntimeApiConfigured())
     {
-        if (!controller.runtimeSession().hasRuntimeBinding() ||
+        if (!controller.isRuntimeEntityEditingReady() ||
             controller.requestUpdateEntityTransform(id, it->second.revision, transform) == 0)
             return false;
     }
@@ -223,7 +223,7 @@ bool HybridWorldScene::setObjectMaterial(const std::string& id, const HybridWorl
     auto& controller = HybridWorldController::instance();
     if (controller.isRuntimeApiConfigured())
     {
-        if (!controller.runtimeSession().hasRuntimeBinding() ||
+        if (!controller.isRuntimeEntityEditingReady() ||
             controller.requestUpdateEntityMaterial(it->second, it->second.revision, material) == 0)
             return false;
     }
