@@ -926,6 +926,14 @@ bool HybridWorldController::isRuntimeApiConfigured() const
     return mRuntimeApi && mRuntimeApi->isConfigured();
 }
 
+bool HybridWorldController::isRuntimeEntityEditingReady() const
+{
+    return isActive() && !mRuntimeLeavePending &&
+           mRuntimeSession.hasRuntimeBinding() &&
+           mRuntimeSession.world_id == mSettings.world_id &&
+           mRuntimeSession.scene_package_id == mSettings.scene_package_id;
+}
+
 std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApiResults()
 {
     if (!mRuntimeApi)
@@ -943,6 +951,17 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         // applyRuntimeApiResult() and recovery paths may enqueue new requests,
         // which can rehash this unordered_map. Copy the kind and erase by key.
         const RuntimeRequestKind kind = it->second;
+        const bool entity_request = kind == RuntimeRequestKind::ListEntities ||
+                                    kind == RuntimeRequestKind::CreateEntity ||
+                                    kind == RuntimeRequestKind::UpdateEntity ||
+                                    kind == RuntimeRequestKind::DeleteEntity;
+        if (entity_request && !isRuntimeEntityEditingReady())
+        {
+            if (kind == RuntimeRequestKind::ListEntities)
+                mRuntimeEntitiesLoading = false;
+            mRuntimeRequestKinds.erase(result.request_id);
+            continue;
+        }
         if (result.succeeded() || kind == RuntimeRequestKind::DeviceToken ||
             kind == RuntimeRequestKind::DeviceCode)
         {
@@ -1547,7 +1566,7 @@ std::uint64_t HybridWorldController::requestWorldLeave()
 std::uint64_t HybridWorldController::requestRuntimeEntityList()
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isUuid(mRuntimeSession.world_instance_id))
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id))
     {
         return 0;
     }
@@ -1566,7 +1585,7 @@ std::uint64_t HybridWorldController::requestRuntimeEntityList()
 std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject& object)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isUuid(mRuntimeSession.world_instance_id) ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) ||
         !isValidHybridWorldObjectTransform(object.transform))
     {
         return 0;
@@ -1597,7 +1616,7 @@ std::uint64_t HybridWorldController::requestUpdateEntityTransform(
     const HybridWorldObjectTransform& transform)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
         base_revision == 0 || !isValidHybridWorldObjectTransform(transform))
     {
         return 0;
@@ -1615,7 +1634,7 @@ std::uint64_t HybridWorldController::requestUpdateEntityMaterial(
     const HybridWorldMaterial& material)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(object.id) ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(object.id) ||
         base_revision == 0 || !isValidHybridWorldMaterial(material))
     {
         return 0;
@@ -1654,7 +1673,7 @@ std::uint64_t HybridWorldController::requestDeleteEntity(
     const std::string& entity_id, std::uint64_t base_revision)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
         base_revision == 0)
     {
         return 0;
