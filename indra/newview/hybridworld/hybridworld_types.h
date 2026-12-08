@@ -64,8 +64,6 @@ struct HybridWorldRayHit
     int gltf_primitive_index = -1;
 };
 
-enum class MotionState : uint8_t;
-
 struct AvatarWorldState
 {
     std::string avatar_id;
