@@ -38,6 +38,51 @@ struct HybridWorldAuthTokens
     }
 };
 
+enum class HybridWorldDeviceAuthorizationStatus
+{
+    Idle,
+    Pending,
+    Authorized,
+    Denied,
+    Expired,
+    Failed
+};
+
+struct HybridWorldDeviceAuthorization
+{
+    std::string device_code;
+    std::string user_code;
+    std::string verification_uri;
+    std::chrono::system_clock::time_point expires_at{};
+    std::chrono::system_clock::time_point next_poll_at{};
+    int poll_interval_seconds = 5;
+    HybridWorldDeviceAuthorizationStatus status = HybridWorldDeviceAuthorizationStatus::Idle;
+    std::string error;
+
+    bool isPending(std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const
+    {
+        return status == HybridWorldDeviceAuthorizationStatus::Pending &&
+               !device_code.empty() && expires_at > now;
+    }
+
+    bool canPoll(std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const
+    {
+        return isPending(now) && now >= next_poll_at;
+    }
+
+    void clear()
+    {
+        device_code.clear();
+        user_code.clear();
+        verification_uri.clear();
+        expires_at = {};
+        next_poll_at = {};
+        poll_interval_seconds = 5;
+        status = HybridWorldDeviceAuthorizationStatus::Idle;
+        error.clear();
+    }
+};
+
 struct HybridWorldRuntimeCheckpoint
 {
     HWVec3 position;
