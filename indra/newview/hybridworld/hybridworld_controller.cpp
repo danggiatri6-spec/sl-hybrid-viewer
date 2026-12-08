@@ -999,7 +999,8 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     pollRuntimeRealtime(self_avatar_id);
 
-    if ((!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) && mSyncProvider->isConnected())
+    if (!mRuntimeSession.hasRuntimeBinding() &&
+        (!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) && mSyncProvider->isConnected())
     {
         pollRemoteSyncStates(self_avatar_id);
 
