@@ -400,7 +400,7 @@ static void testStepHeightAndWallSliding()
     low_step.setColliders({{{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.3f}, false}});
     MovementInputState forward;
     forward.forward = true;
-    for (int i = 0; i < 10; ++i) low_step.step(0.1f, forward);
+    for (int i = 0; i < 5; ++i) low_step.step(0.1f, forward);
     assert(low_step.getPosition().x > 1.5f);
     assert(approxEqual(low_step.getPosition().z, 0.3f, 1e-3f));
 
