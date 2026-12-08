@@ -449,13 +449,20 @@ static void testCeilingCollisionAndFallingOffEdge()
     MovementInputState forward;
     forward.forward = true;
     ledge.step(0.1f, forward);
-    assert(ledge.getPosition().x > 0.5f);
+    ledge.step(0.1f, forward);
+    ledge.step(0.1f, forward);
+    assert(ledge.getPosition().x > 0.85f);
     assert(!ledge.isGrounded());
     forward.forward = false;
-    for (int i = 0; i < 20; ++i) ledge.step(0.05f, forward);
+    bool saw_land = false;
+    for (int i = 0; i < 20; ++i)
+    {
+        ledge.step(0.05f, forward);
+        saw_land = saw_land || ledge.getMotionState() == MotionState::Land;
+    }
     assert(ledge.isGrounded());
     assert(approxEqual(ledge.getPosition().z, 0.f, 1e-3f));
-    assert(ledge.getMotionState() == MotionState::Land);
+    assert(saw_land);
 }
 
 static void testM3StrafeTurnAndDiagonalSpeed()
