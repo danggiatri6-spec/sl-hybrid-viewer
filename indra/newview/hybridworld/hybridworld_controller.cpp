@@ -1,7 +1,7 @@
 #include "hybridworld_controller.h"
 
 #ifndef HYBRIDWORLD_STANDALONE
-#include "llselectmgr.h"
+#include "../llselectmgr.h"
 #include "lldate.h"
 #include "llweb.h"
 #include "llnotificationsutil.h"
