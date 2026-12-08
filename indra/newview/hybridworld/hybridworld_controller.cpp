@@ -1388,11 +1388,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
                 return;
             }
             mRuntimeSnapshotExpectedThroughSequence = static_cast<std::uint64_t>(snapshot_through);
-            mRuntimeSnapshotRecoveryRequired = true;
+            mRuntimeSnapshotRecoveryRequired =
+                available != object.end() && available->value().is_bool() &&
+                available->value().as_bool();
             mRuntimeEventReplayBlocked = true;
-            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now();
-            if (available != object.end() && available->value().is_bool() &&
-                available->value().as_bool())
+            mRuntimeSnapshotRetryAt = mRuntimeSnapshotRecoveryRequired
+                ? std::chrono::system_clock::now()
+                : std::chrono::system_clock::time_point::max();
+            if (mRuntimeSnapshotRecoveryRequired)
                 requestRuntimeSnapshot();
             return;
         }
