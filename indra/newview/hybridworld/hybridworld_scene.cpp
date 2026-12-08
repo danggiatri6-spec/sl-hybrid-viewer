@@ -228,41 +228,7 @@ bool intersectTriangle(const HWVec3& origin, const HWVec3& direction,
     return true;
 }
 
-bool intersectUnitBox(const HWVec3& origin, const HWVec3& direction, float& distance, HWVec3& normal)
-{
-    const float o[3] = {origin.x, origin.y, origin.z};
-    const float d[3] = {direction.x, direction.y, direction.z};
-    float t_min = -std::numeric_limits<float>::infinity();
-    float t_max = std::numeric_limits<float>::infinity();
-    int near_axis = -1;
-    float near_sign = 0.0f;
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        if (std::abs(d[axis]) < 0.000001f)
-        {
-            if (o[axis] < -0.5f || o[axis] > 0.5f) return false;
-            continue;
-        }
-        float t1 = (-0.5f - o[axis]) / d[axis];
-        float t2 = ( 0.5f - o[axis]) / d[axis];
-        float sign = -1.0f;
-        if (t1 > t2) { std::swap(t1, t2); sign = 1.0f; }
-        if (t1 > t_min) { t_min = t1; near_axis = axis; near_sign = sign; }
-        t_max = std::min(t_max, t2);
-        if (t_min > t_max) return false;
-    }
-    const float t = t_min >= 0.0f ? t_min : t_max;
-    if (t < 0.0f || !std::isfinite(t)) return false;
-    distance = t;
-    normal = HWVec3(0,0,0);
-    if (near_axis >= 0)
-    {
-        if (near_axis == 0) normal.x = near_sign;
-        if (near_axis == 1) normal.y = near_sign;
-        if (near_axis == 2) normal.z = near_sign;
-    }
-    return true;
-}
+
 } // namespace
 
 bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance) const
@@ -1002,96 +968,12 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     applySceneSpaceTransform(space_transform);
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
-    const auto append_triangle = [](std::vector<HWVec3>& vertices,
-                                    const HWVec3& a, const HWVec3& b, const HWVec3& c)
-    {
-        vertices.push_back(a); vertices.push_back(b); vertices.push_back(c);
-    };
-    constexpr float pi = 3.14159265358979323846f;
-    constexpr int segments = 32;
-    constexpr int rings = 16;
-
     for (const auto& entry : objects)
     {
         const HybridWorldObject& object = entry.second;
         const bool selected = object.id == selected_id;
         const HybridWorldMaterial& material = object.material;
-        std::vector<HWVec3> local_vertices;
-        local_vertices.reserve(segments * rings * 6 + segments * 12);
-
-        if (object.primitive_shape == HybridWorldPrimitiveShape::Box)
-        {
-            static const S32 box_triangles[36] = {
-                0,2,1, 0,3,2, 4,5,6, 4,6,7,
-                0,1,5, 0,5,4, 3,7,6, 3,6,2,
-                0,4,7, 0,7,3, 1,2,6, 1,6,5
-            };
-            static const HWVec3 box_corners[8] = {
-                HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
-                HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
-                HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
-                HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
-            };
-            for (S32 i = 0; i < 36; i += 3)
-                append_triangle(local_vertices, box_corners[box_triangles[i]],
-                                box_corners[box_triangles[i+1]], box_corners[box_triangles[i+2]]);
-        }
-        else if (object.primitive_shape == HybridWorldPrimitiveShape::Sphere)
-        {
-            for (int ring = 0; ring < rings; ++ring)
-            {
-                const float v0 = -0.5f * pi + pi * ring / rings;
-                const float v1 = -0.5f * pi + pi * (ring + 1) / rings;
-                for (int seg = 0; seg < segments; ++seg)
-                {
-                    const float u0 = 2.0f * pi * seg / segments;
-                    const float u1 = 2.0f * pi * (seg + 1) / segments;
-                    const auto point = [](float u, float v) {
-                        return HWVec3(0.5f * std::cos(v) * std::cos(u),
-                                      0.5f * std::cos(v) * std::sin(u),
-                                      0.5f * std::sin(v));
-                    };
-                    const HWVec3 a=point(u0,v0), b=point(u1,v0), c=point(u1,v1), d=point(u0,v1);
-                    append_triangle(local_vertices,a,b,c); append_triangle(local_vertices,a,c,d);
-                }
-            }
-        }
-        else if (object.primitive_shape == HybridWorldPrimitiveShape::Cylinder ||
-                 object.primitive_shape == HybridWorldPrimitiveShape::Cone)
-        {
-            const bool cone = object.primitive_shape == HybridWorldPrimitiveShape::Cone;
-            for (int seg = 0; seg < segments; ++seg)
-            {
-                const float a0 = 2.0f*pi*seg/segments, a1 = 2.0f*pi*(seg+1)/segments;
-                const HWVec3 b0(0.5f*std::cos(a0),0.5f*std::sin(a0),-0.5f);
-                const HWVec3 b1(0.5f*std::cos(a1),0.5f*std::sin(a1),-0.5f);
-                const HWVec3 t0(cone?0.0f:0.5f*std::cos(a0),cone?0.0f:0.5f*std::sin(a0),0.5f);
-                const HWVec3 t1(cone?0.0f:0.5f*std::cos(a1),cone?0.0f:0.5f*std::sin(a1),0.5f);
-                append_triangle(local_vertices,b0,b1,t1);
-                if (!cone) append_triangle(local_vertices,b0,t1,t0);
-                append_triangle(local_vertices,HWVec3(0,0,-0.5f),b1,b0);
-                if (!cone) append_triangle(local_vertices,HWVec3(0,0,0.5f),t0,t1);
-            }
-        }
-        else if (object.primitive_shape == HybridWorldPrimitiveShape::Torus)
-        {
-            constexpr float major_radius = 0.34f;
-            constexpr float minor_radius = 0.16f;
-            for (int ring = 0; ring < segments; ++ring)
-            {
-                const float u0=2.0f*pi*ring/segments, u1=2.0f*pi*(ring+1)/segments;
-                for (int side = 0; side < rings; ++side)
-                {
-                    const float v0=2.0f*pi*side/rings, v1=2.0f*pi*(side+1)/rings;
-                    const auto point=[=](float u,float v) {
-                        const float radius=major_radius+minor_radius*std::cos(v);
-                        return HWVec3(radius*std::cos(u),radius*std::sin(u),minor_radius*std::sin(v));
-                    };
-                    const HWVec3 a=point(u0,v0),b=point(u1,v0),c=point(u1,v1),d=point(u0,v1);
-                    append_triangle(local_vertices,a,b,c); append_triangle(local_vertices,a,c,d);
-                }
-            }
-        }
+        const std::vector<HWVec3> local_vertices = buildPrimitiveTriangles(object.primitive_shape);
 
         std::vector<HWVec3> world_vertices;
         world_vertices.reserve(local_vertices.size());
