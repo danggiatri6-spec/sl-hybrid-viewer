@@ -1,5 +1,8 @@
 #include "hybridworld_controller.h"
 #include "llselectmgr.h"
+#include "lldate.h"
+
+#include <boost/json.hpp>
 #include <chrono>
 #include <cmath>
 #include <iomanip>
@@ -75,6 +78,130 @@ bool finiteQuaternion(const HWQuat& value)
 {
     return std::isfinite(value.x) && std::isfinite(value.y) &&
            std::isfinite(value.z) && std::isfinite(value.w);
+}
+
+bool jsonString(const boost::json::object& object, const char* key, std::string& out)
+{
+    const auto it = object.find(key);
+    if (it == object.end() || !it->value().is_string())
+    {
+        return false;
+    }
+    out = it->value().as_string().c_str();
+    return !out.empty();
+}
+
+bool jsonInteger(const boost::json::object& object, const char* key, std::int64_t& out)
+{
+    const auto it = object.find(key);
+    if (it == object.end())
+    {
+        return false;
+    }
+    const auto& value = it->value();
+    if (value.is_int64())
+    {
+        out = value.as_int64();
+        return true;
+    }
+    if (value.is_uint64() && value.as_uint64() <= static_cast<std::uint64_t>(INT64_MAX))
+    {
+        out = static_cast<std::int64_t>(value.as_uint64());
+        return true;
+    }
+    return false;
+}
+
+bool jsonNumber(const boost::json::value& value, float& out)
+{
+    double number = 0.0;
+    if (value.is_double())
+    {
+        number = value.as_double();
+    }
+    else if (value.is_int64())
+    {
+        number = static_cast<double>(value.as_int64());
+    }
+    else if (value.is_uint64())
+    {
+        number = static_cast<double>(value.as_uint64());
+    }
+    else
+    {
+        return false;
+    }
+    if (!std::isfinite(number) || std::abs(number) > 1000000.0)
+    {
+        return false;
+    }
+    out = static_cast<float>(number);
+    return std::isfinite(out);
+}
+
+bool jsonArray(const boost::json::object& object, const char* key, float* values, std::size_t count)
+{
+    const auto it = object.find(key);
+    if (it == object.end() || !it->value().is_array())
+    {
+        return false;
+    }
+    const auto& array = it->value().as_array();
+    if (array.size() != count)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (!jsonNumber(array[i], values[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool jsonDateTime(const boost::json::object& object,
+                  const char* key,
+                  std::chrono::system_clock::time_point& out)
+{
+    std::string value;
+    if (!jsonString(object, key, value))
+    {
+        return false;
+    }
+    LLDate date;
+    if (!date.fromString(value) || date.isNull())
+    {
+        return false;
+    }
+    const auto duration = std::chrono::duration<double>(date.secondsSinceEpoch());
+    out = std::chrono::system_clock::time_point(
+        std::chrono::duration_cast<std::chrono::system_clock::duration>(duration));
+    return true;
+}
+
+bool parseCheckpoint(const boost::json::object& object, HybridWorldRuntimeCheckpoint& checkpoint)
+{
+    float position[3]{};
+    float rotation[4]{};
+    float velocity[3]{};
+    const auto grounded = object.find("grounded");
+    if (!jsonArray(object, "position", position, 3) ||
+        !jsonArray(object, "rotation", rotation, 4) ||
+        !jsonArray(object, "velocity", velocity, 3) ||
+        grounded == object.end() || !grounded->value().is_bool())
+    {
+        return false;
+    }
+
+    checkpoint.position = {position[0], position[1], position[2]};
+    checkpoint.rotation = {rotation[0], rotation[1], rotation[2], rotation[3]};
+    checkpoint.velocity = {velocity[0], velocity[1], velocity[2]};
+    checkpoint.grounded = grounded->value().as_bool();
+    jsonDateTime(object, "checkpointed_at", checkpoint.checkpointed_at);
+    checkpoint.available = true;
+    return true;
 }
 
 } // namespace
@@ -226,8 +353,134 @@ bool HybridWorldController::isRuntimeApiConfigured() const
 
 std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApiResults()
 {
-    return mRuntimeApi ? mRuntimeApi->pollResults()
-                       : std::vector<HybridWorldRuntimeApi::Result>{};
+    if (!mRuntimeApi)
+    {
+        return {};
+    }
+
+    auto results = mRuntimeApi->pollResults();
+    for (const auto& result : results)
+    {
+        const auto it = mRuntimeRequestKinds.find(result.request_id);
+        if (it != mRuntimeRequestKinds.end())
+        {
+            if (result.succeeded())
+            {
+                applyRuntimeApiResult(result, it->second);
+            }
+            mRuntimeRequestKinds.erase(it);
+        }
+    }
+    return results;
+}
+
+std::uint64_t HybridWorldController::trackRuntimeRequest(std::uint64_t request_id,
+                                                          RuntimeRequestKind kind)
+{
+    if (request_id != 0)
+    {
+        mRuntimeRequestKinds.emplace(request_id, kind);
+    }
+    return request_id;
+}
+
+void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
+                                                   RuntimeRequestKind kind)
+{
+    if (kind == RuntimeRequestKind::LeaveWorld)
+    {
+        mRuntimeSession.clear();
+        return;
+    }
+
+    boost::json::value parsed;
+    try
+    {
+        parsed = boost::json::parse(result.body);
+    }
+    catch (const std::exception&)
+    {
+        return;
+    }
+    if (!parsed.is_object())
+    {
+        return;
+    }
+    const auto& object = parsed.as_object();
+
+    if (kind == RuntimeRequestKind::DeviceToken || kind == RuntimeRequestKind::RefreshToken)
+    {
+        std::string access_token;
+        std::string refresh_token;
+        if (!jsonString(object, "access_token", access_token) ||
+            !jsonString(object, "refresh_token", refresh_token))
+        {
+            return;
+        }
+
+        std::chrono::system_clock::time_point access_expiry;
+        std::chrono::system_clock::time_point refresh_expiry;
+        if (kind == RuntimeRequestKind::DeviceToken)
+        {
+            std::int64_t expires_in = 0;
+            if (!jsonInteger(object, "expires_in", expires_in) || expires_in <= 0 ||
+                !jsonDateTime(object, "refresh_expires_at", refresh_expiry))
+            {
+                return;
+            }
+            access_expiry = std::chrono::system_clock::now() + std::chrono::seconds(expires_in);
+        }
+        else if (!jsonDateTime(object, "expires_at", access_expiry) ||
+                 !jsonDateTime(object, "refresh_expires_at", refresh_expiry))
+        {
+            return;
+        }
+
+        mRuntimeAuthTokens.access_token = std::move(access_token);
+        mRuntimeAuthTokens.refresh_token = std::move(refresh_token);
+        mRuntimeAuthTokens.access_expires_at = access_expiry;
+        mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::EnterWorld || kind == RuntimeRequestKind::ResumeWorld)
+    {
+        std::string instance_id;
+        std::string session_id;
+        std::string ticket;
+        std::string realtime_path;
+        std::int64_t runtime_epoch = 0;
+        std::chrono::system_clock::time_point ticket_expiry;
+        if (!jsonString(object, "world_instance_id", instance_id) ||
+            !jsonString(object, "session_id", session_id) ||
+            !jsonString(object, "ws_ticket", ticket) ||
+            !jsonString(object, "realtime_path", realtime_path) ||
+            !jsonInteger(object, "runtime_epoch", runtime_epoch) ||
+            !jsonDateTime(object, "ws_ticket_expires_at", ticket_expiry))
+        {
+            return;
+        }
+
+        if (kind == RuntimeRequestKind::EnterWorld)
+        {
+            mRuntimeSession.world_id = mSettings.world_id;
+            mRuntimeSession.scene_package_id = mSettings.scene_package_id;
+            mRuntimeSession.room_key = mSettings.room_key;
+        }
+        mRuntimeSession.world_instance_id = std::move(instance_id);
+        mRuntimeSession.session_id = std::move(session_id);
+        mRuntimeSession.runtime_epoch = runtime_epoch;
+        mRuntimeSession.ws_ticket = std::move(ticket);
+        mRuntimeSession.ws_ticket_expires_at = ticket_expiry;
+        mRuntimeSession.realtime_path = std::move(realtime_path);
+        mRuntimeSession.checkpoint = {};
+
+        const auto checkpoint = object.find("checkpoint");
+        if (checkpoint != object.end() && checkpoint->value().is_object())
+        {
+            parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
+        }
+    }
 }
 
 std::uint64_t HybridWorldController::requestDeviceAuthorization()
@@ -237,9 +490,9 @@ std::uint64_t HybridWorldController::requestDeviceAuthorization()
         return 0;
     }
 
-    return mRuntimeApi->postForm(
+    return trackRuntimeRequest(mRuntimeApi->postForm(
         "/api/v1/auth/device/code",
-        "client_id=" + formEncode(mSettings.device_client_id));
+        "client_id=" + formEncode(mSettings.device_client_id)), RuntimeRequestKind::DeviceCode);
 }
 
 std::uint64_t HybridWorldController::pollDeviceAuthorization(const std::string& device_code)
@@ -253,7 +506,7 @@ std::uint64_t HybridWorldController::pollDeviceAuthorization(const std::string& 
         "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code" +
         std::string("&device_code=") + formEncode(device_code) +
         "&client_id=" + formEncode(mSettings.device_client_id);
-    return mRuntimeApi->postForm("/api/v1/auth/device/token", body);
+    return trackRuntimeRequest(mRuntimeApi->postForm("/api/v1/auth/device/token", body), RuntimeRequestKind::DeviceToken);
 }
 
 std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
@@ -265,7 +518,7 @@ std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
 
     const std::string body =
         "{\"refresh_token\":\"" + jsonEscape(mRuntimeAuthTokens.refresh_token) + "\"}";
-    return mRuntimeApi->postJson("/api/v1/auth/refresh", body);
+    return trackRuntimeRequest(mRuntimeApi->postJson("/api/v1/auth/refresh", body), RuntimeRequestKind::RefreshToken);
 }
 
 std::uint64_t HybridWorldController::requestWorldEnter()
@@ -283,10 +536,10 @@ std::uint64_t HybridWorldController::requestWorldEnter()
          << "\"client_build\":\"sl-hybrid-viewer\","
          << "\"protocol_version\":1"
          << "}";
-    return mRuntimeApi->postJson(
+    return trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/worlds/" + mSettings.world_id + "/enter",
         body.str(),
-        mRuntimeAuthTokens.access_token);
+        mRuntimeAuthTokens.access_token), RuntimeRequestKind::EnterWorld);
 }
 
 std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& position,
@@ -309,10 +562,10 @@ std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& posi
          << "\"velocity\":[" << velocity.x << "," << velocity.y << "," << velocity.z << "],"
          << "\"grounded\":" << (grounded ? "true" : "false")
          << "}";
-    return mRuntimeApi->postJson(
+    return trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/checkpoint",
         body.str(),
-        mRuntimeAuthTokens.access_token);
+        mRuntimeAuthTokens.access_token), RuntimeRequestKind::Checkpoint);
 }
 
 std::uint64_t HybridWorldController::requestWorldResume()
@@ -322,10 +575,10 @@ std::uint64_t HybridWorldController::requestWorldResume()
         return 0;
     }
 
-    return mRuntimeApi->postJson(
+    return trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/resume",
         "{}",
-        mRuntimeAuthTokens.access_token);
+        mRuntimeAuthTokens.access_token), RuntimeRequestKind::ResumeWorld);
 }
 
 std::uint64_t HybridWorldController::requestWorldLeave()
@@ -335,10 +588,10 @@ std::uint64_t HybridWorldController::requestWorldLeave()
         return 0;
     }
 
-    return mRuntimeApi->postJson(
+    return trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/sessions/" + mRuntimeSession.session_id + "/leave",
         "{}",
-        mRuntimeAuthTokens.access_token);
+        mRuntimeAuthTokens.access_token), RuntimeRequestKind::LeaveWorld);
 }
 
 bool HybridWorldController::startSync(const std::string& host, uint16_t port)
