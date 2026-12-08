@@ -7,6 +7,7 @@
 #include "hybridworld_render_adapter.h"
 #include "hybridworld_runtime_api.h"
 #include "hybridworld_runtime_session.h"
+#include "hybridworld_runtime_websocket.h"
 #include "hybridworld_scene.h"
 #include "hybridworld_settings.h"
 #include "hybridworld_state.h"
@@ -95,6 +96,9 @@ private:
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
     void applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result, RuntimeRequestKind kind);
+    bool connectRuntimeRealtime();
+    void disconnectRuntimeRealtime();
+    void pollRuntimeRealtime(const std::string& self_avatar_id);
 
     HybridWorldController();
 
@@ -105,6 +109,10 @@ private:
     std::unique_ptr<ILocomotionProvider> mLocomotionProvider;
     std::unique_ptr<ISyncProvider> mSyncProvider;
     std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
+    std::unique_ptr<HybridWorldRuntimeWebSocketClient> mRuntimeWebSocket;
+    std::uint64_t mRuntimeRealtimeSequence = 0;
+    std::uint64_t mRuntimeLastAvatarSendMs = 0;
+    std::uint64_t mRuntimeLastHeartbeatMs = 0;
     HybridWorldAuthTokens mRuntimeAuthTokens;
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
