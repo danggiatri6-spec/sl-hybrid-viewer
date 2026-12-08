@@ -588,6 +588,18 @@ static void testHybridWorldCameraRig()
 }
 
 
+static void testCameraHeadingIndependentOfBody()
+{
+    HybridWorldCameraRig camera;
+    camera.reset(0.75f);
+    HybridTransform avatar{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)};
+    const float initial_view = camera.getViewYaw(avatar);
+    avatar.rotation = HWQuat::fromYaw(1.2f);
+    assert(std::abs(camera.getViewYaw(avatar) - initial_view) < 1e-4f);
+    camera.orbit(0.2f, 0.f);
+    assert(std::abs(camera.getViewYaw(avatar) - 0.95f) < 1e-4f);
+}
+
 static void testCameraRelativeMovementHeading()
 {
     HybridWorldCharacterController character;
@@ -621,6 +633,8 @@ int main()
 {
     testM0RayFrameConversion();
     testCameraModeAndOrbitLimits();
+    testCameraHeadingIndependentOfBody();
+    testCameraRelativeMovementHeading();
     testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();

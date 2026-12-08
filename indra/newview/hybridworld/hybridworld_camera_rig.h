@@ -28,10 +28,10 @@ struct HybridWorldCameraPose
 class HybridWorldCameraRig
 {
 public:
-    void reset()
+    void reset(float initial_yaw = 0.0f)
     {
         mMode = HybridWorldCameraMode::ThirdPerson;
-        mOrbitYaw = 0.0f;
+        mOrbitYaw = std::isfinite(initial_yaw) ? wrapAngle(initial_yaw) : 0.0f;
         mPitch = 0.28f;
         mDistance = 4.0f;
         mCollisionDistance = mDistance;
@@ -68,25 +68,15 @@ public:
     float getDesiredDistance() const { return mDistance; }
     float getEffectiveDistance() const { return mMode == HybridWorldCameraMode::FirstPerson ? 0.0f : mCollisionDistance; }
 
-    float getViewYaw(const HybridTransform& avatar) const
+    float getViewYaw(const HybridTransform& /*avatar*/) const
     {
-        const float qx = avatar.rotation.x;
-        const float qy = avatar.rotation.y;
-        const float qz = avatar.rotation.z;
-        const float qw = avatar.rotation.w;
-        const float base_yaw = std::atan2(2.0f * (qw*qz + qx*qy),
-                                          1.0f - 2.0f * (qy*qy + qz*qz));
-        return wrapAngle(base_yaw + mOrbitYaw);
+        // Camera yaw is world-relative and deliberately independent of the
+        // avatar body yaw, so body turning cannot make the view chase itself.
+        return mOrbitYaw;
     }
 
     HybridWorldCameraPose buildPose(const HybridTransform& avatar, float eye_height = 1.55f) const
     {
-        const float qx = avatar.rotation.x;
-        const float qy = avatar.rotation.y;
-        const float qz = avatar.rotation.z;
-        const float qw = avatar.rotation.w;
-        const float base_yaw = std::atan2(2.0f * (qw*qz + qx*qy),
-                                          1.0f - 2.0f * (qy*qy + qz*qz));
         const float yaw = getViewYaw(avatar);
         const HWVec3 focus{avatar.position.x, avatar.position.y, avatar.position.z + eye_height};
 

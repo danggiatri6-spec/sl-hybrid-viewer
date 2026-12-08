@@ -124,7 +124,7 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
     mState.setPresentationPose(self_avatar_id, presentation_spawn_pose);
-    mCameraRig.reset();
+    mCameraRig.reset(spawn_yaw);
     mCameraPose = mCameraRig.buildPose(local_spawn_pose);
     mHasCameraPose = true;
     mInputRouter.setHybridModeActive(true);
