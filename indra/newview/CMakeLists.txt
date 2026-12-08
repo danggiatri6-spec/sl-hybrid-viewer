@@ -2444,6 +2444,7 @@ if (LL_TESTS)
   # This creates a separate test project per file listed.
   include(LLAddBuildTest)
   SET(viewer_TEST_SOURCE_FILES
+    llinrealmterrainquery.cpp
     llagentaccess.cpp
     llchatservicehistorycore.cpp
     llconversationlog.cpp
