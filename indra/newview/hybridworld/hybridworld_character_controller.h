@@ -55,6 +55,7 @@ public:
     bool replaceRuntimeTerrainSnapshot(const std::vector<HybridWorldTerrainChunk>& chunks) { return mRuntimeTerrain.replaceSnapshot(chunks); }
     bool upsertRuntimeTerrainChunk(const HybridWorldTerrainChunk& chunk) { return mRuntimeTerrain.upsertChunk(chunk); }
     void clearRuntimeTerrain() { mRuntimeTerrain.clear(); }
+    const HybridWorldTerrainRuntime& runtimeTerrain() const { return mRuntimeTerrain; }
     void setGroundZ(float ground_z) { if (std::isfinite(ground_z)) mDefaultGroundZ = ground_z; }
     GroundSurfaceSample queryGroundSurface(const HWVec3& pos) const;
     GroundSurfaceSample queryGroundSurface(const HWVec3& pos, float max_surface_height) const;
