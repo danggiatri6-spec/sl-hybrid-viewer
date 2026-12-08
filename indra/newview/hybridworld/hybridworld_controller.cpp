@@ -435,8 +435,14 @@ void HybridWorldController::onSLDisconnect()
 
 bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 {
+    if (mSettings.api_base_url == https_origin && mRuntimeApi && mRuntimeApi->isConfigured())
+    {
+        return true;
+    }
+
     if (mSettings.api_base_url != https_origin)
     {
+        disconnectRuntimeRealtime();
         mRuntimeAuthTokens.clear();
         mRuntimeSession.clear();
         mRuntimeRequestKinds.clear();
