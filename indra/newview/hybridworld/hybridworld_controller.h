@@ -173,6 +173,7 @@ private:
     std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
     std::unordered_map<std::uint64_t, std::string> mRuntimeEntityRequestInstances;
     bool mRuntimeEntitiesLoading = false;
+    std::chrono::system_clock::time_point mRuntimeEntitySnapshotRetryAt{};
     std::vector<std::string> mPendingEntityEvents;
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
