@@ -33,7 +33,7 @@ namespace hybridworld
 struct HybridWorldGpuMesh
 {
     LLPointer<LLVertexBuffer> vertex_buffer;
-    uint64_t object_revision = 0;
+    HybridWorldPrimitiveShape shape = HybridWorldPrimitiveShape::Box;
 };
 #endif
 
@@ -1032,7 +1032,7 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
 
     buffer->unmapBuffer();
     out_mesh.vertex_buffer = buffer;
-    out_mesh.object_revision = object.revision;
+    out_mesh.shape = object.primitive_shape;
     return true;
 }
 
@@ -1063,7 +1063,7 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
         if (object.kind != HybridWorldObjectKind::Primitive) continue;
 
         auto& cached = gpu_meshes[entry.first];
-        if (!cached || cached->object_revision != object.revision ||
+        if (!cached || cached->shape != object.primitive_shape ||
             cached->vertex_buffer.isNull())
         {
             cached = std::make_shared<HybridWorldGpuMesh>();
