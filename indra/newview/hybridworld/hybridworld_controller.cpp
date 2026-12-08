@@ -377,10 +377,13 @@ bool parseRuntimeEntity(const boost::json::object& source, HybridWorldObject& ou
             float roughness = 1.0f;
             float alpha_cutoff = 0.5f;
             std::string alpha_mode = "opaque";
+            const auto metallic_it = material_json.find("metallic_factor");
+            const auto roughness_it = material_json.find("roughness_factor");
+            const auto alpha_cutoff_it = material_json.find("alpha_cutoff");
             if (!jsonArray(material_json, "base_color", base_color, 4) ||
-                !jsonNumber(material_json.at("metallic_factor"), metallic) ||
-                !jsonNumber(material_json.at("roughness_factor"), roughness) ||
-                !jsonNumber(material_json.at("alpha_cutoff"), alpha_cutoff))
+                metallic_it == material_json.end() || !jsonNumber(metallic_it->value(), metallic) ||
+                roughness_it == material_json.end() || !jsonNumber(roughness_it->value(), roughness) ||
+                alpha_cutoff_it == material_json.end() || !jsonNumber(alpha_cutoff_it->value(), alpha_cutoff))
                 return false;
             jsonString(material_json, "alpha_mode", alpha_mode);
             for (int i = 0; i < 4; ++i) out.material.base_color[i] = base_color[i];
