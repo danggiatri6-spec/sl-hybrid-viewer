@@ -1314,7 +1314,9 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
     return true;
 }
 
-bool buildGpuTerrainChunkMesh(const HybridWorldTerrainChunk& chunk, HybridWorldTerrainGpuMesh& out_mesh)
+bool buildGpuTerrainChunkMesh(const HybridWorldTerrainRuntime& terrain,
+                             const HybridWorldTerrainChunk& chunk,
+                             HybridWorldTerrainGpuMesh& out_mesh)
 {
     const U32 n = chunk.samples_per_side;
     if (n < 2 || n > 129 || chunk.elevations.size() != static_cast<std::size_t>(n) * n)
@@ -1338,17 +1340,43 @@ bool buildGpuTerrainChunkMesh(const HybridWorldTerrainChunk& chunk, HybridWorldT
         return chunk.elevations[static_cast<std::size_t>(y) * n + x];
     };
     const auto emit = [&](U32 x, U32 y) {
-        const U32 xl = x ? x - 1 : x, xr = std::min(x + 1, n - 1);
-        const U32 yd = y ? y - 1 : y, yu = std::min(y + 1, n - 1);
-        const float dx = (height(xr, y) - height(xl, y)) /
-            (static_cast<float>(xr - xl) * static_cast<float>(chunk.sample_spacing));
-        const float dy = (height(x, yu) - height(x, yd)) /
-            (static_cast<float>(yu - yd) * static_cast<float>(chunk.sample_spacing));
+        const double px = static_cast<double>(chunk.chunk_x) * chunk.chunk_world_size + x * chunk.sample_spacing;
+        const double py = static_cast<double>(chunk.chunk_y) * chunk.chunk_world_size + y * chunk.sample_spacing;
+        const float center_height = height(x, y);
+        const float spacing = static_cast<float>(chunk.sample_spacing);
+        GroundSample left_sample, right_sample, down_sample, up_sample;
+        const bool has_left = terrain.sample(static_cast<float>(px - spacing), static_cast<float>(py), left_sample);
+        const bool has_right = terrain.sample(static_cast<float>(px + spacing), static_cast<float>(py), right_sample);
+        const bool has_down = terrain.sample(static_cast<float>(px), static_cast<float>(py - spacing), down_sample);
+        const bool has_up = terrain.sample(static_cast<float>(px), static_cast<float>(py + spacing), up_sample);
+        float dx = 0.f, dy = 0.f;
+        if (has_left && has_right)
+            dx = (right_sample.height - left_sample.height) / (2.f * spacing);
+        else if (has_right)
+            dx = (right_sample.height - center_height) / spacing;
+        else if (has_left)
+            dx = (center_height - left_sample.height) / spacing;
+        else
+        {
+            const U32 xl = x ? x - 1 : x, xr = std::min(x + 1, n - 1);
+            dx = (height(xr, y) - height(xl, y)) /
+                (static_cast<float>(xr - xl) * spacing);
+        }
+        if (has_down && has_up)
+            dy = (up_sample.height - down_sample.height) / (2.f * spacing);
+        else if (has_up)
+            dy = (up_sample.height - center_height) / spacing;
+        else if (has_down)
+            dy = (center_height - down_sample.height) / spacing;
+        else
+        {
+            const U32 yd = y ? y - 1 : y, yu = std::min(y + 1, n - 1);
+            dy = (height(x, yu) - height(x, yd)) /
+                (static_cast<float>(yu - yd) * spacing);
+        }
         HWVec3 normal(-dx, -dy, 1.f);
         const float length = normal.length();
         if (length > 1e-7f) normal = normal * (1.f / length);
-        const double px = static_cast<double>(chunk.chunk_x) * chunk.chunk_world_size + x * chunk.sample_spacing;
-        const double py = static_cast<double>(chunk.chunk_y) * chunk.chunk_world_size + y * chunk.sample_spacing;
         *positions++ = LLVector3(static_cast<F32>(px), static_cast<F32>(py), height(x, y));
         *normals++ = LLVector3(normal.x, normal.y, normal.z);
         *texcoords++ = LLVector2(static_cast<F32>(x) / (n - 1), static_cast<F32>(y) / (n - 1));
@@ -1389,7 +1417,7 @@ void renderRuntimeTerrain(const HybridWorldTerrainRuntime& terrain,
         if (!cached || cached->version != entry.second.version || cached->vertex_buffer.isNull())
         {
             auto replacement = std::make_shared<HybridWorldTerrainGpuMesh>();
-            if (!buildGpuTerrainChunkMesh(entry.second, *replacement))
+            if (!buildGpuTerrainChunkMesh(terrain, entry.second, *replacement))
             {
                 meshes.erase(entry.first);
                 continue;
