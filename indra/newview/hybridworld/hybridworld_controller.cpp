@@ -1043,6 +1043,15 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
         }
+        // The user may leave while the asynchronous Enter/Resume request is in
+        // flight. Never establish a realtime session after the local scene has
+        // already exited; explicitly release the server-side session instead.
+        if (!isActive())
+        {
+            requestWorldLeave();
+            return;
+        }
+
         if (kind == RuntimeRequestKind::ResumeWorld && mRuntimeSession.checkpoint.available)
         {
             const auto& saved = mRuntimeSession.checkpoint;
