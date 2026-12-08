@@ -78,6 +78,42 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
     return true;
 }
 
+bool HybridWorldScene::upsertEntity(const HybridWorldObject& object)
+{
+    if (!mLoaded || !isValidHybridWorldObjectId(object.id) ||
+        !isValidHybridWorldObjectTransform(object.transform) ||
+        object.revision == 0)
+    {
+        return false;
+    }
+
+    const auto existing = mObjects.find(object.id);
+    if (existing != mObjects.end() && existing->second.revision > object.revision)
+    {
+        return true; // Ignore an older list snapshot or delayed realtime event.
+    }
+
+    mObjects[object.id] = object;
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(object.id);
+#endif
+    return true;
+}
+
+bool HybridWorldScene::applyEntityDeletion(const std::string& id, std::uint64_t revision)
+{
+    const auto existing = mObjects.find(id);
+    if (existing == mObjects.end())
+    {
+        return true;
+    }
+    if (existing->second.revision > revision)
+    {
+        return true; // A newer edit already won the race.
+    }
+    return removeObject(id);
+}
+
 bool HybridWorldScene::removeObject(const std::string& id)
 {
     auto it = mObjects.find(id);
