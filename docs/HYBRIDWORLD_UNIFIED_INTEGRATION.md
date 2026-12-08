@@ -34,6 +34,7 @@ the other.
 - Runtime session/token/ticket and interpolation regression coverage is added to the
   scene/render standalone test suite.
 - Checkpoint restoration is merged into the terrain-aware Character Controller.
+- Runtime Leave failures retain the session binding and retry the idempotent release; re-entry waits for release confirmation before requesting a fresh World Enter. Runtime API origin changes no longer silently discard a live session.
 - Remote sessions without SL presence render as transient body/head proxies in the local
   scene. They are excluded from the editable and persistent object registry and are
   removed when the server broadcasts `presence.left`.
