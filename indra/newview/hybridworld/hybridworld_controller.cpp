@@ -1105,6 +1105,14 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             // snapshot rather than retaining divergent state.
             requestRuntimeEntityList();
         }
+        else if (kind == RuntimeRequestKind::SceneDownloadGrant)
+        {
+            if (mSceneGrantRequestId == result.request_id) mSceneGrantRequestId = 0;
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "InRealm scene download grant request failed (HTTP "
+                                    << result.http_status << ")" << LL_ENDL;
+#endif
+        }
         else if (kind == RuntimeRequestKind::RefreshToken)
         {
             if (result.http_status == 400 || result.http_status == 401)
@@ -1168,6 +1176,56 @@ std::uint64_t HybridWorldController::trackRuntimeEntityRequest(
 void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
                                                    RuntimeRequestKind kind)
 {
+    if (kind == RuntimeRequestKind::SceneDownloadGrant)
+    {
+        if (mSceneGrantRequestId == result.request_id) mSceneGrantRequestId = 0;
+        if (!isRuntimeEntityEditingReady() || mTrustedSceneOrigin.empty() ||
+            mScenePackageCacheRoot.empty())
+            return;
+
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Malformed InRealm scene download grant response" << LL_ENDL;
+#endif
+            return;
+        }
+        if (!response.is_object()) return;
+        const auto& object = response.as_object();
+        std::string grant;
+        std::string package_id;
+        std::string version;
+        std::string manifest_sha256;
+        if (!jsonString(object, "token", grant))
+            jsonString(object, "grant", grant);
+        if (!jsonString(object, "package_id", package_id) ||
+            !jsonString(object, "version", version) ||
+            !jsonString(object, "manifest_sha256", manifest_sha256) ||
+            grant.empty() || package_id != mSettings.scene_package_id)
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Scene download grant response does not match the selected package" << LL_ENDL;
+#endif
+            return;
+        }
+
+        mScenePackageDownloader = std::make_unique<HybridWorldScenePackageDownloader>(
+            mTrustedSceneOrigin, mScenePackageCacheRoot);
+        std::string error;
+        if (!mScenePackageDownloader->begin(mSettings.world_id, package_id, version,
+                                             manifest_sha256, grant, error))
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Could not start verified scene package download: "
+                                    << error << LL_ENDL;
+#endif
+            mScenePackageDownloader.reset();
+        }
+        return;
+    }
+
     if (kind == RuntimeRequestKind::RefreshToken)
     {
         mRuntimeTokenRefreshRetryAt =
