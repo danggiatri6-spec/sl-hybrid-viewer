@@ -931,7 +931,10 @@ void HybridWorldScene::renderOpaque(bool unlit)
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    // Always enter the scene renderer when an asset is loaded. The renderer
+    // selects the PBR path when available and its CPU/immediate-mode fallback
+    // otherwise; gating here would make the fallback unreachable.
+    if (mAsset)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mSelectedObjectId, space_transform);
@@ -940,15 +943,17 @@ void HybridWorldScene::renderOpaque(bool unlit)
 void HybridWorldScene::renderAlpha(bool unlit)
 {
     if (!mLoaded || !mAsset) return;
+    // Transparent GLTF geometry requires the alpha-blend PBR variant. Do not
+    // redraw the entire asset as opaque in this pass when that variant is absent:
+    // opaque fallback rendering is already handled by renderOpaque().
+    const U8 alpha_variant = static_cast<U8>(LLGLSLShader::GLTFVariant::ALPHA_BLEND |
+        (unlit ? LLGLSLShader::GLTFVariant::UNLIT : 0));
+    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() <= alpha_variant) return;
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
-                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
-    else
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
-                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                          mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
 }
 #endif
 
