@@ -6106,10 +6106,13 @@ void LLAppViewer::idle()
         }
 
         gAgentCamera.updateCamera();
-        if (hybridworld::HybridWorldController::instance().isActive())
-        {
-            hybridworld::HybridWorldViewerBridge::updateCamera();
-        }
+    }
+
+    // HybridWorld owns the presentation camera in either native camera path,
+    // including while the SL flycam is active. This runs after native updates.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        hybridworld::HybridWorldViewerBridge::updateCamera();
     }
 
     // update media focus
