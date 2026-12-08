@@ -132,4 +132,83 @@ namespace tut
             result.status == InRealm::WaterDepthStatus::OutsideBoundary);
     }
 
+    template<> template<>
+    void inrealmterrainquery_object::test<9>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> heights = {
+            0.0, 5.0, 10.0,
+            5.0, 10.0, 15.0,
+            10.0, 15.0, 20.0
+        };
+        ensure("valid terrain chunk loads",
+            terrain.loadChunk(0, 0, 3, 5.0, heights, 21));
+        const InRealm::TerrainSample sample = terrain.sampleAt(2.5, 2.5);
+        ensure("loaded chunk returns usable height", sample.isUsable());
+        ensure_equals("heightfield uses bilinear interpolation", sample.elevation, 5.0);
+        ensure_equals("loaded chunk version returned", sample.version,
+            static_cast<std::uint64_t>(21));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<10>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> negative_heights(9, -12.0);
+        ensure("negative-coordinate chunk loads",
+            terrain.loadChunk(-1, -1, 3, 5.0, negative_heights, 22));
+        const InRealm::TerrainSample sample = terrain.sampleAt(-5.0, -5.0);
+        ensure("negative scene coordinates resolve to negative chunk",
+            sample.isUsable());
+        ensure_equals("negative terrain elevation retained", sample.elevation, -12.0);
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<11>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> first_version(9, -5.0);
+        const std::vector<double> second_version(9, -15.0);
+        ensure("initial chunk loads",
+            terrain.loadChunk(0, 0, 3, 5.0, first_version, 30));
+        ensure_equals("initial height available", terrain.sampleAt(5.0, 5.0).elevation, -5.0);
+        ensure("chunk replacement succeeds",
+            terrain.loadChunk(0, 0, 3, 5.0, second_version, 31));
+        const InRealm::TerrainSample replaced = terrain.sampleAt(5.0, 5.0);
+        ensure_equals("replacement height visible", replaced.elevation, -15.0);
+        ensure_equals("replacement version visible", replaced.version,
+            static_cast<std::uint64_t>(31));
+        ensure("chunk unload succeeds", terrain.unloadChunk(0, 0));
+        ensure("unloaded chunk returns unavailable",
+            !terrain.sampleAt(5.0, 5.0).isUsable());
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<12>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> edge_heights(9, 42.0);
+        ensure("adjacent chunk loads",
+            terrain.loadChunk(1, 0, 3, 5.0, edge_heights, 40));
+        const InRealm::TerrainSample edge = terrain.sampleAt(10.0, 5.0);
+        ensure("exact chunk boundary resolves to adjacent chunk", edge.isUsable());
+        ensure_equals("adjacent chunk boundary elevation", edge.elevation, 42.0);
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<13>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> invalid_heights = {
+            1.0, 1.0, 1.0,
+            1.0, std::numeric_limits<double>::quiet_NaN(), 1.0,
+            1.0, 1.0, 1.0
+        };
+        ensure("chunk containing non-finite elevation is rejected",
+            !terrain.loadChunk(0, 0, 3, 5.0, invalid_heights, 41));
+        ensure("rejected chunk remains unavailable",
+            !terrain.sampleAt(5.0, 5.0).isUsable());
+    }
+
+
 }
