@@ -1178,6 +1178,22 @@ static void testCompleteEntityPayloadValidation()
     malformed = object;
     malformed.asset_uri = "inrealm://assets/not-a-primitive.glb";
     assert(!isValidHybridWorldObject(malformed));
+
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+    HybridWorldObject trusted = object;
+    assert(scene.upsertEntity(trusted));
+    const std::size_t original_count = scene.getObjects().size();
+
+    assert(!scene.upsertEntity(gltf));
+    assert(scene.getObjects().size() == original_count);
+    assert(scene.findObject(trusted.id) != nullptr);
+
+    assert(!scene.replaceEntitySnapshot({gltf}));
+    assert(scene.getObjects().size() == original_count);
+    assert(scene.findObject(trusted.id) != nullptr);
+    scene.unloadScene();
 }
 
 static void testGltfEntityIsNotPickedAsPrimitiveProxy()
