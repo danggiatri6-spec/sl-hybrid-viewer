@@ -97,6 +97,13 @@ public:
                                            bool grounded);
     std::uint64_t requestWorldResume();
     std::uint64_t requestWorldLeave();
+    std::uint64_t requestRuntimeEntityList();
+    std::uint64_t requestCreateEntity(const HybridWorldObject& object);
+    std::uint64_t requestUpdateEntityTransform(const std::string& entity_id,
+                                               std::uint64_t base_revision,
+                                               const HybridWorldObjectTransform& transform);
+    std::uint64_t requestDeleteEntity(const std::string& entity_id,
+                                      std::uint64_t base_revision);
 
     HybridWorldAuthTokens& runtimeAuthTokens() { return mRuntimeAuthTokens; }
     const HybridWorldAuthTokens& runtimeAuthTokens() const { return mRuntimeAuthTokens; }
@@ -120,7 +127,11 @@ private:
         EnterWorld,
         Checkpoint,
         ResumeWorld,
-        LeaveWorld
+        LeaveWorld,
+        ListEntities,
+        CreateEntity,
+        UpdateEntity,
+        DeleteEntity
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
@@ -128,6 +139,7 @@ private:
     bool connectRuntimeRealtime();
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
+    void applyRuntimeEntityEvent(const std::string& message);
 
     HybridWorldController();
 
@@ -154,6 +166,8 @@ private:
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
     std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
+    bool mRuntimeEntitiesLoading = false;
+    std::vector<std::string> mPendingEntityEvents;
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
     HybridWorldCameraRig mCameraRig;
