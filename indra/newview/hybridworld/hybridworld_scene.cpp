@@ -867,53 +867,142 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     applySceneSpaceTransform(space_transform);
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
-    static const S32 triangles[36] = {
-        0,2,1, 0,3,2, 4,5,6, 4,6,7,
-        0,1,5, 0,5,4, 3,7,6, 3,6,2,
-        0,4,7, 0,7,3, 1,2,6, 1,6,5
+    const auto append_triangle = [](std::vector<HWVec3>& vertices,
+                                    const HWVec3& a, const HWVec3& b, const HWVec3& c)
+    {
+        vertices.push_back(a); vertices.push_back(b); vertices.push_back(c);
     };
-    static const HWVec3 corners[8] = {
-        HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
-        HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
-        HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
-        HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
-    };
-    static const S32 edges[24] = {
-        0,1, 1,2, 2,3, 3,0, 4,5, 5,6, 6,7, 7,4, 0,4, 1,5, 2,6, 3,7
-    };
+    constexpr float pi = 3.14159265358979323846f;
+    constexpr int segments = 32;
+    constexpr int rings = 16;
 
     for (const auto& entry : objects)
     {
         const HybridWorldObject& object = entry.second;
         const bool selected = object.id == selected_id;
-        HWVec3 world[8];
-        for (S32 i = 0; i < 8; ++i)
+        std::vector<HWVec3> local_vertices;
+        local_vertices.reserve(segments * rings * 6 + segments * 12);
+
+        if (object.primitive_shape == HybridWorldPrimitiveShape::Box)
         {
-            const HWVec3 scaled(corners[i].x * object.transform.scale.x,
-                                corners[i].y * object.transform.scale.y,
-                                corners[i].z * object.transform.scale.z);
-            world[i] = object.transform.position + rotateByQuaternion(object.transform.rotation, scaled);
+            static const S32 box_triangles[36] = {
+                0,2,1, 0,3,2, 4,5,6, 4,6,7,
+                0,1,5, 0,5,4, 3,7,6, 3,6,2,
+                0,4,7, 0,7,3, 1,2,6, 1,6,5
+            };
+            static const HWVec3 box_corners[8] = {
+                HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
+                HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
+                HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
+                HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
+            };
+            for (S32 i = 0; i < 36; i += 3)
+                append_triangle(local_vertices, box_corners[box_triangles[i]],
+                                box_corners[box_triangles[i+1]], box_corners[box_triangles[i+2]]);
+        }
+        else if (object.primitive_shape == HybridWorldPrimitiveShape::Sphere)
+        {
+            for (int ring = 0; ring < rings; ++ring)
+            {
+                const float v0 = -0.5f * pi + pi * ring / rings;
+                const float v1 = -0.5f * pi + pi * (ring + 1) / rings;
+                for (int seg = 0; seg < segments; ++seg)
+                {
+                    const float u0 = 2.0f * pi * seg / segments;
+                    const float u1 = 2.0f * pi * (seg + 1) / segments;
+                    const auto point = [](float u, float v) {
+                        return HWVec3(0.5f * std::cos(v) * std::cos(u),
+                                      0.5f * std::cos(v) * std::sin(u),
+                                      0.5f * std::sin(v));
+                    };
+                    const HWVec3 a=point(u0,v0), b=point(u1,v0), c=point(u1,v1), d=point(u0,v1);
+                    append_triangle(local_vertices,a,b,c); append_triangle(local_vertices,a,c,d);
+                }
+            }
+        }
+        else if (object.primitive_shape == HybridWorldPrimitiveShape::Cylinder ||
+                 object.primitive_shape == HybridWorldPrimitiveShape::Cone)
+        {
+            const bool cone = object.primitive_shape == HybridWorldPrimitiveShape::Cone;
+            for (int seg = 0; seg < segments; ++seg)
+            {
+                const float a0 = 2.0f*pi*seg/segments, a1 = 2.0f*pi*(seg+1)/segments;
+                const HWVec3 b0(0.5f*std::cos(a0),0.5f*std::sin(a0),-0.5f);
+                const HWVec3 b1(0.5f*std::cos(a1),0.5f*std::sin(a1),-0.5f);
+                const HWVec3 t0(cone?0.0f:0.5f*std::cos(a0),cone?0.0f:0.5f*std::sin(a0),0.5f);
+                const HWVec3 t1(cone?0.0f:0.5f*std::cos(a1),cone?0.0f:0.5f*std::sin(a1),0.5f);
+                append_triangle(local_vertices,b0,b1,t1);
+                if (!cone) append_triangle(local_vertices,b0,t1,t0);
+                append_triangle(local_vertices,HWVec3(0,0,-0.5f),b1,b0);
+                if (!cone) append_triangle(local_vertices,HWVec3(0,0,0.5f),t0,t1);
+            }
+        }
+        else if (object.primitive_shape == HybridWorldPrimitiveShape::Torus)
+        {
+            constexpr float major_radius = 0.34f;
+            constexpr float minor_radius = 0.16f;
+            for (int ring = 0; ring < segments; ++ring)
+            {
+                const float u0=2.0f*pi*ring/segments, u1=2.0f*pi*(ring+1)/segments;
+                for (int side = 0; side < rings; ++side)
+                {
+                    const float v0=2.0f*pi*side/rings, v1=2.0f*pi*(side+1)/rings;
+                    const auto point=[](float u,float v) {
+                        const float radius=major_radius+minor_radius*std::cos(v);
+                        return HWVec3(radius*std::cos(u),radius*std::sin(u),minor_radius*std::sin(v));
+                    };
+                    const HWVec3 a=point(u0,v0),b=point(u1,v0),c=point(u1,v1),d=point(u0,v1);
+                    append_triangle(local_vertices,a,b,c); append_triangle(local_vertices,a,c,d);
+                }
+            }
+        }
+
+        std::vector<HWVec3> world_vertices;
+        world_vertices.reserve(local_vertices.size());
+        for (const HWVec3& local : local_vertices)
+        {
+            const HWVec3 scaled(local.x*object.transform.scale.x,
+                                local.y*object.transform.scale.y,
+                                local.z*object.transform.scale.z);
+            world_vertices.push_back(object.transform.position +
+                rotateByQuaternion(object.transform.rotation,scaled));
         }
 
         gGL.diffuseColor4f(selected ? 0.95f : 0.18f,
                            selected ? 0.72f : 0.42f,
                            selected ? 0.12f : 0.62f, 1.0f);
         gGL.begin(LLRender::TRIANGLES);
-        for (S32 i = 0; i < 36; ++i)
-        {
-            const HWVec3& v = world[triangles[i]];
-            gGL.vertex3f(v.x, v.y, v.z);
-        }
+        for (const HWVec3& vertex : world_vertices)
+            gGL.vertex3f(vertex.x,vertex.y,vertex.z);
         gGL.end();
 
         if (selected)
         {
-            gGL.diffuseColor4f(1.0f, 0.85f, 0.15f, 1.0f);
-            gGL.begin(LLRender::LINES);
-            for (S32 i = 0; i < 24; ++i)
+            // Selection outline remains a conservative world-space bounds box;
+            // the visible mesh itself now matches the selected primitive shape.
+            HWVec3 bounds[8];
+            static const HWVec3 corners[8] = {
+                HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
+                HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
+                HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
+                HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
+            };
+            static const S32 edges[24] = {
+                0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7
+            };
+            for (int i=0;i<8;++i)
             {
-                const HWVec3& v = world[edges[i]];
-                gGL.vertex3f(v.x, v.y, v.z);
+                const HWVec3 scaled(corners[i].x*object.transform.scale.x,
+                                    corners[i].y*object.transform.scale.y,
+                                    corners[i].z*object.transform.scale.z);
+                bounds[i]=object.transform.position+rotateByQuaternion(object.transform.rotation,scaled);
+            }
+            gGL.diffuseColor4f(1.0f,0.85f,0.15f,1.0f);
+            gGL.begin(LLRender::LINES);
+            for (int i=0;i<24;++i)
+            {
+                const HWVec3& v=bounds[edges[i]];
+                gGL.vertex3f(v.x,v.y,v.z);
             }
             gGL.end();
         }
