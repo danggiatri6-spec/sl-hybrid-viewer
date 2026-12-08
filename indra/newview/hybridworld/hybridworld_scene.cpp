@@ -667,7 +667,8 @@ void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
 
 void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
                            bool want_alpha, bool unlit,
-                           const HybridWorldSpaceTransform* space_transform)
+                           const HybridWorldSpaceTransform* space_transform,
+                           S32 selected_node_index, S32 selected_primitive_index)
 {
     U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
     if (unlit)
@@ -803,6 +804,49 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
         }
     }
 
+    // Visual feedback for GLTF mesh selection. The node/primitive indices are
+    // scoped to this loaded Asset; they are not persistent editable object IDs.
+    if (selected_node_index >= 0 && selected_primitive_index >= 0 &&
+        selected_node_index < static_cast<S32>(asset.mNodes.size()))
+    {
+        const auto& selected_node = asset.mNodes[selected_node_index];
+        if (selected_node.mMesh >= 0 &&
+            selected_node.mMesh < static_cast<S32>(asset.mMeshes.size()))
+        {
+            const auto& primitives = asset.mMeshes[selected_node.mMesh].mPrimitives;
+            if (selected_primitive_index < static_cast<S32>(primitives.size()))
+            {
+                const auto& primitive = primitives[selected_primitive_index];
+                if (primitive.mMode == LL::GLTF::Primitive::Mode::TRIANGLES)
+                {
+                    gDebugProgram.bind();
+                    gGL.syncMatrices();
+                    gGL.diffuseColor4f(1.0f, 0.78f, 0.12f, 1.0f);
+                    gGL.begin(LLRender::LINES);
+                    const auto emit_vertex = [&](U32 index)
+                    {
+                        if (index >= primitive.mPositions.size()) return;
+                        const F32* p = primitive.mPositions[index].getF32ptr();
+                        const glm::vec4 asset_position =
+                            selected_node.mAssetMatrix * glm::vec4(p[0], p[1], p[2], 1.0f);
+                        gGL.vertex3f(asset_position.x, asset_position.y, asset_position.z);
+                    };
+                    for (size_t i = 0; i + 2 < primitive.mIndexArray.size(); i += 3)
+                    {
+                        const U32 a = primitive.mIndexArray[i];
+                        const U32 b = primitive.mIndexArray[i + 1];
+                        const U32 c = primitive.mIndexArray[i + 2];
+                        emit_vertex(a); emit_vertex(b);
+                        emit_vertex(b); emit_vertex(c);
+                        emit_vertex(c); emit_vertex(a);
+                    }
+                    gGL.end();
+                    gGL.flush();
+                }
+            }
+        }
+    }
+
     gGL.popMatrix();
     gGL.syncMatrices();
 }
@@ -888,7 +932,8 @@ void HybridWorldScene::renderOpaque(bool unlit)
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
     if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
+                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mSelectedObjectId, space_transform);
 }
 
@@ -899,9 +944,11 @@ void HybridWorldScene::renderAlpha(bool unlit)
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
     if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
+                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     else
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
 }
 #endif
 
