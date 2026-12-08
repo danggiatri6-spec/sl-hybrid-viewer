@@ -1268,6 +1268,7 @@ static void testRemoteAvatarProxyLifecycle()
 
 int main()
 {
+    testGltfEntityIsNotPickedAsPrimitiveProxy();
     testAuthoritativeEntityRevisionOrdering();
     testAuthoritativeEntitySnapshotReplacement();
     testRemoteAvatarProxyLifecycle();
