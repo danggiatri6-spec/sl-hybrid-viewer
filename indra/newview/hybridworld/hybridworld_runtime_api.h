@@ -102,7 +102,8 @@ public:
                     return false;
                 }
                 const std::uint64_t digit = static_cast<std::uint64_t>(ch - '0');
-                if (value > (static_cast<std::uint64_t>(\n                        std::numeric_limits<std::int64_t>::max()) - digit) / 10)
+                if (value > (static_cast<std::uint64_t>(
+                        std::numeric_limits<std::int64_t>::max()) - digit) / 10)
                 {
                     return false;
                 }
