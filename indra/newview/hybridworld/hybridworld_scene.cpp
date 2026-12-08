@@ -1634,6 +1634,13 @@ void HybridWorldScene::renderOpaque(bool unlit)
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
+    // Runtime terrain is already in InRealm Z-up scene-local coordinates.
+    // Keep it separate from glTF's optional Y-up conversion and cache per chunk.
+    if (auto* character = dynamic_cast<HybridWorldCharacterController*>(&controller.locomotion()))
+        renderRuntimeTerrain(character->runtimeTerrain(), mRuntimeTerrainGpuMeshes, space_transform);
+    else
+        mRuntimeTerrainGpuMeshes.clear();
+
     // Always enter the scene renderer when an asset is loaded. The renderer
     // selects the PBR path when available and its CPU/immediate-mode fallback
     // otherwise; gating here would make the fallback unreachable.
