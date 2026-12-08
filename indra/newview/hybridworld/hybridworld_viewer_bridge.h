@@ -13,7 +13,7 @@ class HybridWorldViewerBridge
 {
 public:
     // Consume screen clicks while HybridWorld is active, even when no object is hit.
-    static bool pickSceneAtScreen(S32 x, S32 y);
+    static bool pickSceneAtScreen(int x, int y);
     static ObjectOwnershipDescriptor classifyObject(const LLViewerObject* vobj);
     static bool shouldRenderViewerObject(const LLViewerObject* vobj);
     static bool shouldRenderSpatialGroup(LLSpatialGroup* group);
