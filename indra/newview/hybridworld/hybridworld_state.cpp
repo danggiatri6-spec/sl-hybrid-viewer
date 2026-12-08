@@ -188,8 +188,9 @@ void HybridWorldState::interpolateRemotePoses(uint64_t now_ms, uint64_t interpol
         ? now_ms - interpolation_delay_ms
         : 0;
 
-    for (auto& [avatar_id, entry] : mAvatars)
+    for (auto& avatar_entry : mAvatars)
     {
+        auto& entry = avatar_entry.second;
         if (entry.last_sync_sequence == 0)
         {
             continue;
