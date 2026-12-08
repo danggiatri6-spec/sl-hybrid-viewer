@@ -226,15 +226,21 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
         start.load3(start_vec.mV);
         end.load3(end_vec.mV);
         LLVector4a intersection;
+        LLVector4a asset_normal;
         S32 primitive_index = -1;
         const S32 node_index = mAsset->lineSegmentIntersect(
-            start, end, &intersection, nullptr, nullptr, nullptr, &primitive_index);
+            start, end, &intersection, nullptr, &asset_normal, nullptr, &primitive_index);
         if (node_index >= 0)
         {
             const F32* hit = intersection.getF32ptr();
+            const F32* normal = asset_normal.getF32ptr();
             HWVec3 realm_hit(hit[0], hit[1], hit[2]);
+            HWVec3 realm_normal(normal[0], normal[1], normal[2]);
             if (mConvertYUpToZUp)
+            {
                 realm_hit = HWVec3(hit[0], -hit[2], hit[1]);
+                realm_normal = HWVec3(normal[0], -normal[2], normal[1]);
+            }
             const float distance = (realm_hit - ray.origin).length();
             if (distance <= nearest)
             {
@@ -242,7 +248,7 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
                 nearest_hit = HybridWorldRayHit{};
                 nearest_hit.distance = distance;
                 nearest_hit.world_position = realm_hit;
-                nearest_hit.world_normal = HWVec3{};
+                nearest_hit.world_normal = realm_normal;
                 nearest_hit.is_gltf_asset = true;
                 nearest_hit.gltf_node_index = node_index;
                 nearest_hit.gltf_primitive_index = primitive_index;
