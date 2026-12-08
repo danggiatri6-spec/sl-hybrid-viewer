@@ -151,6 +151,15 @@ void HybridWorldState::setWorldPose(const std::string& avatar_id,
     entry.presentation_transform = use_world ? world_pose : entry.sl_transform;
 }
 
+void HybridWorldState::setPresentationPose(const std::string& avatar_id,
+                                           const HybridTransform& presentation_pose)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    auto& entry = mAvatars[avatar_id];
+    entry.avatar_id = avatar_id;
+    entry.presentation_transform = presentation_pose;
+}
+
 void HybridWorldState::updateRemoteSyncPose(
     const std::string& avatar_id,
     const HybridTransform& world_pose,
