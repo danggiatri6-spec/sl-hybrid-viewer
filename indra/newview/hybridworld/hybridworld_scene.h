@@ -11,7 +11,7 @@
 
 #ifndef HYBRIDWORLD_STANDALONE
 class LLVertexBuffer;
-namespace hybridworld { struct HybridWorldGpuMesh; }
+namespace hybridworld { struct HybridWorldGpuMesh; struct HybridWorldTerrainGpuMesh; }
 #endif
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -99,6 +99,7 @@ private:
 #ifndef HYBRIDWORLD_STANDALONE
     std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
     std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mRemoteAvatarGpuMeshes;
+    std::map<std::pair<int32_t, int32_t>, std::shared_ptr<HybridWorldTerrainGpuMesh>> mRuntimeTerrainGpuMeshes;
 #endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
