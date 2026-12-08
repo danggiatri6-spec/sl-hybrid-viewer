@@ -1,9 +1,12 @@
 #include "hybridworld_controller.h"
+
+#ifndef HYBRIDWORLD_STANDALONE
 #include "llselectmgr.h"
 #include "lldate.h"
 #include "llweb.h"
 #include "llnotificationsutil.h"
 #include "llsd.h"
+#endif
 
 #include <boost/json.hpp>
 #include <algorithm>
@@ -227,6 +230,12 @@ bool jsonDateTime(const boost::json::object& object,
                   const char* key,
                   std::chrono::system_clock::time_point& out)
 {
+#ifdef HYBRIDWORLD_STANDALONE
+    (void)object;
+    (void)key;
+    (void)out;
+    return false;
+#else
     std::string value;
     if (!jsonString(object, key, value))
     {
@@ -241,6 +250,7 @@ bool jsonDateTime(const boost::json::object& object,
     out = std::chrono::system_clock::time_point(
         std::chrono::duration_cast<std::chrono::system_clock::duration>(duration));
     return true;
+#endif
 }
 
 bool parseCheckpoint(const boost::json::object& object, HybridWorldRuntimeCheckpoint& checkpoint)
@@ -351,8 +361,10 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
     // The native SL selection is not a HybridWorld selection. Clear it locally on entry.
     LLSelectMgr::getInstance()->clearSelections();
+#endif
 
     // If the user has already authenticated and configured a published scene,
     // join the authoritative InRealm runtime as part of HybridWorld entry.
@@ -571,6 +583,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             std::chrono::system_clock::now() + std::chrono::seconds(interval);
         mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Pending;
 
+#ifndef HYBRIDWORLD_STANDALONE
         LLSD notification;
         notification["MESSAGE"] =
             "To sign in to InRealm, complete the authorization in your browser. "
@@ -578,6 +591,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             "\\nThe code expires in " + std::to_string(expires_in / 60) + " minutes.";
         LLNotificationsUtil::add("GenericAlert", notification);
         LLWeb::loadURLExternal(mDeviceAuthorization.verification_uri);
+#endif
         return;
     }
 
