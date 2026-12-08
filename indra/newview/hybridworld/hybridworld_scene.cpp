@@ -459,6 +459,9 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
     for (const auto& entry : mObjects)
     {
         const HybridWorldObject& object = entry.second;
+        // A glTF entity is not a primitive proxy. Until its own asset instance
+        // and instance transform are queried, never report a false Box hit.
+        if (object.kind != HybridWorldObjectKind::Primitive) continue;
         const HybridWorldObjectTransform& transform = object.transform;
         if (!isValidHybridWorldObjectTransform(transform)) continue;
 
