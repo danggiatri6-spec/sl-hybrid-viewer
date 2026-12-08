@@ -44,7 +44,10 @@ public:
 
     // Scene-owned object registry. IDs are InRealm-issued UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
-    // Apply an authoritative InRealm snapshot/event without generating a local edit.
+    // Replace the persistent entity registry from a complete authoritative snapshot.
+    // Validation is atomic: a malformed/duplicate entity leaves the current scene intact.
+    bool replaceEntitySnapshot(const std::vector<HybridWorldObject>& entities);
+    // Apply an authoritative InRealm event without generating a local edit.
     bool upsertEntity(const HybridWorldObject& object);
     bool applyEntityDeletion(const std::string& id, std::uint64_t revision);
 
