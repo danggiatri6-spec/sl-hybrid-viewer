@@ -1489,6 +1489,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeSnapshotRecoveryRequired = false;
         mRuntimeSnapshotExpectedThroughSequence = 0;
         mRuntimeSnapshotRetryAt = {};
+        mRuntimeTerrainChunkPending = false;
+        mRuntimeTerrainPendingSequence = 0;
+        mRuntimeTerrainExpectedVersion = 0;
+        mRuntimeTerrainRetryAt = {};
         std::vector<std::string> buffered;
         buffered.swap(mPendingEntityEvents);
         for (const auto& event_message : buffered)
@@ -1965,6 +1969,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeSnapshotExpectedThroughSequence = 0;
             mRuntimeSnapshotPending = false;
             mRuntimeSnapshotRetryAt = {};
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainPendingSequence = 0;
+            mRuntimeTerrainExpectedVersion = 0;
+            mRuntimeTerrainRetryAt = {};
             mRuntimeReplayHasMore = false;
             mPendingRuntimeAckSequence = 0;
             mRuntimeEventReplayRetryAt = {};
@@ -1991,6 +1999,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeSnapshotRecoveryRequired = false;
             mRuntimeSnapshotPending = false;
             mRuntimeSnapshotRetryAt = {};
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainPendingSequence = 0;
+            mRuntimeTerrainExpectedVersion = 0;
+            mRuntimeTerrainRetryAt = {};
         }
         mRuntimeSession.ws_ticket = std::move(ticket);
         mRuntimeSession.ws_ticket_expires_at = ticket_expiry;
