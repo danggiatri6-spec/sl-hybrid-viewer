@@ -83,6 +83,42 @@ struct HybridWorldDeviceAuthorization
     }
 };
 
+struct HybridWorldDeviceAuthorization
+{
+    std::string device_code;
+    std::string user_code;
+    std::string verification_uri;
+    std::string last_error;
+    int interval_seconds = 5;
+    std::chrono::system_clock::time_point expires_at{};
+    std::chrono::system_clock::time_point next_poll_at{};
+    bool pending = false;
+    bool authorized = false;
+
+    bool isValid(std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const
+    {
+        return pending && !device_code.empty() && expires_at > now;
+    }
+
+    bool canPoll(std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const
+    {
+        return isValid(now) && now >= next_poll_at;
+    }
+
+    void clear()
+    {
+        device_code.clear();
+        user_code.clear();
+        verification_uri.clear();
+        last_error.clear();
+        interval_seconds = 5;
+        expires_at = {};
+        next_poll_at = {};
+        pending = false;
+        authorized = false;
+    }
+};
+
 struct HybridWorldRuntimeCheckpoint
 {
     HWVec3 position;
