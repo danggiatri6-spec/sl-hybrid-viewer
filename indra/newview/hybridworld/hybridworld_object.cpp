@@ -7,7 +7,7 @@ namespace hybridworld
 
 bool isValidHybridWorldObjectId(const std::string& id)
 {
-    // Accept canonical UUID text only; identity is allocated by InRealm, not by the Viewer.
+    // Accept canonical UUID text only; identity is allocated by Otherlife, not by the Viewer.
     if (id.size() != 36) return false;
     for (size_t i = 0; i < id.size(); ++i)
     {
@@ -64,8 +64,8 @@ bool isValidHybridWorldMaterial(const HybridWorldMaterial& material)
 bool isApprovedHybridWorldAssetUri(const std::string& uri)
 {
     if (uri.empty() || uri.size() > 2048) return false;
-    // Initial allowlist: HTTPS remote assets or explicitly managed inrealm:// references.
-    if (uri.compare(0, 8, "https://") != 0 && uri.compare(0, 9, "inrealm://") != 0)
+    // Initial allowlist: HTTPS remote assets or explicitly managed otherlife:// references.
+    if (uri.compare(0, 8, "https://") != 0 && uri.compare(0, 11, "otherlife://") != 0)
         return false;
     for (unsigned char c : uri)
     {

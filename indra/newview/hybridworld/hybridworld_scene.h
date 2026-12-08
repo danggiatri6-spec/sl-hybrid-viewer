@@ -37,7 +37,7 @@ public:
     const std::string& getScenePath() const override { return mScenePath; }
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
-    // Scene-owned object registry. IDs are InRealm UUIDs, independent of SL objects.
+    // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);

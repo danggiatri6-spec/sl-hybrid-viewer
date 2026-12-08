@@ -32,7 +32,7 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an InRealm UUID"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
@@ -861,7 +861,8 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
     gGL.syncMatrices();
 }
 
-// First visible pass for scene-owned authoring objects. Registered scene primitives are emitted as generated triangle meshes.
+// First visible pass for scene-owned authoring objects. All registered shapes currently
+// use a unit-box proxy; exact sphere/cylinder/cone/torus meshes follow in the mesh pass.
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              const std::string& selected_id,
                              const HybridWorldSpaceTransform* space_transform)

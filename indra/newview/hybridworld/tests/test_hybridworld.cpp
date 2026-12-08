@@ -994,7 +994,11 @@ static void testInRealmObjectMaterialValidationAndAssignment()
     assert(!isValidHybridWorldMaterial(invalid));
     invalid.base_color_texture_uri = "javascript:alert(1)";
     assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "otherlife://assets/texture/abc";
+    assert(!isValidHybridWorldMaterial(invalid));
     invalid.base_color_texture_uri = "inrealm://assets/texture/abc";
+    assert(isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "https://assets.example.test/texture/abc";
     assert(isValidHybridWorldMaterial(invalid));
 
     scene.unloadScene();
