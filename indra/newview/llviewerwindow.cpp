@@ -1791,10 +1791,14 @@ bool LLViewerWindow::handleTranslatedKeyDown(KEY key,  MASK mask, bool repeated)
         // would like to know about the KEYDOWN for an enter key... so ask and pass it along.
         LLFocusableElement* keyboard_focus = gFocusMgr.getKeyboardFocus();
 
+        if (keyboard_focus && !keyboard_focus->wantsReturnKey())
+            return false;
+    }
+
     // F6 toggles the InRealm camera mode only when no text field or floater
     // owns focus. Native SL input remains untouched outside HybridWorld.
     if (key == KEY_F6 && hybridworld::HybridWorldController::instance().isActive() &&
-        !keyboard_focus && !gFocusMgr.getTopCtrl() &&
+        !gFocusMgr.getKeyboardFocus() && !gFocusMgr.getTopCtrl() &&
         !(mask & (MASK_CONTROL | MASK_ALT | MASK_SHIFT)))
     {
         auto& controller = hybridworld::HybridWorldController::instance();
@@ -1804,9 +1808,6 @@ bool LLViewerWindow::handleTranslatedKeyDown(KEY key,  MASK mask, bool repeated)
                 : hybridworld::HybridWorldCameraMode::ThirdPerson);
         LLViewerEventRecorder::instance().logKeyEvent(key, mask);
         return true;
-    }
-        if (keyboard_focus && !keyboard_focus->wantsReturnKey())
-            return false;
     }
 
     // remaps, handles ignored cases and returns back to viewer window.

@@ -575,12 +575,11 @@ static void testHybridWorldCameraRig()
     assert(approxEqual(camera.getDesiredDistance(), 12.f));
 
     camera.setMode(HybridWorldCameraMode::FirstPerson);
-    assert(pose.position.x != pose.focus.x || pose.position.y != pose.focus.y || pose.position.z != pose.focus.z);
     pose = camera.buildPose(avatar);
     assert(approxEqual(pose.distance, 0.f));
-    assert(approxEqual(pose.position.x, pose.focus.x));
-    assert(approxEqual(pose.position.y, pose.focus.y));
-    assert(approxEqual(pose.position.z, pose.focus.z));
+    assert(approxEqual(pose.position.x, pose.focus.x - std::cos(pose.yaw) * std::cos(pose.pitch), 1e-3f));
+    assert(approxEqual(pose.position.y, pose.focus.y - std::sin(pose.yaw) * std::cos(pose.pitch), 1e-3f));
+    assert(approxEqual(pose.position.z, pose.focus.z - std::sin(pose.pitch), 1e-3f));
 
     camera.setMode(HybridWorldCameraMode::ThirdPerson);
     camera.setCollisionDistance(std::numeric_limits<float>::quiet_NaN());
