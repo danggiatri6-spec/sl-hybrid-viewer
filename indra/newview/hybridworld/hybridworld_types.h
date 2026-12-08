@@ -64,6 +64,17 @@ struct HybridWorldRayHit
     int gltf_primitive_index = -1;
 };
 
+enum class MotionState : uint8_t
+{
+    Idle = 0,
+    Walk,
+    Run,
+    Jump,
+    Fall,
+    Land,
+    Fly
+};
+
 struct AvatarWorldState
 {
     std::string avatar_id;
@@ -87,17 +98,6 @@ enum class HybridModeState : uint8_t
     Active,
     Exiting,
     Failed
-};
-
-enum class MotionState : uint8_t
-{
-    Idle = 0,
-    Walk,
-    Run,
-    Jump,
-    Fall,
-    Land,
-    Fly
 };
 
 inline const char* motionStateToString(MotionState state)
