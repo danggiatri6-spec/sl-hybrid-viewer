@@ -1117,16 +1117,31 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEntitiesLoading = false;
             return;
         }
-        if (auto* scene = getHybridWorldScene())
+        std::vector<HybridWorldObject> snapshot;
+        snapshot.reserve(items_it->value().as_array().size());
+        bool valid_snapshot = true;
+        for (const auto& item : items_it->value().as_array())
         {
-            for (const auto& item : items_it->value().as_array())
+            HybridWorldObject entity;
+            if (!item.is_object() || !parseRuntimeEntity(item.as_object(), entity))
             {
-                if (!item.is_object()) continue;
-                HybridWorldObject entity;
-                if (parseRuntimeEntity(item.as_object(), entity))
-                    scene->upsertEntity(entity);
+                valid_snapshot = false;
+                break;
             }
+            snapshot.push_back(std::move(entity));
         }
+        if (valid_snapshot)
+        {
+            if (auto* scene = getHybridWorldScene())
+                scene->replaceEntitySnapshot(snapshot);
+        }
+#ifndef HYBRIDWORLD_STANDALONE
+        else
+        {
+            LL_WARNS("HybridWorld") << "Rejected malformed InRealm entity snapshot; "
+                                      "retaining the previous scene registry" << LL_ENDL;
+        }
+#endif
         mRuntimeEntitiesLoading = false;
         std::vector<std::string> pending;
         pending.swap(mPendingEntityEvents);
