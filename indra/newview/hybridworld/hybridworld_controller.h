@@ -114,6 +114,7 @@ private:
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
     std::uint64_t mRuntimeLastHeartbeatMs = 0;
+    std::uint64_t mRuntimeLastCheckpointMs = 0;
     bool mRuntimeRealtimeEverConnected = false;
     bool mRuntimeResumePending = false;
     std::chrono::system_clock::time_point mRuntimeResumeRetryAt{};
