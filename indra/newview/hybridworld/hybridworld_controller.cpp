@@ -971,7 +971,9 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         const bool entity_request = kind == RuntimeRequestKind::ListEntities ||
                                     kind == RuntimeRequestKind::CreateEntity ||
                                     kind == RuntimeRequestKind::UpdateEntity ||
-                                    kind == RuntimeRequestKind::DeleteEntity;
+                                    kind == RuntimeRequestKind::DeleteEntity ||
+                                    kind == RuntimeRequestKind::ReplayRuntimeEvents ||
+                                    kind == RuntimeRequestKind::AcknowledgeRuntimeEvents;
         if (entity_request)
         {
             const auto context_it = mRuntimeEntityRequestInstances.find(result.request_id);
@@ -982,6 +984,10 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             {
                 if (kind == RuntimeRequestKind::ListEntities && same_instance)
                     mRuntimeEntitiesLoading = false;
+                if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
+                    mRuntimeEventReplayPending = false;
+                if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
+                    mRuntimeEventAckPending = false;
                 mRuntimeEntityRequestInstances.erase(result.request_id);
                 mRuntimeRequestKinds.erase(result.request_id);
                 continue;
@@ -1816,7 +1822,7 @@ std::uint64_t HybridWorldController::requestRuntimeEventReplay()
     if (request_id != 0)
     {
         mRuntimeEventReplayPending = true;
-        trackRuntimeRequest(request_id, RuntimeRequestKind::ReplayRuntimeEvents);
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ReplayRuntimeEvents);
     }
     return request_id;
 }
@@ -1836,7 +1842,7 @@ std::uint64_t HybridWorldController::acknowledgeRuntimeEvents(std::uint64_t sequ
     {
         mPendingRuntimeAckSequence = sequence;
         mRuntimeEventAckPending = true;
-        trackRuntimeRequest(request_id, RuntimeRequestKind::AcknowledgeRuntimeEvents);
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::AcknowledgeRuntimeEvents);
     }
     return request_id;
 }
