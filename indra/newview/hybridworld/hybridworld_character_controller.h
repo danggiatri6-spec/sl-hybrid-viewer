@@ -35,6 +35,7 @@ enum class GroundSurfaceType : uint8_t
 
 struct GroundSurfaceSample
 {
+    bool hit = false;
     float height = 0.0f;
     HWVec3 normal{0.0f, 0.0f, 1.0f};
     GroundSurfaceType type = GroundSurfaceType::DefaultPlane;

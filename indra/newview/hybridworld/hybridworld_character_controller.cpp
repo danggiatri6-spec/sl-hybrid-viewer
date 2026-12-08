@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace hybridworld
 {
@@ -49,6 +50,7 @@ GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(
             !std::isfinite(normal.y) || !std::isfinite(normal.z) ||
             height > max_surface_height || (found && height <= best.height))
             return;
+        best.hit = true;
         best.height = height;
         best.normal = normal;
         best.type = type;
@@ -141,7 +143,8 @@ GroundSurfaceSample HybridWorldCharacterController::queryGroundSurface(const HWV
 
 float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) const
 {
-    return sampleGroundSurfaceInternal(pos, pos.z + mMaxStepHeight).height;
+    const GroundSurfaceSample sample = sampleGroundSurfaceInternal(pos, pos.z + mMaxStepHeight);
+    return sample.hit ? sample.height : -std::numeric_limits<float>::infinity();
 }
 
 bool HybridWorldCharacterController::blocksHorizontalMove(const HWVec3& from, const HWVec3& pos) const
@@ -379,8 +382,9 @@ void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInput
         // by then the platform may be more than one step-height above us.
         HWVec3 ground_probe = mPosition;
         ground_probe.z = previous_z;
-        const float crossed_surface_z = sampleGroundSurfaceInternal(ground_probe, previous_z).height;
-        const bool crossed_surface =
+        const GroundSurfaceSample ground_hit = sampleGroundSurfaceInternal(ground_probe, previous_z);
+        const float crossed_surface_z = ground_hit.height;
+        const bool crossed_surface = ground_hit.hit &&
             previous_z >= crossed_surface_z && mPosition.z <= crossed_surface_z;
 
         if (crossed_surface)

@@ -524,7 +524,7 @@ static void testGroundSurfaceSelectionAcrossMultipleFloors()
     building.setColliders({
         {{-3.f, -3.f, 6.f}, {3.f, 3.f, 6.2f}, false},
         {{-3.f, -3.f, 3.f}, {3.f, 3.f, 3.2f}, false},
-        {{-3.f, -3.f, -3.f}, {3.f, 3.f, -2.8f}, false}
+        {{-3.f, -3.f, -3.2f}, {3.f, 3.f, -3.f}, false}
     });
 
     const auto upper = building.queryGroundSurface({0.f, 0.f, 8.f}, 8.f);
@@ -542,12 +542,10 @@ static void testGroundSurfaceSelectionAcrossMultipleFloors()
     assert(basement.surface_id == 4);
     assert(approxEqual(basement.height, -3.f));
 
-    // If no lower collider is present, the default plane remains a valid
-    // candidate only when it is below the caller's ceiling.
+    // No candidate below the requested ceiling must be reported as a miss,
+    // rather than silently snapping to the default plane above the character.
     const auto below_ground = building.queryGroundSurface({0.f, 0.f, -4.f}, -4.f);
-    assert(approxEqual(below_ground.height, -4.f) == false);
-    assert(below_ground.type == GroundSurfaceType::Collider);
-    assert(approxEqual(below_ground.height, -3.f));
+    assert(!below_ground.hit);
 }
 
 static void testFixedStepFrameRateIndependence()
