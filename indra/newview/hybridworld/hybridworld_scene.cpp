@@ -65,7 +65,6 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
     object.primitive_shape = shape;
     object.transform = transform;
 #ifndef HYBRIDWORLD_STANDALONE
-    auto& controller = HybridWorldController::instance();
     if (controller.isRuntimeApiConfigured())
     {
         if (!controller.runtimeSession().hasRuntimeBinding())
@@ -114,7 +113,6 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
     object.asset_uri = asset_uri;
     object.transform = transform;
 #ifndef HYBRIDWORLD_STANDALONE
-    auto& controller = HybridWorldController::instance();
     if (controller.isRuntimeApiConfigured())
     {
         if (!controller.runtimeSession().hasRuntimeBinding())
