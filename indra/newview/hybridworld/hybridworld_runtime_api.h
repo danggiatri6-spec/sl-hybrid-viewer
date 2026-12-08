@@ -52,6 +52,95 @@ public:
     // Called from the Viewer thread; completion callbacks are drained here.
     std::vector<Result> pollResults();
 
+    // Validate API-relative paths and the small, explicit query-parameter
+    // vocabulary used by Runtime endpoints. No arbitrary URL parameters,
+    // fragments, encoded delimiters, duplicate keys, or unbounded integers.
+    static bool isValidApiPath(const std::string& path)
+    {
+        const std::size_t query = path.find('?');
+        const std::string route = path.substr(0, query);
+        if (route.compare(0, 8, "/api/v1/") != 0 ||
+            route.find("..") != std::string::npos ||
+            route.find("//") != std::string::npos ||
+            route.find_first_of("?#\\\\ \\t\\r\\n") != std::string::npos)
+        {
+            return false;
+        }
+        if (query == std::string::npos)
+        {
+            return true;
+        }
+        if (query + 1 >= path.size())
+        {
+            return false;
+        }
+
+        bool seen_base_revision = false;
+        bool seen_after_sequence = false;
+        bool seen_limit = false;
+        std::size_t cursor = query + 1;
+        while (cursor < path.size())
+        {
+            const std::size_t end = path.find('&', cursor);
+            const std::size_t pair_end = end == std::string::npos ? path.size() : end;
+            const std::size_t equals = path.find('=', cursor);
+            if (equals == std::string::npos || equals >= pair_end ||
+                equals == cursor || equals + 1 >= pair_end ||
+                path.find('=', equals + 1) < pair_end)
+            {
+                return false;
+            }
+
+            const std::string key = path.substr(cursor, equals - cursor);
+            std::uint64_t value = 0;
+            for (std::size_t i = equals + 1; i < pair_end; ++i)
+            {
+                const unsigned char ch = static_cast<unsigned char>(path[i]);
+                if (ch < '0' || ch > '9')
+                {
+                    return false;
+                }
+                const std::uint64_t digit = static_cast<std::uint64_t>(ch - '0');
+                if (value > (UINT64_MAX - digit) / 10)
+                {
+                    return false;
+                }
+                value = value * 10 + digit;
+            }
+
+            if (key == "base_revision")
+            {
+                if (seen_base_revision) return false;
+                seen_base_revision = true;
+            }
+            else if (key == "after_sequence")
+            {
+                if (seen_after_sequence) return false;
+                seen_after_sequence = true;
+            }
+            else if (key == "limit")
+            {
+                if (seen_limit || value < 1 || value > 500) return false;
+                seen_limit = true;
+            }
+            else
+            {
+                return false;
+            }
+
+            if (end == std::string::npos)
+            {
+                cursor = path.size();
+            }
+            else
+            {
+                cursor = end + 1;
+                if (cursor >= path.size()) return false;
+            }
+        }
+        return true;
+    }
+
 private:
     enum class ContentType
     {
@@ -78,7 +167,6 @@ private:
     };
 
     static bool isValidHttpsOrigin(const std::string& origin);
-    static bool isValidApiPath(const std::string& path);
 
     std::uint64_t enqueue(Request request);
     void workerLoop();
