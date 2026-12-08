@@ -67,8 +67,8 @@ bool LLToolSelect::handleMouseDown(S32 x, S32 y, MASK mask)
         if (scene)
         {
             LLVector3 screen_point;
-            gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
-            const LLVector3 camera_origin = gViewerCamera.getOrigin();
+            LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+            const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
             const LLVector3 anchor_origin = gAgent.getPositionAgent();
             const LLVector3 direction = screen_point - camera_origin;
 

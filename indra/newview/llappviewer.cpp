@@ -5945,6 +5945,7 @@ void LLAppViewer::idle()
                         gKeyboard->resetKeys();
                     }
                     gAgent.clearHybridWorldLocomotionState();
+                    auto& hw = hybridworld::HybridWorldController::instance();
                     hw.stopSync();
                     hw.exitHybridWorld();
                     sHybridWorldSLAnchor.reset();
