@@ -33,7 +33,7 @@ bool HybridWorldViewerBridge::updateCamera()
     const LLVector3 camera_position(sl_camera.position.x, sl_camera.position.y, sl_camera.position.z);
     const LLVector3 focus_position(sl_focus.position.x, sl_focus.position.y, sl_focus.position.z);
     LLViewerJoystick::getInstance()->setCameraNeedsUpdate(true);
-    return gViewerCamera.updateCameraLocation(camera_position, LLVector3(0.f, 0.f, 1.f), focus_position);
+    return LLViewerCamera::getInstance()->updateCameraLocation(camera_position, LLVector3(0.f, 0.f, 1.f), focus_position);
 }
 
 bool HybridWorldViewerBridge::pickSceneAtScreen(S32 x, S32 y)
@@ -55,8 +55,8 @@ bool HybridWorldViewerBridge::pickSceneAtScreen(S32 x, S32 y)
     // Convert the absolute ray through the immutable entry anchor; do not subtract
     // the current Agent position, which would discard the anchor frame.
     LLVector3 screen_point;
-    gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
-    const LLVector3 camera_origin = gViewerCamera.getOrigin();
+    LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+    const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
     const LLVector3 direction = screen_point - camera_origin;
 
     HybridWorldRay sl_ray;

@@ -88,8 +88,8 @@ bool isSha256Hex(const std::string& value)
 bool readStringField(const std::string& json, const std::string& key,
                      std::string& value, bool required, std::string& error)
 {
-    const std::regex field("\\"" + key + "\\"\\s*:\\s*\\"([^\\"\\\\]*)\\"");
-    const std::regex key_only("\\"" + key + "\\"\\s*:");
+    const std::regex field("\"" + key + "\"\\s*:\\s*\"([^\"\\\\]*)\"");
+    const std::regex key_only("\"" + key + "\"\\s*:");
     const auto count = std::distance(std::sregex_iterator(json.begin(), json.end(), key_only),
                                      std::sregex_iterator());
     if (count > 1) { error = "Duplicate manifest field: " + key; return false; }
@@ -120,8 +120,8 @@ bool readStringField(const std::string& json, const std::string& key,
 bool readNumberField(const std::string& json, const std::string& key,
                      double& value, bool required, std::string& error)
 {
-    const std::regex field("\\"" + key + "\\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)");
-    const std::regex key_only("\\"" + key + "\\"\\s*:");
+    const std::regex field("\"" + key + "\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)");
+    const std::regex key_only("\"" + key + "\"\\s*:");
     const auto count = std::distance(std::sregex_iterator(json.begin(), json.end(), key_only),
                                      std::sregex_iterator());
     if (count > 1) { error = "Duplicate manifest field: " + key; return false; }

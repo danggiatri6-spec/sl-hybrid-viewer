@@ -60,20 +60,6 @@ struct HybridWorldObject
     uint64_t revision = 1;
 };
 
-struct HybridWorldRay
-{
-    HWVec3 origin;
-    HWVec3 direction;
-};
-
-struct HybridWorldRayHit
-{
-    std::string object_id;
-    float distance = 0.0f;
-    HWVec3 world_position;
-    HWVec3 world_normal;
-};
-
 bool isValidHybridWorldObjectId(const std::string& id);
 bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& transform);
 bool isValidHybridWorldMaterial(const HybridWorldMaterial& material);
