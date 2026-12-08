@@ -1,4 +1,5 @@
 #include "hybridworld_controller.h"
+#include "hybridworld_character_controller.h"
 
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llselectmgr.h"
@@ -19,6 +20,7 @@
 #include <iomanip>
 #include <cctype>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <utility>
 
@@ -181,6 +183,94 @@ bool jsonInteger(const boost::json::object& object, const char* key, std::int64_
     return false;
 }
 
+
+std::string sha256Hex(const std::string& input)
+{
+    static const std::uint32_t k[64] = {
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    };
+    const auto rotr = [](std::uint32_t x, unsigned n) { return (x >> n) | (x << (32 - n)); };
+    std::vector<unsigned char> data(input.begin(), input.end());
+    const std::uint64_t bits = static_cast<std::uint64_t>(data.size()) * 8;
+    data.push_back(0x80);
+    while (data.size() % 64 != 56) data.push_back(0);
+    for (int i = 7; i >= 0; --i) data.push_back(static_cast<unsigned char>(bits >> (i * 8)));
+    std::uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    for (std::size_t off = 0; off < data.size(); off += 64)
+    {
+        std::uint32_t w[64]{};
+        for (int i = 0; i < 16; ++i)
+            w[i] = (std::uint32_t(data[off+i*4])<<24) | (std::uint32_t(data[off+i*4+1])<<16) |
+                   (std::uint32_t(data[off+i*4+2])<<8) | data[off+i*4+3];
+        for (int i = 16; i < 64; ++i)
+        {
+            const auto s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >> 3);
+            const auto s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16] + s0 + w[i-7] + s1;
+        }
+        std::uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],z=h[7];
+        for (int i = 0; i < 64; ++i)
+        {
+            const auto s1=rotr(e,6)^rotr(e,11)^rotr(e,25);
+            const auto ch=(e&f)^(~e&g);
+            const auto t1=z+s1+ch+k[i]+w[i];
+            const auto s0=rotr(a,2)^rotr(a,13)^rotr(a,22);
+            const auto maj=(a&b)^(a&c)^(b&c);
+            const auto t2=s0+maj;
+            z=g;g=f;f=e;e=d+t1;d=c;c=b;b=a;a=t1+t2;
+        }
+        h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=z;
+    }
+    static const char hex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (std::uint32_t word : h)
+        for (int shift = 28; shift >= 0; shift -= 4) out.push_back(hex[(word >> shift) & 0x0f]);
+    return out;
+}
+
+bool extractJsonObjectRaw(const std::string& json, const std::string& key, std::string& raw)
+{
+    const std::string token = "\"" + key + "\"";
+    std::size_t pos = json.find(token);
+    if (pos == std::string::npos) return false;
+    pos = json.find(':', pos + token.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+    if (pos >= json.size() || json[pos] != '{') return false;
+    const std::size_t start = pos;
+    int depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (; pos < json.size(); ++pos)
+    {
+        const char ch = json[pos];
+        if (in_string)
+        {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') in_string = false;
+            continue;
+        }
+        if (ch == '"') in_string = true;
+        else if (ch == '{') ++depth;
+        else if (ch == '}' && --depth == 0)
+        {
+            raw = json.substr(start, pos - start + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool jsonNumber(const boost::json::value& value, float& out)
 {
     double number = 0.0;
@@ -206,6 +296,56 @@ bool jsonNumber(const boost::json::value& value, float& out)
     }
     out = static_cast<float>(number);
     return std::isfinite(out);
+}
+
+bool jsonDouble(const boost::json::value& value, double& out)
+{
+    if (value.is_double()) out = value.as_double();
+    else if (value.is_int64()) out = static_cast<double>(value.as_int64());
+    else if (value.is_uint64()) out = static_cast<double>(value.as_uint64());
+    else return false;
+    return std::isfinite(out) && std::abs(out) <= 1000000.0;
+}
+
+bool parseRuntimeTerrainChunk(const boost::json::value& value, HybridWorldTerrainChunk& out)
+{
+    if (!value.is_object()) return false;
+    const auto& object = value.as_object();
+    std::int64_t chunk_x = 0, chunk_y = 0, samples = 0, version = 0;
+    double chunk_size = 0.0, spacing = 0.0;
+    const auto size_it = object.find("chunk_world_size");
+    const auto spacing_it = object.find("sample_spacing");
+    const auto elevations_it = object.find("elevations");
+    if (!jsonInteger(object, "chunk_x", chunk_x) ||
+        !jsonInteger(object, "chunk_y", chunk_y) ||
+        chunk_x < std::numeric_limits<int32_t>::min() || chunk_x > std::numeric_limits<int32_t>::max() ||
+        chunk_y < std::numeric_limits<int32_t>::min() || chunk_y > std::numeric_limits<int32_t>::max() ||
+        !jsonInteger(object, "samples_per_side", samples) || samples < 2 || samples > 129 ||
+        size_it == object.end() || !jsonDouble(size_it->value(), chunk_size) ||
+        spacing_it == object.end() || !jsonDouble(spacing_it->value(), spacing) ||
+        !jsonInteger(object, "version", version) || version < 1 ||
+        elevations_it == object.end() || !elevations_it->value().is_array()) return false;
+    const auto& elevations = elevations_it->value().as_array();
+    const std::size_t expected = static_cast<std::size_t>(samples) * static_cast<std::size_t>(samples);
+    if (elevations.size() != expected) return false;
+    HybridWorldTerrainChunk chunk;
+    chunk.chunk_x = static_cast<int32_t>(chunk_x);
+    chunk.chunk_y = static_cast<int32_t>(chunk_y);
+    chunk.samples_per_side = static_cast<uint32_t>(samples);
+    chunk.chunk_world_size = chunk_size;
+    chunk.sample_spacing = spacing;
+    chunk.version = static_cast<uint64_t>(version);
+    chunk.elevations.reserve(expected);
+    for (const auto& item : elevations)
+    {
+        double height = 0.0;
+        if (!jsonDouble(item, height)) return false;
+        const float converted = static_cast<float>(height);
+        if (!std::isfinite(converted)) return false;
+        chunk.elevations.push_back(converted);
+    }
+    out = std::move(chunk);
+    return true;
 }
 
 bool jsonArray(const boost::json::object& object, const char* key, float* values, std::size_t count)
@@ -836,6 +976,39 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     pollRuntimeRealtime(self_avatar_id);
 
+    // A failed terrain GET leaves its durable event at the head of the queue.
+    // Retry that same sequence; never skip it or ACK past it.
+    if (!mRuntimeTerrainChunkPending &&
+        mRuntimeTerrainRetryAt != std::chrono::system_clock::time_point{} &&
+        std::chrono::system_clock::now() >= mRuntimeTerrainRetryAt)
+    {
+        mRuntimeTerrainRetryAt = {};
+        drainRuntimeEvents();
+    }
+
+    // ACK already-applied events before requesting more history. A failed ACK
+    // never causes local event application to run a second time.
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeEventAckPending &&
+        mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+        std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
+        acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+
+    if (mRuntimeSnapshotRecoveryRequired && !mRuntimeSnapshotPending &&
+        mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        std::chrono::system_clock::now() >= mRuntimeSnapshotRetryAt)
+        requestRuntimeSnapshot();
+
+    // Replay the durable Runtime log independently of transient WebSocket delivery.
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeEventReplayBlocked && !mRuntimeEventReplayPending &&
+        !mRuntimeTerrainChunkPending &&
+        mRuntimeTerrainRetryAt == std::chrono::system_clock::time_point{} &&
+        !mRuntimeEventAckPending &&
+        mRuntimeLocallyAppliedEventSequence == mRuntimeSession.last_applied_event_sequence &&
+        std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
+        requestRuntimeEventReplay();
+
     if (!mRuntimeSession.hasRuntimeBinding() &&
         (!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) &&
         mSyncProvider->isConnected())
@@ -964,7 +1137,11 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         const bool entity_request = kind == RuntimeRequestKind::ListEntities ||
                                     kind == RuntimeRequestKind::CreateEntity ||
                                     kind == RuntimeRequestKind::UpdateEntity ||
-                                    kind == RuntimeRequestKind::DeleteEntity;
+                                    kind == RuntimeRequestKind::DeleteEntity ||
+                                    kind == RuntimeRequestKind::ReplayRuntimeEvents ||
+                                    kind == RuntimeRequestKind::FetchRuntimeSnapshot ||
+                                    kind == RuntimeRequestKind::FetchRuntimeTerrainChunk ||
+                                    kind == RuntimeRequestKind::AcknowledgeRuntimeEvents;
         if (entity_request)
         {
             const auto context_it = mRuntimeEntityRequestInstances.find(result.request_id);
@@ -975,6 +1152,17 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             {
                 if (kind == RuntimeRequestKind::ListEntities && same_instance)
                     mRuntimeEntitiesLoading = false;
+                if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
+                    mRuntimeEventReplayPending = false;
+                if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+                {
+                    mRuntimeSnapshotPending = false;
+                    mRuntimeEntitiesLoading = false;
+                }
+                if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+                    mRuntimeTerrainChunkPending = false;
+                if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
+                    mRuntimeEventAckPending = false;
                 mRuntimeEntityRequestInstances.erase(result.request_id);
                 mRuntimeRequestKinds.erase(result.request_id);
                 continue;
@@ -985,6 +1173,29 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             kind == RuntimeRequestKind::DeviceCode)
         {
             applyRuntimeApiResult(result, kind);
+        }
+        else if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+        {
+            mRuntimeSnapshotPending = false;
+            mRuntimeEntitiesLoading = false;
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+        }
+        else if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+        {
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
+        {
+            mRuntimeEventReplayPending = false;
+            mRuntimeEventReplayRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
+        {
+            mRuntimeEventAckPending = false;
+            mRuntimeEventReplayRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
         else if (kind == RuntimeRequestKind::ResumeWorld)
         {
@@ -1116,6 +1327,323 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         return;
     }
 
+    if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+    {
+        mRuntimeTerrainChunkPending = false;
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        HybridWorldTerrainChunk chunk;
+        std::string response_world_id;
+        if (!response.is_object() ||
+            !jsonString(response.as_object(), "world_id", response_world_id) ||
+            response_world_id != mRuntimeSession.world_id ||
+            !parseRuntimeTerrainChunk(response, chunk) ||
+            chunk.chunk_x != mRuntimeTerrainPendingChunkX ||
+            chunk.chunk_y != mRuntimeTerrainPendingChunkY ||
+            chunk.version < mRuntimeTerrainExpectedVersion ||
+            mRuntimeTerrainPendingSequence != mRuntimeLocallyAppliedEventSequence + 1)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+
+        auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get());
+        if (!character)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        const auto key = std::make_pair(chunk.chunk_x, chunk.chunk_y);
+        const auto existing = character->runtimeTerrain().chunks().find(key);
+        const bool already_current = existing != character->runtimeTerrain().chunks().end() &&
+            existing->second.version >= chunk.version;
+        if (!already_current && !character->upsertRuntimeTerrainChunk(chunk))
+        {
+            // A seam or geometry mismatch is authoritative-data corruption. Do
+            // not move the durable cursor past a chunk the Viewer rejected.
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+
+        mRuntimeLocallyAppliedEventSequence = mRuntimeTerrainPendingSequence;
+        mPendingRuntimeEvents.erase(mRuntimeTerrainPendingSequence);
+        mRuntimeTerrainPendingSequence = 0;
+        mRuntimeTerrainExpectedVersion = 0;
+        mRuntimeTerrainRetryAt = {};
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+            !mRuntimeEventAckPending)
+            acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+    {
+        mRuntimeSnapshotPending = false;
+        mRuntimeEntitiesLoading = false;
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        if (!response.is_object())
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        const auto& outer = response.as_object();
+        std::int64_t through = 0, format = 0;
+        std::string checksum, instance_id, raw_payload;
+        if (!jsonInteger(outer, "through_sequence", through) || through < 0 ||
+            static_cast<std::uint64_t>(through) < mRuntimeSnapshotExpectedThroughSequence ||
+            !jsonInteger(outer, "snapshot_format_version", format) || format != 1 ||
+            !jsonString(outer, "payload_sha256_wire", checksum) || checksum.size() != 64 ||
+            !jsonString(outer, "world_instance_id", instance_id) ||
+            instance_id != mRuntimeSession.world_instance_id ||
+            !extractJsonObjectRaw(result.body, "snapshot_payload", raw_payload) ||
+            sha256Hex(raw_payload) != checksum)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+
+        boost::json::value parsed_payload;
+        try { parsed_payload = boost::json::parse(raw_payload); }
+        catch (const std::exception&)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        if (!parsed_payload.is_object())
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        const auto& payload = parsed_payload.as_object();
+        std::int64_t payload_through = 0, payload_format = 0;
+        std::string payload_instance, payload_world;
+        const auto entities_it = payload.find("entities");
+        const auto terrain_it = payload.find("terrain_chunks");
+        const auto audio_it = payload.find("room_audio");
+        if (!jsonInteger(payload, "through_sequence", payload_through) ||
+            payload_through != through ||
+            !jsonInteger(payload, "format_version", payload_format) || payload_format != format ||
+            !jsonString(payload, "world_instance_id", payload_instance) ||
+            payload_instance != mRuntimeSession.world_instance_id ||
+            !jsonString(payload, "world_id", payload_world) ||
+            payload_world != mRuntimeSession.world_id ||
+            entities_it == payload.end() || !entities_it->value().is_array() ||
+            terrain_it == payload.end() || !terrain_it->value().is_array() ||
+            (audio_it != payload.end() && !audio_it->value().is_null()))
+        {
+            // Room Audio restoration is still unsupported; do not ACK partial durable state.
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(30);
+            return;
+        }
+
+        std::vector<HybridWorldTerrainChunk> terrain_chunks;
+        terrain_chunks.reserve(terrain_it->value().as_array().size());
+        for (const auto& item : terrain_it->value().as_array())
+        {
+            HybridWorldTerrainChunk chunk;
+            if (!parseRuntimeTerrainChunk(item, chunk))
+            {
+                mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+                return;
+            }
+            terrain_chunks.push_back(std::move(chunk));
+        }
+        HybridWorldTerrainRuntime validated_terrain;
+        if (!validated_terrain.replaceSnapshot(terrain_chunks))
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+
+        std::vector<HybridWorldObject> entities;
+        entities.reserve(entities_it->value().as_array().size());
+        for (const auto& item : entities_it->value().as_array())
+        {
+            HybridWorldObject entity;
+            if (!item.is_object() || !parseRuntimeEntity(item.as_object(), entity))
+            {
+                mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+                return;
+            }
+            entities.push_back(std::move(entity));
+        }
+
+        auto* scene = getHybridWorldScene();
+        auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get());
+        if (!scene || !character || !scene->replaceEntitySnapshot(entities) ||
+            !character->replaceRuntimeTerrainSnapshot(terrain_chunks))
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+
+        mPendingRuntimeEvents.clear();
+        mRuntimeLocallyAppliedEventSequence = static_cast<std::uint64_t>(through);
+        mRuntimeEventReplayBlocked = false;
+        mRuntimeSnapshotRecoveryRequired = false;
+        mRuntimeSnapshotExpectedThroughSequence = 0;
+        mRuntimeSnapshotRetryAt = {};
+        mRuntimeTerrainChunkPending = false;
+        mRuntimeTerrainPendingSequence = 0;
+        mRuntimeTerrainExpectedVersion = 0;
+        mRuntimeTerrainRetryAt = {};
+        std::vector<std::string> buffered;
+        buffered.swap(mPendingEntityEvents);
+        for (const auto& event_message : buffered)
+            if (!enqueueRuntimeEvent(event_message)) break;
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
+            acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+        else
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now();
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
+    {
+        mRuntimeEventReplayPending = false;
+        boost::json::value replay;
+        try { replay = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+            return;
+        }
+        if (!replay.is_object())
+        {
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+            return;
+        }
+
+        const auto& object = replay.as_object();
+        const auto snapshot_required = object.find("snapshot_required");
+        if (snapshot_required != object.end() && snapshot_required->value().is_bool() &&
+            snapshot_required->value().as_bool())
+        {
+            const auto available = object.find("snapshot_available");
+            const auto through_it = object.find("snapshot_through_sequence");
+            std::int64_t snapshot_through = 0;
+            if (through_it == object.end() ||
+                !jsonInteger(object, "snapshot_through_sequence", snapshot_through) ||
+                snapshot_through < 0)
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            mRuntimeSnapshotExpectedThroughSequence = static_cast<std::uint64_t>(snapshot_through);
+            mRuntimeSnapshotRecoveryRequired =
+                available != object.end() && available->value().is_bool() &&
+                available->value().as_bool();
+            mRuntimeEventReplayBlocked = true;
+            mRuntimeSnapshotRetryAt = mRuntimeSnapshotRecoveryRequired
+                ? std::chrono::system_clock::now()
+                : std::chrono::system_clock::time_point::max();
+            if (mRuntimeSnapshotRecoveryRequired)
+                requestRuntimeSnapshot();
+            return;
+        }
+
+        const auto events_it = object.find("events");
+        if (events_it == object.end() || !events_it->value().is_array())
+        {
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+            return;
+        }
+
+        for (const auto& item : events_it->value().as_array())
+        {
+            if (!item.is_object())
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            const auto& event = item.as_object();
+            std::int64_t sequence = 0;
+            std::string event_type;
+            std::string entity_id;
+            if (!jsonInteger(event, "sequence", sequence) || sequence <= 0 ||
+                !jsonString(event, "event_type", event_type))
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+
+            const auto payload_it = event.find("payload");
+            if (payload_it == event.end() || !payload_it->value().is_object())
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+
+            boost::json::object envelope;
+            envelope["protocol_version"] = 1;
+            envelope["type"] = event_type;
+            envelope["world_instance_id"] = mRuntimeSession.world_instance_id;
+            envelope["sequence"] = sequence;
+            if (jsonString(event, "entity_id", entity_id) && !entity_id.empty())
+                envelope["entity_id"] = entity_id;
+            envelope["payload"] = payload_it->value();
+
+            // HTTP replay and WebSocket delivery share one de-duplicating,
+            // sequence-ordered queue. A gap waits for the missing sequence.
+            if (!enqueueRuntimeEvent(boost::json::serialize(envelope)))
+                return;
+        }
+
+        const auto more_it = object.find("has_more");
+        mRuntimeReplayHasMore = more_it != object.end() &&
+            more_it->value().is_bool() && more_it->value().as_bool();
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
+        {
+            if (acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence) == 0)
+                mRuntimeEventReplayRetryAt =
+                    std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else
+        {
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() +
+                (mRuntimeReplayHasMore ? std::chrono::milliseconds(100) : std::chrono::seconds(2));
+        }
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
+    {
+        mRuntimeEventAckPending = false;
+        if (result.succeeded() && mPendingRuntimeAckSequence >
+            mRuntimeSession.last_applied_event_sequence &&
+            mPendingRuntimeAckSequence <= mRuntimeLocallyAppliedEventSequence)
+        {
+            mRuntimeSession.last_applied_event_sequence = mPendingRuntimeAckSequence;
+            for (auto it = mPendingRuntimeEvents.begin(); it != mPendingRuntimeEvents.end() &&
+                 it->first <= mRuntimeSession.last_applied_event_sequence; )
+                it = mPendingRuntimeEvents.erase(it);
+            mPendingRuntimeAckSequence = 0;
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() +
+                (mRuntimeReplayHasMore ? std::chrono::milliseconds(100) : std::chrono::seconds(2));
+        }
+        else
+        {
+            // Keep the pending sequence for stepFrame() to retry the ACK.
+            mRuntimeEventReplayRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        return;
+    }
+
     if (kind == RuntimeRequestKind::ListEntities)
     {
         boost::json::value list_response;
@@ -1175,10 +1703,18 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeEntitySnapshotRetryAt = snapshot_applied
             ? std::chrono::system_clock::time_point{}
             : std::chrono::system_clock::now() + std::chrono::seconds(5);
-        std::vector<std::string> pending;
-        pending.swap(mPendingEntityEvents);
-        for (const auto& event_message : pending)
-            applyRuntimeEntityEvent(event_message);
+        if (snapshot_applied && !mRuntimeEventReplayBlocked)
+        {
+            std::vector<std::string> pending;
+            pending.swap(mPendingEntityEvents);
+            for (const auto& event_message : pending)
+                if (!enqueueRuntimeEvent(event_message)) break;
+            drainRuntimeEvents();
+        }
+        else
+        {
+            mPendingEntityEvents.clear();
+        }
         return;
     }
 
@@ -1411,12 +1947,16 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string ticket;
         std::string realtime_path;
         std::int64_t runtime_epoch = 0;
+        std::int64_t last_ack_server_sequence = 0;
         std::chrono::system_clock::time_point ticket_expiry;
         if (!jsonString(object, "world_instance_id", instance_id) ||
             !jsonString(object, "session_id", session_id) ||
             !jsonString(object, "ws_ticket", ticket) ||
             !jsonString(object, "realtime_path", realtime_path) ||
             !jsonInteger(object, "runtime_epoch", runtime_epoch) ||
+            (kind == RuntimeRequestKind::ResumeWorld &&
+             (!jsonInteger(object, "last_ack_server_sequence", last_ack_server_sequence) ||
+              last_ack_server_sequence < 0)) ||
             !jsonDateTime(object, "ws_ticket_expires_at", ticket_expiry))
         {
             return;
@@ -1424,6 +1964,24 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
         if (kind == RuntimeRequestKind::EnterWorld)
         {
+            mRuntimeSession.last_applied_event_sequence = 0;
+            mRuntimeLocallyAppliedEventSequence = 0;
+            mPendingRuntimeEvents.clear();
+            mPendingEntityEvents.clear();
+            mRuntimeEventReplayPending = false;
+            mRuntimeEventAckPending = false;
+            mRuntimeEventReplayBlocked = false;
+            mRuntimeSnapshotRecoveryRequired = false;
+            mRuntimeSnapshotExpectedThroughSequence = 0;
+            mRuntimeSnapshotPending = false;
+            mRuntimeSnapshotRetryAt = {};
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainPendingSequence = 0;
+            mRuntimeTerrainExpectedVersion = 0;
+            mRuntimeTerrainRetryAt = {};
+            mRuntimeReplayHasMore = false;
+            mPendingRuntimeAckSequence = 0;
+            mRuntimeEventReplayRetryAt = {};
             mRuntimeSession.world_id = mSettings.world_id;
             mRuntimeSession.scene_package_id = mSettings.scene_package_id;
             mRuntimeSession.room_key = mSettings.room_key;
@@ -1431,6 +1989,27 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeSession.world_instance_id = std::move(instance_id);
         mRuntimeSession.session_id = std::move(session_id);
         mRuntimeSession.runtime_epoch = runtime_epoch;
+        if (kind == RuntimeRequestKind::ResumeWorld)
+        {
+            // The server ACK cursor is authoritative after process restart.
+            // Never trust a stale in-memory cursor over the durable session row.
+            mRuntimeSession.last_applied_event_sequence =
+                static_cast<std::uint64_t>(last_ack_server_sequence);
+            mRuntimeLocallyAppliedEventSequence = mRuntimeSession.last_applied_event_sequence;
+            mPendingRuntimeEvents.clear();
+            mPendingEntityEvents.clear();
+            mRuntimeEventReplayPending = false;
+            mRuntimeEventAckPending = false;
+            mPendingRuntimeAckSequence = 0;
+            mRuntimeEventReplayBlocked = false;
+            mRuntimeSnapshotRecoveryRequired = false;
+            mRuntimeSnapshotPending = false;
+            mRuntimeSnapshotRetryAt = {};
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainPendingSequence = 0;
+            mRuntimeTerrainExpectedVersion = 0;
+            mRuntimeTerrainRetryAt = {};
+        }
         mRuntimeSession.ws_ticket = std::move(ticket);
         mRuntimeSession.ws_ticket_expires_at = ticket_expiry;
         mRuntimeSession.realtime_path = std::move(realtime_path);
@@ -1657,6 +2236,64 @@ std::uint64_t HybridWorldController::requestRuntimeEntityList()
     return trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ListEntities);
 }
 
+std::uint64_t HybridWorldController::requestRuntimeEventReplay()
+{
+    if (mRuntimeEventReplayPending || mRuntimeEventAckPending ||
+        mRuntimeEventReplayBlocked || !mRuntimeApi ||
+        !mRuntimeAuthTokens.hasAccessToken() || !isUuid(mRuntimeSession.session_id))
+        return 0;
+
+    const std::string path =
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id +
+        "/events?after_sequence=" +
+        std::to_string(mRuntimeSession.last_applied_event_sequence) + "&limit=100";
+    const std::uint64_t request_id =
+        mRuntimeApi->getJson(path, mRuntimeAuthTokens.access_token);
+    if (request_id != 0)
+    {
+        mRuntimeEventReplayPending = true;
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ReplayRuntimeEvents);
+    }
+    return request_id;
+}
+
+std::uint64_t HybridWorldController::requestRuntimeSnapshot()
+{
+    if (mRuntimeSnapshotPending || !mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.session_id) || !mRuntimeSnapshotRecoveryRequired)
+        return 0;
+    const std::uint64_t request_id = mRuntimeApi->getJson(
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/snapshot",
+        mRuntimeAuthTokens.access_token);
+    if (request_id != 0)
+    {
+        mRuntimeSnapshotPending = true;
+        mRuntimeEntitiesLoading = true;
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::FetchRuntimeSnapshot);
+    }
+    return request_id;
+}
+
+std::uint64_t HybridWorldController::acknowledgeRuntimeEvents(std::uint64_t sequence)
+{
+    if (mRuntimeEventAckPending || !mRuntimeApi ||
+        !mRuntimeAuthTokens.hasAccessToken() || !isUuid(mRuntimeSession.session_id) ||
+        sequence <= mRuntimeSession.last_applied_event_sequence)
+        return 0;
+
+    const std::string body = "{\"sequence\":" + std::to_string(sequence) + "}";
+    const std::uint64_t request_id = mRuntimeApi->postJson(
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/ack",
+        body, mRuntimeAuthTokens.access_token);
+    if (request_id != 0)
+    {
+        mPendingRuntimeAckSequence = sequence;
+        mRuntimeEventAckPending = true;
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::AcknowledgeRuntimeEvents);
+    }
+    return request_id;
+}
+
 std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject& object)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
@@ -1881,13 +2518,22 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         {
             if (mRuntimeEntitiesLoading)
             {
+                // Keep the bounded pre-snapshot buffer. It is drained through
+                // the same sequence-aware path after the authoritative snapshot.
                 if (mPendingEntityEvents.size() >= 2048)
-                    mPendingEntityEvents.erase(mPendingEntityEvents.begin());
-                mPendingEntityEvents.push_back(message);
+                {
+                    mRuntimeEventReplayBlocked = true;
+                    mPendingEntityEvents.clear();
+                }
+                else if (!mRuntimeEventReplayBlocked)
+                {
+                    mPendingEntityEvents.push_back(message);
+                }
             }
             else
             {
-                applyRuntimeEntityEvent(message);
+                enqueueRuntimeEvent(message);
+                drainRuntimeEvents();
             }
             continue;
         }
@@ -1972,12 +2618,139 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
     mState.interpolateRemotePoses(now_ms, 100);
 }
 
-void HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
+bool HybridWorldController::enqueueRuntimeEvent(const std::string& message)
 {
     boost::json::value parsed;
     try { parsed = boost::json::parse(message); }
-    catch (const std::exception&) { return; }
-    if (!parsed.is_object()) return;
+    catch (const std::exception&) { mRuntimeEventReplayBlocked = true; return false; }
+    if (!parsed.is_object()) { mRuntimeEventReplayBlocked = true; return false; }
+
+    const auto& envelope = parsed.as_object();
+    std::int64_t sequence = 0;
+    std::string type;
+    std::string instance_id;
+    if (!jsonInteger(envelope, "sequence", sequence) || sequence <= 0 ||
+        !jsonString(envelope, "type", type) ||
+        !jsonString(envelope, "world_instance_id", instance_id) ||
+        instance_id != mRuntimeSession.world_instance_id ||
+        (type != "entity.created" && type != "entity.updated" && type != "entity.deleted" &&
+         type != "terrain.chunk.updated"))
+    {
+        mRuntimeEventReplayBlocked = true;
+        return false;
+    }
+
+    const std::uint64_t value = static_cast<std::uint64_t>(sequence);
+    if (value <= mRuntimeLocallyAppliedEventSequence ||
+        value <= mRuntimeSession.last_applied_event_sequence)
+        return true; // Already applied or durably acknowledged.
+    if (mPendingRuntimeEvents.find(value) != mPendingRuntimeEvents.end())
+        return true; // Duplicate delivery over WebSocket + HTTP replay.
+    if (mPendingRuntimeEvents.size() >= 4096)
+    {
+        mRuntimeEventReplayBlocked = true;
+        mPendingRuntimeEvents.clear();
+        return false;
+    }
+    mPendingRuntimeEvents.emplace(value, message);
+    return true;
+}
+
+void HybridWorldController::drainRuntimeEvents()
+{
+    if (mRuntimeEventReplayBlocked || mRuntimeEntitiesLoading)
+        return;
+
+    while (mRuntimeLocallyAppliedEventSequence <
+           std::numeric_limits<std::uint64_t>::max())
+    {
+        const std::uint64_t expected = mRuntimeLocallyAppliedEventSequence + 1;
+        const auto it = mPendingRuntimeEvents.find(expected);
+        if (it == mPendingRuntimeEvents.end())
+            break; // Wait for the missing sequence; never apply later events out of order.
+
+        boost::json::value event_value;
+        try { event_value = boost::json::parse(it->second); }
+        catch (const std::exception&) { mRuntimeEventReplayBlocked = true; return; }
+        if (!event_value.is_object()) { mRuntimeEventReplayBlocked = true; return; }
+        std::string event_type;
+        if (!jsonString(event_value.as_object(), "type", event_type))
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        if (event_type == "terrain.chunk.updated")
+        {
+            if (mRuntimeTerrainChunkPending)
+                return;
+            if (mRuntimeTerrainRetryAt != std::chrono::system_clock::time_point{} &&
+                std::chrono::system_clock::now() < mRuntimeTerrainRetryAt)
+                return;
+            const auto payload_it = event_value.as_object().find("payload");
+            if (payload_it == event_value.as_object().end() || !payload_it->value().is_object())
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            const auto& payload = payload_it->value().as_object();
+            std::int64_t chunk_x = 0, chunk_y = 0, version = 0;
+            std::string event_world_id;
+            const auto fetch_it = payload.find("fetch_required");
+            if (!jsonString(payload, "world_id", event_world_id) ||
+                event_world_id != mRuntimeSession.world_id ||
+                fetch_it == payload.end() || !fetch_it->value().is_bool() ||
+                !fetch_it->value().as_bool() ||
+                !jsonInteger(payload, "chunk_x", chunk_x) ||
+                !jsonInteger(payload, "chunk_y", chunk_y) ||
+                !jsonInteger(payload, "terrain_version", version) || version < 1 ||
+                chunk_x < std::numeric_limits<int32_t>::min() ||
+                chunk_x > std::numeric_limits<int32_t>::max() ||
+                chunk_y < std::numeric_limits<int32_t>::min() ||
+                chunk_y > std::numeric_limits<int32_t>::max() ||
+                !isUuid(mRuntimeSession.world_id))
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            const std::string path = "/api/v1/worlds/" + mRuntimeSession.world_id +
+                "/terrain/chunks/" + std::to_string(chunk_x) + "/" + std::to_string(chunk_y);
+            const std::uint64_t request_id =
+                mRuntimeApi ? mRuntimeApi->getJson(path, mRuntimeAuthTokens.access_token) : 0;
+            if (request_id == 0)
+            {
+                mRuntimeTerrainRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+                return;
+            }
+            mRuntimeTerrainPendingSequence = expected;
+            mRuntimeTerrainExpectedVersion = static_cast<std::uint64_t>(version);
+            mRuntimeTerrainPendingChunkX = static_cast<int32_t>(chunk_x);
+            mRuntimeTerrainPendingChunkY = static_cast<int32_t>(chunk_y);
+            mRuntimeTerrainChunkPending = true;
+            trackRuntimeEntityRequest(request_id, RuntimeRequestKind::FetchRuntimeTerrainChunk);
+            return; // Hold this sequence until the authoritative chunk GET succeeds.
+        }
+
+        if (!applyRuntimeEntityEvent(it->second))
+        {
+            // Unsupported event types and malformed payloads stop the stream.
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        mRuntimeLocallyAppliedEventSequence = expected;
+        mPendingRuntimeEvents.erase(it);
+    }
+
+    if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+        !mRuntimeEventAckPending)
+        acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+}
+
+bool HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
+{
+    boost::json::value parsed;
+    try { parsed = boost::json::parse(message); }
+    catch (const std::exception&) { return false; }
+    if (!parsed.is_object()) return false;
 
     const auto& envelope = parsed.as_object();
     std::string type;
@@ -1985,11 +2758,11 @@ void HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
     if (!jsonString(envelope, "type", type) ||
         !jsonString(envelope, "world_instance_id", instance_id) ||
         instance_id != mRuntimeSession.world_instance_id)
-        return;
+        return false;
 
     const auto payload_it = envelope.find("payload");
     if (payload_it == envelope.end() || !payload_it->value().is_object())
-        return;
+        return false;
     const auto& payload = payload_it->value().as_object();
 
     if (type == "entity.deleted")
@@ -2001,20 +2774,21 @@ void HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
         if (!jsonInteger(envelope, "revision", revision))
             jsonInteger(payload, "revision", revision);
         if (!isUuid(entity_id) || revision < 1)
-            return;
+            return false;
         if (auto* scene = getHybridWorldScene())
-            scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
-        return;
+            return scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
+        return false;
     }
 
     if (type == "entity.created" || type == "entity.updated")
     {
         HybridWorldObject entity;
         if (!parseRuntimeEntity(payload, entity))
-            return;
+            return false;
         if (auto* scene = getHybridWorldScene())
-            scene->upsertEntity(entity);
+            return scene->upsertEntity(entity);
     }
+    return false;
 }
 
 } // namespace hybridworld

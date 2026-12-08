@@ -101,6 +101,8 @@ struct HybridWorldRuntimeSession
     std::string world_instance_id;
     std::string session_id;
     std::int64_t runtime_epoch = 0;
+    // Highest contiguous durable Runtime event successfully applied and ACKed.
+    std::uint64_t last_applied_event_sequence = 0;
     std::string ws_ticket;
     std::string realtime_path;
     std::chrono::system_clock::time_point ws_ticket_expires_at{};
@@ -137,6 +139,7 @@ struct HybridWorldRuntimeSession
         world_instance_id.clear();
         session_id.clear();
         runtime_epoch = 0;
+        last_applied_event_sequence = 0;
         clearRealtimeTicket();
         realtime_path.clear();
         checkpoint = {};

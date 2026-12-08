@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -135,7 +136,11 @@ private:
         ListEntities,
         CreateEntity,
         UpdateEntity,
-        DeleteEntity
+        DeleteEntity,
+        ReplayRuntimeEvents,
+        FetchRuntimeSnapshot,
+        FetchRuntimeTerrainChunk,
+        AcknowledgeRuntimeEvents
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
@@ -144,7 +149,12 @@ private:
     bool connectRuntimeRealtime();
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
-    void applyRuntimeEntityEvent(const std::string& message);
+    bool applyRuntimeEntityEvent(const std::string& message);
+    bool enqueueRuntimeEvent(const std::string& message);
+    void drainRuntimeEvents();
+    std::uint64_t requestRuntimeEventReplay();
+    std::uint64_t requestRuntimeSnapshot();
+    std::uint64_t acknowledgeRuntimeEvents(std::uint64_t sequence);
 
     HybridWorldController();
 
@@ -175,6 +185,24 @@ private:
     bool mRuntimeEntitiesLoading = false;
     std::chrono::system_clock::time_point mRuntimeEntitySnapshotRetryAt{};
     std::vector<std::string> mPendingEntityEvents;
+    bool mRuntimeEventReplayPending = false;
+    bool mRuntimeEventAckPending = false;
+    std::map<std::uint64_t, std::string> mPendingRuntimeEvents;
+    std::uint64_t mRuntimeLocallyAppliedEventSequence = 0;
+    bool mRuntimeEventReplayBlocked = false;
+    bool mRuntimeSnapshotRecoveryRequired = false;
+    bool mRuntimeSnapshotPending = false;
+    bool mRuntimeTerrainChunkPending = false;
+    std::uint64_t mRuntimeTerrainPendingSequence = 0;
+    std::uint64_t mRuntimeTerrainExpectedVersion = 0;
+    std::int32_t mRuntimeTerrainPendingChunkX = 0;
+    std::int32_t mRuntimeTerrainPendingChunkY = 0;
+    std::chrono::system_clock::time_point mRuntimeTerrainRetryAt{};
+    std::chrono::system_clock::time_point mRuntimeSnapshotRetryAt{};
+    std::uint64_t mRuntimeSnapshotExpectedThroughSequence = 0;
+    bool mRuntimeReplayHasMore = false;
+    std::uint64_t mPendingRuntimeAckSequence = 0;
+    std::chrono::system_clock::time_point mRuntimeEventReplayRetryAt{};
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
     HybridWorldCameraRig mCameraRig;

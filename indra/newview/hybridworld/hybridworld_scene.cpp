@@ -1,6 +1,9 @@
 #include "hybridworld_scene.h"
 #include "hybridworld_object.h"
 #ifndef HYBRIDWORLD_STANDALONE
+#include "hybridworld_character_controller.h"
+#endif
+#ifndef HYBRIDWORLD_STANDALONE
 #include "hybridworld_controller.h"
 #endif
 
@@ -37,6 +40,12 @@ struct HybridWorldGpuMesh
 {
     LLPointer<LLVertexBuffer> vertex_buffer;
     HybridWorldPrimitiveShape shape = HybridWorldPrimitiveShape::Box;
+};
+
+struct HybridWorldTerrainGpuMesh
+{
+    LLPointer<LLVertexBuffer> vertex_buffer;
+    std::uint64_t version = 0;
 };
 #endif
 
@@ -944,6 +953,7 @@ void HybridWorldScene::unloadScene()
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.clear();
+    mRuntimeTerrainGpuMeshes.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
@@ -1303,6 +1313,124 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
     out_mesh.shape = object.primitive_shape;
     return true;
 }
+
+bool buildGpuTerrainChunkMesh(const HybridWorldTerrainRuntime& terrain,
+                             const HybridWorldTerrainChunk& chunk,
+                             HybridWorldTerrainGpuMesh& out_mesh)
+{
+    const U32 n = chunk.samples_per_side;
+    if (n < 2 || n > 129 || chunk.elevations.size() != static_cast<std::size_t>(n) * n)
+        return false;
+    const U64 count = static_cast<U64>(n - 1) * (n - 1) * 6;
+    if (count == 0 || count > std::numeric_limits<U32>::max()) return false;
+
+    LLPointer<LLVertexBuffer> buffer = new LLVertexBuffer(
+        LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0);
+    if (!buffer->allocateBuffer(static_cast<U32>(count), 0)) return false;
+    LLStrider<LLVector3> positions, normals;
+    LLStrider<LLVector2> texcoords;
+    if (!buffer->getVertexStrider(positions) || !buffer->getNormalStrider(normals) ||
+        !buffer->getTexCoord0Strider(texcoords))
+    {
+        buffer->unmapBuffer();
+        return false;
+    }
+
+    const auto height = [&chunk, n](U32 x, U32 y) {
+        return chunk.elevations[static_cast<std::size_t>(y) * n + x];
+    };
+    const auto emit = [&](U32 x, U32 y) {
+        const double px = static_cast<double>(chunk.chunk_x) * chunk.chunk_world_size + x * chunk.sample_spacing;
+        const double py = static_cast<double>(chunk.chunk_y) * chunk.chunk_world_size + y * chunk.sample_spacing;
+        const float center_height = height(x, y);
+        const float spacing = static_cast<float>(chunk.sample_spacing);
+        GroundSample left_sample, right_sample, down_sample, up_sample;
+        const bool has_left = terrain.sample(static_cast<float>(px - spacing), static_cast<float>(py), left_sample);
+        const bool has_right = terrain.sample(static_cast<float>(px + spacing), static_cast<float>(py), right_sample);
+        const bool has_down = terrain.sample(static_cast<float>(px), static_cast<float>(py - spacing), down_sample);
+        const bool has_up = terrain.sample(static_cast<float>(px), static_cast<float>(py + spacing), up_sample);
+        float dx = 0.f, dy = 0.f;
+        if (has_left && has_right)
+            dx = (right_sample.height - left_sample.height) / (2.f * spacing);
+        else if (has_right)
+            dx = (right_sample.height - center_height) / spacing;
+        else if (has_left)
+            dx = (center_height - left_sample.height) / spacing;
+        else
+        {
+            const U32 xl = x ? x - 1 : x, xr = std::min(x + 1, n - 1);
+            dx = (height(xr, y) - height(xl, y)) /
+                (static_cast<float>(xr - xl) * spacing);
+        }
+        if (has_down && has_up)
+            dy = (up_sample.height - down_sample.height) / (2.f * spacing);
+        else if (has_up)
+            dy = (up_sample.height - center_height) / spacing;
+        else if (has_down)
+            dy = (center_height - down_sample.height) / spacing;
+        else
+        {
+            const U32 yd = y ? y - 1 : y, yu = std::min(y + 1, n - 1);
+            dy = (height(x, yu) - height(x, yd)) /
+                (static_cast<float>(yu - yd) * spacing);
+        }
+        HWVec3 normal(-dx, -dy, 1.f);
+        const float length = normal.length();
+        if (length > 1e-7f) normal = normal * (1.f / length);
+        *positions++ = LLVector3(static_cast<F32>(px), static_cast<F32>(py), height(x, y));
+        *normals++ = LLVector3(normal.x, normal.y, normal.z);
+        *texcoords++ = LLVector2(static_cast<F32>(x) / (n - 1), static_cast<F32>(y) / (n - 1));
+    };
+
+    for (U32 y = 0; y + 1 < n; ++y)
+        for (U32 x = 0; x + 1 < n; ++x)
+        {
+            emit(x, y); emit(x + 1, y); emit(x + 1, y + 1);
+            emit(x, y); emit(x + 1, y + 1); emit(x, y + 1);
+        }
+    buffer->unmapBuffer();
+    out_mesh.vertex_buffer = buffer;
+    out_mesh.version = chunk.version;
+    return true;
+}
+
+void renderRuntimeTerrain(const HybridWorldTerrainRuntime& terrain,
+    std::map<std::pair<int32_t, int32_t>, std::shared_ptr<HybridWorldTerrainGpuMesh>>& meshes,
+    const HybridWorldSpaceTransform* space_transform)
+{
+    const auto& chunks = terrain.chunks();
+    for (auto it = meshes.begin(); it != meshes.end(); )
+        if (chunks.find(it->first) == chunks.end()) it = meshes.erase(it); else ++it;
+    if (chunks.empty()) { meshes.clear(); return; }
+
+    LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
+    LLGLDisable cull_face(GL_CULL_FACE);
+    gDebugProgram.bind();
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+    applySceneSpaceTransform(space_transform);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    gGL.diffuseColor4f(0.34f, 0.43f, 0.28f, 1.f);
+    for (const auto& entry : chunks)
+    {
+        auto& cached = meshes[entry.first];
+        if (!cached || cached->version != entry.second.version || cached->vertex_buffer.isNull())
+        {
+            auto replacement = std::make_shared<HybridWorldTerrainGpuMesh>();
+            if (!buildGpuTerrainChunkMesh(terrain, entry.second, *replacement))
+            {
+                meshes.erase(entry.first);
+                continue;
+            }
+            cached = replacement;
+        }
+        cached->vertex_buffer->setBuffer();
+        cached->vertex_buffer->drawArrays(LLRender::TRIANGLES, 0, cached->vertex_buffer->getNumVerts());
+        LLVertexBuffer::unbind();
+    }
+    gGL.popMatrix();
+}
+
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
@@ -1534,9 +1662,16 @@ void HybridWorldScene::clearRemoteAvatarProxies()
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
-    const auto& controller = HybridWorldController::instance();
+    auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
+    // Runtime terrain is already in InRealm Z-up scene-local coordinates.
+    // Keep it separate from glTF's optional Y-up conversion and cache per chunk.
+    if (auto* character = dynamic_cast<HybridWorldCharacterController*>(&controller.locomotion()))
+        renderRuntimeTerrain(character->runtimeTerrain(), mRuntimeTerrainGpuMeshes, space_transform);
+    else
+        mRuntimeTerrainGpuMeshes.clear();
+
     // Always enter the scene renderer when an asset is loaded. The renderer
     // selects the PBR path when available and its CPU/immediate-mode fallback
     // otherwise; gating here would make the fallback unreachable.
