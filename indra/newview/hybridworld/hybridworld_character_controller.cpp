@@ -154,6 +154,13 @@ GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(
         }
     }
 
+    HybridWorldTerrainRuntime::GroundSample runtime_sample;
+    if (mRuntimeTerrain.sample(pos.x, pos.y, runtime_sample))
+    {
+        consider(runtime_sample.height, runtime_sample.normal,
+                 GroundSurfaceType::HeightField, 0xFFFFFFFFu, true);
+    }
+
     for (size_t i = 0; i < mColliders.size(); ++i)
     {
         const auto& c = mColliders[i];
