@@ -18,6 +18,39 @@ void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_ra
     mMotionState = MotionState::Idle;
 }
 
+void HybridWorldCharacterController::restoreCheckpoint(
+    const HybridTransform& pose,
+    const HWVec3& velocity,
+    bool grounded)
+{
+    const HWQuat& q = pose.rotation;
+    const float norm_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!std::isfinite(norm_sq) || norm_sq < 1e-8f ||
+        !std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) ||
+        !std::isfinite(pose.position.z) || !std::isfinite(velocity.x) ||
+        !std::isfinite(velocity.y) || !std::isfinite(velocity.z))
+    {
+        reset(pose.position);
+        return;
+    }
+
+    const float inverse_norm = 1.0f / std::sqrt(norm_sq);
+    const float x = q.x * inverse_norm;
+    const float y = q.y * inverse_norm;
+    const float z = q.z * inverse_norm;
+    const float w = q.w * inverse_norm;
+
+    mPosition = pose.position;
+    mVelocity = velocity;
+    mYawRad = std::atan2(2.0f * (w * z + x * y),
+                         1.0f - 2.0f * (y * y + z * z));
+    mGrounded = grounded;
+    mFlying = false;
+    mJumpWasDown = false;
+    mFlyToggleWasDown = false;
+    mMotionState = grounded ? MotionState::Idle : MotionState::Fall;
+}
+
 void HybridWorldCharacterController::setColliders(std::vector<AABBCollider> colliders)
 {
     mColliders = std::move(colliders);
