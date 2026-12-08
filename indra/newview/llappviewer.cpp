@@ -458,8 +458,6 @@ struct HybridWorldSLAnchor
 
         const LLVector3& parcel_min = parcelp->getAABBMin();
         const LLVector3& parcel_max = parcelp->getAABBMax();
-        const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
-        const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
         // Parcel AABBs are region-local. Reject uninitialized or out-of-region
         // bounds before converting the center to global coordinates.
         const bool valid_bounds =
@@ -528,8 +526,6 @@ struct HybridWorldSLAnchor
 
         const LLVector3& current_min = parcelp->getAABBMin();
         const LLVector3& current_max = parcelp->getAABBMax();
-        const F32 width = current_max.mV[VX] - current_min.mV[VX];
-        const F32 height = current_max.mV[VY] - current_min.mV[VY];
         if (fabsf(current_min.mV[VX] - parcel_min.mV[VX]) > 0.05f ||
             fabsf(current_min.mV[VY] - parcel_min.mV[VY]) > 0.05f ||
             fabsf(current_max.mV[VX] - parcel_max.mV[VX]) > 0.05f ||
