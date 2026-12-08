@@ -23,10 +23,19 @@
 #include "llglslshader.h"
 #include "../llviewershadermgr.h"
 #include "llrender.h"
+#include "llvertexbuffer.h"
+#include "llstrider.h"
 #endif
 
 namespace hybridworld
 {
+#ifndef HYBRIDWORLD_STANDALONE
+struct HybridWorldGpuMesh
+{
+    LLPointer<LLVertexBuffer> vertex_buffer;
+    uint64_t object_revision = 0;
+};
+#endif
 
 bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
@@ -747,6 +756,7 @@ void HybridWorldScene::unloadScene()
     clearSelection();
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
@@ -972,11 +982,66 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
 // First visible pass for scene-owned authoring objects. Registered primitives are
 // expanded to CPU triangle lists here and drawn with the forward/debug path. GPU mesh
 // buffers, vertex normals and UVs are a separate follow-up.
+bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& out_mesh)
+{
+    const std::vector<HWVec3>& triangles = primitiveTriangles(object.primitive_shape);
+    if (triangles.empty() || triangles.size() > 65535) return false;
+
+    LLPointer<LLVertexBuffer> buffer = new LLVertexBuffer(
+        LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0);
+    if (!buffer->allocateBuffer(static_cast<U32>(triangles.size()), 0)) return false;
+
+    LLStrider<LLVector3> positions;
+    LLStrider<LLVector3> normals;
+    LLStrider<LLVector2> texcoords;
+    if (!buffer->getVertexStrider(positions) ||
+        !buffer->getNormalStrider(normals) ||
+        !buffer->getTexCoord0Strider(texcoords))
+    {
+        buffer->unmapBuffer();
+        return false;
+    }
+
+    for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+    {
+        const HWVec3& a = triangles[i];
+        const HWVec3& b = triangles[i + 1];
+        const HWVec3& c = triangles[i + 2];
+        const HWVec3 e1(b.x-a.x,b.y-a.y,b.z-a.z);
+        const HWVec3 e2(c.x-a.x,c.y-a.y,c.z-a.z);
+        HWVec3 normal(e1.y*e2.z-e1.z*e2.y,
+                      e1.z*e2.x-e1.x*e2.z,
+                      e1.x*e2.y-e1.y*e2.x);
+        const float length = normal.length();
+        if (length > 1e-7f) normal = normal * (1.f / length);
+
+        for (size_t j = 0; j < 3; ++j)
+        {
+            const HWVec3& p = triangles[i+j];
+            *positions++ = LLVector3(p.x,p.y,p.z);
+            *normals++ = LLVector3(normal.x,normal.y,normal.z);
+            *texcoords++ = LLVector2(p.x + 0.5f,p.y + 0.5f);
+        }
+    }
+
+    buffer->unmapBuffer();
+    out_mesh.vertex_buffer = buffer;
+    out_mesh.object_revision = object.revision;
+    return true;
+}
+
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
+                             std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
                              const HybridWorldSpaceTransform* space_transform)
 {
-    if (objects.empty()) return;
+    if (objects.empty()) { gpu_meshes.clear(); return; }
+
+    for (auto it = gpu_meshes.begin(); it != gpu_meshes.end(); )
+    {
+        if (objects.find(it->first) == objects.end()) it = gpu_meshes.erase(it);
+        else ++it;
+    }
 
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
     LLGLDisable cull_face(GL_CULL_FACE);
@@ -989,37 +1054,46 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     for (const auto& entry : objects)
     {
         const HybridWorldObject& object = entry.second;
-        const bool selected = object.id == selected_id;
-        const HybridWorldMaterial& material = object.material;
-        const std::vector<HWVec3>& local_vertices = primitiveTriangles(object.primitive_shape);
+        if (object.kind != HybridWorldObjectKind::Primitive) continue;
 
-        std::vector<HWVec3> world_vertices;
-        world_vertices.reserve(local_vertices.size());
-        for (const HWVec3& local : local_vertices)
+        auto& cached = gpu_meshes[entry.first];
+        if (!cached || cached->object_revision != object.revision ||
+            cached->vertex_buffer.isNull())
         {
-            const HWVec3 scaled(local.x*object.transform.scale.x,
-                                local.y*object.transform.scale.y,
-                                local.z*object.transform.scale.z);
-            world_vertices.push_back(object.transform.position +
-                rotateByQuaternion(object.transform.rotation,scaled));
+            cached = std::make_shared<HybridWorldGpuMesh>();
+            if (!buildGpuPrimitiveMesh(object, *cached))
+            {
+                gpu_meshes.erase(entry.first);
+                continue;
+            }
         }
 
-        // Primitive geometry currently uses the Viewer forward/debug shader. Apply
-        // InRealm's base-colour factor here; metallic/roughness and texture sampling
-        // are retained in the material descriptor for the upcoming PBR mesh path.
+        const bool selected = object.id == selected_id;
+        const HybridWorldMaterial& material = object.material;
         gGL.diffuseColor4f(selected ? 0.95f : material.base_color[0],
                            selected ? 0.72f : material.base_color[1],
                            selected ? 0.12f : material.base_color[2],
                            selected ? 1.0f : material.base_color[3]);
-        gGL.begin(LLRender::TRIANGLES);
-        for (const HWVec3& vertex : world_vertices)
-            gGL.vertex3f(vertex.x,vertex.y,vertex.z);
-        gGL.end();
+
+        gGL.pushMatrix();
+        gGL.translatef(object.transform.position.x,object.transform.position.y,object.transform.position.z);
+        const LLQuaternion rotation(object.transform.rotation.x,object.transform.rotation.y,
+                                    object.transform.rotation.z,object.transform.rotation.w);
+        F32 angle = 0.f;
+        LLVector3 axis;
+        rotation.getAngleAxis(&angle,axis);
+        if (angle > 1e-6f)
+            gGL.rotatef(angle * 180.f / F_PI,axis.mV[VX],axis.mV[VY],axis.mV[VZ]);
+        gGL.scalef(object.transform.scale.x,object.transform.scale.y,object.transform.scale.z);
+
+        LLVertexBuffer* vb = cached->vertex_buffer.get();
+        vb->setBuffer();
+        vb->drawArrays(LLRender::TRIANGLES,0,vb->getNumVerts());
+        LLVertexBuffer::unbind();
+        gGL.popMatrix();
 
         if (selected)
         {
-            // Selection outline remains a conservative world-space bounds box;
-            // the visible mesh itself now matches the selected primitive shape.
             HWVec3 bounds[8];
             static const HWVec3 corners[8] = {
                 HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
@@ -1066,7 +1140,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
     if (mAsset)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
-    renderRegisteredObjects(mObjects, mSelectedObjectId, space_transform);
+    renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
