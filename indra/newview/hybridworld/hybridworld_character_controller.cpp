@@ -299,10 +299,9 @@ void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInput
     {
         mPosition.z = proposed_z;
     }
-    const float ground_z = sampleGroundHeight(mPosition);
-
     if (mFlying)
     {
+        const float ground_z = sampleGroundHeight(mPosition);
         if (mPosition.z <= ground_z)
         {
             mPosition.z = ground_z;
@@ -314,15 +313,27 @@ void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInput
             mGrounded = false;
         }
     }
-    else if (mPosition.z <= ground_z)
-    {
-        mPosition.z = ground_z;
-        mVelocity.z = 0.0f;
-        mGrounded = true;
-    }
     else
     {
-        mGrounded = false;
+        // Sweep downward from the previous feet height. Sampling only at the
+        // proposed position can miss thin/high platforms when falling quickly:
+        // by then the platform may be more than one step-height above us.
+        HWVec3 ground_probe = mPosition;
+        ground_probe.z = previous_z;
+        const float crossed_surface_z = sampleGroundHeight(ground_probe);
+        const bool crossed_surface =
+            previous_z >= crossed_surface_z && mPosition.z <= crossed_surface_z;
+
+        if (crossed_surface)
+        {
+            mPosition.z = crossed_surface_z;
+            mVelocity.z = 0.0f;
+            mGrounded = true;
+        }
+        else
+        {
+            mGrounded = false;
+        }
     }
 
     if (mFlying)

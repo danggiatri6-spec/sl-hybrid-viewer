@@ -466,6 +466,24 @@ static void testCeilingCollisionAndFallingOffEdge()
 }
 
 
+static void testHighSpeedFallSweepsIntermediatePlatform()
+{
+    HybridWorldCharacterController falling;
+    falling.reset({0.f, 0.f, 100.f}, 0.f);
+    falling.setGroundZ(0.f);
+    // A raised platform sits well above the default ground. A fast fall must
+    // land on it even when one fixed tick moves farther than max step height.
+    falling.setColliders({{{-2.f, -2.f, 5.f}, {2.f, 2.f, 5.2f}, false}});
+
+    MovementInputState no_input;
+    for (int i = 0; i < 240 && !falling.isGrounded(); ++i)
+        falling.step(1.f / 60.f, no_input);
+
+    assert(falling.isGrounded());
+    assert(approxEqual(falling.getPosition().z, 5.f, 1e-3f));
+    assert(approxEqual(falling.getVelocity().z, 0.f));
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -777,6 +795,7 @@ int main()
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
     testFixedStepFrameRateIndependence();
+    testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();
     testCeilingCollisionAndFallingOffEdge();
     testM4SyncProtocol();
