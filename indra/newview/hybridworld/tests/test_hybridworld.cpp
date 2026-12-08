@@ -17,6 +17,35 @@ static bool approxEqual(float a, float b, float eps = 1e-4f)
     return std::abs(a - b) <= eps;
 }
 
+static void testDeviceAuthorizationPollingState()
+{
+    HybridWorldDeviceAuthorization auth;
+    const auto now = std::chrono::system_clock::now();
+    auth.device_code = "device-code";
+    auth.user_code = "ABCD-1234";
+    auth.verification_uri = "https://api.example.test/api/v1/auth/device/verify/primary";
+    auth.interval_seconds = 5;
+    auth.expires_at = now + std::chrono::minutes(5);
+    auth.next_poll_at = now + std::chrono::seconds(5);
+    auth.pending = true;
+
+    assert(auth.isValid(now));
+    assert(!auth.canPoll(now));
+    assert(auth.canPoll(now + std::chrono::seconds(5)));
+    assert(!auth.isValid(now + std::chrono::minutes(6)));
+
+    auth.interval_seconds = 10;
+    auth.next_poll_at = now + std::chrono::seconds(10);
+    assert(!auth.canPoll(now + std::chrono::seconds(9)));
+    assert(auth.canPoll(now + std::chrono::seconds(10)));
+
+    auth.clear();
+    assert(!auth.pending);
+    assert(auth.device_code.empty());
+    assert(auth.user_code.empty());
+    assert(auth.verification_uri.empty());
+}
+
 static void testM1StateMachineAndSceneLifecycle()
 {
     auto& ctrl = HybridWorldController::instance();
