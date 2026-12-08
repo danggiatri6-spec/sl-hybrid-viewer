@@ -650,6 +650,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Failed;
         }
+#ifndef HYBRIDWORLD_STANDALONE
+        if (mDeviceAuthorization.status != HybridWorldDeviceAuthorizationStatus::Pending)
+        {
+            LLSD notification;
+            notification["MESSAGE"] = "InRealm device authorization ended: " + oauth_error;
+            LLNotificationsUtil::add("GenericAlert", notification);
+        }
+#endif
         return;
     }
 
@@ -697,6 +705,11 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mDeviceAuthorization.device_code.clear();
             mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Authorized;
             mDeviceAuthorization.error.clear();
+#ifndef HYBRIDWORLD_STANDALONE
+            LLSD notification;
+            notification["MESSAGE"] = "InRealm sign-in completed successfully.";
+            LLNotificationsUtil::add("GenericAlert", notification);
+#endif
             if (isActive() && !mRuntimeSession.hasRuntimeBinding())
             {
                 requestWorldEnter();
