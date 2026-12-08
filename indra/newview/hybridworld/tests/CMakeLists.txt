@@ -15,6 +15,7 @@ add_library(hybridworld_core STATIC
     ../hybridworld_sync_protocol.cpp
     ../hybridworld_sync_client.cpp
     ../hybridworld_controller.cpp
+    hybridworld_runtime_api_standalone.cpp
 )
 
 target_compile_definitions(hybridworld_core PUBLIC HYBRIDWORLD_STANDALONE=1)
