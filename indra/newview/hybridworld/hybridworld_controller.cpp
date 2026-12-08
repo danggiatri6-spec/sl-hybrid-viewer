@@ -3,6 +3,7 @@
 #include "lldate.h"
 
 #include <boost/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iomanip>
