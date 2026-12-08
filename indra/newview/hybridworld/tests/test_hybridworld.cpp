@@ -1301,6 +1301,22 @@ static void testRuntimeTerrainChunkSnapshots()
     assert(terrain.upsertChunk(makeRuntimeTerrainChunk(1,0,3,21.f)));
     assert(!terrain.upsertChunk(makeRuntimeTerrainChunk(2,0,1,0.f,.5f)));
     assert(terrain.sample(2.5f,.5f,sample)); assert(approxEqual(sample.height,21.5f));
+    // Adjacent chunks must meet continuously at their shared edge.
+    HybridWorldTerrainRuntime seam;
+    assert(seam.replaceSnapshot({makeRuntimeTerrainChunk(0,0,1,10.f),
+                                 makeRuntimeTerrainChunk(1,0,1,12.f)}));
+    HybridWorldTerrainRuntime::GroundSample left, right, edge;
+    assert(seam.sample(1.999f,.5f,left));
+    assert(seam.sample(2.001f,.5f,right));
+    assert(seam.sample(2.0f,.5f,edge));
+    assert(std::abs(left.height-right.height)<0.01f);
+    assert(approxEqual(edge.height,12.f));
+    // Negative chunk coordinates follow the same floor-based addressing rule.
+    assert(seam.upsertChunk(makeRuntimeTerrainChunk(-1,0,1,8.f)));
+    assert(seam.sample(-.5f,.5f,sample));
+    assert(approxEqual(sample.height,9.5f));
+    assert(!seam.sample(1.0e30f,.5f,sample));
+
 }
 
 int main()
