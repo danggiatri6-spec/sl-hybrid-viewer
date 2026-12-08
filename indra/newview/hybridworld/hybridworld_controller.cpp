@@ -473,6 +473,20 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                 mRuntimeResumeRetryAt =
                     std::chrono::system_clock::now() + std::chrono::seconds(5);
             }
+            else if (it->second == RuntimeRequestKind::RefreshToken)
+            {
+                if (result.http_status == 400 || result.http_status == 401)
+                {
+                    mRuntimeAuthTokens.clear();
+                    mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Expired;
+                    mDeviceAuthorization.error = "refresh_token_expired";
+                }
+                else
+                {
+                    mRuntimeResumeRetryAt =
+                        std::chrono::system_clock::now() + std::chrono::seconds(30);
+                }
+            }
             mRuntimeRequestKinds.erase(it);
         }
     }
@@ -629,6 +643,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeAuthTokens.refresh_token = std::move(refresh_token);
         mRuntimeAuthTokens.access_expires_at = access_expiry;
         mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
+        if (kind == RuntimeRequestKind::RefreshToken)
+        {
+            mRuntimeResumeRetryAt = {};
+        }
         if (kind == RuntimeRequestKind::DeviceToken)
         {
             mDeviceAuthorization.device_code.clear();
@@ -1067,6 +1085,15 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     // while the Viewer is still in native SL mode.
     pollRuntimeApiResults();
     pollDeviceAuthorizationIfDue();
+
+    const bool refresh_pending = std::any_of(
+        mRuntimeRequestKinds.begin(), mRuntimeRequestKinds.end(),
+        [](const auto& request) { return request.second == RuntimeRequestKind::RefreshToken; });
+    if (!mRuntimeAuthTokens.hasAccessToken() && mRuntimeAuthTokens.hasRefreshToken() &&
+        !refresh_pending)
+    {
+        refreshRuntimeAccessToken();
+    }
 
     if (!isActive())
     {
