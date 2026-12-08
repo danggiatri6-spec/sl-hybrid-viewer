@@ -84,12 +84,15 @@ float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) cons
     return best_z;
 }
 
-bool HybridWorldCharacterController::overlapsWall(const HWVec3& pos) const
+bool HybridWorldCharacterController::blocksHorizontalMove(const HWVec3& from, const HWVec3& pos) const
 {
     // A heightfield cliff higher than the allowed step height is treated as a wall.
     const float terrain_surface = sampleGroundHeight(pos);
-    if (terrain_surface > mPosition.z + mMaxStepHeight)
+    if (terrain_surface > from.z + mMaxStepHeight)
         return true;
+
+    const float dx = pos.x - from.x;
+    const float dy = pos.y - from.y;
 
     for (const auto& c : mColliders)
     {
@@ -102,32 +105,39 @@ bool HybridWorldCharacterController::overlapsWall(const HWVec3& pos) const
 
         if (c.is_ramp)
         {
-            // Ramps are walkable only up to a defined slope. Without this
-            // check even a near-vertical ramp is traversable because each
-            // small frame step stays below the step-height threshold.
+            // Ramps are walkable only up to a defined slope.
             const float run = c.max_pt.x - c.min_pt.x;
             const float rise = c.max_pt.z - c.min_pt.z;
             constexpr float max_ramp_slope = 1.1917536f; // tan(50 degrees)
             if (run <= 0.001f || std::abs(rise / run) > max_ramp_slope)
-            {
                 return true;
-            }
 
             float t = (pos.x - c.min_pt.x) / run;
             t = std::clamp(t, 0.0f, 1.0f);
             const float ramp_surface = c.min_pt.z + t * rise;
-            if (ramp_surface > mPosition.z + mMaxStepHeight)
-            {
+            if (ramp_surface > from.z + mMaxStepHeight)
                 return true;
-            }
             continue;
         }
 
-        // Step-up check: if top of collider is within step height above feet, it's walkable not a wall.
-        if (c.max_pt.z > pos.z + mMaxStepHeight && c.min_pt.z < pos.z + mHeight)
-        {
+        // A low obstacle is a step, not a blocking wall.
+        if (c.max_pt.z <= from.z + mMaxStepHeight || c.min_pt.z >= from.z + mHeight)
+            continue;
+
+        // Block only motion that crosses into the collider on the axis being
+        // moved. Once touching a wall, movement parallel to its face remains
+        // possible; testing only the final overlap used to trap the Avatar at
+        // corners because both axis passes were rejected.
+        const bool crosses_x =
+            (dx > 0.0f && from.x + mRadius <= c.min_pt.x && pos.x + mRadius > c.min_pt.x) ||
+            (dx < 0.0f && from.x - mRadius >= c.max_pt.x && pos.x - mRadius < c.max_pt.x);
+        const bool crosses_y =
+            (dy > 0.0f && from.y + mRadius <= c.min_pt.y && pos.y + mRadius > c.min_pt.y) ||
+            (dy < 0.0f && from.y - mRadius >= c.max_pt.y && pos.y - mRadius < c.max_pt.y);
+
+        if ((crosses_x && pos.y + mRadius > c.min_pt.y && pos.y - mRadius < c.max_pt.y) ||
+            (crosses_y && pos.x + mRadius > c.min_pt.x && pos.x - mRadius < c.max_pt.x))
             return true;
-        }
     }
     return false;
 }
@@ -222,13 +232,13 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
 
     // Horizontal move with axis-separated wall collision.
     HWVec3 next_x = {mPosition.x + mVelocity.x * dt_sec, mPosition.y, mPosition.z};
-    if (!overlapsWall(next_x))
+    if (!blocksHorizontalMove(mPosition, next_x))
     {
         mPosition.x = next_x.x;
     }
 
     HWVec3 next_y = {mPosition.x, mPosition.y + mVelocity.y * dt_sec, mPosition.z};
-    if (!overlapsWall(next_y))
+    if (!blocksHorizontalMove(mPosition, next_y))
     {
         mPosition.y = next_y.y;
     }

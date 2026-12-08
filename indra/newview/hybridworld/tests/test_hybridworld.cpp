@@ -390,6 +390,43 @@ static void testRampSlopeLimitAndClimbing()
     assert(approxEqual(too_steep.getPosition().z, 0.f));
 }
 
+
+static void testStepHeightAndWallSliding()
+{
+    // A step below the configured 0.45 m limit is traversable.
+    HybridWorldCharacterController low_step;
+    low_step.reset({0.f, 0.f, 0.f}, 0.f);
+    low_step.setGroundZ(0.f);
+    low_step.setColliders({{{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.3f}, false}});
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 10; ++i) low_step.step(0.1f, forward);
+    assert(low_step.getPosition().x > 1.5f);
+    assert(approxEqual(low_step.getPosition().z, 0.3f, 1e-3f));
+
+    // A step above the limit remains a blocking obstacle.
+    HybridWorldCharacterController high_step;
+    high_step.reset({0.f, 0.f, 0.f}, 0.f);
+    high_step.setGroundZ(0.f);
+    high_step.setColliders({{{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.8f}, false}});
+    for (int i = 0; i < 10; ++i) high_step.step(0.1f, forward);
+    assert(high_step.getPosition().x <= 0.651f);
+    assert(approxEqual(high_step.getPosition().z, 0.f));
+
+    // A diagonal approach to a finite wall must stop normal penetration but
+    // continue moving along the wall face instead of freezing at the corner.
+    HybridWorldCharacterController slide;
+    slide.reset({0.f, 0.f, 0.f}, 0.f);
+    slide.setGroundZ(0.f);
+    slide.setColliders({{{1.f, -2.f, 0.f}, {1.3f, 0.2f, 3.f}, false}});
+    MovementInputState diagonal;
+    diagonal.forward = true;
+    diagonal.strafe_right = true;
+    for (int i = 0; i < 20; ++i) slide.step(0.05f, diagonal);
+    assert(slide.getPosition().x <= 0.651f);
+    assert(slide.getPosition().y < -1.0f);
+}
+
 static void testM3StrafeTurnAndDiagonalSpeed()
 {
     HybridWorldCharacterController cc;
@@ -674,6 +711,7 @@ int main()
     testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
+    testStepHeightAndWallSliding();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
     testPluggableBackendReplacement();

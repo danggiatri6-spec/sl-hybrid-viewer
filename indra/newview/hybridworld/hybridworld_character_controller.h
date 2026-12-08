@@ -52,7 +52,7 @@ public:
 
 private:
     float sampleGroundHeight(const HWVec3& pos) const;
-    bool overlapsWall(const HWVec3& pos) const;
+    bool blocksHorizontalMove(const HWVec3& from, const HWVec3& to) const;
 
     HWVec3 mPosition{0.0f, 0.0f, 0.0f};
     HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
