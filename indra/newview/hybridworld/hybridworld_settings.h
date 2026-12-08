@@ -11,6 +11,10 @@ struct HybridWorldSettings
 
     // InRealm Control Plane configuration. Empty values mean not configured.
     std::string api_base_url;
+    // Deployment-trusted Scene Origin; never populated from world/package metadata.
+    std::string scene_origin_url;
+    // Absolute local directory for verified, content-addressed scene packages.
+    std::string scene_cache_root;
     std::string device_client_id = "sl-hybrid-viewer";
     std::string world_id;
     std::string scene_package_id;
