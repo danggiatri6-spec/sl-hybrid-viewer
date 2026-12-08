@@ -1303,12 +1303,14 @@ bool LLViewerWindow::handleMouseUp(LLWindow *window,  LLCoordGL pos, MASK mask)
 }
 bool LLViewerWindow::handleRightMouseDown(LLWindow *window,  LLCoordGL pos, MASK mask)
 {
+    const S32 mouse_x = ll_round(static_cast<F32>(pos.mX) / mDisplayScale.mV[VX]);
+    const S32 mouse_y = ll_round(static_cast<F32>(pos.mY) / mDisplayScale.mV[VY]);
     if (hybridworld::HybridWorldController::instance().isActive() &&
         !gFocusMgr.getMouseCapture() && !gFocusMgr.getTopCtrl() &&
-        getWorldViewRectScaled().pointInRect(pos.mX, pos.mY))
+        getWorldViewRectScaled().pointInRect(mouse_x, mouse_y))
     {
         mHybridWorldCameraDragging = true;
-        mHybridWorldCameraLastPoint = pos;
+        mHybridWorldCameraLastPoint = LLCoordGL(mouse_x, mouse_y);
         window->captureMouse();
         return true;
     }
