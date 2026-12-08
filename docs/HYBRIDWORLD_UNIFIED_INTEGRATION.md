@@ -61,9 +61,9 @@ the other.
   arbitrary future component types still need an explicit serialization contract.
 - The current scene API is wired to persistence, but a complete user-facing authoring
   workflow, permission-denied UX and conflict-recovery UX still need implementation.
-- Entity list/event ordering has per-entity revision protection and complete snapshot
-  replacement, but there is not yet a durable event cursor/replay protocol for reconnect
-  gaps.
+- Entity list/event ordering has per-entity revision protection, complete snapshot
+  replacement and delayed snapshot retry, but there is not yet a durable event
+  cursor/replay protocol for reconnect gaps.
 - Runtime remote-avatar animation mapping, appearance/clothing replication and visible name-tag policy remain pending.
 
 ## Validation gates
