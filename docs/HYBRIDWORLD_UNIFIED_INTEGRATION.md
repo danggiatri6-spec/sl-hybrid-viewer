@@ -39,9 +39,10 @@ the other.
   scene. They are excluded from the editable and persistent object registry and are
   removed when the server broadcasts `presence.left`.
 - Runtime HTTP now supports authenticated GET, POST, PATCH and DELETE operations.
-- Enter/resume loads the authoritative InRealm entity list; `entity.created`,
-  `entity.updated` and `entity.deleted` WebSocket events are applied to the scene.
-  Events received during the initial list request are buffered and replayed afterward.
+- Enter/resume and reconnect load a complete authoritative InRealm entity snapshot.
+  Snapshot replacement is validated atomically and removes stale local entities that
+  were deleted while the Viewer was disconnected. `entity.created`, `entity.updated`
+  and `entity.deleted` events are buffered during the load and replayed afterward.
 - Scene primitive/glTF creation, transform updates and deletion route through the
   authenticated Entity API when a Runtime session is active. Entity IDs and revisions
   are taken from server responses; stale snapshots are ignored by revision ordering.
@@ -60,8 +61,9 @@ the other.
   arbitrary future component types still need an explicit serialization contract.
 - The current scene API is wired to persistence, but a complete user-facing authoring
   workflow, permission-denied UX and conflict-recovery UX still need implementation.
-- Entity list/event ordering has per-entity revision protection, but there is not yet a
-  durable event cursor/replay protocol for reconnect gaps.
+- Entity list/event ordering has per-entity revision protection and complete snapshot
+  replacement, but there is not yet a durable event cursor/replay protocol for reconnect
+  gaps.
 - Runtime remote-avatar animation mapping, appearance/clothing replication and visible name-tag policy remain pending.
 
 ## Validation gates
