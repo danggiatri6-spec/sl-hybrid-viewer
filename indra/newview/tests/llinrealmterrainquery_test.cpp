@@ -22,6 +22,22 @@
 
 #include <limits>
 
+class TestTerrainProvider : public InRealm::TerrainProvider
+{
+public:
+    InRealm::TerrainSample sampleAt(double scene_x, double scene_y) const override
+    {
+        ++sample_count;
+        last_x = scene_x;
+        last_y = scene_y;
+        return InRealm::TerrainSample::loaded(scene_x - scene_y, 19);
+    }
+
+    mutable int sample_count = 0;
+    mutable double last_x = 0.0;
+    mutable double last_y = 0.0;
+};
+
 namespace tut
 {
     struct inrealmterrainquery_data
@@ -90,4 +106,30 @@ namespace tut
             InRealm::TerrainSample::loaded(std::numeric_limits<double>::quiet_NaN(), 4);
         ensure("non-finite elevation rejected", !invalid.isUsable());
     }
+    template<> template<>
+    void inrealmterrainquery_object::test<7>()
+    {
+        TestTerrainProvider provider;
+        const InRealm::WaterDepthResult result =
+            InRealm::queryWaterDepth(true, 20.0, provider, 3.0, 1.0);
+        ensure("scene-local provider sample used", provider.sample_count == 1);
+        ensure_equals("scene X forwarded", provider.last_x, 3.0);
+        ensure_equals("scene Y forwarded", provider.last_y, 1.0);
+        ensure("provider terrain is used to derive depth", result.isSubmerged());
+        ensure_equals("derived depth uses provider elevation", result.depth, 18.0);
+        ensure_equals("provider terrain version propagated", result.terrain_version,
+            static_cast<std::uint64_t>(19));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<8>()
+    {
+        TestTerrainProvider provider;
+        const InRealm::WaterDepthResult result =
+            InRealm::queryWaterDepth(false, 20.0, provider, 3.0, 1.0);
+        ensure("outside boundary does not query terrain", provider.sample_count == 0);
+        ensure("outside boundary is reported",
+            result.status == InRealm::WaterDepthStatus::OutsideBoundary);
+    }
+
 }
