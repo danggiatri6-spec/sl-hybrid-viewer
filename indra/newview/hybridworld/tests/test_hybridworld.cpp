@@ -617,6 +617,36 @@ static void testGroundedMovementFollowsRampAndSteps()
     assert(approxEqual(blocked_step.getPosition().z, 0.f));
 }
 
+static void testCollisionGeometryRejectsInvalidInput()
+{
+    HybridWorldCharacterController controller;
+    controller.setGroundZ(0.f);
+    controller.setColliders({
+        {{-1.f, -1.f, 1.f}, {1.f, 1.f, 1.2f}, false},
+        {{2.f, -1.f, 0.f}, {1.f, 1.f, 1.f}, false}, // Inverted X bounds
+        {{-1.f, -1.f, 0.f}, {1.f, 1.f, std::numeric_limits<float>::infinity()}, false},
+        {{-1.f, -1.f, 0.f}, {1.f, 1.f, 1.f}, true} // Valid ramp
+    });
+    const auto floor = controller.queryGroundSurface({0.f, 0.f, 2.f});
+    assert(floor.hit);
+    assert(floor.type == GroundSurfaceType::Collider);
+    assert(floor.surface_id == 2); // Invalid middle collider was discarded.
+
+    HeightField invalid;
+    invalid.width = 2;
+    invalid.height = 2;
+    invalid.cell_size = 1.f;
+    invalid.samples = {0.f, 1.f, 0.f, std::numeric_limits<float>::quiet_NaN()};
+    controller.setHeightField(invalid);
+    const auto no_heightfield = controller.queryGroundSurface({0.5f, 0.5f, 2.f});
+    assert(no_heightfield.type == GroundSurfaceType::Collider);
+
+    controller.reset({std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f});
+    assert(approxEqual(controller.getPosition().x, 0.f));
+    assert(approxEqual(controller.getPosition().y, 0.f));
+    assert(approxEqual(controller.getPosition().z, 0.f));
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -931,6 +961,7 @@ int main()
     testGroundSurfaceSelectionAcrossMultipleFloors();
     testFallingChoosesTheFloorActuallyCrossed();
     testGroundedMovementFollowsRampAndSteps();
+    testCollisionGeometryRejectsInvalidInput();
     testFixedStepFrameRateIndependence();
     testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();

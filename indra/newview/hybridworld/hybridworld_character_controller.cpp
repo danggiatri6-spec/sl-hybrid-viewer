@@ -10,10 +10,12 @@ namespace hybridworld
 void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_rad)
 {
     mFixedStepAccumulator = 0.0f;
-    mPosition = spawn_pos;
+    const bool valid_spawn = std::isfinite(spawn_pos.x) && std::isfinite(spawn_pos.y) &&
+                             std::isfinite(spawn_pos.z) && std::isfinite(yaw_rad);
+    mPosition = valid_spawn ? spawn_pos : HWVec3{0.0f, 0.0f, 0.0f};
     mVelocity = {0.0f, 0.0f, 0.0f};
-    mYawRad = yaw_rad;
-    mMovementHeading = yaw_rad;
+    mYawRad = valid_spawn ? yaw_rad : 0.0f;
+    mMovementHeading = mYawRad;
     mGrounded = true;
     mFlying = false;
     mJumpWasDown = false;
@@ -23,6 +25,18 @@ void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_ra
 
 void HybridWorldCharacterController::setColliders(std::vector<AABBCollider> colliders)
 {
+    // Reject malformed bounds at the ingestion boundary so collision and
+    // support queries never have to reason about NaN or inverted AABBs.
+    colliders.erase(std::remove_if(colliders.begin(), colliders.end(),
+        [](const AABBCollider& c) {
+            const bool finite =
+                std::isfinite(c.min_pt.x) && std::isfinite(c.min_pt.y) &&
+                std::isfinite(c.min_pt.z) && std::isfinite(c.max_pt.x) &&
+                std::isfinite(c.max_pt.y) && std::isfinite(c.max_pt.z);
+            return !finite || c.min_pt.x >= c.max_pt.x ||
+                   c.min_pt.y >= c.max_pt.y || c.min_pt.z > c.max_pt.z ||
+                   (c.is_ramp && c.max_pt.x - c.min_pt.x <= 0.001f);
+        }), colliders.end());
     mColliders = std::move(colliders);
 }
 
@@ -31,7 +45,10 @@ void HybridWorldCharacterController::setHeightField(HeightField height_field)
     const uint64_t expected = static_cast<uint64_t>(height_field.width) * height_field.height;
     if (height_field.width < 2 || height_field.height < 2 ||
         expected != height_field.samples.size() ||
-        !std::isfinite(height_field.cell_size) || height_field.cell_size <= 0.0f)
+        !std::isfinite(height_field.origin_x) || !std::isfinite(height_field.origin_y) ||
+        !std::isfinite(height_field.cell_size) || height_field.cell_size <= 0.0f ||
+        !std::all_of(height_field.samples.begin(), height_field.samples.end(),
+                     [](float sample) { return std::isfinite(sample); }))
     {
         mHeightField = HeightField{};
         return;
