@@ -153,7 +153,7 @@ UI calls module interfaces; modules do not call UI controls. The controller wire
 |---|---|---|
 | Space mapping | PR #14 reversible SL-anchor/InRealm transform and presentation separation | End-to-end runtime verification; camera, collision, editor, and network must all use the same frame |
 | Scene package | PR #10 manifest, GLB integrity/path validation, AABB collision CSV, heightfield grounding | Synchronous local load; no streaming, authenticated remote download, full terrain/environment, or triangle collision |
-| Locomotion | Local controller with forward/backward, turn, run, jump, gravity, basic AABB/ramp/heightfield handling | No independent strafe/mouse-look/camera system; collision and step handling are not yet a robust character controller |
+| Locomotion | Local controller with forward/backward, A/D strafe, arrow-key turning, normalized diagonal speed, run, jump, gravity, basic AABB/ramp/heightfield handling | Mouse-look/camera system is absent; collision and step handling are not yet a robust character controller |
 | Multiplayer | Experimental WebSocket client and pose packet path | Not production-authenticated; no proven InRealm auth binding, authoritative movement, AOI, snapshot lifecycle, robust interpolation, or production transport validation |
 | Picking | SL/HybridWorld click routing and GLTF triangle raycast; PR #14 currently includes a visible wireframe overlay | No stable editable identity for imported mesh subparts, no transform gizmo or authoring command pipeline |
 | Editing | Registered scene objects and basic proxy rendering/selection | No complete primitive/GLB instance workflow, persistent entity model, permissions, undo/redo, or collaborative revision control |
@@ -182,7 +182,7 @@ Keep the existing stacked-PR base relationships intact. Do not merge or rebase s
 The next code work should proceed in this order:
 
 1. Establish a reproducible Windows build and run current standalone tests against the exact PR head.
-2. Split locomotion input semantics into strafe vs turn and add automated movement tests.
+2. [Implemented in commit `d34c90e`] Split locomotion input semantics into A/D strafe vs arrow-key turn, normalize diagonal speed, prevent movement keys from leaking to SL while UI focus is active, and add automated movement test source. Execution of the test binary is still pending.
 3. Design and implement the dedicated camera controller and integrate it with the same InRealm-to-presentation transform.
 4. Replace the current AABB overlap approximation with a swept capsule/character collision contract and stair/slope tests.
 5. In parallel, define the InRealm production multiplayer protocol with the backend team; do not extend the experimental client as if it were already production-ready.
