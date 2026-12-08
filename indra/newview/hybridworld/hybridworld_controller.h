@@ -168,6 +168,10 @@ private:
     std::string mTrustedSceneOrigin;
     std::filesystem::path mScenePackageCacheRoot;
     std::uint64_t mSceneGrantRequestId = 0;
+    std::string mPendingSceneGrantWorldId;
+    std::string mPendingSceneGrantPackageId;
+    std::string mDownloadingSceneWorldId;
+    std::string mDownloadingScenePackageId;
     std::unique_ptr<HybridWorldRuntimeWebSocketClient> mRuntimeWebSocket;
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
