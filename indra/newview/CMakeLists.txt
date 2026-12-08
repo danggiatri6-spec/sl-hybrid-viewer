@@ -83,6 +83,7 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    llinrealmterrainquery.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
