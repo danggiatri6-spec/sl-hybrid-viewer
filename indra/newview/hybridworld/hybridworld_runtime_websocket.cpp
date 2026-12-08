@@ -44,7 +44,7 @@ bool parseWssHost(const std::string& url, std::string& host)
         return false;
     }
     const std::string path = url.substr(authority_end);
-    if (path.compare(0, 19, "/api/v1/instances/") != 0 ||
+    if (path.compare(0, 18, "/api/v1/instances/") != 0 ||
         path.size() < 9 || path.compare(path.size() - 9, 9, "/realtime") != 0 ||
         path.find("..") != std::string::npos || path.find("//") != std::string::npos)
     {
@@ -183,7 +183,7 @@ std::string HybridWorldRuntimeWebSocketClient::buildWssUrl(
 {
     if (https_origin.compare(0, 8, "https://") != 0 ||
         https_origin.find_first_of("?#@\\\\ \t\r\n") != std::string::npos ||
-        realtime_path.compare(0, 19, "/api/v1/instances/") != 0 ||
+        realtime_path.compare(0, 18, "/api/v1/instances/") != 0 ||
         realtime_path.size() < 9 ||
         realtime_path.compare(realtime_path.size() - 9, 9, "/realtime") != 0 ||
         realtime_path.find_first_of("?#\\\\ \t\r\n") != std::string::npos ||
