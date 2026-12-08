@@ -1148,6 +1148,38 @@ static void testAuthenticatedRuntimeSessionState()
     assert(remote.remote_grounded);
 }
 
+static void testCompleteEntityPayloadValidation()
+{
+    HybridWorldObject object;
+    object.id = "12345678-1234-4234-a234-123456789abc";
+    object.kind = HybridWorldObjectKind::Primitive;
+    object.transform.rotation = HWQuat::fromYaw(0.f);
+    object.revision = 1;
+    assert(isValidHybridWorldObject(object));
+
+    HybridWorldObject gltf = object;
+    gltf.kind = HybridWorldObjectKind::GltfInstance;
+    gltf.asset_uri = "inrealm://assets/chair.glb";
+    assert(isValidHybridWorldObject(gltf));
+
+    // Authoritative snapshots/events must enforce the same URI policy as local creation.
+    gltf.asset_uri = "file:///private/asset.glb";
+    assert(!isValidHybridWorldObject(gltf));
+    gltf.asset_uri = "https://assets.example/chair.glb";
+    gltf.material.base_color_texture_uri = "javascript:alert(1)";
+    assert(!isValidHybridWorldObject(gltf));
+
+    HybridWorldObject malformed = object;
+    malformed.kind = static_cast<HybridWorldObjectKind>(255);
+    assert(!isValidHybridWorldObject(malformed));
+    malformed = object;
+    malformed.primitive_shape = static_cast<HybridWorldPrimitiveShape>(255);
+    assert(!isValidHybridWorldObject(malformed));
+    malformed = object;
+    malformed.asset_uri = "inrealm://assets/not-a-primitive.glb";
+    assert(!isValidHybridWorldObject(malformed));
+}
+
 static void testGltfEntityIsNotPickedAsPrimitiveProxy()
 {
     HybridWorldScene scene;
@@ -1268,6 +1300,7 @@ static void testRemoteAvatarProxyLifecycle()
 
 int main()
 {
+    testCompleteEntityPayloadValidation();
     testGltfEntityIsNotPickedAsPrimitiveProxy();
     testAuthoritativeEntityRevisionOrdering();
     testAuthoritativeEntitySnapshotReplacement();
