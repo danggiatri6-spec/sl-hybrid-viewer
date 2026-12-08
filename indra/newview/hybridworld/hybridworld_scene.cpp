@@ -82,6 +82,16 @@ bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWor
     return true;
 }
 
+bool HybridWorldScene::setObjectMaterial(const std::string& id, const HybridWorldMaterial& material)
+{
+    if (!isValidHybridWorldMaterial(material)) return false;
+    auto it = mObjects.find(id);
+    if (it == mObjects.end()) return false;
+    it->second.material = material;
+    ++it->second.revision;
+    return true;
+}
+
 const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) const
 {
     auto it = mObjects.find(id);
@@ -880,6 +890,7 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     {
         const HybridWorldObject& object = entry.second;
         const bool selected = object.id == selected_id;
+        const HybridWorldMaterial& material = object.material;
         std::vector<HWVec3> local_vertices;
         local_vertices.reserve(segments * rings * 6 + segments * 12);
 
@@ -968,9 +979,13 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
                 rotateByQuaternion(object.transform.rotation,scaled));
         }
 
-        gGL.diffuseColor4f(selected ? 0.95f : 0.18f,
-                           selected ? 0.72f : 0.42f,
-                           selected ? 0.12f : 0.62f, 1.0f);
+        // Primitive geometry currently uses the Viewer forward/debug shader. Apply
+        // InRealm's base-colour factor here; metallic/roughness and texture sampling
+        // are retained in the material descriptor for the upcoming PBR mesh path.
+        gGL.diffuseColor4f(selected ? 0.95f : material.base_color[0],
+                           selected ? 0.72f : material.base_color[1],
+                           selected ? 0.12f : material.base_color[2],
+                           selected ? 1.0f : material.base_color[3]);
         gGL.begin(LLRender::TRIANGLES);
         for (const HWVec3& vertex : world_vertices)
             gGL.vertex3f(vertex.x,vertex.y,vertex.z);

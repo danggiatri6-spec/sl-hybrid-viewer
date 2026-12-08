@@ -42,6 +42,7 @@ public:
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
     bool setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform);
+    bool setObjectMaterial(const std::string& id, const HybridWorldMaterial& material);
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 

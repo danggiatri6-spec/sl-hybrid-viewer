@@ -42,6 +42,25 @@ bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& t)
            s.x <= 10000.0f && s.y <= 10000.0f && s.z <= 10000.0f;
 }
 
+bool isValidHybridWorldMaterial(const HybridWorldMaterial& material)
+{
+    for (float component : material.base_color)
+    {
+        if (!std::isfinite(component) || component < 0.0f || component > 1.0f)
+            return false;
+    }
+    if (!std::isfinite(material.metallic_factor) || material.metallic_factor < 0.0f || material.metallic_factor > 1.0f ||
+        !std::isfinite(material.roughness_factor) || material.roughness_factor < 0.0f || material.roughness_factor > 1.0f ||
+        !std::isfinite(material.alpha_cutoff) || material.alpha_cutoff < 0.0f || material.alpha_cutoff > 1.0f)
+        return false;
+    if (material.alpha_mode != HybridWorldAlphaMode::Opaque &&
+        material.alpha_mode != HybridWorldAlphaMode::Mask &&
+        material.alpha_mode != HybridWorldAlphaMode::Blend)
+        return false;
+    return material.base_color_texture_uri.empty() ||
+           isApprovedHybridWorldAssetUri(material.base_color_texture_uri);
+}
+
 bool isApprovedHybridWorldAssetUri(const std::string& uri)
 {
     if (uri.empty() || uri.size() > 2048) return false;
