@@ -86,7 +86,15 @@ public:
         pose.distance = getEffectiveDistance();
         if (mMode == HybridWorldCameraMode::FirstPerson)
         {
+            // Keep a non-zero view direction: updateCameraLocation expects a
+            // camera origin and a distinct focus point, even in first person.
             pose.position = focus;
+            pose.focus = {
+                focus.x + std::cos(yaw) * std::cos(mPitch),
+                focus.y + std::sin(yaw) * std::cos(mPitch),
+                focus.z + std::sin(mPitch)
+            };
+            pose.distance = 0.0f;
             return pose;
         }
 

@@ -575,6 +575,7 @@ static void testHybridWorldCameraRig()
     assert(approxEqual(camera.getDesiredDistance(), 12.f));
 
     camera.setMode(HybridWorldCameraMode::FirstPerson);
+    assert(pose.position.x != pose.focus.x || pose.position.y != pose.focus.y || pose.position.z != pose.focus.z);
     pose = camera.buildPose(avatar);
     assert(approxEqual(pose.distance, 0.f));
     assert(approxEqual(pose.position.x, pose.focus.x));
