@@ -456,6 +456,9 @@ struct HybridWorldSLAnchor
             return false;
         }
 
+        const bool strict_parcel =
+            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
+            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
         const LLVector3& parcel_min = parcelp->getAABBMin();
         const LLVector3& parcel_max = parcelp->getAABBMax();
         const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
@@ -468,26 +471,36 @@ struct HybridWorldSLAnchor
             parcel_max.mV[VY] <= REGION_WIDTH_METERS &&
             parcel_min.mV[VX] <= parcel_max.mV[VX] &&
             parcel_min.mV[VY] <= parcel_max.mV[VY];
-        if (!valid_bounds || parcelp->getArea() != 16 ||
-            fabsf(width - 4.f) > 0.05f ||
-            fabsf(height - 4.f) > 0.05f)
+        if (!valid_bounds)
         {
-            error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
+            error = "HybridWorld requires valid SL parcel bounds";
             return false;
         }
-
-        const LLVector3 parcel_center(
-            (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
-            (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
-            (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
-        const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
-        const LLVector3d current = gAgent.getPositionGlobal();
-        const F64 dx = current.mdV[VX] - center.mdV[VX];
-        const F64 dy = current.mdV[VY] - center.mdV[VY];
-        if (dx * dx + dy * dy > 0.25)
+        LLVector3d anchor_center_global = gAgent.getPositionGlobal();
+        if (strict_parcel)
         {
-            error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
-            return false;
+            if (parcelp->getArea() != 16 ||
+                fabsf(width - 4.f) > 0.05f ||
+                fabsf(height - 4.f) > 0.05f)
+            {
+                error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
+                return false;
+            }
+
+            const LLVector3 parcel_center(
+                (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
+                (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
+                (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
+            const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
+            const LLVector3d current = gAgent.getPositionGlobal();
+            const F64 dx = current.mdV[VX] - center.mdV[VX];
+            const F64 dy = current.mdV[VY] - center.mdV[VY];
+            if (dx * dx + dy * dy > 0.25)
+            {
+                error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
+                return false;
+            }
+            anchor_center_global = center;
         }
 
         region_id = regionp->getRegionID();
@@ -498,7 +511,7 @@ struct HybridWorldSLAnchor
         group_owned = parcelp->getIsGroupOwned();
         this->parcel_min = parcel_min;
         this->parcel_max = parcel_max;
-        center_global = center;
+        center_global = anchor_center_global;
         if (!gAgentAvatarp || !gAgentAvatarp->mRoot)
         {
             error = "SL Avatar root transform is unavailable";
@@ -541,13 +554,17 @@ struct HybridWorldSLAnchor
             return false;
         }
 
+        const bool strict_parcel =
+            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
+            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
         const LLVector3& current_min = parcelp->getAABBMin();
         const LLVector3& current_max = parcelp->getAABBMax();
         const F32 width = current_max.mV[VX] - current_min.mV[VX];
         const F32 height = current_max.mV[VY] - current_min.mV[VY];
-        if (parcelp->getArea() != 16 ||
-            fabsf(width - 4.f) > 0.05f ||
-            fabsf(height - 4.f) > 0.05f ||
+        if ((strict_parcel &&
+             (parcelp->getArea() != 16 ||
+              fabsf(width - 4.f) > 0.05f ||
+              fabsf(height - 4.f) > 0.05f)) ||
             fabsf(current_min.mV[VX] - parcel_min.mV[VX]) > 0.05f ||
             fabsf(current_min.mV[VY] - parcel_min.mV[VY]) > 0.05f ||
             fabsf(current_max.mV[VX] - parcel_max.mV[VX]) > 0.05f ||
