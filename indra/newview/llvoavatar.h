@@ -1191,7 +1191,8 @@ private:
     LLVector3       mLastRootPos;
     // Tracks the presentation-only translation applied to the skeleton root.
     LLVector3       mHybridWorldPresentationOffset;
-    bool            mHybridWorldPresentationOffsetApplied;
+    LLQuaternion    mHybridWorldPresentationRotationDelta;
+    bool            mHybridWorldPresentationTransformApplied;
 
 /**                    Hierarchy
  **                                                                            **

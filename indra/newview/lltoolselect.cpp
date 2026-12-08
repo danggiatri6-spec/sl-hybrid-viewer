@@ -48,6 +48,7 @@
 #include "llvoavatarself.h"
 #include "llworld.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 constexpr F32 SELECTION_ROTATION_TRESHOLD = 0.1f;
 constexpr F32 SELECTION_SITTING_ROTATION_TRESHOLD = 3.2f; //radian
@@ -61,27 +62,9 @@ LLToolSelect::LLToolSelect( LLToolComposite* composite )
 // True if you selected an object.
 bool LLToolSelect::handleMouseDown(S32 x, S32 y, MASK mask)
 {
-    if (hybridworld::HybridWorldController::instance().isActive())
+    if (hybridworld::HybridWorldViewerBridge::pickSceneAtScreen(x, y))
     {
-        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
-        if (scene)
-        {
-            LLVector3 screen_point;
-            gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
-            const LLVector3 camera_origin = gViewerCamera.getOrigin();
-            const LLVector3 anchor_origin = gAgent.getPositionAgent();
-            const LLVector3 direction = screen_point - camera_origin;
-
-            hybridworld::HybridWorldRay ray;
-            ray.origin = hybridworld::HWVec3(
-                camera_origin.mV[VX] - anchor_origin.mV[VX],
-                camera_origin.mV[VY] - anchor_origin.mV[VY],
-                camera_origin.mV[VZ] - anchor_origin.mV[VZ]);
-            ray.direction = hybridworld::HWVec3(
-                direction.mV[VX], direction.mV[VY], direction.mV[VZ]);
-            scene->pickObject(ray);
-        }
-        // Consume the click: never run the native SL pick/selection path in HybridWorld mode.
+        // Never run native SL picking or selection while HybridWorld owns the scene.
         return true;
     }
     // do immediate pick query

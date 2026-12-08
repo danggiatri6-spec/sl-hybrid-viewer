@@ -255,6 +255,7 @@
 #include "llviewerassetstats.h"
 #include "gltfscenemanager.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 #include "workqueue.h"
 using namespace LL;
@@ -418,6 +419,8 @@ struct HybridWorldSLAnchor
     LLVector3 parcel_min;
     LLVector3 parcel_max;
     LLVector3d center_global;
+    LLVector3 anchor_position;
+    LLQuaternion anchor_rotation = LLQuaternion::DEFAULT;
     F32 anchor_yaw = 0.f;
 
     void reset()
@@ -432,6 +435,8 @@ struct HybridWorldSLAnchor
         parcel_min.setVec(0.f, 0.f, 0.f);
         parcel_max.setVec(0.f, 0.f, 0.f);
         center_global = LLVector3d(0.0, 0.0, 0.0);
+        anchor_position.setVec(0.f, 0.f, 0.f);
+        anchor_rotation = LLQuaternion::DEFAULT;
         anchor_yaw = 0.f;
     }
 
@@ -494,6 +499,14 @@ struct HybridWorldSLAnchor
         this->parcel_min = parcel_min;
         this->parcel_max = parcel_max;
         center_global = center;
+        if (!gAgentAvatarp || !gAgentAvatarp->mRoot)
+        {
+            error = "SL Avatar root transform is unavailable";
+            return false;
+        }
+        anchor_position = gAgentAvatarp->mRoot->getWorldPosition();
+        anchor_rotation = gAgentAvatarp->mRoot->getWorldRotation();
+        anchor_rotation.normalize();
         F32 anchor_roll = 0.f;
         F32 anchor_pitch = 0.f;
         gAgent.getQuat().getEulerAngles(&anchor_roll, &anchor_pitch, &anchor_yaw);
@@ -5837,11 +5850,30 @@ void LLAppViewer::idle()
                         std::string hw_err;
                         if (sHybridWorldSLAnchor.capture(hw_err))
                         {
-                            const LLVector3 root_pos = (gAgentAvatarp && gAgentAvatarp->mRoot)
-                                ? gAgentAvatarp->mRoot->getWorldPosition()
-                                : gAgent.getPositionAgent();
-                            const hybridworld::HWVec3 spawn_pos{ root_pos.mV[VX], root_pos.mV[VY], root_pos.mV[VZ] };
-                            if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), spawn_pos, hw_err))
+                            const bool is_scene_manifest =
+                                scene_path.size() >= 5 && scene_path.compare(scene_path.size() - 5, 5, ".json") == 0;
+                            if (!is_scene_manifest)
+                            {
+                                hw_err = "HybridWorld entry requires a verified scene_manifest.json package path";
+                            }
+                            hybridworld::HybridWorldController::EntryContext entry;
+                            entry.sl_anchor.position = {
+                                sHybridWorldSLAnchor.anchor_position.mV[VX],
+                                sHybridWorldSLAnchor.anchor_position.mV[VY],
+                                sHybridWorldSLAnchor.anchor_position.mV[VZ]
+                            };
+                            entry.sl_anchor.rotation = {
+                                sHybridWorldSLAnchor.anchor_rotation.mQ[VX],
+                                sHybridWorldSLAnchor.anchor_rotation.mQ[VY],
+                                sHybridWorldSLAnchor.anchor_rotation.mQ[VZ],
+                                sHybridWorldSLAnchor.anchor_rotation.mQ[VW]
+                            };
+                            // The package manifest replaces this placeholder with its
+                            // validated scene-local spawn position and spawn_yaw.
+                            entry.realm_spawn.position = {0.f, 0.f, 0.f};
+                            entry.realm_spawn.rotation = {0.f, 0.f, 0.f, 1.f};
+                            if (is_scene_manifest &&
+                                hw.enterHybridWorld(scene_path, gAgent.getID().asString(), entry, hw_err))
                             {
                                 // Release any keys held across the mode transition while
                                 // HybridWorld is active, so their later key-level events cannot
@@ -6074,6 +6106,13 @@ void LLAppViewer::idle()
         }
 
         gAgentCamera.updateCamera();
+    }
+
+    // HybridWorld owns the presentation camera in either native camera path,
+    // including while the SL flycam is active. This runs after native updates.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        hybridworld::HybridWorldViewerBridge::updateCamera();
     }
 
     // update media focus

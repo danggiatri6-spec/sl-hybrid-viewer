@@ -9,6 +9,7 @@ add_library(hybridworld_core STATIC
     ../hybridworld_state.cpp
     ../hybridworld_render_adapter.cpp
     ../hybridworld_scene.cpp
+    ../hybridworld_scene_package.cpp
     ../hybridworld_presentation_adapter.cpp
     ../hybridworld_input_router.cpp
     ../hybridworld_character_controller.cpp
@@ -29,8 +30,12 @@ target_compile_definitions(test_hybridworld PRIVATE
     HYBRIDWORLD_TEST_GLTF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test_room.gltf"
 )
 
+add_executable(test_scene_package test_scene_package.cpp)
+target_link_libraries(test_scene_package PRIVATE hybridworld_core)
+
 add_executable(test_cpp_sync_client test_cpp_sync_client.cpp)
 target_link_libraries(test_cpp_sync_client PRIVATE hybridworld_core)
 
 enable_testing()
 add_test(NAME HybridWorldCoreTests COMMAND test_hybridworld)
+add_test(NAME HybridWorldScenePackageTests COMMAND test_scene_package)

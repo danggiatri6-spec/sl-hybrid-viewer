@@ -8,6 +8,16 @@
 namespace hybridworld
 {
 
+struct HeightField
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    float origin_x = 0.0f;
+    float origin_y = 0.0f;
+    float cell_size = 1.0f;
+    std::vector<float> samples;
+};
+
 struct AABBCollider
 {
     HWVec3 min_pt;
@@ -15,14 +25,42 @@ struct AABBCollider
     bool is_ramp = false; // If true, linearly interpolates top Z from min_pt.z to max_pt.z along +X
 };
 
+enum class GroundSurfaceType : uint8_t
+{
+    DefaultPlane = 0,
+    HeightField,
+    Collider,
+    Ramp
+};
+
+struct GroundSurfaceSample
+{
+    bool hit = false;
+    float height = 0.0f;
+    HWVec3 normal{0.0f, 0.0f, 1.0f};
+    GroundSurfaceType type = GroundSurfaceType::DefaultPlane;
+    uint32_t surface_id = 0; // Query-local ID; not a persistent scene/entity identifier.
+    bool walkable = true;
+};
+
 class HybridWorldCharacterController : public ILocomotionProvider
 {
 public:
     void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f) override;
     void setColliders(std::vector<AABBCollider> colliders);
-    void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
+    void setHeightField(HeightField height_field);
+    void clearHeightField() { mHeightField = HeightField{}; }
+    void setGroundZ(float ground_z) { if (std::isfinite(ground_z)) mDefaultGroundZ = ground_z; }
+    GroundSurfaceSample queryGroundSurface(const HWVec3& pos) const;
+    GroundSurfaceSample queryGroundSurface(const HWVec3& pos, float max_surface_height) const;
 
     void step(float dt_sec, const MovementInputState& input) override;
+    void setMovementHeading(float yaw_rad)
+    {
+        if (std::isfinite(yaw_rad))
+            mMovementHeading = yaw_rad;
+    }
+
 
     HybridTransform getTransform() const override;
     const HWVec3& getPosition() const { return mPosition; }
@@ -33,12 +71,16 @@ public:
     MotionState getMotionState() const override { return mMotionState; }
 
 private:
+    void stepFixed(float dt_sec, const MovementInputState& input);
+    GroundSurfaceSample sampleGroundSurfaceInternal(const HWVec3& pos, float max_surface_height) const;
     float sampleGroundHeight(const HWVec3& pos) const;
-    bool overlapsWall(const HWVec3& pos) const;
+    bool blocksHorizontalMove(const HWVec3& from, const HWVec3& to) const;
 
+    float mFixedStepAccumulator = 0.0f;
     HWVec3 mPosition{0.0f, 0.0f, 0.0f};
     HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
     float mYawRad = 0.0f;
+    float mMovementHeading = 0.0f;
     bool mGrounded = true;
     bool mFlying = false;
     bool mJumpWasDown = false;
@@ -56,6 +98,7 @@ private:
     float mMaxStepHeight = 0.45f;
 
     std::vector<AABBCollider> mColliders;
+    HeightField mHeightField;
 };
 
 } // namespace hybridworld
