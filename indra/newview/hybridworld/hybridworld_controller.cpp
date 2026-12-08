@@ -1040,12 +1040,18 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         float position[3]{};
         float rotation[4]{};
         std::int64_t sequence = 0;
+        std::string motion_state_text;
+        const auto grounded_it = payload.find("grounded");
         if (!jsonArray(payload, "position", position, 3) ||
             !jsonArray(payload, "rotation", rotation, 4) ||
-            !jsonInteger(envelope, "sequence", sequence) || sequence <= 0)
+            !jsonInteger(envelope, "sequence", sequence) || sequence <= 0 ||
+            !jsonString(payload, "motion_state", motion_state_text) ||
+            grounded_it == payload.end() || !grounded_it->value().is_bool())
         {
             continue;
         }
+        const MotionState remote_motion_state = motionStateFromString(motion_state_text);
+        const bool remote_grounded = grounded_it->value().as_bool();
 
         const float norm_sq = rotation[0] * rotation[0] + rotation[1] * rotation[1] +
                               rotation[2] * rotation[2] + rotation[3] * rotation[3];
@@ -1079,8 +1085,12 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
             session_id,
             HybridTransform{{position[0], position[1], position[2]}, orientation},
             static_cast<std::uint64_t>(sequence),
-            timestamp_ms);
+            timestamp_ms,
+            remote_motion_state,
+            remote_grounded);
     }
+
+    mState.interpolateRemotePoses(now_ms, 100);
 }
 
 void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
