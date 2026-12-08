@@ -47,6 +47,15 @@ the other.
   authenticated Entity API when a Runtime session is active. Entity IDs and revisions
   are taken from server responses; stale snapshots are ignored by revision ordering.
 
+## Integration constraints retained from the product contract
+
+- SL entry remains anchored to a verified 4m × 4m connection parcel. The latest
+  `hybridworld-dev` convenience change that makes this check optional is not copied
+  into the unified branch; it would weaken the required entry/handoff contract.
+- Entry continues to require a validated scene package manifest. Direct arbitrary
+  glTF/GLB path entry is not enabled by default because it bypasses package-level
+  hashes, embedded-resource checks, spawn, collision and terrain metadata.
+
 ## Known functional gaps
 
 - Remote avatar proxies are deliberately simple cylinder/sphere placeholders, not
