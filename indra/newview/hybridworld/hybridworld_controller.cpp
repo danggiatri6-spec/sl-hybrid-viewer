@@ -1097,11 +1097,18 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
     {
         boost::json::value mutation_response;
         try { mutation_response = boost::json::parse(result.body); }
-        catch (const std::exception&) { return; }
-        if (!mutation_response.is_object()) return;
+        catch (const std::exception&) { requestRuntimeEntityList(); return; }
+        if (!mutation_response.is_object())
+        {
+            requestRuntimeEntityList();
+            return;
+        }
         const auto entity_it = mutation_response.as_object().find("entity");
         if (entity_it == mutation_response.as_object().end() || !entity_it->value().is_object())
+        {
+            requestRuntimeEntityList();
             return;
+        }
         const auto& entity_json = entity_it->value().as_object();
         std::string entity_id;
         std::int64_t revision = 0;
@@ -1112,6 +1119,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             {
                 if (auto* scene = getHybridWorldScene())
                     scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
+            }
+            else
+            {
+                requestRuntimeEntityList();
             }
         }
         else
@@ -1125,6 +1136,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
                     if (kind == RuntimeRequestKind::CreateEntity)
                         scene->selectObject(entity.id);
                 }
+            }
+            else
+            {
+                requestRuntimeEntityList();
             }
         }
         return;
