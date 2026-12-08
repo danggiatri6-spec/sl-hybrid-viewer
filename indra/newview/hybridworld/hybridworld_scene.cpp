@@ -1603,7 +1603,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
 
 void HybridWorldScene::renderAlpha(bool unlit)
 {
-    if (!mLoaded || !mAsset) return;
+    if (!mLoaded) return;
     // Transparent GLTF geometry requires the alpha-blend PBR variant. Do not
     // redraw the entire asset as opaque in this pass when that variant is absent:
     // opaque fallback rendering is already handled by renderOpaque().
@@ -1613,8 +1613,9 @@ void HybridWorldScene::renderAlpha(bool unlit)
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
-                          mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    if (mAsset)
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     for (auto& entry : mEntityAssets)
     {
         const auto object = mObjects.find(entry.first);
