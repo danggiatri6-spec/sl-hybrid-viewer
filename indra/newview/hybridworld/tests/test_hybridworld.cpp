@@ -1184,6 +1184,43 @@ static void testAuthoritativeEntityRevisionOrdering()
     assert(scene.findObject(entity.id) == nullptr);
 }
 
+static void testAuthoritativeEntitySnapshotReplacement()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObject first;
+    first.id = "12345678-1234-4234-a234-123456789abc";
+    first.kind = HybridWorldObjectKind::Primitive;
+    first.transform.rotation = HWQuat::fromYaw(0.f);
+    first.revision = 1;
+
+    HybridWorldObject second = first;
+    second.id = "22345678-1234-4234-a234-123456789abc";
+
+    assert(scene.replaceEntitySnapshot({first, second}));
+    assert(scene.getObjects().size() == 2);
+    assert(scene.selectObject(first.id));
+
+    // A reconnect snapshot is a complete set, not a patch: deleted server
+    // entities must disappear locally even if their delete event was missed.
+    assert(scene.replaceEntitySnapshot({second}));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(first.id) == nullptr);
+    assert(scene.findObject(second.id) != nullptr);
+    assert(scene.getSelectedObjectId().empty());
+
+    // A malformed/duplicate snapshot is rejected atomically.
+    HybridWorldObject invalid = second;
+    invalid.revision = 0;
+    assert(!scene.replaceEntitySnapshot({invalid}));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(second.id) != nullptr);
+    assert(!scene.replaceEntitySnapshot({second, second}));
+    assert(scene.getObjects().size() == 1);
+}
+
 static void testRemoteAvatarProxyLifecycle()
 {
     HybridWorldScene scene;
@@ -1206,6 +1243,7 @@ static void testRemoteAvatarProxyLifecycle()
 int main()
 {
     testAuthoritativeEntityRevisionOrdering();
+    testAuthoritativeEntitySnapshotReplacement();
     testRemoteAvatarProxyLifecycle();
     testAuthenticatedRuntimeSessionState();
     testInRealmObjectMaterialValidationAndAssignment();
