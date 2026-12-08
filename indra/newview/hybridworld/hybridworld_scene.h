@@ -82,6 +82,12 @@ public:
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
     void renderAlpha(bool unlit = false) override;
+
+    // Attach an already-resolved, prepared Viewer GLTF asset to one InRealm entity.
+    // URI resolution/download is deliberately handled by the InRealm asset adapter,
+    // never by passing inrealm:// or arbitrary HTTPS URLs to SL asset storage.
+    bool attachResolvedGltfAsset(const std::string& entity_id,
+                                 const std::shared_ptr<LL::GLTF::Asset>& asset);
 #endif
 
 private:
@@ -113,6 +119,10 @@ private:
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
+    // Each Runtime GLTF entity owns an independent scene instance reference and transform.
+    // Asset objects are shared only when an upstream resolver deliberately supplies the
+    // same prepared asset; transforms remain per entity in mObjects.
+    std::map<std::string, std::shared_ptr<LL::GLTF::Asset>> mEntityAssets;
 #endif
 };
 
