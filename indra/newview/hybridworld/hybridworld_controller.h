@@ -102,6 +102,9 @@ public:
     std::uint64_t requestUpdateEntityTransform(const std::string& entity_id,
                                                std::uint64_t base_revision,
                                                const HybridWorldObjectTransform& transform);
+    std::uint64_t requestUpdateEntityMaterial(const HybridWorldObject& object,
+                                              std::uint64_t base_revision,
+                                              const HybridWorldMaterial& material);
     std::uint64_t requestDeleteEntity(const std::string& entity_id,
                                       std::uint64_t base_revision);
 
