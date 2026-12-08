@@ -51,9 +51,11 @@ public:
     MotionState getMotionState() const override { return mMotionState; }
 
 private:
+    void stepFixed(float dt_sec, const MovementInputState& input);
     float sampleGroundHeight(const HWVec3& pos) const;
     bool blocksHorizontalMove(const HWVec3& from, const HWVec3& to) const;
 
+    float mFixedStepAccumulator = 0.0f;
     HWVec3 mPosition{0.0f, 0.0f, 0.0f};
     HWVec3 mVelocity{0.0f, 0.0f, 0.0f};
     float mYawRad = 0.0f;

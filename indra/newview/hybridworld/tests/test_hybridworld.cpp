@@ -465,6 +465,33 @@ static void testCeilingCollisionAndFallingOffEdge()
     assert(saw_land);
 }
 
+
+static void testFixedStepFrameRateIndependence()
+{
+    HybridWorldCharacterController sixty_hz;
+    HybridWorldCharacterController thirty_hz;
+    sixty_hz.reset({0.f, 0.f, 0.f}, 0.f);
+    thirty_hz.reset({0.f, 0.f, 0.f}, 0.f);
+    sixty_hz.setGroundZ(0.f);
+    thirty_hz.setGroundZ(0.f);
+
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 60; ++i) sixty_hz.step(1.f / 60.f, forward);
+    for (int i = 0; i < 30; ++i) thirty_hz.step(1.f / 30.f, forward);
+
+    assert(approxEqual(sixty_hz.getPosition().x, thirty_hz.getPosition().x, 1e-3f));
+    assert(approxEqual(sixty_hz.getPosition().y, thirty_hz.getPosition().y, 1e-3f));
+    assert(approxEqual(sixty_hz.getPosition().z, thirty_hz.getPosition().z, 1e-3f));
+
+    // Invalid and zero frame deltas must not poison the accumulator.
+    const auto before = sixty_hz.getPosition();
+    sixty_hz.step(0.f, forward);
+    sixty_hz.step(std::numeric_limits<float>::quiet_NaN(), forward);
+    assert(approxEqual(sixty_hz.getPosition().x, before.x));
+    assert(approxEqual(sixty_hz.getPosition().y, before.y));
+}
+
 static void testM3StrafeTurnAndDiagonalSpeed()
 {
     HybridWorldCharacterController cc;
@@ -749,6 +776,7 @@ int main()
     testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
+    testFixedStepFrameRateIndependence();
     testStepHeightAndWallSliding();
     testCeilingCollisionAndFallingOffEdge();
     testM4SyncProtocol();

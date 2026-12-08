@@ -144,6 +144,30 @@ bool HybridWorldCharacterController::blocksHorizontalMove(const HWVec3& from, co
 
 void HybridWorldCharacterController::step(float dt_sec, const MovementInputState& input)
 {
+    if (!std::isfinite(dt_sec) || dt_sec <= 0.0f)
+        return;
+
+    // Bound catch-up work after stalls, then advance deterministic fixed steps.
+    constexpr float fixed_dt = 1.0f / 60.0f;
+    constexpr float max_frame_dt = 0.25f;
+    constexpr int max_substeps = 8;
+    mFixedStepAccumulator += std::min(dt_sec, max_frame_dt);
+
+    int steps = 0;
+    while (mFixedStepAccumulator >= fixed_dt && steps < max_substeps)
+    {
+        stepFixed(fixed_dt, input);
+        mFixedStepAccumulator -= fixed_dt;
+        ++steps;
+    }
+
+    // Avoid an unbounded spiral of death after a long stall.
+    if (steps == max_substeps && mFixedStepAccumulator >= fixed_dt)
+        mFixedStepAccumulator = std::fmod(mFixedStepAccumulator, fixed_dt);
+}
+
+void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInputState& input)
+{
     if (dt_sec <= 0.0f)
     {
         return;
