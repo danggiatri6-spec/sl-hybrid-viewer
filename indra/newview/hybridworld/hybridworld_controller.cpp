@@ -1128,6 +1128,7 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                                     kind == RuntimeRequestKind::DeleteEntity ||
                                     kind == RuntimeRequestKind::ReplayRuntimeEvents ||
                                     kind == RuntimeRequestKind::FetchRuntimeSnapshot ||
+                                    kind == RuntimeRequestKind::FetchRuntimeTerrainChunk ||
                                     kind == RuntimeRequestKind::AcknowledgeRuntimeEvents;
         if (entity_request)
         {
@@ -1146,6 +1147,8 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                     mRuntimeSnapshotPending = false;
                     mRuntimeEntitiesLoading = false;
                 }
+                if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+                    mRuntimeTerrainChunkPending = false;
                 if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
                     mRuntimeEventAckPending = false;
                 mRuntimeEntityRequestInstances.erase(result.request_id);
@@ -1164,6 +1167,11 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             mRuntimeSnapshotPending = false;
             mRuntimeEntitiesLoading = false;
             mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+        }
+        else if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+        {
+            mRuntimeTerrainChunkPending = false;
+            mRuntimeTerrainRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
         else if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
         {
@@ -1304,6 +1312,57 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeLeaveRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::FetchRuntimeTerrainChunk)
+    {
+        mRuntimeTerrainChunkPending = false;
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        HybridWorldTerrainChunk chunk;
+        if (!parseRuntimeTerrainChunk(response, chunk) ||
+            chunk.chunk_x != mRuntimeTerrainPendingChunkX ||
+            chunk.chunk_y != mRuntimeTerrainPendingChunkY ||
+            chunk.version < mRuntimeTerrainExpectedVersion ||
+            mRuntimeTerrainPendingSequence != mRuntimeLocallyAppliedEventSequence + 1)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+
+        auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get());
+        if (!character)
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        const auto key = std::make_pair(chunk.chunk_x, chunk.chunk_y);
+        const auto existing = character->runtimeTerrain().chunks().find(key);
+        const bool already_current = existing != character->runtimeTerrain().chunks().end() &&
+            existing->second.version >= chunk.version;
+        if (!already_current && !character->upsertRuntimeTerrainChunk(chunk))
+        {
+            // A seam or geometry mismatch is authoritative-data corruption. Do
+            // not move the durable cursor past a chunk the Viewer rejected.
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+
+        mRuntimeLocallyAppliedEventSequence = mRuntimeTerrainPendingSequence;
+        mPendingRuntimeEvents.erase(mRuntimeTerrainPendingSequence);
+        mRuntimeTerrainPendingSequence = 0;
+        mRuntimeTerrainExpectedVersion = 0;
+        mRuntimeTerrainRetryAt = {};
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+            !mRuntimeEventAckPending)
+            acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
         return;
     }
 
