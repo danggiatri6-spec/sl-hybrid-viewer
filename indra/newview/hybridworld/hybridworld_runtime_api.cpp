@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <regex>
 #include <utility>
 
 namespace hybridworld
@@ -129,10 +130,21 @@ bool HybridWorldRuntimeApi::isValidApiPath(const std::string& path)
     }
     const std::string parameter = path.substr(query);
     const std::string prefix = "?base_revision=";
-    return parameter.compare(0, prefix.size(), prefix) == 0 &&
-           parameter.size() > prefix.size() &&
-           std::all_of(parameter.begin() + prefix.size(), parameter.end(),
-                       [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
+    if (parameter.compare(0, prefix.size(), prefix) == 0 &&
+        parameter.size() > prefix.size() &&
+        std::all_of(parameter.begin() + prefix.size(), parameter.end(),
+                    [](unsigned char ch) { return ch >= '0' && ch <= '9'; }))
+    {
+        return true;
+    }
+
+    // Skybox resolve is the only additional query-bearing endpoint. Keep its
+    // parameter names, order, and value alphabets strict so arbitrary query
+    // strings cannot bypass the API-path allowlist.
+    static const std::regex skybox_resolve_query(
+        R"(^\\?grid_id=[a-z0-9][a-z0-9._-]{0,31}&region_id=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}&region_handle=[0-9]+&x=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?&y=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?&z=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$)");
+    return route == "/api/v1/skyboxes/resolve" &&
+           std::regex_match(parameter, skybox_resolve_query);
 }
 
 bool HybridWorldRuntimeApi::isConfigured() const
