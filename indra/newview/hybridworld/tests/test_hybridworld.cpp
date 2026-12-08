@@ -1041,6 +1041,29 @@ static void testPrimitiveTriangleRayPickingMatchesRenderedShape()
     scene.unloadScene();
 }
 
+static void testRuntimeApiPathValidation()
+{
+    using Api = HybridWorldRuntimeApi;
+    assert(Api::isValidApiPath("/api/v1/worlds"));
+    assert(Api::isValidApiPath("/api/v1/world-sessions/session/events?after_sequence=0&limit=100"));
+    assert(Api::isValidApiPath("/api/v1/entities/id?base_revision=12"));
+    assert(Api::isValidApiPath("/api/v1/events?limit=500&after_sequence=18446744073709551615"));
+    assert(Api::isValidApiPath("/api/v1/events?base_revision=2&after_sequence=3&limit=10"));
+
+    assert(!Api::isValidApiPath("https://example.test/api/v1/events"));
+    assert(!Api::isValidApiPath("/api/v1/events?admin=true"));
+    assert(!Api::isValidApiPath("/api/v1/events?after_sequence=1&after_sequence=2"));
+    assert(!Api::isValidApiPath("/api/v1/events?limit=0"));
+    assert(!Api::isValidApiPath("/api/v1/events?limit=501"));
+    assert(!Api::isValidApiPath("/api/v1/events?limit=999999999999999999999999"));
+    assert(!Api::isValidApiPath("/api/v1/events?after_sequence=-1"));
+    assert(!Api::isValidApiPath("/api/v1/events?after_sequence="));
+    assert(!Api::isValidApiPath("/api/v1/events?after_sequence=1&"));
+    assert(!Api::isValidApiPath("/api/v1/events?after_sequence=1#fragment"));
+    assert(!Api::isValidApiPath("/api/v1/../admin"));
+    assert(!Api::isValidApiPath("/api/v1//events"));
+}
+
 static void testAuthenticatedRuntimeSessionState()
 {
     HybridWorldSettings settings;
@@ -1245,6 +1268,7 @@ int main()
     testAuthoritativeEntityRevisionOrdering();
     testAuthoritativeEntitySnapshotReplacement();
     testRemoteAvatarProxyLifecycle();
+    testRuntimeApiPathValidation();
     testAuthenticatedRuntimeSessionState();
     testInRealmObjectMaterialValidationAndAssignment();
     testPrimitiveTriangleRayPickingMatchesRenderedShape();
