@@ -209,6 +209,18 @@ static void testM3InputRoutingAndCharacterController()
     }
     assert(cc.isGrounded());
     assert(approxEqual(cc.getPosition().z, 0.0f));
+
+    // Resume restores the saved pose, velocity, and airborne state.
+    const HybridTransform saved_pose{{14.f, -3.f, 8.f}, HWQuat::fromYaw(1.1f)};
+    const HWVec3 saved_velocity{1.5f, -0.5f, 2.0f};
+    cc.restoreCheckpoint(saved_pose, saved_velocity, false);
+    assert(approxEqual(cc.getPosition().x, 14.f));
+    assert(approxEqual(cc.getPosition().y, -3.f));
+    assert(approxEqual(cc.getPosition().z, 8.f));
+    assert(approxEqual(cc.getVelocity().x, 1.5f));
+    assert(approxEqual(cc.getVelocity().z, 2.0f));
+    assert(!cc.isGrounded());
+    assert(approxEqual(cc.getYaw(), 1.1f));
 }
 
 static void testM4SyncProtocol()
