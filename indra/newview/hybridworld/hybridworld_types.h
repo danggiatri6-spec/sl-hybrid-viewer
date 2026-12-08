@@ -68,7 +68,7 @@ struct AvatarWorldState
 {
     std::string avatar_id;
     HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
-    HybridTransform world_transform;        // Otherlife local controller or sync server pose
+    HybridTransform world_transform;        // InRealm local controller or sync server pose
     HybridTransform presentation_transform; // Final render pose applied by adapter
     bool use_world_transform = false;
     bool sl_presence_valid = false;
