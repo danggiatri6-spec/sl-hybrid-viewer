@@ -55,6 +55,38 @@ public:
         return true;
     }
 
+    // Convert a ray and its maximum range between SL presentation units and
+    // InRealm scene-local units. Direction is rotated but not scaled; range is.
+    bool slRayToRealm(const HybridWorldRay& sl_ray, float sl_max_distance,
+                      HybridWorldRay& realm_ray, float& realm_max_distance) const
+    {
+        if (!mValid || !finite(sl_ray.origin) || !finite(sl_ray.direction) ||
+            !std::isfinite(sl_max_distance) || sl_max_distance <= 0.0f ||
+            sl_ray.direction.lengthSquared() <= 1e-12f) return false;
+        HybridTransform sl_origin;
+        sl_origin.position = sl_ray.origin;
+        if (!slToRealm(sl_origin, sl_origin) ||
+            !slDirectionToRealm(sl_ray.direction, realm_ray.direction)) return false;
+        realm_ray.origin = sl_origin.position;
+        realm_max_distance = sl_max_distance / mScale;
+        return std::isfinite(realm_max_distance) && realm_max_distance > 0.0f;
+    }
+
+    bool realmRayToSL(const HybridWorldRay& realm_ray, float realm_max_distance,
+                      HybridWorldRay& sl_ray, float& sl_max_distance) const
+    {
+        if (!mValid || !finite(realm_ray.origin) || !finite(realm_ray.direction) ||
+            !std::isfinite(realm_max_distance) || realm_max_distance <= 0.0f ||
+            realm_ray.direction.lengthSquared() <= 1e-12f) return false;
+        HybridTransform realm_origin;
+        realm_origin.position = realm_ray.origin;
+        if (!realmToSL(realm_origin, realm_origin) ||
+            !realmDirectionToSL(realm_ray.direction, sl_ray.direction)) return false;
+        sl_ray.origin = realm_origin.position;
+        sl_max_distance = realm_max_distance * mScale;
+        return std::isfinite(sl_max_distance) && sl_max_distance > 0.0f;
+    }
+
 private:
     static bool finite(const HWVec3& v)
     {

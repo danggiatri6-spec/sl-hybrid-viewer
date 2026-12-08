@@ -45,7 +45,8 @@ public:
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
-    // Raycast against conservative unit local bounds transformed by each object.
+    // Ray input, hit position, hit normal, and max_distance all use InRealm scene-local units.
+    // Convert SL camera rays with HybridWorldSpaceTransform before calling this API.
     bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;
     bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);
 

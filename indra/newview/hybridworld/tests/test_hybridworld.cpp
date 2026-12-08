@@ -60,6 +60,40 @@ static void testM0ReversibleSpaceTransform()
     assert(!frame.slToRealm(malformed, round_trip));
 }
 
+static void testM0RayFrameConversion()
+{
+    const float half_pi = 1.57079632679f;
+    HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
+    HybridWorldSpaceTransform frame(anchor, 2.0f);
+
+    // SL ray at the mapped realm point (10, 0, 0), looking along mapped +X.
+    HybridWorldRay sl_ray;
+    sl_ray.origin = {100.f, 220.f, 30.f};
+    sl_ray.direction = {0.f, 1.f, 0.f};
+    HybridWorldRay realm_ray;
+    float realm_range = 0.f;
+    assert(frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
+    assert(approxEqual(realm_ray.origin.x, 10.f));
+    assert(approxEqual(realm_ray.origin.y, 0.f));
+    assert(approxEqual(realm_ray.origin.z, 0.f));
+    assert(approxEqual(realm_ray.direction.x, 1.f));
+    assert(approxEqual(realm_ray.direction.y, 0.f));
+    assert(approxEqual(realm_range, 25.f));
+
+    HybridWorldRay round_trip;
+    float sl_range = 0.f;
+    assert(frame.realmRayToSL(realm_ray, realm_range, round_trip, sl_range));
+    assert(approxEqual(round_trip.origin.x, sl_ray.origin.x));
+    assert(approxEqual(round_trip.origin.y, sl_ray.origin.y));
+    assert(approxEqual(round_trip.origin.z, sl_ray.origin.z));
+    assert(approxEqual(round_trip.direction.x, sl_ray.direction.x));
+    assert(approxEqual(round_trip.direction.y, sl_ray.direction.y));
+    assert(approxEqual(sl_range, 50.f));
+
+    sl_ray.direction = {0.f, 0.f, 0.f};
+    assert(!frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
+}
+
 static void testM1StateMachineAndSceneLifecycle()
 {
     auto& ctrl = HybridWorldController::instance();
@@ -448,6 +482,7 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
 
 int main()
 {
+    testM0RayFrameConversion();
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();

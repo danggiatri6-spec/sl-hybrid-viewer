@@ -44,6 +44,23 @@ struct HybridTransform
     HWQuat rotation;
 };
 
+// Rays passed to HybridWorldScene are expressed in InRealm scene-local coordinates.
+struct HybridWorldRay
+{
+    HWVec3 origin;
+    HWVec3 direction{0.0f, 0.0f, -1.0f};
+};
+
+// Hit positions and normals returned by HybridWorldScene::raycast are also
+// expressed in InRealm scene-local coordinates (not SL presentation space).
+struct HybridWorldRayHit
+{
+    std::string object_id;
+    float distance = 0.0f;
+    HWVec3 world_position;
+    HWVec3 world_normal;
+};
+
 struct AvatarWorldState
 {
     std::string avatar_id;
