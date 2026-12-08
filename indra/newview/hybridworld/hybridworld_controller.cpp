@@ -1553,26 +1553,33 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string ticket;
         std::string realtime_path;
         std::int64_t runtime_epoch = 0;
+        std::int64_t last_ack_server_sequence = 0;
         std::chrono::system_clock::time_point ticket_expiry;
         if (!jsonString(object, "world_instance_id", instance_id) ||
             !jsonString(object, "session_id", session_id) ||
             !jsonString(object, "ws_ticket", ticket) ||
             !jsonString(object, "realtime_path", realtime_path) ||
             !jsonInteger(object, "runtime_epoch", runtime_epoch) ||
+            !jsonInteger(object, "last_ack_server_sequence", last_ack_server_sequence) ||
+            last_ack_server_sequence < 0 ||
             !jsonDateTime(object, "ws_ticket_expires_at", ticket_expiry))
         {
             return;
         }
 
+        // The server's durable session ACK is authoritative after process restart
+        // and transport resume. Never infer a replay cursor from volatile Viewer state.
+        mRuntimeSession.last_applied_event_sequence =
+            static_cast<std::uint64_t>(last_ack_server_sequence);
+        mRuntimeEventReplayPending = false;
+        mRuntimeEventAckPending = false;
+        mRuntimeEventReplayBlocked = false;
+        mRuntimeReplayHasMore = false;
+        mPendingRuntimeAckSequence = 0;
+        mRuntimeEventReplayRetryAt = {};
+
         if (kind == RuntimeRequestKind::EnterWorld)
         {
-            mRuntimeSession.last_applied_event_sequence = 0;
-            mRuntimeEventReplayPending = false;
-            mRuntimeEventAckPending = false;
-            mRuntimeEventReplayBlocked = false;
-            mRuntimeReplayHasMore = false;
-            mPendingRuntimeAckSequence = 0;
-            mRuntimeEventReplayRetryAt = {};
             mRuntimeSession.world_id = mSettings.world_id;
             mRuntimeSession.scene_package_id = mSettings.scene_package_id;
             mRuntimeSession.room_key = mSettings.room_key;
