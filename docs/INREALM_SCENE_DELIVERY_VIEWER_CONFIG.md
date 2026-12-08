@@ -2,15 +2,16 @@
 
 The Viewer accepts the Scene Origin only from deployment-controlled configuration. It must never be copied from a scene manifest, catalog record, package publisher, or grant response.
 
-## Controller settings
+## Viewer startup settings
 
-Populate these fields before calling `HybridWorldController::configureRuntimeApi()`:
+The Viewer reads the deployment-controlled `InRealmSceneOriginUrl` saved setting. It computes the cache root beneath its per-user `LL_PATH_CACHE` directory as `inrealm_scene_packages`, so no shared/system path or manually supplied cache path is needed.
+
+The Viewer startup loop copies these values into the Controller before calling `HybridWorldController::configureRuntimeApi()`:
 
 - `settings().scene_origin_url`: the trusted HTTPS origin only, for example `https://scene-origin.example`. Do not include a path, query, fragment, username, or password.
-- `settings().scene_cache_root`: an absolute local directory writable by the Viewer process. The downloader creates content-addressed package directories beneath it.
 - `settings().api_base_url` is set by `configureRuntimeApi()`; the Scene Origin is a separate host and trust boundary.
 
-When both Scene Delivery fields are non-empty, `configureRuntimeApi()` calls `configureSceneDelivery()` and rejects an invalid or partial configuration. When both are empty, Runtime API configuration remains usable without automatic package delivery.
+When `InRealmSceneOriginUrl` is non-empty, the Viewer configures Scene Delivery using the trusted origin and its per-user cache directory. When it is empty, Runtime API configuration remains usable without automatic package delivery. The startup loop also detects changes to the API origin or Scene Origin and reapplies configuration.
 
 ## Entry flow
 
