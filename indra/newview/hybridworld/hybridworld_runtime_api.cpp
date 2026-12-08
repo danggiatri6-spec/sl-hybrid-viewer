@@ -142,7 +142,7 @@ bool HybridWorldRuntimeApi::isValidApiPath(const std::string& path)
     // parameter names, order, and value alphabets strict so arbitrary query
     // strings cannot bypass the API-path allowlist.
     static const std::regex skybox_resolve_query(
-        R"(^\\?grid_id=[a-z0-9][a-z0-9._-]{0,31}&region_id=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}&region_handle=[0-9]+&x=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?&y=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?&z=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$)");
+        R"(^\?grid_id=[a-z0-9][a-z0-9._-]{0,31}&region_id=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}&region_handle=[0-9]+&x=-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?&y=-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?&z=-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$)");
     return route == "/api/v1/skyboxes/resolve" &&
            std::regex_match(parameter, skybox_resolve_query);
 }
