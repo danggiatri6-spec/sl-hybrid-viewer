@@ -8,6 +8,9 @@
 #include <fstream>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <sstream>
 #include <limits>
 #include <filesystem>
 #include <vector>
@@ -116,6 +119,31 @@ const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) con
 
 namespace
 {
+std::uint64_t remoteAvatarHash(const std::string& value)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (unsigned char ch : value)
+    {
+        hash ^= ch;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+std::string remoteAvatarObjectId(const std::string& value)
+{
+    const std::uint64_t a = remoteAvatarHash(value + "/a");
+    const std::uint64_t b = remoteAvatarHash(value + "/b");
+    std::ostringstream out;
+    out << std::hex << std::setfill('0')
+        << std::setw(8) << static_cast<std::uint32_t>(a >> 32) << '-'
+        << std::setw(4) << static_cast<std::uint16_t>((a >> 16) & 0xffffu) << '-'
+        << '4' << std::setw(3) << static_cast<std::uint16_t>(a & 0x0fffu) << '-'
+        << 'a' << std::setw(3) << static_cast<std::uint16_t>((b >> 48) & 0x0fffu) << '-'
+        << std::setw(12) << (b & 0x0000ffffffffffffull);
+    return out.str();
+}
+
 HWVec3 rotateByQuaternion(const HWQuat& input, const HWVec3& v)
 {
     const float n = std::sqrt(input.x*input.x + input.y*input.y + input.z*input.z + input.w*input.w);
@@ -759,6 +787,7 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
 
 void HybridWorldScene::unloadScene()
 {
+    clearRemoteAvatarProxies();
     clearSelection();
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
@@ -1219,6 +1248,120 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
 
 } // namespace
 
+bool HybridWorldScene::updateRemoteAvatarProxy(const std::string& session_id,
+                                                    const HybridTransform& pose,
+                                                    MotionState motion_state,
+                                                    bool grounded)
+{
+    if (!mLoaded || !isValidHybridWorldObjectId(session_id) ||
+        !std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) ||
+        !std::isfinite(pose.position.z))
+        return false;
+
+    auto ids_it = mRemoteAvatarProxies.find(session_id);
+    if (ids_it == mRemoteAvatarProxies.end())
+    {
+        std::string seed = session_id;
+        RemoteAvatarProxyIds ids;
+        for (unsigned int attempt = 0; attempt < 32; ++attempt)
+        {
+            const std::string suffix = attempt == 0 ? std::string() : ("/" + std::to_string(attempt));
+            ids.body_id = remoteAvatarObjectId(seed + suffix + "/body");
+            ids.head_id = remoteAvatarObjectId(seed + suffix + "/head");
+            if (ids.body_id != ids.head_id &&
+                mRemoteAvatarObjects.find(ids.body_id) == mRemoteAvatarObjects.end() &&
+                mRemoteAvatarObjects.find(ids.head_id) == mRemoteAvatarObjects.end())
+                break;
+            ids.body_id.clear();
+            ids.head_id.clear();
+        }
+        if (ids.body_id.empty() || ids.head_id.empty())
+            return false;
+
+        HybridWorldObject body;
+        body.id = ids.body_id;
+        body.kind = HybridWorldObjectKind::Primitive;
+        body.primitive_shape = HybridWorldPrimitiveShape::Cylinder;
+        body.material.base_color[0] = 0.28f;
+        body.material.base_color[1] = 0.48f;
+        body.material.base_color[2] = 0.78f;
+        body.material.base_color[3] = 1.0f;
+
+        HybridWorldObject head;
+        head.id = ids.head_id;
+        head.kind = HybridWorldObjectKind::Primitive;
+        head.primitive_shape = HybridWorldPrimitiveShape::Sphere;
+        head.material.base_color[0] = 0.78f;
+        head.material.base_color[1] = 0.66f;
+        head.material.base_color[2] = 0.54f;
+        head.material.base_color[3] = 1.0f;
+
+        mRemoteAvatarObjects.emplace(body.id, body);
+        mRemoteAvatarObjects.emplace(head.id, head);
+        ids_it = mRemoteAvatarProxies.emplace(session_id, std::move(ids)).first;
+    }
+
+    const HWVec3 body_offset = rotateByQuaternion(pose.rotation, HWVec3(0.0f, 0.0f, 0.82f));
+    const HWVec3 head_offset = rotateByQuaternion(pose.rotation, HWVec3(0.0f, 0.0f, 1.58f));
+    auto body_it = mRemoteAvatarObjects.find(ids_it->second.body_id);
+    auto head_it = mRemoteAvatarObjects.find(ids_it->second.head_id);
+    if (body_it == mRemoteAvatarObjects.end() || head_it == mRemoteAvatarObjects.end())
+        return false;
+
+    body_it->second.transform.position = pose.position + body_offset;
+    body_it->second.transform.rotation = pose.rotation;
+    body_it->second.transform.scale = {0.48f, 0.34f, 0.88f};
+    head_it->second.transform.position = pose.position + head_offset;
+    head_it->second.transform.rotation = pose.rotation;
+    head_it->second.transform.scale = {0.29f, 0.29f, 0.29f};
+
+    if (motion_state == MotionState::Fly || !grounded)
+    {
+        body_it->second.material.base_color[0] = 0.18f;
+        body_it->second.material.base_color[1] = 0.62f;
+        body_it->second.material.base_color[2] = 0.88f;
+    }
+    else if (motion_state == MotionState::Run)
+    {
+        body_it->second.material.base_color[0] = 0.78f;
+        body_it->second.material.base_color[1] = 0.38f;
+        body_it->second.material.base_color[2] = 0.16f;
+    }
+    else
+    {
+        body_it->second.material.base_color[0] = 0.28f;
+        body_it->second.material.base_color[1] = 0.48f;
+        body_it->second.material.base_color[2] = 0.78f;
+    }
+    ++body_it->second.revision;
+    ++head_it->second.revision;
+    return true;
+}
+
+bool HybridWorldScene::removeRemoteAvatarProxy(const std::string& session_id)
+{
+    auto it = mRemoteAvatarProxies.find(session_id);
+    if (it == mRemoteAvatarProxies.end())
+        return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    mRemoteAvatarGpuMeshes.erase(it->second.body_id);
+    mRemoteAvatarGpuMeshes.erase(it->second.head_id);
+#endif
+    mRemoteAvatarObjects.erase(it->second.body_id);
+    mRemoteAvatarObjects.erase(it->second.head_id);
+    mRemoteAvatarProxies.erase(it);
+    return true;
+}
+
+void HybridWorldScene::clearRemoteAvatarProxies()
+{
+    mRemoteAvatarProxies.clear();
+    mRemoteAvatarObjects.clear();
+#ifndef HYBRIDWORLD_STANDALONE
+    mRemoteAvatarGpuMeshes.clear();
+#endif
+}
+
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
@@ -1232,6 +1375,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
+    renderRegisteredObjects(mRemoteAvatarObjects, mRemoteAvatarGpuMeshes, std::string(), space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)

@@ -567,6 +567,7 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
         if (pkt.type == "peer_remove")
         {
             mState.removeAvatar(pkt.avatar_instance_id);
+            if (auto* scene = getHybridWorldScene()) scene->removeRemoteAvatarProxy(pkt.avatar_instance_id);
             continue;
         }
         AvatarWorldState existing;
@@ -709,6 +710,15 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     {
         if (avatar.avatar_id == self_avatar_id || !avatar.use_world_transform)
             continue;
+        // Sessions without SL presence need a local, transient scene proxy.
+        // It is rendered from InRealm coordinates and is not an editable object.
+        if (!avatar.sl_presence_valid)
+        {
+            if (auto* scene = getHybridWorldScene())
+                scene->updateRemoteAvatarProxy(avatar.avatar_id, avatar.presentation_transform,
+                                               avatar.remote_motion_state, avatar.remote_grounded);
+            continue;
+        }
         HybridTransform presentation_pose = avatar.presentation_transform;
         if (mHasSpaceTransform &&
             mSpaceTransform.realmToSL(avatar.presentation_transform, presentation_pose))
@@ -1341,6 +1351,7 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
             if (session_id != mRuntimeSession.session_id)
             {
                 mState.removeAvatar(session_id);
+                if (auto* scene = getHybridWorldScene()) scene->removeRemoteAvatarProxy(session_id);
             }
             continue;
         }

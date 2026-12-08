@@ -1148,8 +1148,28 @@ static void testAuthenticatedRuntimeSessionState()
     assert(remote.remote_grounded);
 }
 
+static void testRemoteAvatarProxyLifecycle()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+    const std::string remote_session = "12345678-1234-4234-a234-123456789abc";
+    HybridTransform pose{{4.f, 2.f, 0.f}, HWQuat::fromYaw(0.5f)};
+    assert(scene.updateRemoteAvatarProxy(remote_session, pose, MotionState::Walk, true));
+    assert(scene.remoteAvatarProxyCount() == 1);
+    // Remote proxies are render-only: they never enter the editable object registry.
+    assert(scene.getObjects().empty());
+    pose.position = {8.f, 3.f, 1.f};
+    assert(scene.updateRemoteAvatarProxy(remote_session, pose, MotionState::Fly, false));
+    assert(scene.remoteAvatarProxyCount() == 1);
+    assert(scene.removeRemoteAvatarProxy(remote_session));
+    assert(scene.remoteAvatarProxyCount() == 0);
+    assert(!scene.removeRemoteAvatarProxy(remote_session));
+}
+
 int main()
 {
+    testRemoteAvatarProxyLifecycle();
     testAuthenticatedRuntimeSessionState();
     testInRealmObjectMaterialValidationAndAssignment();
     testPrimitiveTriangleRayPickingMatchesRenderedShape();
