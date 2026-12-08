@@ -460,6 +460,7 @@ static void testAuthenticatedRuntimeSessionState()
 
 int main()
 {
+    testDeviceAuthorizationPollingState();
     testM1StateMachineAndSceneLifecycle();
     testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
