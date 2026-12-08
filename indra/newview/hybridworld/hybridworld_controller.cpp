@@ -182,6 +182,94 @@ bool jsonInteger(const boost::json::object& object, const char* key, std::int64_
     return false;
 }
 
+
+std::string sha256Hex(const std::string& input)
+{
+    static const std::uint32_t k[64] = {
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    };
+    const auto rotr = [](std::uint32_t x, unsigned n) { return (x >> n) | (x << (32 - n)); };
+    std::vector<unsigned char> data(input.begin(), input.end());
+    const std::uint64_t bits = static_cast<std::uint64_t>(data.size()) * 8;
+    data.push_back(0x80);
+    while (data.size() % 64 != 56) data.push_back(0);
+    for (int i = 7; i >= 0; --i) data.push_back(static_cast<unsigned char>(bits >> (i * 8)));
+    std::uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    for (std::size_t off = 0; off < data.size(); off += 64)
+    {
+        std::uint32_t w[64]{};
+        for (int i = 0; i < 16; ++i)
+            w[i] = (std::uint32_t(data[off+i*4])<<24) | (std::uint32_t(data[off+i*4+1])<<16) |
+                   (std::uint32_t(data[off+i*4+2])<<8) | data[off+i*4+3];
+        for (int i = 16; i < 64; ++i)
+        {
+            const auto s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >> 3);
+            const auto s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16] + s0 + w[i-7] + s1;
+        }
+        std::uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],z=h[7];
+        for (int i = 0; i < 64; ++i)
+        {
+            const auto s1=rotr(e,6)^rotr(e,11)^rotr(e,25);
+            const auto ch=(e&f)^(~e&g);
+            const auto t1=z+s1+ch+k[i]+w[i];
+            const auto s0=rotr(a,2)^rotr(a,13)^rotr(a,22);
+            const auto maj=(a&b)^(a&c)^(b&c);
+            const auto t2=s0+maj;
+            z=g;g=f;f=e;e=d+t1;d=c;c=b;b=a;a=t1+t2;
+        }
+        h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=z;
+    }
+    static const char hex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (std::uint32_t word : h)
+        for (int shift = 28; shift >= 0; shift -= 4) out.push_back(hex[(word >> shift) & 0x0f]);
+    return out;
+}
+
+bool extractJsonObjectRaw(const std::string& json, const std::string& key, std::string& raw)
+{
+    const std::string token = "\"" + key + "\"";
+    std::size_t pos = json.find(token);
+    if (pos == std::string::npos) return false;
+    pos = json.find(':', pos + token.size());
+    if (pos == std::string::npos) return false;
+    ++pos;
+    while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+    if (pos >= json.size() || json[pos] != '{') return false;
+    const std::size_t start = pos;
+    int depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (; pos < json.size(); ++pos)
+    {
+        const char ch = json[pos];
+        if (in_string)
+        {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') in_string = false;
+            continue;
+        }
+        if (ch == '"') in_string = true;
+        else if (ch == '{') ++depth;
+        else if (ch == '}' && --depth == 0)
+        {
+            raw = json.substr(start, pos - start + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool jsonNumber(const boost::json::value& value, float& out)
 {
     double number = 0.0;
@@ -1014,6 +1102,12 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         {
             applyRuntimeApiResult(result, kind);
         }
+        else if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+        {
+            mRuntimeSnapshotPending = false;
+            mRuntimeEntitiesLoading = false;
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+        }
         else if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
         {
             mRuntimeEventReplayPending = false;
@@ -1153,6 +1247,108 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeLeaveRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+    {
+        mRuntimeSnapshotPending = false;
+        mRuntimeEntitiesLoading = false;
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        if (!response.is_object())
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        const auto& outer = response.as_object();
+        std::int64_t through = 0, format = 0;
+        std::string checksum, instance_id, raw_payload;
+        if (!jsonInteger(outer, "through_sequence", through) || through < 0 ||
+            !jsonInteger(outer, "snapshot_format_version", format) || format != 1 ||
+            !jsonString(outer, "payload_sha256", checksum) || checksum.size() != 64 ||
+            !jsonString(outer, "world_instance_id", instance_id) ||
+            instance_id != mRuntimeSession.world_instance_id ||
+            !extractJsonObjectRaw(result.body, "snapshot_payload", raw_payload) ||
+            sha256Hex(raw_payload) != checksum)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+
+        boost::json::value parsed_payload;
+        try { parsed_payload = boost::json::parse(raw_payload); }
+        catch (const std::exception&)
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        if (!parsed_payload.is_object())
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+        const auto& payload = parsed_payload.as_object();
+        std::int64_t payload_through = 0, payload_format = 0;
+        std::string payload_instance;
+        const auto entities_it = payload.find("entities");
+        const auto terrain_it = payload.find("terrain_chunks");
+        const auto audio_it = payload.find("room_audio");
+        if (!jsonInteger(payload, "through_sequence", payload_through) ||
+            payload_through != through ||
+            !jsonInteger(payload, "format_version", payload_format) || payload_format != format ||
+            !jsonString(payload, "world_instance_id", payload_instance) ||
+            payload_instance != mRuntimeSession.world_instance_id ||
+            entities_it == payload.end() || !entities_it->value().is_array() ||
+            terrain_it == payload.end() || !terrain_it->value().is_array() ||
+            !terrain_it->value().as_array().empty() ||
+            (audio_it != payload.end() && !audio_it->value().is_null()))
+        {
+            // This Viewer revision cannot yet atomically restore Terrain or Room Audio.
+            // Keep the recovery blocked rather than ACKing state it did not apply.
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(30);
+            return;
+        }
+
+        std::vector<HybridWorldObject> entities;
+        entities.reserve(entities_it->value().as_array().size());
+        for (const auto& item : entities_it->value().as_array())
+        {
+            HybridWorldObject entity;
+            if (!item.is_object() || !parseRuntimeEntity(item.as_object(), entity))
+            {
+                mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+                return;
+            }
+            entities.push_back(std::move(entity));
+        }
+
+        auto* scene = getHybridWorldScene();
+        if (!scene || !scene->replaceEntitySnapshot(entities))
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+            return;
+        }
+
+        mPendingRuntimeEvents.clear();
+        mRuntimeLocallyAppliedEventSequence = static_cast<std::uint64_t>(through);
+        mRuntimeEventReplayBlocked = false;
+        mRuntimeSnapshotRecoveryRequired = false;
+        mRuntimeSnapshotRetryAt = {};
+        std::vector<std::string> buffered;
+        buffered.swap(mPendingEntityEvents);
+        for (const auto& event_message : buffered)
+            if (!enqueueRuntimeEvent(event_message)) break;
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
+            acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+        else
+            mRuntimeEventReplayRetryAt = std::chrono::system_clock::now();
         return;
     }
 
