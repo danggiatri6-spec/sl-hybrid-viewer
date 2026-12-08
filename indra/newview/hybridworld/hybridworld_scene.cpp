@@ -51,6 +51,9 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
     object.primitive_shape = shape;
     object.transform = transform;
     mObjects.emplace(id, object);
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(id);
+#endif
     return true;
 }
 
@@ -78,6 +81,9 @@ bool HybridWorldScene::removeObject(const std::string& id)
     if (it == mObjects.end()) return false;
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(it);
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(id);
+#endif
     return true;
 }
 
