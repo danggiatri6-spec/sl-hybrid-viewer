@@ -333,7 +333,7 @@ void HybridWorldRuntimeWebSocketClient::sendHeartbeat()
         websocketpp::lib::error_code send_error;
         mImpl->client.send(
             mImpl->handle,
-            "{\\"protocol_version\\":1,\\"type\\":\\"session.heartbeat\\"}",
+            "{\"protocol_version\":1,\"type\":\"session.heartbeat\"}",
             websocketpp::frame::opcode::text,
             send_error);
         if (send_error)
