@@ -892,7 +892,11 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 {
     if (mSettings.api_base_url == https_origin && mRuntimeApi && mRuntimeApi->isConfigured())
     {
-        return true;
+        if (mSettings.scene_origin_url.empty() && mSettings.scene_cache_root.empty())
+            return true;
+        return !mSettings.scene_origin_url.empty() && !mSettings.scene_cache_root.empty() &&
+               configureSceneDelivery(mSettings.scene_origin_url,
+                                      std::filesystem::path(mSettings.scene_cache_root));
     }
 
     if (mSettings.api_base_url != https_origin)
@@ -931,7 +935,11 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 
     mSettings.api_base_url = https_origin;
     mRuntimeApi = std::move(api);
-    return true;
+    if (mSettings.scene_origin_url.empty() && mSettings.scene_cache_root.empty())
+        return true;
+    return !mSettings.scene_origin_url.empty() && !mSettings.scene_cache_root.empty() &&
+           configureSceneDelivery(mSettings.scene_origin_url,
+                                  std::filesystem::path(mSettings.scene_cache_root));
 }
 
 bool HybridWorldController::isRuntimeApiConfigured() const
