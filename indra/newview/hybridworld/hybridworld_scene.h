@@ -10,6 +10,11 @@
 #include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
+class LLVertexBuffer;
+namespace hybridworld { struct HybridWorldGpuMesh; }
+#endif
+
+#ifndef HYBRIDWORLD_STANDALONE
 namespace LL { namespace GLTF { class Asset; } }
 #endif
 
@@ -68,6 +73,9 @@ private:
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
+#ifndef HYBRIDWORLD_STANDALONE
+    std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
+#endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
     int mSelectedGltfPrimitiveIndex = -1;
