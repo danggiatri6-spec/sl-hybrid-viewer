@@ -429,7 +429,8 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         const auto it = mRuntimeRequestKinds.find(result.request_id);
         if (it != mRuntimeRequestKinds.end())
         {
-            if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken)
+            if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken ||
+                it->second == RuntimeRequestKind::DeviceCode)
             {
                 applyRuntimeApiResult(result, it->second);
             }
@@ -645,6 +646,7 @@ std::uint64_t HybridWorldController::requestDeviceAuthorization()
     }
     mDeviceAuthorization.clear();
 
+    mDeviceAuthorization.clear();
     return trackRuntimeRequest(mRuntimeApi->postForm(
         "/api/v1/auth/device/code",
         "client_id=" + formEncode(mSettings.device_client_id)), RuntimeRequestKind::DeviceCode);
