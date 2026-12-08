@@ -26,12 +26,14 @@ public:
             if (size==0.0) { size=c.chunk_world_size; spacing=c.sample_spacing; }
             if (!candidate.emplace(Key{c.chunk_x,c.chunk_y},c).second) return false;
         }
+        if (!allSharedEdgesMatch(candidate)) return false;
         mChunks.swap(candidate); mChunkWorldSize=size; mSampleSpacing=spacing; return true;
     }
     bool upsertChunk(const HybridWorldTerrainChunk& c) {
         if (!valid(c) || (!mChunks.empty() && (!near(mChunkWorldSize,c.chunk_world_size)||!near(mSampleSpacing,c.sample_spacing)))) return false;
         const Key key{c.chunk_x,c.chunk_y}; auto it=mChunks.find(key);
         if (it!=mChunks.end() && c.version<=it->second.version) return false;
+        if (!sharedEdgesMatch(c, key)) return false;
         mChunks[key]=c; mChunkWorldSize=c.chunk_world_size; mSampleSpacing=c.sample_spacing; return true;
     }
     bool sample(float x,float y,GroundSample& out) const {
@@ -67,6 +69,52 @@ public:
 private:
     using Key=std::pair<int32_t,int32_t>;
     static bool near(double a,double b){return std::abs(a-b)<=std::max(1.0,std::abs(a))*1e-6;}
+    static bool sameHeight(float a,float b) {
+        return std::isfinite(a)&&std::isfinite(b)&&std::abs(a-b)<=1e-3f;
+    }
+    static bool sharedEdgeMatches(const HybridWorldTerrainChunk& a,
+                                  const HybridWorldTerrainChunk& b,
+                                  bool x_axis) {
+        const uint32_t n=a.samples_per_side;
+        if (x_axis) {
+            for (uint32_t i=0;i<n;++i)
+                if (!sameHeight(a.elevations[static_cast<size_t>(i)*n+(n-1)],
+                                b.elevations[static_cast<size_t>(i)*n])) return false;
+        } else {
+            for (uint32_t i=0;i<n;++i)
+                if (!sameHeight(a.elevations[static_cast<size_t>(n-1)*n+i],
+                                b.elevations[i])) return false;
+        }
+        return true;
+    }
+    bool sharedEdgesMatch(const HybridWorldTerrainChunk& c,const Key& key) const {
+        const auto check=[&](int64_t x,int64_t y,bool c_is_first,bool x_axis) {
+            if (x<std::numeric_limits<int32_t>::min()||x>std::numeric_limits<int32_t>::max()||
+                y<std::numeric_limits<int32_t>::min()||y>std::numeric_limits<int32_t>::max()) return true;
+            const auto it=mChunks.find(Key{static_cast<int32_t>(x),static_cast<int32_t>(y)});
+            if (it==mChunks.end()||it->first==key) return true;
+            return c_is_first ? sharedEdgeMatches(c,it->second,x_axis)
+                              : sharedEdgeMatches(it->second,c,x_axis);
+        };
+        return check(static_cast<int64_t>(c.chunk_x)+1,c.chunk_y,true,true) &&
+               check(static_cast<int64_t>(c.chunk_x)-1,c.chunk_y,false,true) &&
+               check(c.chunk_x,static_cast<int64_t>(c.chunk_y)+1,true,false) &&
+               check(c.chunk_x,static_cast<int64_t>(c.chunk_y)-1,false,false);
+    }
+    static bool allSharedEdgesMatch(const std::map<Key,HybridWorldTerrainChunk>& chunks) {
+        for (const auto& entry:chunks) {
+            const auto& c=entry.second;
+            if (c.chunk_x!=std::numeric_limits<int32_t>::max()) {
+                const auto right=chunks.find(Key{static_cast<int32_t>(c.chunk_x+1),c.chunk_y});
+                if (right!=chunks.end()&&!sharedEdgeMatches(c,right->second,true)) return false;
+            }
+            if (c.chunk_y!=std::numeric_limits<int32_t>::max()) {
+                const auto upper=chunks.find(Key{c.chunk_x,static_cast<int32_t>(c.chunk_y+1)});
+                if (upper!=chunks.end()&&!sharedEdgeMatches(c,upper->second,false)) return false;
+            }
+        }
+        return true;
+    }
     static bool valid(const HybridWorldTerrainChunk& c) {
         if(c.samples_per_side<2||c.samples_per_side>129||!std::isfinite(c.chunk_world_size)||
            c.chunk_world_size<=0.0||c.chunk_world_size>=1000000.0||!std::isfinite(c.sample_spacing)||
