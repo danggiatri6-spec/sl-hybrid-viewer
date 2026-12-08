@@ -297,6 +297,56 @@ bool jsonNumber(const boost::json::value& value, float& out)
     return std::isfinite(out);
 }
 
+bool jsonDouble(const boost::json::value& value, double& out)
+{
+    if (value.is_double()) out = value.as_double();
+    else if (value.is_int64()) out = static_cast<double>(value.as_int64());
+    else if (value.is_uint64()) out = static_cast<double>(value.as_uint64());
+    else return false;
+    return std::isfinite(out) && std::abs(out) <= 1000000.0;
+}
+
+bool parseRuntimeTerrainChunk(const boost::json::value& value, HybridWorldTerrainChunk& out)
+{
+    if (!value.is_object()) return false;
+    const auto& object = value.as_object();
+    std::int64_t chunk_x = 0, chunk_y = 0, samples = 0, version = 0;
+    double chunk_size = 0.0, spacing = 0.0;
+    const auto size_it = object.find("chunk_world_size");
+    const auto spacing_it = object.find("sample_spacing");
+    const auto elevations_it = object.find("elevations");
+    if (!jsonInteger(object, "chunk_x", chunk_x) ||
+        !jsonInteger(object, "chunk_y", chunk_y) ||
+        chunk_x < std::numeric_limits<int32_t>::min() || chunk_x > std::numeric_limits<int32_t>::max() ||
+        chunk_y < std::numeric_limits<int32_t>::min() || chunk_y > std::numeric_limits<int32_t>::max() ||
+        !jsonInteger(object, "samples_per_side", samples) || samples < 2 || samples > 129 ||
+        size_it == object.end() || !jsonDouble(size_it->value(), chunk_size) ||
+        spacing_it == object.end() || !jsonDouble(spacing_it->value(), spacing) ||
+        !jsonInteger(object, "version", version) || version < 1 ||
+        elevations_it == object.end() || !elevations_it->value().is_array()) return false;
+    const auto& elevations = elevations_it->value().as_array();
+    const std::size_t expected = static_cast<std::size_t>(samples) * static_cast<std::size_t>(samples);
+    if (elevations.size() != expected) return false;
+    HybridWorldTerrainChunk chunk;
+    chunk.chunk_x = static_cast<int32_t>(chunk_x);
+    chunk.chunk_y = static_cast<int32_t>(chunk_y);
+    chunk.samples_per_side = static_cast<uint32_t>(samples);
+    chunk.chunk_world_size = chunk_size;
+    chunk.sample_spacing = spacing;
+    chunk.version = static_cast<uint64_t>(version);
+    chunk.elevations.reserve(expected);
+    for (const auto& item : elevations)
+    {
+        double height = 0.0;
+        if (!jsonDouble(item, height)) return false;
+        const float converted = static_cast<float>(height);
+        if (!std::isfinite(converted)) return false;
+        chunk.elevations.push_back(converted);
+    }
+    out = std::move(chunk);
+    return true;
+}
+
 bool jsonArray(const boost::json::object& object, const char* key, float* values, std::size_t count)
 {
     const auto it = object.find(key);
@@ -1315,12 +1365,29 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             payload_world != mRuntimeSession.world_id ||
             entities_it == payload.end() || !entities_it->value().is_array() ||
             terrain_it == payload.end() || !terrain_it->value().is_array() ||
-            !terrain_it->value().as_array().empty() ||
             (audio_it != payload.end() && !audio_it->value().is_null()))
         {
-            // This Viewer revision cannot yet atomically restore Terrain or Room Audio.
-            // Keep the recovery blocked rather than ACKing state it did not apply.
+            // Room Audio restoration is still unsupported; do not ACK partial durable state.
             mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(30);
+            return;
+        }
+
+        std::vector<HybridWorldTerrainChunk> terrain_chunks;
+        terrain_chunks.reserve(terrain_it->value().as_array().size());
+        for (const auto& item : terrain_it->value().as_array())
+        {
+            HybridWorldTerrainChunk chunk;
+            if (!parseRuntimeTerrainChunk(item, chunk))
+            {
+                mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
+                return;
+            }
+            terrain_chunks.push_back(std::move(chunk));
+        }
+        HybridWorldTerrainRuntime validated_terrain;
+        if (!validated_terrain.replaceSnapshot(terrain_chunks))
+        {
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
             return;
         }
 
@@ -1338,7 +1405,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         }
 
         auto* scene = getHybridWorldScene();
-        if (!scene || !scene->replaceEntitySnapshot(entities))
+        auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get());
+        if (!scene || !character || !scene->replaceEntitySnapshot(entities) ||
+            !character->replaceRuntimeTerrainSnapshot(terrain_chunks))
         {
             mRuntimeSnapshotRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(10);
             return;
