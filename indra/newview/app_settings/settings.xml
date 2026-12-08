@@ -16902,6 +16902,17 @@
       <key>Value</key>
       <string></string>
     </map>
+    <key>InRealmSceneOriginUrl</key>
+    <map>
+      <key>Comment</key>
+      <string>Deployment-trusted HTTPS Scene Origin used to download verified InRealm scene packages. Never populated from scene metadata.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
     <key>InRealmWorldId</key>
     <map>
       <key>Comment</key>
