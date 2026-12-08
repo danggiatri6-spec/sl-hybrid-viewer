@@ -132,6 +132,35 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
     return true;
 }
 
+bool HybridWorldScene::replaceEntitySnapshot(const std::vector<HybridWorldObject>& entities)
+{
+    if (!mLoaded)
+        return false;
+
+    std::map<std::string, HybridWorldObject> replacement;
+    for (const auto& object : entities)
+    {
+        if (!isValidHybridWorldObjectId(object.id) ||
+            !isValidHybridWorldObjectTransform(object.transform) ||
+            object.revision == 0 ||
+            !replacement.emplace(object.id, object).second)
+        {
+            return false;
+        }
+    }
+
+    if (!mSelectedObjectId.empty() && replacement.find(mSelectedObjectId) == replacement.end())
+        clearSelection();
+
+    mObjects.swap(replacement);
+#ifndef HYBRIDWORLD_STANDALONE
+    // GPU meshes are keyed by entity ID and can encode the previous snapshot's
+    // geometry/material. Rebuild lazily from the new authoritative registry.
+    mGpuMeshes.clear();
+#endif
+    return true;
+}
+
 bool HybridWorldScene::upsertEntity(const HybridWorldObject& object)
 {
     if (!mLoaded || !isValidHybridWorldObjectId(object.id) ||
