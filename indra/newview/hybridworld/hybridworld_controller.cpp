@@ -1076,6 +1076,7 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                                     kind == RuntimeRequestKind::UpdateEntity ||
                                     kind == RuntimeRequestKind::DeleteEntity ||
                                     kind == RuntimeRequestKind::ReplayRuntimeEvents ||
+                                    kind == RuntimeRequestKind::FetchRuntimeSnapshot ||
                                     kind == RuntimeRequestKind::AcknowledgeRuntimeEvents;
         if (entity_request)
         {
@@ -1089,6 +1090,11 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                     mRuntimeEntitiesLoading = false;
                 if (kind == RuntimeRequestKind::ReplayRuntimeEvents)
                     mRuntimeEventReplayPending = false;
+                if (kind == RuntimeRequestKind::FetchRuntimeSnapshot)
+                {
+                    mRuntimeSnapshotPending = false;
+                    mRuntimeEntitiesLoading = false;
+                }
                 if (kind == RuntimeRequestKind::AcknowledgeRuntimeEvents)
                     mRuntimeEventAckPending = false;
                 mRuntimeEntityRequestInstances.erase(result.request_id);
