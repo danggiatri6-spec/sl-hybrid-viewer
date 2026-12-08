@@ -1,6 +1,8 @@
 #include "../llviewerprecompiledheaders.h"
 #include "hybridworld_viewer_bridge.h"
 #include "hybridworld_controller.h"
+#include "../llagent.h"
+#include "../llviewercamera.h"
 
 #include "../llviewerobject.h"
 #include "../llviewerregion.h"
@@ -9,6 +11,46 @@
 
 namespace hybridworld
 {
+
+bool HybridWorldViewerBridge::pickSceneAtScreen(S32 x, S32 y)
+{
+    auto& controller = HybridWorldController::instance();
+    if (!controller.isActive())
+    {
+        return false;
+    }
+
+    HybridWorldScene* scene = controller.getHybridWorldScene();
+    if (!scene || !controller.hasSpaceTransform())
+    {
+        if (scene) scene->clearSelection();
+        return true;
+    }
+
+    // projectScreenToPosAgent() and camera origin are both in SL agent-region space.
+    // Convert the absolute ray through the immutable entry anchor; do not subtract
+    // the current Agent position, which would discard the anchor frame.
+    LLVector3 screen_point;
+    gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
+    const LLVector3 camera_origin = gViewerCamera.getOrigin();
+    const LLVector3 direction = screen_point - camera_origin;
+
+    HybridWorldRay sl_ray;
+    sl_ray.origin = HWVec3(camera_origin.mV[VX], camera_origin.mV[VY], camera_origin.mV[VZ]);
+    sl_ray.direction = HWVec3(direction.mV[VX], direction.mV[VY], direction.mV[VZ]);
+
+    HybridWorldRay realm_ray;
+    float realm_max_distance = 0.0f;
+    const auto& frame = controller.spaceTransform();
+    // Preserve the scene's historical 10,000 InRealm-unit picking range.
+    const float sl_max_distance = 10000.0f * frame.getScale();
+    if (!frame.slRayToRealm(sl_ray, sl_max_distance, realm_ray, realm_max_distance) ||
+        !scene->pickObject(realm_ray, realm_max_distance))
+    {
+        scene->clearSelection();
+    }
+    return true;
+}
 
 ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewerObject* vobj)
 {
