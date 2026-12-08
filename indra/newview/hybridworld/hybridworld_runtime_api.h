@@ -4,8 +4,8 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
-#include <mutex>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -63,7 +63,7 @@ public:
         if (route.compare(0, 8, "/api/v1/") != 0 ||
             route.find("..") != std::string::npos ||
             route.find("//") != std::string::npos ||
-            route.find_first_of("?#\\\\ \\t\\r\\n") != std::string::npos)
+            route.find_first_of("%?#\\\\ \\t\\r\\n") != std::string::npos)
         {
             return false;
         }
@@ -102,7 +102,7 @@ public:
                     return false;
                 }
                 const std::uint64_t digit = static_cast<std::uint64_t>(ch - '0');
-                if (value > (static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) - digit) / 10)
+                if (value > (static_cast<std::uint64_t>(\n                        std::numeric_limits<std::int64_t>::max()) - digit) / 10)
                 {
                     return false;
                 }
