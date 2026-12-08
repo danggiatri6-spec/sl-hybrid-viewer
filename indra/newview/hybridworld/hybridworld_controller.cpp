@@ -6,6 +6,8 @@
 #include <chrono>
 #include <cmath>
 #include <iomanip>
+#include <cctype>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -80,6 +82,62 @@ bool finiteQuaternion(const HWQuat& value)
            std::isfinite(value.z) && std::isfinite(value.w);
 }
 
+bool isUuid(const std::string& value)
+{
+    if (value.size() != 36)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < value.size(); ++i)
+    {
+        if (i == 8 || i == 13 || i == 18 || i == 23)
+        {
+            if (value[i] != '-')
+            {
+                return false;
+            }
+        }
+        else if (!std::isxdigit(static_cast<unsigned char>(value[i])))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isValidRoomKey(const std::string& value)
+{
+    if (value.empty() || value.size() > 64 ||
+        !((value[0] >= 'a' && value[0] <= 'z') ||
+          (value[0] >= '0' && value[0] <= '9')))
+    {
+        return false;
+    }
+    for (unsigned char ch : value)
+    {
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+              ch == '_' || ch == '-'))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool validCheckpointValues(const HWVec3& position, const HWQuat& rotation, const HWVec3& velocity)
+{
+    const float quaternion_length_sq = rotation.x * rotation.x + rotation.y * rotation.y +
+                                        rotation.z * rotation.z + rotation.w * rotation.w;
+    return finiteVector(position) && finiteVector(velocity) && finiteQuaternion(rotation) &&
+           std::abs(position.x) <= 1000000.f && std::abs(position.y) <= 1000000.f &&
+           std::abs(position.z) <= 1000000.f &&
+           std::abs(velocity.x) <= 10000.f && std::abs(velocity.y) <= 10000.f &&
+           std::abs(velocity.z) <= 10000.f &&
+           std::abs(rotation.x) <= 1.f && std::abs(rotation.y) <= 1.f &&
+           std::abs(rotation.z) <= 1.f && std::abs(rotation.w) <= 1.f &&
+           quaternion_length_sq > 1e-8f;
+}
+
 bool jsonString(const boost::json::object& object, const char* key, std::string& out)
 {
     const auto it = object.find(key);
@@ -104,7 +162,7 @@ bool jsonInteger(const boost::json::object& object, const char* key, std::int64_
         out = value.as_int64();
         return true;
     }
-    if (value.is_uint64() && value.as_uint64() <= static_cast<std::uint64_t>(INT64_MAX))
+    if (value.is_uint64() && value.as_uint64() <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
     {
         out = static_cast<std::int64_t>(value.as_uint64());
         return true;
@@ -328,6 +386,12 @@ void HybridWorldController::onSLDisconnect()
 
 bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 {
+    if (mSettings.api_base_url != https_origin)
+    {
+        mRuntimeAuthTokens.clear();
+        mRuntimeSession.clear();
+        mRuntimeRequestKinds.clear();
+    }
     if (mRuntimeApi)
     {
         mRuntimeApi->stop();
@@ -412,8 +476,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
     {
         std::string access_token;
         std::string refresh_token;
+        std::string token_type;
         if (!jsonString(object, "access_token", access_token) ||
-            !jsonString(object, "refresh_token", refresh_token))
+            !jsonString(object, "refresh_token", refresh_token) ||
+            !jsonString(object, "token_type", token_type) || token_type != "Bearer")
         {
             return;
         }
@@ -524,7 +590,8 @@ std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
 std::uint64_t HybridWorldController::requestWorldEnter()
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        mSettings.world_id.empty() || mSettings.scene_package_id.empty())
+        !isUuid(mSettings.world_id) || !isUuid(mSettings.scene_package_id) ||
+        !isValidRoomKey(mSettings.room_key))
     {
         return 0;
     }
@@ -548,8 +615,8 @@ std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& posi
                                                                bool grounded)
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        mRuntimeSession.session_id.empty() ||
-        !finiteVector(position) || !finiteVector(velocity) || !finiteQuaternion(rotation))
+        !isUuid(mRuntimeSession.session_id) ||
+        !validCheckpointValues(position, rotation, velocity))
     {
         return 0;
     }
@@ -570,7 +637,7 @@ std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& posi
 
 std::uint64_t HybridWorldController::requestWorldResume()
 {
-    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || !isUuid(mRuntimeSession.session_id))
     {
         return 0;
     }
