@@ -56,11 +56,9 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                                              std::string& out_error)
 {
     HybridWorldSpaceTransform candidate_space(entry.sl_anchor, entry.world_to_sl_scale);
-    HybridTransform spawn_in_sl;
-    if (!candidate_space.isValid() || !candidate_space.realmToSL(entry.realm_spawn, spawn_in_sl))
+    if (!candidate_space.isValid())
     {
-        out_error = "Invalid SL anchor or InRealm spawn transform";
-        (void)spawn_in_sl; // Validation target; runtime consumers are wired in the next integration stage.
+        out_error = "Invalid SL anchor transform or world scale";
         return false;
     }
 
@@ -78,17 +76,40 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
 
     mSettings.scene_path = scene_path;
+    HybridTransform resolved_spawn = entry.realm_spawn;
+    float ground_z = resolved_spawn.position.z;
+    auto* package_scene = dynamic_cast<HybridWorldScene*>(mSceneProvider.get());
+    if (package_scene && package_scene->hasPackageGroundZ())
+    {
+        resolved_spawn.position = package_scene->getPackageSpawn();
+        const float yaw = package_scene->getPackageSpawnYaw();
+        resolved_spawn.rotation = {0.0f, 0.0f, std::sin(yaw * 0.5f), std::cos(yaw * 0.5f)};
+        ground_z = package_scene->getPackageGroundZ();
+    }
+    HybridTransform spawn_in_sl;
+    if (!candidate_space.realmToSL(resolved_spawn, spawn_in_sl))
+    {
+        mSceneProvider->unloadScene();
+        mState.fail("Invalid InRealm spawn transform from scene package");
+        out_error = "Invalid InRealm spawn transform from scene package";
+        return false;
+    }
+
     mSpaceTransform = candidate_space;
     mHasSpaceTransform = true;
-    const HWQuat& q = entry.realm_spawn.rotation;
+    const HWQuat& q = resolved_spawn.rotation;
     const float spawn_yaw = std::atan2(2.0f * (q.w * q.z + q.x * q.y),
                                        1.0f - 2.0f * (q.y * q.y + q.z * q.z));
-    const HWVec3& spawn_pos = entry.realm_spawn.position;
+    const HWVec3& spawn_pos = resolved_spawn.position;
     mLocomotionProvider->reset(spawn_pos, spawn_yaw);
-    // Keep the legacy floor fallback local to the selected InRealm spawn.
     if (auto* cc = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
     {
-        cc->setGroundZ(spawn_pos.z);
+        cc->setGroundZ(ground_z);
+        cc->setColliders(package_scene ? package_scene->getPackageColliders() : std::vector<AABBCollider>{});
+        if (package_scene && package_scene->hasPackageHeightField())
+            cc->setHeightField(package_scene->getPackageHeightField());
+        else
+            cc->clearHeightField();
     }
     const HybridTransform local_spawn_pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, local_spawn_pose, true);
