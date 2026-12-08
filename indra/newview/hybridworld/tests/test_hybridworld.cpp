@@ -1,9 +1,11 @@
 #include "../hybridworld_controller.h"
+#include "../hybridworld_camera_rig.h"
 #include "../hybridworld_sync_protocol.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -544,9 +546,51 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
+
+static void testHybridWorldCameraRig()
+{
+    HybridWorldCameraRig camera;
+    HybridTransform avatar{{10.f, 20.f, 3.f}, HWQuat::fromYaw(0.0f)};
+    auto pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.focus.x, 10.f));
+    assert(approxEqual(pose.focus.y, 20.f));
+    assert(approxEqual(pose.focus.z, 4.55f));
+    assert(pose.position.x < pose.focus.x);
+    assert(approxEqual(pose.distance, 4.f));
+
+    camera.orbit(1.57079632679f, 0.2f);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.yaw, 1.57079632679f, 1e-3f));
+    assert(pose.position.y < pose.focus.y);
+    assert(pose.pitch > 0.28f);
+
+    camera.setCollisionDistance(1.0f);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 1.0f));
+    assert(approxEqual((pose.position - pose.focus).length(), 1.0f, 1e-3f));
+
+    camera.zoom(-50.f);
+    assert(approxEqual(camera.getDesiredDistance(), 1.25f));
+    camera.zoom(500.f);
+    assert(approxEqual(camera.getDesiredDistance(), 12.f));
+
+    camera.setMode(HybridWorldCameraMode::FirstPerson);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 0.f));
+    assert(approxEqual(pose.position.x, pose.focus.x));
+    assert(approxEqual(pose.position.y, pose.focus.y));
+    assert(approxEqual(pose.position.z, pose.focus.z));
+
+    camera.setMode(HybridWorldCameraMode::ThirdPerson);
+    camera.setCollisionDistance(std::numeric_limits<float>::quiet_NaN());
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 0.f));
+}
+
 int main()
 {
     testM0RayFrameConversion();
+    testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
