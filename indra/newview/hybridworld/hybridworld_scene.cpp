@@ -219,6 +219,15 @@ bool HybridWorldScene::setObjectMaterial(const std::string& id, const HybridWorl
     if (!isValidHybridWorldMaterial(material)) return false;
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.runtimeSession().hasRuntimeBinding() ||
+            controller.requestUpdateEntityMaterial(it->second, it->second.revision, material) == 0)
+            return false;
+    }
+#endif
     it->second.material = material;
     ++it->second.revision;
     return true;
