@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -147,6 +148,8 @@ private:
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
     bool applyRuntimeEntityEvent(const std::string& message);
+    bool enqueueRuntimeEvent(const std::string& message);
+    void drainRuntimeEvents();
     std::uint64_t requestRuntimeEventReplay();
     std::uint64_t acknowledgeRuntimeEvents(std::uint64_t sequence);
 
@@ -181,6 +184,8 @@ private:
     std::vector<std::string> mPendingEntityEvents;
     bool mRuntimeEventReplayPending = false;
     bool mRuntimeEventAckPending = false;
+    std::map<std::uint64_t, std::string> mPendingRuntimeEvents;
+    std::uint64_t mRuntimeLocallyAppliedEventSequence = 0;
     bool mRuntimeEventReplayBlocked = false;
     bool mRuntimeReplayHasMore = false;
     std::uint64_t mPendingRuntimeAckSequence = 0;
