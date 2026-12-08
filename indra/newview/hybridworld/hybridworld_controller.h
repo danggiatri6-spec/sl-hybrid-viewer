@@ -69,6 +69,8 @@ public:
 
     HybridWorldAuthTokens& runtimeAuthTokens() { return mRuntimeAuthTokens; }
     const HybridWorldAuthTokens& runtimeAuthTokens() const { return mRuntimeAuthTokens; }
+    const HybridWorldDeviceAuthorization& deviceAuthorization() const { return mDeviceAuthorization; }
+    void clearDeviceAuthorization() { mDeviceAuthorization.clear(); }
     HybridWorldRuntimeSession& runtimeSession() { return mRuntimeSession; }
     const HybridWorldRuntimeSession& runtimeSession() const { return mRuntimeSession; }
 
@@ -103,6 +105,7 @@ private:
     std::unique_ptr<ISyncProvider> mSyncProvider;
     std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
     HybridWorldAuthTokens mRuntimeAuthTokens;
+    HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
     std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
     uint64_t mOutgoingSeq = 0;
