@@ -1634,7 +1634,7 @@ void HybridWorldScene::clearRemoteAvatarProxies()
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
-    const auto& controller = HybridWorldController::instance();
+    auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
     // Runtime terrain is already in InRealm Z-up scene-local coordinates.
