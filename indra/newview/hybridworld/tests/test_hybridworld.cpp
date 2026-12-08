@@ -548,6 +548,30 @@ static void testGroundSurfaceSelectionAcrossMultipleFloors()
     assert(!below_ground.hit);
 }
 
+static void testFallingChoosesTheFloorActuallyCrossed()
+{
+    const std::vector<AABBCollider> floors{
+        {{-3.f, -3.f, 6.f}, {3.f, 3.f, 6.2f}, false},
+        {{-3.f, -3.f, 3.f}, {3.f, 3.f, 3.2f}, false},
+        {{-3.f, -3.f, -3.2f}, {3.f, 3.f, -3.f}, false}
+    };
+    const auto fall_to_floor = [&floors](float spawn_z, float expected_z) {
+        HybridWorldCharacterController character;
+        character.setGroundZ(0.0f);
+        character.setColliders(floors);
+        character.reset({0.f, 0.f, spawn_z});
+        MovementInputState no_input;
+        for (int i = 0; i < 240 && (!character.isGrounded() || i == 0); ++i)
+            character.step(1.f / 60.f, no_input);
+        assert(character.isGrounded());
+        assert(approxEqual(character.getPosition().z, expected_z, 1e-3f));
+    };
+
+    fall_to_floor(8.f, 6.f);    // Upper storey
+    fall_to_floor(5.f, 3.f);    // Middle storey
+    fall_to_floor(-2.f, -3.f);  // Basement below the outdoor ground datum
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -860,6 +884,7 @@ int main()
     testM3StrafeTurnAndDiagonalSpeed();
     testGroundSurfaceQueryReturnsNormalAndIdentity();
     testGroundSurfaceSelectionAcrossMultipleFloors();
+    testFallingChoosesTheFloorActuallyCrossed();
     testFixedStepFrameRateIndependence();
     testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();
