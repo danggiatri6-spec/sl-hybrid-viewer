@@ -1036,6 +1036,17 @@ std::uint64_t HybridWorldController::trackRuntimeRequest(std::uint64_t request_i
     return request_id;
 }
 
+std::uint64_t HybridWorldController::trackRuntimeEntityRequest(
+    std::uint64_t request_id, RuntimeRequestKind kind)
+{
+    if (request_id != 0)
+    {
+        trackRuntimeRequest(request_id, kind);
+        mRuntimeEntityRequestInstances.emplace(request_id, mRuntimeSession.world_instance_id);
+    }
+    return request_id;
+}
+
 void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
                                                    RuntimeRequestKind kind)
 {
@@ -1579,7 +1590,7 @@ std::uint64_t HybridWorldController::requestRuntimeEntityList()
         mRuntimeEntitiesLoading = false;
         return 0;
     }
-    return trackRuntimeRequest(request_id, RuntimeRequestKind::ListEntities);
+    return trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ListEntities);
 }
 
 std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject& object)
@@ -1606,7 +1617,7 @@ std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject
         body << "\"primitive_shape\":\"" << primitiveShapeName(object.primitive_shape) << "\"";
     }
     body << "}}";
-    return trackRuntimeRequest(mRuntimeApi->postJson(
+    return trackRuntimeEntityRequest(mRuntimeApi->postJson(
         "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities",
         body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::CreateEntity);
 }
@@ -1624,7 +1635,7 @@ std::uint64_t HybridWorldController::requestUpdateEntityTransform(
     std::ostringstream body;
     body << "{\"base_revision\":" << base_revision
          << ",\"transform\":" << entityTransformJson(transform) << "}";
-    return trackRuntimeRequest(mRuntimeApi->patchJson(
+    return trackRuntimeEntityRequest(mRuntimeApi->patchJson(
         "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities/" + entity_id,
         body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::UpdateEntity);
 }
@@ -1663,7 +1674,7 @@ std::uint64_t HybridWorldController::requestUpdateEntityMaterial(
          << "\"alpha_cutoff\":" << material.alpha_cutoff << ","
          << "\"base_color_texture_uri\":\""
          << jsonEscape(material.base_color_texture_uri) << "\"}}";
-    return trackRuntimeRequest(mRuntimeApi->patchJson(
+    return trackRuntimeEntityRequest(mRuntimeApi->patchJson(
         "/api/v1/instances/" + mRuntimeSession.world_instance_id +
         "/entities/" + object.id, body.str(), mRuntimeAuthTokens.access_token),
         RuntimeRequestKind::UpdateEntity);
@@ -1681,7 +1692,7 @@ std::uint64_t HybridWorldController::requestDeleteEntity(
     const std::string path =
         "/api/v1/instances/" + mRuntimeSession.world_instance_id +
         "/entities/" + entity_id + "?base_revision=" + std::to_string(base_revision);
-    return trackRuntimeRequest(mRuntimeApi->deleteResource(
+    return trackRuntimeEntityRequest(mRuntimeApi->deleteResource(
         path, mRuntimeAuthTokens.access_token), RuntimeRequestKind::DeleteEntity);
 }
 
