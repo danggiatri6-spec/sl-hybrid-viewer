@@ -649,6 +649,8 @@ void HybridWorldController::exitHybridWorld()
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
+    mRuntimeEntitiesLoading = false;
+    mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.clearAvatars();
@@ -682,6 +684,8 @@ void HybridWorldController::onSLDisconnect()
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
+    mRuntimeEntitiesLoading = false;
+    mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mSpaceTransform = HybridWorldSpaceTransform();
