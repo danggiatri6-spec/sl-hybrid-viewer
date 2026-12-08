@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -105,12 +106,14 @@ namespace InRealm
             chunk.sample_spacing = sample_spacing;
             chunk.elevations = elevations;
             chunk.version = terrain_version;
+            std::lock_guard<std::mutex> lock(mMutex);
             mChunks[std::make_pair(chunk_x, chunk_y)] = std::move(chunk);
             return true;
         }
 
         bool unloadChunk(std::int32_t chunk_x, std::int32_t chunk_y)
         {
+            std::lock_guard<std::mutex> lock(mMutex);
             return mChunks.erase(std::make_pair(chunk_x, chunk_y)) != 0;
         }
 
@@ -132,6 +135,7 @@ namespace InRealm
                 return TerrainSample::unavailable();
             }
 
+            std::lock_guard<std::mutex> lock(mMutex);
             const auto found = mChunks.find(std::make_pair(
                 static_cast<std::int32_t>(tile_x),
                 static_cast<std::int32_t>(tile_y)));
@@ -194,6 +198,7 @@ namespace InRealm
         };
 
         double mChunkWorldSize;
+        mutable std::mutex mMutex;
         std::map<std::pair<std::int32_t, std::int32_t>, Chunk> mChunks;
     };
 
