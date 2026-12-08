@@ -171,6 +171,25 @@ static void testExplicitEntryCoordinateContract()
     assert(approxEqual(initial.position.z, 2.f));
     assert(approxEqual(character->getYaw(), 1.25f));
 
+    AvatarWorldState entry_state;
+    assert(ctrl.state().getAvatarState("entry-contract-av", entry_state));
+    assert(approxEqual(entry_state.world_transform.position.x, 4.f));
+    assert(approxEqual(entry_state.presentation_transform.position.x, mapped.position.x));
+    assert(approxEqual(entry_state.presentation_transform.position.y, mapped.position.y));
+    assert(approxEqual(entry_state.presentation_transform.position.z, mapped.position.z));
+    assert(approxEqual(entry_state.presentation_transform.rotation.z, mapped.rotation.z));
+    assert(approxEqual(entry_state.presentation_transform.rotation.w, mapped.rotation.w));
+
+    // Each local movement update must retain realm coordinates while publishing
+    // a separately mapped SL presentation pose.
+    ctrl.stepFrame(0.016f, "entry-contract-av");
+    assert(ctrl.state().getAvatarState("entry-contract-av", entry_state));
+    HybridTransform expected_after_step;
+    assert(ctrl.spaceTransform().realmToSL(entry_state.world_transform, expected_after_step));
+    assert(approxEqual(entry_state.presentation_transform.position.x, expected_after_step.position.x));
+    assert(approxEqual(entry_state.presentation_transform.position.y, expected_after_step.position.y));
+    assert(approxEqual(entry_state.presentation_transform.position.z, expected_after_step.position.z));
+
     ctrl.exitHybridWorld();
     assert(!ctrl.hasSpaceTransform());
 
