@@ -454,14 +454,6 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         const auto it = mRuntimeRequestKinds.find(result.request_id);
         if (it != mRuntimeRequestKinds.end())
         {
-            if (it->second == RuntimeRequestKind::ResumeWorld)
-            {
-                mRuntimeResumePending = false;
-                if (!result.succeeded())
-                {
-                    mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
-                }
-            }
             if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken ||
                 it->second == RuntimeRequestKind::DeviceCode)
             {
