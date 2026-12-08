@@ -947,7 +947,7 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
                 for (int side = 0; side < rings; ++side)
                 {
                     const float v0=2.0f*pi*side/rings, v1=2.0f*pi*(side+1)/rings;
-                    const auto point=[](float u,float v) {
+                    const auto point=[=](float u,float v) {
                         const float radius=major_radius+minor_radius*std::cos(v);
                         return HWVec3(radius*std::cos(u),radius*std::sin(u),minor_radius*std::sin(v));
                     };
