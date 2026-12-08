@@ -152,6 +152,9 @@ bool HybridWorldScene::replaceEntitySnapshot(const std::vector<HybridWorldObject
 
     mObjects.swap(replacement);
 #ifndef HYBRIDWORLD_STANDALONE
+    // A complete authoritative snapshot may replace any entity's asset URI.
+    // Drop resolved instances atomically and let the resolver attach current assets.
+    mEntityAssets.clear();
     // GPU meshes are keyed by entity ID and can encode the previous snapshot's
     // geometry/material. Rebuild lazily from the new authoritative registry.
     mGpuMeshes.clear();
@@ -172,6 +175,11 @@ bool HybridWorldScene::upsertEntity(const HybridWorldObject& object)
         return true; // Ignore an older list snapshot or delayed realtime event.
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
+    if (existing != mObjects.end() &&
+        (existing->second.kind != object.kind || existing->second.asset_uri != object.asset_uri))
+        mEntityAssets.erase(object.id);
+#endif
     mObjects[object.id] = object;
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.erase(object.id);
@@ -193,6 +201,7 @@ bool HybridWorldScene::applyEntityDeletion(const std::string& id, std::uint64_t 
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(existing);
 #ifndef HYBRIDWORLD_STANDALONE
+    mEntityAssets.erase(id);
     mGpuMeshes.erase(id);
 #endif
     return true;
@@ -215,6 +224,7 @@ bool HybridWorldScene::removeObject(const std::string& id)
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(it);
 #ifndef HYBRIDWORLD_STANDALONE
+    mEntityAssets.erase(id);
     mGpuMeshes.erase(id);
 #endif
     return true;
@@ -263,6 +273,25 @@ const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) con
     auto it = mObjects.find(id);
     return it == mObjects.end() ? nullptr : &it->second;
 }
+
+#ifndef HYBRIDWORLD_STANDALONE
+bool HybridWorldScene::attachResolvedGltfAsset(
+    const std::string& entity_id,
+    const std::shared_ptr<LL::GLTF::Asset>& asset)
+{
+    if (!mLoaded || !asset) return false;
+    const auto object = mObjects.find(entity_id);
+    if (object == mObjects.end() ||
+        object->second.kind != HybridWorldObjectKind::GltfInstance ||
+        !isApprovedHybridWorldAssetUri(object->second.asset_uri))
+        return false;
+
+    // Asset::load()/loadBinary() performs GLTF preparation and GPU upload. This
+    // boundary accepts only an already-prepared asset from the trusted resolver.
+    mEntityAssets[entity_id] = asset;
+    return true;
+}
+#endif
 
 
 namespace
@@ -943,6 +972,7 @@ void HybridWorldScene::unloadScene()
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.clear();
+    mEntityAssets.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
@@ -959,6 +989,20 @@ void HybridWorldScene::unloadScene()
 #ifndef HYBRIDWORLD_STANDALONE
 namespace
 {
+void applyEntityTransform(const HybridWorldObjectTransform* transform)
+{
+    if (!transform) return;
+    gGL.translatef(transform->position.x, transform->position.y, transform->position.z);
+    const LLQuaternion rotation(transform->rotation.x, transform->rotation.y,
+                                transform->rotation.z, transform->rotation.w);
+    F32 angle = 0.f;
+    LLVector3 axis;
+    rotation.getAngleAxis(&angle, axis);
+    if (angle > 1e-6f)
+        gGL.rotatef(angle * 180.f / F_PI, axis.mV[VX], axis.mV[VY], axis.mV[VZ]);
+    gGL.scalef(transform->scale.x, transform->scale.y, transform->scale.z);
+}
+
 void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
 {
     if (!space_transform)
@@ -1004,6 +1048,7 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
     applySceneSpaceTransform(space_transform);
+    applyEntityTransform(entity_transform);
     if (convert_y_up_to_z_up)
     {
         // +90 deg around X converts glTF Y-up to SL Z-up
@@ -1543,6 +1588,16 @@ void HybridWorldScene::renderOpaque(bool unlit)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
+    for (auto& entry : mEntityAssets)
+    {
+        const auto object = mObjects.find(entry.first);
+        if (object == mObjects.end() || object->second.kind != HybridWorldObjectKind::GltfInstance ||
+            !entry.second)
+            continue;
+        entry.second->update();
+        renderAssetPrimitives(*entry.second, true, false, unlit, space_transform, -1, -1,
+                              &object->second.transform);
+    }
     renderRegisteredObjects(mRemoteAvatarObjects, mRemoteAvatarGpuMeshes, std::string(), space_transform);
 }
 
@@ -1560,6 +1615,16 @@ void HybridWorldScene::renderAlpha(bool unlit)
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
     renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
                           mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    for (auto& entry : mEntityAssets)
+    {
+        const auto object = mObjects.find(entry.first);
+        if (object == mObjects.end() || object->second.kind != HybridWorldObjectKind::GltfInstance ||
+            !entry.second)
+            continue;
+        entry.second->update();
+        renderAssetPrimitives(*entry.second, true, true, unlit, space_transform, -1, -1,
+                              &object->second.transform);
+    }
 }
 #endif
 
