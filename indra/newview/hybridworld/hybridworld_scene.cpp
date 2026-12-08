@@ -1310,6 +1310,96 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
     out_mesh.shape = object.primitive_shape;
     return true;
 }
+
+bool buildGpuTerrainChunkMesh(const HybridWorldTerrainChunk& chunk, HybridWorldTerrainGpuMesh& out_mesh)
+{
+    const U32 n = chunk.samples_per_side;
+    if (n < 2 || n > 129 || chunk.elevations.size() != static_cast<std::size_t>(n) * n)
+        return false;
+    const U64 count = static_cast<U64>(n - 1) * (n - 1) * 6;
+    if (count == 0 || count > std::numeric_limits<U32>::max()) return false;
+
+    LLPointer<LLVertexBuffer> buffer = new LLVertexBuffer(
+        LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0);
+    if (!buffer->allocateBuffer(static_cast<U32>(count), 0)) return false;
+    LLStrider<LLVector3> positions, normals;
+    LLStrider<LLVector2> texcoords;
+    if (!buffer->getVertexStrider(positions) || !buffer->getNormalStrider(normals) ||
+        !buffer->getTexCoord0Strider(texcoords))
+    {
+        buffer->unmapBuffer();
+        return false;
+    }
+
+    const auto height = [&chunk, n](U32 x, U32 y) {
+        return chunk.elevations[static_cast<std::size_t>(y) * n + x];
+    };
+    const auto emit = [&](U32 x, U32 y) {
+        const U32 xl = x ? x - 1 : x, xr = std::min(x + 1, n - 1);
+        const U32 yd = y ? y - 1 : y, yu = std::min(y + 1, n - 1);
+        const float dx = (height(xr, y) - height(xl, y)) /
+            (static_cast<float>(xr - xl) * static_cast<float>(chunk.sample_spacing));
+        const float dy = (height(x, yu) - height(x, yd)) /
+            (static_cast<float>(yu - yd) * static_cast<float>(chunk.sample_spacing));
+        HWVec3 normal(-dx, -dy, 1.f);
+        const float length = normal.length();
+        if (length > 1e-7f) normal = normal * (1.f / length);
+        const double px = static_cast<double>(chunk.chunk_x) * chunk.chunk_world_size + x * chunk.sample_spacing;
+        const double py = static_cast<double>(chunk.chunk_y) * chunk.chunk_world_size + y * chunk.sample_spacing;
+        *positions++ = LLVector3(static_cast<F32>(px), static_cast<F32>(py), height(x, y));
+        *normals++ = LLVector3(normal.x, normal.y, normal.z);
+        *texcoords++ = LLVector2(static_cast<F32>(x) / (n - 1), static_cast<F32>(y) / (n - 1));
+    };
+
+    for (U32 y = 0; y + 1 < n; ++y)
+        for (U32 x = 0; x + 1 < n; ++x)
+        {
+            emit(x, y); emit(x + 1, y); emit(x + 1, y + 1);
+            emit(x, y); emit(x + 1, y + 1); emit(x, y + 1);
+        }
+    buffer->unmapBuffer();
+    out_mesh.vertex_buffer = buffer;
+    out_mesh.version = chunk.version;
+    return true;
+}
+
+void renderRuntimeTerrain(const HybridWorldTerrainRuntime& terrain,
+    std::map<std::pair<int32_t, int32_t>, std::shared_ptr<HybridWorldTerrainGpuMesh>>& meshes,
+    const HybridWorldSpaceTransform* space_transform)
+{
+    const auto& chunks = terrain.chunks();
+    for (auto it = meshes.begin(); it != meshes.end(); )
+        if (chunks.find(it->first) == chunks.end()) it = meshes.erase(it); else ++it;
+    if (chunks.empty()) { meshes.clear(); return; }
+
+    LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
+    LLGLDisable cull_face(GL_CULL_FACE);
+    gDebugProgram.bind();
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+    applySceneSpaceTransform(space_transform);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    gGL.diffuseColor4f(0.34f, 0.43f, 0.28f, 1.f);
+    for (const auto& entry : chunks)
+    {
+        auto& cached = meshes[entry.first];
+        if (!cached || cached->version != entry.second.version || cached->vertex_buffer.isNull())
+        {
+            auto replacement = std::make_shared<HybridWorldTerrainGpuMesh>();
+            if (!buildGpuTerrainChunkMesh(entry.second, *replacement))
+            {
+                meshes.erase(entry.first);
+                continue;
+            }
+            cached = replacement;
+        }
+        cached->vertex_buffer->setBuffer();
+        cached->vertex_buffer->drawArrays(LLRender::TRIANGLES, 0, cached->vertex_buffer->getNumVerts());
+        LLVertexBuffer::unbind();
+    }
+    gGL.popMatrix();
+}
+
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
