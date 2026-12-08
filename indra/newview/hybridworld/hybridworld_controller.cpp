@@ -988,6 +988,13 @@ std::uint64_t HybridWorldController::requestScenePackageDownload()
 void HybridWorldController::pollScenePackageDownload()
 {
     if (!mScenePackageDownloader) return;
+    // A package transfer must never finish into a different or inactive Runtime session.
+    if (!isRuntimeEntityEditingReady())
+    {
+        mScenePackageDownloader->cancel();
+        mScenePackageDownloader.reset();
+        return;
+    }
     std::string error;
     mScenePackageDownloader->poll(error);
     if (mScenePackageDownloader->state() == HybridWorldScenePackageDownloader::State::Failed)
