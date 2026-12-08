@@ -90,29 +90,6 @@ bool HybridWorldRuntimeApi::isValidHttpsOrigin(const std::string& origin)
     return authority.find_first_of("/?#@\\\\ \t\r\n") == std::string::npos;
 }
 
-bool HybridWorldRuntimeApi::isValidApiPath(const std::string& path)
-{
-    const std::size_t query = path.find('?');
-    const std::string route = path.substr(0, query);
-    if (route.compare(0, 8, "/api/v1/") != 0 ||
-        route.find("..") != std::string::npos ||
-        route.find("//") != std::string::npos ||
-        route.find_first_of("?#\\\\ \t\r\n") != std::string::npos)
-    {
-        return false;
-    }
-    if (query == std::string::npos)
-    {
-        return true;
-    }
-    const std::string parameter = path.substr(query);
-    const std::string prefix = "?base_revision=";
-    return parameter.compare(0, prefix.size(), prefix) == 0 &&
-           parameter.size() > prefix.size() &&
-           std::all_of(parameter.begin() + prefix.size(), parameter.end(),
-                       [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
-}
-
 bool HybridWorldRuntimeApi::isConfigured() const
 {
     return isValidHttpsOrigin(mHttpsOrigin);
