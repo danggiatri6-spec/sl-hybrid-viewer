@@ -2,9 +2,13 @@
 
 #include "hybridworld_runtime_websocket.h"
 
+#include <boost/asio/post.hpp>
 #include <boost/asio/ssl.hpp>
-#include <boost/asio/ssl/rfc2818_verification.hpp>
+#include <boost/asio/ssl/host_name_verification.hpp>
 #include <openssl/ssl.h>
+#ifndef _WEBSOCKETPP_CPP11_RANDOM_DEVICE_
+#define _WEBSOCKETPP_CPP11_RANDOM_DEVICE_
+#endif
 #include <websocketpp/client.hpp>
 #include <websocketpp/config/asio_client.hpp>
 
@@ -144,7 +148,7 @@ bool HybridWorldRuntimeWebSocketClient::sendText(const std::string& payload)
     }
 
     const websocketpp::connection_hdl handle = mImpl->handle;
-    mImpl->client.get_io_service().post([this, handle, payload] {
+    boost::asio::post(mImpl->client.get_io_service(), [this, handle, payload] {
         websocketpp::lib::error_code error;
         mImpl->client.send(handle, payload, websocketpp::frame::opcode::text, error);
         if (error)
@@ -233,7 +237,7 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
             {
                 throw std::runtime_error("failed to require TLS 1.2 or newer");
             }
-            context->set_verify_callback(boost::asio::ssl::rfc2818_verification(host));
+            context->set_verify_callback(boost::asio::ssl::host_name_verification(host));
 
             auto connection = mImpl->client.get_con_from_hdl(handle);
             if (SSL_set_tlsext_host_name(

@@ -1,6 +1,6 @@
 #include "hybridworld_controller.h"
 #include "../llselectmgr.h"
-#include "../lldate.h"
+#include "lldate.h"
 
 #include <boost/json.hpp>
 #include <algorithm>
@@ -948,6 +948,18 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
                 mState.setPresentationPose(pkt.avatar_instance_id, presentation_pose);
         }
     }
+}
+
+void HybridWorldController::orbitCamera(float yaw_delta, float pitch_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.orbit(yaw_delta, pitch_delta);
+}
+
+void HybridWorldController::zoomCamera(float distance_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.zoom(distance_delta);
 }
 
 void HybridWorldController::setCameraMode(HybridWorldCameraMode mode)
