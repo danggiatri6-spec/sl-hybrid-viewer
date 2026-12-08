@@ -19,6 +19,7 @@
 #include <iomanip>
 #include <cctype>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <utility>
 
@@ -836,10 +837,18 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     pollRuntimeRealtime(self_avatar_id);
 
+    // ACK already-applied events before requesting more history. A failed ACK
+    // never causes local event application to run a second time.
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeEventAckPending &&
+        mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
+        acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
+
     // Replay the durable Runtime log independently of transient WebSocket delivery.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
         !mRuntimeEventReplayBlocked && !mRuntimeEventReplayPending &&
         !mRuntimeEventAckPending &&
+        mRuntimeLocallyAppliedEventSequence == mRuntimeSession.last_applied_event_sequence &&
         std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
         requestRuntimeEventReplay();
 
@@ -1175,8 +1184,6 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             return;
         }
 
-        std::uint64_t expected = mRuntimeSession.last_applied_event_sequence + 1;
-        std::uint64_t applied_through = mRuntimeSession.last_applied_event_sequence;
         for (const auto& item : events_it->value().as_array())
         {
             if (!item.is_object())
@@ -1189,7 +1196,6 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             std::string event_type;
             std::string entity_id;
             if (!jsonInteger(event, "sequence", sequence) || sequence <= 0 ||
-                static_cast<std::uint64_t>(sequence) != expected ||
                 !jsonString(event, "event_type", event_type))
             {
                 mRuntimeEventReplayBlocked = true;
@@ -1212,22 +1218,19 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
                 envelope["entity_id"] = entity_id;
             envelope["payload"] = payload_it->value();
 
-            // Unknown types (including terrain/audio) remain unacknowledged.
-            if (!applyRuntimeEntityEvent(boost::json::serialize(envelope)))
-            {
-                mRuntimeEventReplayBlocked = true;
+            // HTTP replay and WebSocket delivery share one de-duplicating,
+            // sequence-ordered queue. A gap waits for the missing sequence.
+            if (!enqueueRuntimeEvent(boost::json::serialize(envelope)))
                 return;
-            }
-            applied_through = static_cast<std::uint64_t>(sequence);
-            ++expected;
         }
 
         const auto more_it = object.find("has_more");
         mRuntimeReplayHasMore = more_it != object.end() &&
             more_it->value().is_bool() && more_it->value().as_bool();
-        if (applied_through > mRuntimeSession.last_applied_event_sequence)
+        drainRuntimeEvents();
+        if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
         {
-            if (acknowledgeRuntimeEvents(applied_through) == 0)
+            if (acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence) == 0)
                 mRuntimeEventReplayRetryAt =
                     std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
@@ -1243,15 +1246,20 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
     {
         mRuntimeEventAckPending = false;
         if (result.succeeded() && mPendingRuntimeAckSequence >
-            mRuntimeSession.last_applied_event_sequence)
+            mRuntimeSession.last_applied_event_sequence &&
+            mPendingRuntimeAckSequence <= mRuntimeLocallyAppliedEventSequence)
         {
             mRuntimeSession.last_applied_event_sequence = mPendingRuntimeAckSequence;
+            for (auto it = mPendingRuntimeEvents.begin(); it != mPendingRuntimeEvents.end() &&
+                 it->first <= mRuntimeSession.last_applied_event_sequence; )
+                it = mPendingRuntimeEvents.erase(it);
             mPendingRuntimeAckSequence = 0;
             mRuntimeEventReplayRetryAt = std::chrono::system_clock::now() +
                 (mRuntimeReplayHasMore ? std::chrono::milliseconds(100) : std::chrono::seconds(2));
         }
         else
         {
+            // Keep the pending sequence for stepFrame() to retry the ACK.
             mRuntimeEventReplayRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
@@ -1317,10 +1325,18 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeEntitySnapshotRetryAt = snapshot_applied
             ? std::chrono::system_clock::time_point{}
             : std::chrono::system_clock::now() + std::chrono::seconds(5);
-        std::vector<std::string> pending;
-        pending.swap(mPendingEntityEvents);
-        for (const auto& event_message : pending)
-            applyRuntimeEntityEvent(event_message);
+        if (snapshot_applied && !mRuntimeEventReplayBlocked)
+        {
+            std::vector<std::string> pending;
+            pending.swap(mPendingEntityEvents);
+            for (const auto& event_message : pending)
+                if (!enqueueRuntimeEvent(event_message)) break;
+            drainRuntimeEvents();
+        }
+        else
+        {
+            mPendingEntityEvents.clear();
+        }
         return;
     }
 
@@ -1571,6 +1587,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         if (kind == RuntimeRequestKind::EnterWorld)
         {
             mRuntimeSession.last_applied_event_sequence = 0;
+            mRuntimeLocallyAppliedEventSequence = 0;
+            mPendingRuntimeEvents.clear();
+            mPendingEntityEvents.clear();
             mRuntimeEventReplayPending = false;
             mRuntimeEventAckPending = false;
             mRuntimeEventReplayBlocked = false;
@@ -1590,6 +1609,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             // Never trust a stale in-memory cursor over the durable session row.
             mRuntimeSession.last_applied_event_sequence =
                 static_cast<std::uint64_t>(last_ack_server_sequence);
+            mRuntimeLocallyAppliedEventSequence = mRuntimeSession.last_applied_event_sequence;
+            mPendingRuntimeEvents.clear();
+            mPendingEntityEvents.clear();
             mRuntimeEventReplayPending = false;
             mRuntimeEventAckPending = false;
             mPendingRuntimeAckSequence = 0;
@@ -2086,13 +2108,22 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         {
             if (mRuntimeEntitiesLoading)
             {
+                // Keep the bounded pre-snapshot buffer. It is drained through
+                // the same sequence-aware path after the authoritative snapshot.
                 if (mPendingEntityEvents.size() >= 2048)
-                    mPendingEntityEvents.erase(mPendingEntityEvents.begin());
-                mPendingEntityEvents.push_back(message);
+                {
+                    mRuntimeEventReplayBlocked = true;
+                    mPendingEntityEvents.clear();
+                }
+                else if (!mRuntimeEventReplayBlocked)
+                {
+                    mPendingEntityEvents.push_back(message);
+                }
             }
             else
             {
-                applyRuntimeEntityEvent(message);
+                enqueueRuntimeEvent(message);
+                drainRuntimeEvents();
             }
             continue;
         }
@@ -2175,6 +2206,71 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
     }
 
     mState.interpolateRemotePoses(now_ms, 100);
+}
+
+bool HybridWorldController::enqueueRuntimeEvent(const std::string& message)
+{
+    boost::json::value parsed;
+    try { parsed = boost::json::parse(message); }
+    catch (const std::exception&) { mRuntimeEventReplayBlocked = true; return false; }
+    if (!parsed.is_object()) { mRuntimeEventReplayBlocked = true; return false; }
+
+    const auto& envelope = parsed.as_object();
+    std::int64_t sequence = 0;
+    std::string type;
+    std::string instance_id;
+    if (!jsonInteger(envelope, "sequence", sequence) || sequence <= 0 ||
+        !jsonString(envelope, "type", type) ||
+        !jsonString(envelope, "world_instance_id", instance_id) ||
+        instance_id != mRuntimeSession.world_instance_id ||
+        (type != "entity.created" && type != "entity.updated" && type != "entity.deleted"))
+    {
+        mRuntimeEventReplayBlocked = true;
+        return false;
+    }
+
+    const std::uint64_t value = static_cast<std::uint64_t>(sequence);
+    if (value <= mRuntimeLocallyAppliedEventSequence ||
+        value <= mRuntimeSession.last_applied_event_sequence)
+        return true; // Already applied or durably acknowledged.
+    if (mPendingRuntimeEvents.find(value) != mPendingRuntimeEvents.end())
+        return true; // Duplicate delivery over WebSocket + HTTP replay.
+    if (mPendingRuntimeEvents.size() >= 4096)
+    {
+        mRuntimeEventReplayBlocked = true;
+        mPendingRuntimeEvents.clear();
+        return false;
+    }
+    mPendingRuntimeEvents.emplace(value, message);
+    return true;
+}
+
+void HybridWorldController::drainRuntimeEvents()
+{
+    if (mRuntimeEventReplayBlocked || mRuntimeEntitiesLoading)
+        return;
+
+    while (mRuntimeLocallyAppliedEventSequence <
+           std::numeric_limits<std::uint64_t>::max())
+    {
+        const std::uint64_t expected = mRuntimeLocallyAppliedEventSequence + 1;
+        const auto it = mPendingRuntimeEvents.find(expected);
+        if (it == mPendingRuntimeEvents.end())
+            break; // Wait for the missing sequence; never apply later events out of order.
+
+        if (!applyRuntimeEntityEvent(it->second))
+        {
+            // Unsupported event types and malformed payloads stop the stream.
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        mRuntimeLocallyAppliedEventSequence = expected;
+        mPendingRuntimeEvents.erase(it);
+    }
+
+    if (mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+        !mRuntimeEventAckPending)
+        acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
 }
 
 bool HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
