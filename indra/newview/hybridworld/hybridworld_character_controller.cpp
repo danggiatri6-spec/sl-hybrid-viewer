@@ -130,19 +130,31 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     }
 
     const float turn_speed = 2.2f;
-    if (input.left)  mYawRad += turn_speed * dt_sec;
-    if (input.right) mYawRad -= turn_speed * dt_sec;
+    if (input.turn_left)  mYawRad += turn_speed * dt_sec;
+    if (input.turn_right) mYawRad -= turn_speed * dt_sec;
 
     float move_dir = 0.0f;
     if (input.forward)  move_dir += 1.0f;
     if (input.backward) move_dir -= 1.0f;
+    float strafe_dir = 0.0f;
+    if (input.strafe_right) strafe_dir += 1.0f;
+    if (input.strafe_left)  strafe_dir -= 1.0f;
 
     const float speed = input.run ? mRunSpeed : mWalkSpeed;
     const float forward_x = std::cos(mYawRad);
     const float forward_y = std::sin(mYawRad);
-
-    mVelocity.x = forward_x * move_dir * speed;
-    mVelocity.y = forward_y * move_dir * speed;
+    // Local +X is forward; local -Y is right. Normalize diagonal input so
+    // forward+strafe never exceeds the configured walk/run speed.
+    float move_x = forward_x * move_dir + std::sin(mYawRad) * strafe_dir;
+    float move_y = forward_y * move_dir - std::cos(mYawRad) * strafe_dir;
+    const float move_length = std::sqrt(move_x * move_x + move_y * move_y);
+    if (move_length > 1.0f)
+    {
+        move_x /= move_length;
+        move_y /= move_length;
+    }
+    mVelocity.x = move_x * speed;
+    mVelocity.y = move_y * speed;
 
     const bool was_grounded = mGrounded;
     const bool jump_pressed = input.jump && !mJumpWasDown;
@@ -226,7 +238,7 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     {
         mMotionState = MotionState::Land;
     }
-    else if (std::abs(move_dir) > 0.01f)
+    else if (std::abs(move_dir) > 0.01f || std::abs(strafe_dir) > 0.01f)
     {
         mMotionState = input.run ? MotionState::Run : MotionState::Walk;
     }

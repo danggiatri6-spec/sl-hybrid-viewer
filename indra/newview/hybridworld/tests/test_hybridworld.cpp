@@ -300,13 +300,25 @@ static void testM3InputRoutingAndCharacterController()
     assert(router.getMovementInput().forward);
     router.setUIFocusActive(true);
     assert(!router.getMovementInput().forward);
-    assert(router.handleMovementKey('W', true) == InputRouteResult::PassToSL);
+    // UI focus consumes movement keys instead of leaking them to SL bindings.
+    assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.handleMovementKey('A', true) == InputRouteResult::HandledByHybridWorld);
+    assert(!router.getMovementInput().strafe_left);
 
-    // Window focus loss clears held keys
+    // A/D strafe and arrow keys turn independently.
     router.setUIFocusActive(false);
+    assert(router.handleMovementKey('A', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().strafe_left);
+    assert(router.handleMovementKey(KEY_RIGHT, true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().turn_right);
+    assert(router.handleMovementKey('A', false) == InputRouteResult::HandledByHybridWorld);
+    assert(!router.getMovementInput().strafe_left);
+
+    // Window focus loss clears held keys.
     assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
     router.onWindowFocusLost();
     assert(!router.getMovementInput().forward);
+    assert(!router.getMovementInput().turn_right);
 
     // Character controller: walk, wall collision, ramp climb, jump & gravity
     HybridWorldCharacterController cc;
@@ -342,6 +354,37 @@ static void testM3InputRoutingAndCharacterController()
     }
     assert(cc.isGrounded());
     assert(approxEqual(cc.getPosition().z, 0.0f));
+}
+
+static void testM3StrafeTurnAndDiagonalSpeed()
+{
+    HybridWorldCharacterController cc;
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    cc.setGroundZ(0.f);
+
+    MovementInputState strafe;
+    strafe.strafe_right = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, strafe);
+    assert(std::abs(cc.getPosition().x) < 1e-3f);
+    assert(cc.getPosition().y < -3.4f);
+    assert(approxEqual(cc.getYaw(), 0.f));
+
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    MovementInputState turn;
+    turn.turn_left = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, turn);
+    assert(cc.getYaw() > 2.0f);
+    assert(approxEqual(cc.getPosition().x, 0.f));
+    assert(approxEqual(cc.getPosition().y, 0.f));
+
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    MovementInputState diagonal;
+    diagonal.forward = true;
+    diagonal.strafe_right = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, diagonal);
+    const float travelled = cc.getPosition().length();
+    // Diagonal movement is normalized to the same 3.5 m/s walk speed.
+    assert(travelled > 3.45f && travelled < 3.55f);
 }
 
 static void testM4SyncProtocol()
@@ -509,6 +552,7 @@ int main()
     testM2DualCoordinateIsolation();
     testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
+    testM3StrafeTurnAndDiagonalSpeed();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
     testPluggableBackendReplacement();
