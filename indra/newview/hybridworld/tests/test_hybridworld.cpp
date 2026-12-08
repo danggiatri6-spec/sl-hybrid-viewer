@@ -427,6 +427,37 @@ static void testStepHeightAndWallSliding()
     assert(slide.getPosition().y < -1.0f);
 }
 
+
+static void testCeilingCollisionAndFallingOffEdge()
+{
+    HybridWorldCharacterController under_ceiling;
+    under_ceiling.reset({0.f, 0.f, 0.f}, 0.f);
+    under_ceiling.setGroundZ(0.f);
+    // Ceiling underside at 2.0 m; avatar height is 1.8 m.
+    under_ceiling.setColliders({{{-2.f, -2.f, 2.f}, {2.f, 2.f, 2.2f}, false}});
+    MovementInputState jump;
+    jump.jump = true;
+    under_ceiling.step(0.1f, jump);
+    assert(under_ceiling.getPosition().z <= 0.201f);
+    assert(approxEqual(under_ceiling.getVelocity().z, 0.f));
+
+    HybridWorldCharacterController ledge;
+    ledge.reset({0.f, 0.f, 1.f}, 0.f);
+    ledge.setGroundZ(0.f);
+    // A raised platform ends at x=0.5; after leaving it the controller must fall.
+    ledge.setColliders({{{-2.f, -2.f, 0.f}, {0.5f, 2.f, 1.f}, false}});
+    MovementInputState forward;
+    forward.forward = true;
+    ledge.step(0.1f, forward);
+    assert(ledge.getPosition().x > 0.5f);
+    assert(!ledge.isGrounded());
+    forward.forward = false;
+    for (int i = 0; i < 20; ++i) ledge.step(0.05f, forward);
+    assert(ledge.isGrounded());
+    assert(approxEqual(ledge.getPosition().z, 0.f, 1e-3f));
+    assert(ledge.getMotionState() == MotionState::Land);
+}
+
 static void testM3StrafeTurnAndDiagonalSpeed()
 {
     HybridWorldCharacterController cc;
@@ -712,6 +743,7 @@ int main()
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
     testStepHeightAndWallSliding();
+    testCeilingCollisionAndFallingOffEdge();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
     testPluggableBackendReplacement();

@@ -244,8 +244,36 @@ void HybridWorldCharacterController::step(float dt_sec, const MovementInputState
     }
 
     // Vertical motion has one owner: flight input while flying, gravity/jump
-    // while walking. Both modes use the same local heightfield/collider floor.
-    mPosition.z += mVelocity.z * dt_sec;
+    // while walking. Resolve upward ceiling crossings before floor contact.
+    const float previous_z = mPosition.z;
+    const float proposed_z = previous_z + mVelocity.z * dt_sec;
+    if (proposed_z > previous_z)
+    {
+        float ceiling_z = proposed_z + mHeight;
+        for (const auto& c : mColliders)
+        {
+            const bool overlaps_xy =
+                mPosition.x + mRadius > c.min_pt.x && mPosition.x - mRadius < c.max_pt.x &&
+                mPosition.y + mRadius > c.min_pt.y && mPosition.y - mRadius < c.max_pt.y;
+            const bool crosses_ceiling =
+                previous_z + mHeight <= c.min_pt.z && proposed_z + mHeight > c.min_pt.z;
+            if (overlaps_xy && crosses_ceiling)
+                ceiling_z = std::min(ceiling_z, c.min_pt.z);
+        }
+        if (ceiling_z < proposed_z + mHeight)
+        {
+            mPosition.z = ceiling_z - mHeight;
+            mVelocity.z = 0.0f;
+        }
+        else
+        {
+            mPosition.z = proposed_z;
+        }
+    }
+    else
+    {
+        mPosition.z = proposed_z;
+    }
     const float ground_z = sampleGroundHeight(mPosition);
 
     if (mFlying)
