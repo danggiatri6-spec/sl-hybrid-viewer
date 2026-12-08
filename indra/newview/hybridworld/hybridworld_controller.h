@@ -114,7 +114,8 @@ public:
     // Scene Origin is deployment-trusted configuration, never read from package metadata.
     bool configureSceneDelivery(const std::string& trusted_https_origin,
                                 const std::filesystem::path& cache_root);
-    std::uint64_t requestScenePackageDownload();
+    std::uint64_t requestScenePackageDownload(bool pre_entry = false);
+    bool isPreEntryScenePackageReady() const { return mPreEntryScenePackageReady; }
 
     std::uint64_t requestDeviceAuthorization();
     std::uint64_t pollDeviceAuthorization(const std::string& device_code);
@@ -194,6 +195,8 @@ private:
     std::string mPendingSceneGrantPackageId;
     std::string mDownloadingSceneWorldId;
     std::string mDownloadingScenePackageId;
+    bool mSceneDownloadPreEntry = false;
+    bool mPreEntryScenePackageReady = false;
     std::unique_ptr<HybridWorldRuntimeWebSocketClient> mRuntimeWebSocket;
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
