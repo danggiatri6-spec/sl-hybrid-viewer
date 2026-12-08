@@ -1026,7 +1026,8 @@ void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
 void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
                            bool want_alpha, bool unlit,
                            const HybridWorldSpaceTransform* space_transform,
-                           S32 selected_node_index, S32 selected_primitive_index)
+                           S32 selected_node_index, S32 selected_primitive_index,
+                           const HybridWorldObjectTransform* entity_transform = nullptr)
 {
     U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
     if (unlit)
