@@ -2546,7 +2546,8 @@ bool HybridWorldController::enqueueRuntimeEvent(const std::string& message)
         !jsonString(envelope, "type", type) ||
         !jsonString(envelope, "world_instance_id", instance_id) ||
         instance_id != mRuntimeSession.world_instance_id ||
-        (type != "entity.created" && type != "entity.updated" && type != "entity.deleted"))
+        (type != "entity.created" && type != "entity.updated" && type != "entity.deleted" &&
+         type != "terrain.chunk.updated"))
     {
         mRuntimeEventReplayBlocked = true;
         return false;
@@ -2580,6 +2581,61 @@ void HybridWorldController::drainRuntimeEvents()
         const auto it = mPendingRuntimeEvents.find(expected);
         if (it == mPendingRuntimeEvents.end())
             break; // Wait for the missing sequence; never apply later events out of order.
+
+        boost::json::value event_value;
+        try { event_value = boost::json::parse(it->second); }
+        catch (const std::exception&) { mRuntimeEventReplayBlocked = true; return; }
+        if (!event_value.is_object()) { mRuntimeEventReplayBlocked = true; return; }
+        std::string event_type;
+        if (!jsonString(event_value.as_object(), "type", event_type))
+        {
+            mRuntimeEventReplayBlocked = true;
+            return;
+        }
+        if (event_type == "terrain.chunk.updated")
+        {
+            if (mRuntimeTerrainChunkPending)
+                return;
+            if (mRuntimeTerrainRetryAt != std::chrono::system_clock::time_point{} &&
+                std::chrono::system_clock::now() < mRuntimeTerrainRetryAt)
+                return;
+            const auto payload_it = event_value.as_object().find("payload");
+            if (payload_it == event_value.as_object().end() || !payload_it->value().is_object())
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            const auto& payload = payload_it->value().as_object();
+            std::int64_t chunk_x = 0, chunk_y = 0, version = 0;
+            if (!jsonInteger(payload, "chunk_x", chunk_x) ||
+                !jsonInteger(payload, "chunk_y", chunk_y) ||
+                !jsonInteger(payload, "version", version) || version < 1 ||
+                chunk_x < std::numeric_limits<int32_t>::min() ||
+                chunk_x > std::numeric_limits<int32_t>::max() ||
+                chunk_y < std::numeric_limits<int32_t>::min() ||
+                chunk_y > std::numeric_limits<int32_t>::max() ||
+                !isUuid(mRuntimeSession.world_id))
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            const std::string path = "/api/v1/worlds/" + mRuntimeSession.world_id +
+                "/terrain/chunks/" + std::to_string(chunk_x) + "/" + std::to_string(chunk_y);
+            const std::uint64_t request_id =
+                mRuntimeApi ? mRuntimeApi->getJson(path, mRuntimeAuthTokens.access_token) : 0;
+            if (request_id == 0)
+            {
+                mRuntimeTerrainRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+                return;
+            }
+            mRuntimeTerrainPendingSequence = expected;
+            mRuntimeTerrainExpectedVersion = static_cast<std::uint64_t>(version);
+            mRuntimeTerrainPendingChunkX = static_cast<int32_t>(chunk_x);
+            mRuntimeTerrainPendingChunkY = static_cast<int32_t>(chunk_y);
+            mRuntimeTerrainChunkPending = true;
+            trackRuntimeEntityRequest(request_id, RuntimeRequestKind::FetchRuntimeTerrainChunk);
+            return; // Hold this sequence until the authoritative chunk GET succeeds.
+        }
 
         if (!applyRuntimeEntityEvent(it->second))
         {
