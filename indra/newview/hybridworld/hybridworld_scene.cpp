@@ -44,9 +44,20 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    const bool runtime_authoritative = controller.isRuntimeApiConfigured();
+#else
+    const bool runtime_authoritative = false;
+#endif
+    if ((!runtime_authoritative && !isValidHybridWorldObjectId(id)) ||
+        (runtime_authoritative && !id.empty() && !isValidHybridWorldObjectId(id)))
+    {
+        out_error = "Object ID must be a canonical UUID unless the Runtime allocates it";
+        return false;
+    }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
-    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+    if (!id.empty() && mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
     object.id = id;
@@ -81,10 +92,21 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
                                           const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    const bool runtime_authoritative = controller.isRuntimeApiConfigured();
+#else
+    const bool runtime_authoritative = false;
+#endif
+    if ((!runtime_authoritative && !isValidHybridWorldObjectId(id)) ||
+        (runtime_authoritative && !id.empty() && !isValidHybridWorldObjectId(id)))
+    {
+        out_error = "Object ID must be a canonical UUID unless the Runtime allocates it";
+        return false;
+    }
     if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
-    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+    if (!id.empty() && mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
     object.id = id;
