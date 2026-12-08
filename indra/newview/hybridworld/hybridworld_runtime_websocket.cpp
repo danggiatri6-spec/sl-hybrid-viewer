@@ -3,6 +3,7 @@
 #include "hybridworld_runtime_websocket.h"
 
 #include <boost/asio/ssl.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/ssl/rfc2818_verification.hpp>
 #include <openssl/ssl.h>
 #include <websocketpp/client.hpp>
@@ -67,6 +68,7 @@ struct HybridWorldRuntimeWebSocketClient::Impl
     std::string url;
     std::string ticket;
     std::string host;
+    std::unique_ptr<boost::asio::steady_timer> heartbeat_timer;
 };
 
 HybridWorldRuntimeWebSocketClient::HybridWorldRuntimeWebSocketClient() = default;
@@ -233,6 +235,7 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
                 mImpl->handle = handle;
             }
             mConnected.store(true);
+            sendHeartbeat();
         });
 
         client.set_fail_handler([this](websocketpp::connection_hdl handle) {
@@ -282,6 +285,41 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
 
     mConnected.store(false);
     mRunning.store(false);
+}
+
+void HybridWorldRuntimeWebSocketClient::sendHeartbeat()
+{
+    if (!mConnected.load() || !mImpl)
+    {
+        return;
+    }
+
+    if (!mImpl->heartbeat_timer)
+    {
+        mImpl->heartbeat_timer =
+            std::make_unique<boost::asio::steady_timer>(mImpl->client.get_io_service());
+    }
+
+    mImpl->heartbeat_timer->expires_after(std::chrono::seconds(30));
+    mImpl->heartbeat_timer->async_wait([this](const boost::system::error_code& error) {
+        if (error || !mConnected.load() || !mImpl)
+        {
+            return;
+        }
+
+        websocketpp::lib::error_code send_error;
+        mImpl->client.send(
+            mImpl->handle,
+            "{\\"protocol_version\\":1,\\"type\\":\\"session.heartbeat\\"}",
+            websocketpp::frame::opcode::text,
+            send_error);
+        if (send_error)
+        {
+            setLastError(send_error.message());
+            return;
+        }
+        sendHeartbeat();
+    });
 }
 
 void HybridWorldRuntimeWebSocketClient::setLastError(const std::string& error)
