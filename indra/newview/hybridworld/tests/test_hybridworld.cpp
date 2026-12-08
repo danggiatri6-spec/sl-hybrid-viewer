@@ -1282,6 +1282,13 @@ static void testRuntimeTerrainChunkSnapshots()
     HybridWorldTerrainRuntime::GroundSample sample;
     assert(terrain.sample(.5f,.5f,sample)); assert(approxEqual(sample.height,10.5f)); assert(sample.version==1);
     assert(sample.normal.x<0.f);
+    HybridWorldCharacterController character;
+    character.reset({.5f,.5f,12.f});
+    assert(character.replaceRuntimeTerrainSnapshot({makeRuntimeTerrainChunk(0,0,1,10.f)}));
+    const auto ground=character.queryGroundSurface({.5f,.5f,12.f});
+    assert(ground.hit);
+    assert(approxEqual(ground.height,10.5f));
+
     assert(terrain.replaceSnapshot({makeRuntimeTerrainChunk(1,0,2,20.f)}));
     assert(terrain.chunkCount()==1); assert(!terrain.sample(.5f,.5f,sample));
     assert(terrain.sample(2.5f,.5f,sample)); assert(approxEqual(sample.height,20.5f));
