@@ -232,4 +232,18 @@ namespace tut
     }
 
 
+    template<> template<>
+    void inrealmterrainquery_object::test<15>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> heights(9, 3.0);
+        ensure("chunk with mismatched world span is rejected",
+            !terrain.loadChunk(0, 0, 3, 4.0, heights, 60));
+        ensure("mismatched chunk remains unavailable",
+            !terrain.sampleAt(5.0, 5.0).isUsable());
+        ensure("chunk with wrong sample count is rejected",
+            !terrain.loadChunk(0, 0, 3, 5.0, std::vector<double>(8, 3.0), 61));
+    }
+
+
 }
