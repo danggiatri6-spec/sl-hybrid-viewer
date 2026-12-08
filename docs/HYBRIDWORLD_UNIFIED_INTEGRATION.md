@@ -38,6 +38,13 @@ the other.
 - Remote sessions without SL presence render as transient body/head proxies in the local
   scene. They are excluded from the editable and persistent object registry and are
   removed when the server broadcasts `presence.left`.
+- Runtime HTTP now supports authenticated GET, POST, PATCH and DELETE operations.
+- Enter/resume loads the authoritative InRealm entity list; `entity.created`,
+  `entity.updated` and `entity.deleted` WebSocket events are applied to the scene.
+  Events received during the initial list request are buffered and replayed afterward.
+- Scene primitive/glTF creation, transform updates and deletion route through the
+  authenticated Entity API when a Runtime session is active. Entity IDs and revisions
+  are taken from server responses; stale snapshots are ignored by revision ordering.
 
 ## Known functional gaps
 
@@ -46,8 +53,12 @@ the other.
   replication remain pending.
 - The authenticated scene catalog/package download and mapping from selected
   `scene_package_id` to a locally validated manifest still need a complete user flow.
-- Object editing persistence/replication still needs end-to-end acceptance against the
-  InRealm Authoring API.
+- Material/component editing is not yet persisted; current Runtime-backed scene
+  mutations cover object creation, transforms and deletion.
+- The current scene API is wired to persistence, but a complete user-facing authoring
+  workflow, permission-denied UX and conflict-recovery UX still need implementation.
+- Entity list/event ordering has per-entity revision protection, but there is not yet a
+  durable event cursor/replay protocol for reconnect gaps.
 - Runtime remote-avatar animation mapping, appearance/clothing replication and visible name-tag policy remain pending.
 
 ## Validation gates
@@ -59,7 +70,8 @@ the other.
 4. Windows MSVC 14.42 Release/RelWithDebInfo build succeeds.
 5. Two independent Viewer instances pass authenticated movement, reconnect/resume,
    leave, and visible remote-avatar proxy acceptance.
-6. Object editing changes persist and replicate through InRealm.
+6. Primitive/glTF create, transform and delete operations persist and replicate through
+   InRealm; material/component editing and conflict UX are separately accepted.
 7. Only after those gates may this branch be proposed against `hybridworld-dev`.
 
 ## Current status
