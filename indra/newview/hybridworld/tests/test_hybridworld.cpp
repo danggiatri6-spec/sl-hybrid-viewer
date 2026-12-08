@@ -1148,6 +1148,32 @@ static void testAuthenticatedRuntimeSessionState()
     assert(remote.remote_grounded);
 }
 
+static void testGltfEntityIsNotPickedAsPrimitiveProxy()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObject entity;
+    entity.id = "32345678-1234-4234-a234-123456789abc";
+    entity.kind = HybridWorldObjectKind::GltfInstance;
+    entity.asset_uri = "inrealm://assets/placeholder.glb";
+    entity.transform.position = {100.f, 0.f, 0.f};
+    entity.transform.rotation = HWQuat::fromYaw(0.f);
+    entity.transform.scale = {2.f, 2.f, 2.f};
+    entity.revision = 1;
+    assert(scene.upsertEntity(entity));
+
+    // This ray crosses the entity's old default-Box proxy, but there is no
+    // loaded instance geometry to hit. It must not select a fabricated box.
+    HybridWorldRay ray;
+    ray.origin = {100.f, 0.f, 10.f};
+    ray.direction = {0.f, 0.f, -1.f};
+    HybridWorldRayHit hit;
+    assert(!scene.raycast(ray, hit, 20.f));
+    assert(hit.object_id.empty());
+}
+
 static void testAuthoritativeEntityRevisionOrdering()
 {
     HybridWorldScene scene;
