@@ -333,17 +333,20 @@ bool HybridWorldScenePackageDownloader::finalize(std::string& error)
 
     if (std::filesystem::exists(mFinalPath, ec) && !ec)
     {
-        std::filesystem::remove_all(mStagingPath, ec);
-    }
-    else
-    {
-        std::filesystem::rename(mStagingPath, mFinalPath, ec);
+        std::filesystem::remove_all(mFinalPath, ec);
         if (ec)
         {
-            error = "Could not atomically promote verified scene package cache: " + ec.message();
+            error = "Could not replace an existing scene package cache entry";
             fail(error);
             return false;
         }
+    }
+    std::filesystem::rename(mStagingPath, mFinalPath, ec);
+    if (ec)
+    {
+        error = "Could not atomically promote verified scene package cache: " + ec.message();
+        fail(error);
+        return false;
     }
 
     mGrant.clear();
@@ -441,7 +444,7 @@ bool HybridWorldScenePackageDownloader::poll(std::string& error)
     return changed;
 }
 
-void HybridWorldScenePackageDownloader::fail(const std::string& message)
+void HybridWorldScenePackageDownloader::fail(const std::string&)
 {
     mGrant.clear();
     mRequestId = 0;
