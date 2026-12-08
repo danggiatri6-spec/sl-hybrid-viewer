@@ -140,9 +140,7 @@ bool HybridWorldScene::replaceEntitySnapshot(const std::vector<HybridWorldObject
     std::map<std::string, HybridWorldObject> replacement;
     for (const auto& object : entities)
     {
-        if (!isValidHybridWorldObjectId(object.id) ||
-            !isValidHybridWorldObjectTransform(object.transform) ||
-            object.revision == 0 ||
+        if (!isValidHybridWorldObject(object) ||
             !replacement.emplace(object.id, object).second)
         {
             return false;
@@ -163,9 +161,7 @@ bool HybridWorldScene::replaceEntitySnapshot(const std::vector<HybridWorldObject
 
 bool HybridWorldScene::upsertEntity(const HybridWorldObject& object)
 {
-    if (!mLoaded || !isValidHybridWorldObjectId(object.id) ||
-        !isValidHybridWorldObjectTransform(object.transform) ||
-        object.revision == 0)
+    if (!mLoaded || !isValidHybridWorldObject(object))
     {
         return false;
     }
