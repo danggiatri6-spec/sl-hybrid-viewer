@@ -991,10 +991,13 @@ bool HybridWorldController::configureSceneDelivery(
     return true;
 }
 
-std::uint64_t HybridWorldController::requestScenePackageDownload()
+std::uint64_t HybridWorldController::requestScenePackageDownload(bool pre_entry)
 {
+    const bool download_context_ready = pre_entry
+        ? (!isActive() && !mRuntimeLeavePending)
+        : isRuntimeEntityEditingReady();
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
-        !isRuntimeEntityEditingReady() || !isUuid(mSettings.world_id) ||
+        !download_context_ready || !isUuid(mSettings.world_id) ||
         !isUuid(mSettings.scene_package_id) || mTrustedSceneOrigin.empty() ||
         mScenePackageCacheRoot.empty() || mSceneGrantRequestId != 0)
     {
@@ -1012,6 +1015,8 @@ std::uint64_t HybridWorldController::requestScenePackageDownload()
         path, "{}", mRuntimeAuthTokens.access_token);
     if (request_id == 0) return 0;
     mSceneGrantRequestId = request_id;
+    mSceneDownloadPreEntry = pre_entry;
+    if (pre_entry) mPreEntryScenePackageReady = false;
     mPendingSceneGrantWorldId = mSettings.world_id;
     mPendingSceneGrantPackageId = mSettings.scene_package_id;
     return trackRuntimeRequest(request_id, RuntimeRequestKind::SceneDownloadGrant);
@@ -1020,8 +1025,12 @@ std::uint64_t HybridWorldController::requestScenePackageDownload()
 void HybridWorldController::pollScenePackageDownload()
 {
     if (!mScenePackageDownloader) return;
-    // A package transfer must never finish into a different or inactive Runtime session.
-    if (!isRuntimeEntityEditingReady() ||
+    // Manual downloads remain bound to an active Runtime session. A pre-entry
+    // download is deliberately allowed only while no session is active.
+    const bool download_context_ready = mSceneDownloadPreEntry
+        ? (!isActive() && !mRuntimeLeavePending)
+        : isRuntimeEntityEditingReady();
+    if (!download_context_ready ||
         mDownloadingSceneWorldId != mSettings.world_id ||
         mDownloadingScenePackageId != mSettings.scene_package_id)
     {
@@ -1029,6 +1038,7 @@ void HybridWorldController::pollScenePackageDownload()
         mScenePackageDownloader.reset();
         mDownloadingSceneWorldId.clear();
         mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
         return;
     }
     std::string error;
@@ -1041,6 +1051,7 @@ void HybridWorldController::pollScenePackageDownload()
         mScenePackageDownloader.reset();
         mDownloadingSceneWorldId.clear();
         mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
         return;
     }
     if (!mScenePackageDownloader->isComplete()) return;
@@ -1054,6 +1065,7 @@ void HybridWorldController::pollScenePackageDownload()
         mScenePackageDownloader.reset();
         mDownloadingSceneWorldId.clear();
         mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
         return;
     }
     const std::filesystem::path manifest_path =
@@ -1066,11 +1078,19 @@ void HybridWorldController::pollScenePackageDownload()
         mScenePackageDownloader.reset();
         mDownloadingSceneWorldId.clear();
         mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
         return;
     }
     mScenePackageDownloader.reset();
     mDownloadingSceneWorldId.clear();
     mDownloadingScenePackageId.clear();
+    const bool was_pre_entry_download = mSceneDownloadPreEntry;
+    mSceneDownloadPreEntry = false;
+    if (was_pre_entry_download)
+    {
+        mPreEntryScenePackageReady = true;
+        return;
+    }
     // loadScenePackage() replaces the scene's base asset and clears transient entity
     // state; restore the authoritative Runtime entity snapshot after package loading.
     requestRuntimeEntityList();
@@ -1161,6 +1181,7 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             if (mSceneGrantRequestId == result.request_id) mSceneGrantRequestId = 0;
             mPendingSceneGrantWorldId.clear();
             mPendingSceneGrantPackageId.clear();
+            mSceneDownloadPreEntry = false;
 #ifndef HYBRIDWORLD_STANDALONE
             LL_WARNS("HybridWorld") << "InRealm scene download grant request failed (HTTP "
                                     << result.http_status << ")" << LL_ENDL;
@@ -1236,7 +1257,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         const std::string requested_package_id = mPendingSceneGrantPackageId;
         mPendingSceneGrantWorldId.clear();
         mPendingSceneGrantPackageId.clear();
-        if (!isRuntimeEntityEditingReady() || mTrustedSceneOrigin.empty() ||
+        const bool download_context_ready = mSceneDownloadPreEntry
+            ? (!isActive() && !mRuntimeLeavePending)
+            : isRuntimeEntityEditingReady();
+        if (!download_context_ready || mTrustedSceneOrigin.empty() ||
             mScenePackageCacheRoot.empty() ||
             requested_world_id != mSettings.world_id ||
             requested_package_id != mSettings.scene_package_id)
