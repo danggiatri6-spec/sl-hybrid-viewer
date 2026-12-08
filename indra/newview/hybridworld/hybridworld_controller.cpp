@@ -740,10 +740,20 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 
     if (mSettings.api_base_url != https_origin)
     {
+        // Do not discard a live server session when changing Runtime origins.
+        // Release it against the old API first; the caller can retry configuration.
+        if (mRuntimeSession.hasRuntimeBinding())
+        {
+            requestWorldLeave();
+            return false;
+        }
         disconnectRuntimeRealtime();
         mRuntimeAuthTokens.clear();
         mRuntimeSession.clear();
         mRuntimeRequestKinds.clear();
+        mRuntimeLeavePending = false;
+        mRuntimeLeaveRequestPending = false;
+        mRuntimeLeaveRetryAt = {};
     }
     if (mRuntimeApi)
     {
@@ -792,6 +802,12 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                 mRuntimeResumeRetryAt =
                     std::chrono::system_clock::now() + std::chrono::seconds(5);
             }
+            else if (it->second == RuntimeRequestKind::LeaveWorld)
+            {
+                mRuntimeLeaveRequestPending = false;
+                mRuntimeLeaveRetryAt =
+                    std::chrono::system_clock::now() + std::chrono::seconds(5);
+            }
             else if (it->second == RuntimeRequestKind::RefreshToken)
             {
                 if (result.http_status == 400 || result.http_status == 401)
@@ -808,6 +824,16 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             }
             mRuntimeRequestKinds.erase(it);
         }
+    }
+
+    // Leave is idempotent on the Runtime API. Retry it until the server confirms
+    // release; a failed response must not strand a stale local session binding.
+    if (mRuntimeLeavePending && !mRuntimeLeaveRequestPending &&
+        mRuntimeApi && mRuntimeAuthTokens.hasAccessToken() &&
+        isUuid(mRuntimeSession.session_id) &&
+        std::chrono::system_clock::now() >= mRuntimeLeaveRetryAt)
+    {
+        requestWorldLeave();
     }
     return results;
 }
@@ -840,10 +866,24 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
     if (kind == RuntimeRequestKind::LeaveWorld)
     {
+        mRuntimeLeaveRequestPending = false;
         if (result.succeeded())
         {
             disconnectRuntimeRealtime();
             mRuntimeSession.clear();
+            mRuntimeLeavePending = false;
+            mRuntimeLeaveRetryAt = {};
+            // If the user re-entered while the previous Leave was in flight,
+            // create a fresh server session only after the old one is released.
+            if (isActive() && mRuntimeAuthTokens.hasAccessToken())
+            {
+                requestWorldEnter();
+            }
+        }
+        else
+        {
+            mRuntimeLeaveRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
         return;
     }
@@ -1217,15 +1257,31 @@ std::uint64_t HybridWorldController::requestWorldResume()
 std::uint64_t HybridWorldController::requestWorldLeave()
 {
     disconnectRuntimeRealtime();
-    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
+    if (mRuntimeLeaveRequestPending)
+    {
+        return 0;
+    }
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.session_id))
     {
         return 0;
     }
 
-    return trackRuntimeRequest(mRuntimeApi->postJson(
+    mRuntimeLeavePending = true;
+    const std::uint64_t request_id = trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/sessions/" + mRuntimeSession.session_id + "/leave",
         "{}",
         mRuntimeAuthTokens.access_token), RuntimeRequestKind::LeaveWorld);
+    if (request_id != 0)
+    {
+        mRuntimeLeaveRequestPending = true;
+    }
+    else
+    {
+        mRuntimeLeaveRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(5);
+    }
+    return request_id;
 }
 
 bool HybridWorldController::connectRuntimeRealtime()
