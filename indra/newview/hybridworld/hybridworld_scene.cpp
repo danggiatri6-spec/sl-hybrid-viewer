@@ -1,5 +1,8 @@
 #include "hybridworld_scene.h"
 #include "hybridworld_object.h"
+#ifndef HYBRIDWORLD_STANDALONE
+#include "hybridworld_controller.h"
+#endif
 
 #include <cstdint>
 #include <fstream>
@@ -322,7 +325,33 @@ void HybridWorldScene::unloadScene()
 #ifndef HYBRIDWORLD_STANDALONE
 namespace
 {
-void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bool want_alpha, bool unlit)
+void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
+{
+    if (!space_transform)
+    {
+        const LLVector3 origin = gAgent.getPositionAgent();
+        gGL.translatef(origin.mV[VX], origin.mV[VY], origin.mV[VZ]);
+        return;
+    }
+
+    const HybridTransform& anchor = space_transform->getAnchor();
+    gGL.translatef(anchor.position.x, anchor.position.y, anchor.position.z);
+    const LLQuaternion rotation(anchor.rotation.x, anchor.rotation.y,
+                                anchor.rotation.z, anchor.rotation.w);
+    F32 angle = 0.f;
+    LLVector3 axis;
+    rotation.getAngleAxis(&angle, axis);
+    if (angle > 1e-6f)
+    {
+        gGL.rotatef(angle * 180.f / F_PI, axis.mV[VX], axis.mV[VY], axis.mV[VZ]);
+    }
+    const F32 scale = space_transform->getScale();
+    gGL.scalef(scale, scale, scale);
+}
+
+void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
+                           bool want_alpha, bool unlit,
+                           const HybridWorldSpaceTransform* space_transform)
 {
     U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
     if (unlit)
@@ -343,8 +372,7 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
     LLGLDepthTest depth_test(GL_TRUE, want_alpha ? GL_FALSE : GL_TRUE);
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
-    const LLVector3 origin = gAgent.getPositionAgent();
-    gGL.translatef(origin.mV[VX], origin.mV[VY], origin.mV[VZ]);
+    applySceneSpaceTransform(space_transform);
     if (convert_y_up_to_z_up)
     {
         // +90 deg around X converts glTF Y-up to SL Z-up
@@ -466,17 +494,17 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up, bo
 // First visible pass for scene-owned authoring objects. All registered shapes currently
 // use a unit-box proxy; exact sphere/cylinder/cone/torus meshes follow in the mesh pass.
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
-                             const std::string& selected_id)
+                             const std::string& selected_id,
+                             const HybridWorldSpaceTransform* space_transform)
 {
     if (objects.empty()) return;
 
-    const LLVector3 anchor = gAgent.getPositionAgent();
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
     LLGLDisable cull_face(GL_CULL_FACE);
     gDebugProgram.bind();
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
-    gGL.translatef(anchor.mV[VX], anchor.mV[VY], anchor.mV[VZ]);
+    applySceneSpaceTransform(space_transform);
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
     static const S32 triangles[36] = {
@@ -541,14 +569,17 @@ void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
 
+    const auto& controller = HybridWorldController::instance();
+    const HybridWorldSpaceTransform* space_transform =
+        controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
+
     if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform);
     }
 
-    // Scene-owned objects are drawn independently of the imported glTF scene asset.
-    // This first pass uses unit-box proxies for every primitive kind and glTF instance.
-    renderRegisteredObjects(mObjects, mSelectedObjectId);
+    // Scene-owned objects use the same anchor, rotation and scale as the imported glTF scene.
+    renderRegisteredObjects(mObjects, mSelectedObjectId, space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
@@ -557,12 +588,15 @@ void HybridWorldScene::renderAlpha(bool unlit)
     {
         return;
     }
+    const auto& controller = HybridWorldController::instance();
+    const HybridWorldSpaceTransform* space_transform =
+        controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
     if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
     {
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit);
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform);
         return;
     }
-    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit);
+    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform);
 }
 #endif
 
