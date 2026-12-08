@@ -59,12 +59,41 @@ namespace InRealm
         virtual TerrainSample sampleAt(double scene_x, double scene_y) const = 0;
     };
 
+    // Wire-neutral representation of the InRealm terrain chunk API payload.
+    struct TerrainChunkData
+    {
+        std::int32_t chunk_x = 0;
+        std::int32_t chunk_y = 0;
+        std::uint32_t samples_per_side = 0;
+        double chunk_world_size = 0.0;
+        double sample_spacing = 0.0;
+        std::vector<double> elevations;
+        std::uint64_t version = 0;
+    };
+
     // CPU-side heightfield provider for InRealm scene terrain chunks.
     // Each chunk contains a regular square grid including its shared edges.
     // Chunk coordinates are integer tile coordinates; scene XY is in metres.
     class HeightfieldTerrainProvider final : public TerrainProvider
     {
     public:
+        bool loadChunk(const TerrainChunkData& chunk)
+        {
+            const double tolerance = std::max(1.0, mChunkWorldSize) * 1.0e-6;
+            if (!std::isfinite(chunk.chunk_world_size) ||
+                std::abs(chunk.chunk_world_size - mChunkWorldSize) > tolerance)
+            {
+                return false;
+            }
+            return loadChunk(
+                chunk.chunk_x,
+                chunk.chunk_y,
+                chunk.samples_per_side,
+                chunk.sample_spacing,
+                chunk.elevations,
+                chunk.version);
+        }
+
         explicit HeightfieldTerrainProvider(double chunk_world_size)
             : mChunkWorldSize(chunk_world_size)
         {
