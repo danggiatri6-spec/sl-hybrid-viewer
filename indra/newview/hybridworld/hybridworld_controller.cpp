@@ -1003,10 +1003,9 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             mRuntimeEntitiesLoading = false;
             mRuntimeEntitySnapshotRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
-            std::vector<std::string> pending;
-            pending.swap(mPendingEntityEvents);
-            for (const auto& event_message : pending)
-                applyRuntimeEntityEvent(event_message);
+            // The next successful full snapshot supersedes every event buffered
+            // against this failed request. Replaying them could resurrect stale data.
+            mPendingEntityEvents.clear();
         }
         else if (kind == RuntimeRequestKind::CreateEntity ||
                  kind == RuntimeRequestKind::UpdateEntity ||
@@ -1126,6 +1125,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEntitiesLoading = false;
             mRuntimeEntitySnapshotRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
             return;
         }
         if (!list_response.is_object())
@@ -1133,6 +1133,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEntitiesLoading = false;
             mRuntimeEntitySnapshotRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
             return;
         }
         const auto items_it = list_response.as_object().find("items");
@@ -1141,6 +1142,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEntitiesLoading = false;
             mRuntimeEntitySnapshotRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
             return;
         }
         std::vector<HybridWorldObject> snapshot;
