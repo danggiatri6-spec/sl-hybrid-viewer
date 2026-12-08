@@ -190,8 +190,8 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
         // Place on the HybridWorld local ground plane. This ray is relative to the
         // same SL Agent anchor used by the scene renderer and native select tool.
         LLVector3 screen_point;
-        gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
-        const LLVector3 camera_origin = gViewerCamera.getOrigin();
+        LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
         const LLVector3 anchor_origin = gAgent.getPositionAgent();
         LLVector3 direction = screen_point - camera_origin;
         if (direction.normalize() < 0.0001f) return false;
@@ -519,8 +519,8 @@ bool LLToolPlacer::addDuplicate(S32 x, S32 y)
         if (!source) return false;
 
         LLVector3 screen_point;
-        gViewerCamera.projectScreenToPosAgent(x, y, &screen_point);
-        const LLVector3 camera_origin = gViewerCamera.getOrigin();
+        LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
         const LLVector3 anchor_origin = gAgent.getPositionAgent();
         LLVector3 direction = screen_point - camera_origin;
         if (direction.normalize() < 0.0001f) return false;
