@@ -968,10 +968,10 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                      it->second == RuntimeRequestKind::UpdateEntity ||
                      it->second == RuntimeRequestKind::DeleteEntity)
             {
-                // A revision conflict means another editor won. Reload the
-                // authoritative snapshot rather than retrying stale data.
-                if (result.http_status == 409 || result.http_status == 404)
-                    requestRuntimeEntityList();
+                // The local transform/material preview may be optimistic. On
+                // any rejection or transport failure, reconcile from the
+                // authoritative snapshot rather than retaining divergent state.
+                requestRuntimeEntityList();
             }
             else if (it->second == RuntimeRequestKind::RefreshToken)
             {
