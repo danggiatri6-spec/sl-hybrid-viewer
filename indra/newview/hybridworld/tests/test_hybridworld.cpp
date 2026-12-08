@@ -575,6 +575,48 @@ static void testFallingChoosesTheFloorActuallyCrossed()
     fall_to_floor(-2.f, -3.f);  // Basement below the outdoor ground datum
 }
 
+static void testGroundedMovementFollowsRampAndSteps()
+{
+    MovementInputState forward;
+    forward.forward = true;
+
+    HybridWorldCharacterController ramp;
+    ramp.reset({0.f, 0.f, 0.f}, 0.f);
+    ramp.setGroundZ(-2.f);
+    ramp.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    for (int i = 0; i < 6; ++i)
+        ramp.step(1.f / 60.f, forward);
+    assert(ramp.getPosition().x > 0.3f);
+    assert(ramp.getPosition().z > 0.1f);
+    assert(ramp.isGrounded());
+
+    HybridWorldCharacterController descending;
+    descending.reset({1.5f, 0.f, 0.75f}, 0.f);
+    descending.setGroundZ(-2.f);
+    descending.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    forward.forward = false;
+    forward.backward = true;
+    for (int i = 0; i < 6; ++i)
+        descending.step(1.f / 60.f, forward);
+    assert(descending.getPosition().x < 1.5f);
+    assert(descending.getPosition().z < 0.75f);
+    assert(descending.isGrounded());
+
+    HybridWorldCharacterController blocked_step;
+    blocked_step.reset({0.f, 0.f, 0.f}, 0.f);
+    blocked_step.setGroundZ(0.f);
+    blocked_step.setColliders({
+        {{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.3f}, false},
+        {{0.7f, -1.f, 1.0f}, {1.8f, 1.f, 2.5f}, false}
+    });
+    forward.forward = true;
+    forward.backward = false;
+    for (int i = 0; i < 12; ++i)
+        blocked_step.step(1.f / 60.f, forward);
+    assert(blocked_step.getPosition().x < 0.651f);
+    assert(approxEqual(blocked_step.getPosition().z, 0.f));
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -888,6 +930,7 @@ int main()
     testGroundSurfaceQueryReturnsNormalAndIdentity();
     testGroundSurfaceSelectionAcrossMultipleFloors();
     testFallingChoosesTheFloorActuallyCrossed();
+    testGroundedMovementFollowsRampAndSteps();
     testFixedStepFrameRateIndependence();
     testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();

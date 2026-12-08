@@ -333,6 +333,52 @@ void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInput
         mPosition.y = next_y.y;
     }
 
+    // While grounded, follow nearby walkable surfaces after horizontal motion.
+    // This is what turns low steps and ramps into traversable geometry rather
+    // than allowing the feet to remain at the old height and float over them.
+    if (was_grounded && !mFlying &&
+        (std::abs(move_dir) > 0.01f || std::abs(strafe_dir) > 0.01f))
+    {
+        const float previous_feet_z = mPosition.z;
+        const GroundSurfaceSample support =
+            sampleGroundSurfaceInternal(mPosition, previous_feet_z + mMaxStepHeight);
+        if (support.hit && support.walkable &&
+            std::abs(support.height - previous_feet_z) <= mMaxStepHeight)
+        {
+            bool clear_headroom = true;
+            if (support.type == GroundSurfaceType::Collider ||
+                support.type == GroundSurfaceType::Ramp)
+            {
+                const size_t support_index = static_cast<size_t>(support.surface_id - 2);
+                for (size_t i = 0; i < mColliders.size(); ++i)
+                {
+                    if (i == support_index)
+                        continue;
+                    const auto& collider = mColliders[i];
+                    const bool overlaps_xy =
+                        mPosition.x + mRadius > collider.min_pt.x &&
+                        mPosition.x - mRadius < collider.max_pt.x &&
+                        mPosition.y + mRadius > collider.min_pt.y &&
+                        mPosition.y - mRadius < collider.max_pt.y;
+                    const bool overlaps_body =
+                        collider.max_pt.z > support.height + 0.01f &&
+                        collider.min_pt.z < support.height + mHeight;
+                    if (overlaps_xy && overlaps_body)
+                    {
+                        clear_headroom = false;
+                        break;
+                    }
+                }
+            }
+            if (clear_headroom)
+            {
+                mPosition.z = support.height;
+                mVelocity.z = 0.0f;
+                mGrounded = true;
+            }
+        }
+    }
+
     // Vertical motion has one owner: flight input while flying, gravity/jump
     // while walking. Resolve upward ceiling crossings before floor contact.
     const float previous_z = mPosition.z;
