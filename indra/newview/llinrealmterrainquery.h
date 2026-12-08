@@ -11,6 +11,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <algorithm>
+#include <map>
+#include <limits>
+#include <utility>
+#include <vector>
 
 namespace InRealm
 {
@@ -51,6 +56,145 @@ namespace InRealm
     public:
         virtual ~TerrainProvider() = default;
         virtual TerrainSample sampleAt(double scene_x, double scene_y) const = 0;
+    };
+
+    // CPU-side heightfield provider for InRealm scene terrain chunks.
+    // Each chunk contains a regular square grid including its shared edges.
+    // Chunk coordinates are integer tile coordinates; scene XY is in metres.
+    class HeightfieldTerrainProvider final : public TerrainProvider
+    {
+    public:
+        explicit HeightfieldTerrainProvider(double chunk_world_size)
+            : mChunkWorldSize(chunk_world_size)
+        {
+        }
+
+        bool loadChunk(
+            std::int32_t chunk_x,
+            std::int32_t chunk_y,
+            std::uint32_t samples_per_side,
+            double sample_spacing,
+            const std::vector<double>& elevations,
+            std::uint64_t terrain_version)
+        {
+            if (!std::isfinite(mChunkWorldSize) || mChunkWorldSize <= 0.0 ||
+                samples_per_side < 2 || !std::isfinite(sample_spacing) ||
+                sample_spacing <= 0.0)
+            {
+                return false;
+            }
+
+            const std::size_t expected_count =
+                static_cast<std::size_t>(samples_per_side) * samples_per_side;
+            if (elevations.size() != expected_count ||
+                !std::all_of(elevations.begin(), elevations.end(),
+                    [](double value) { return std::isfinite(value); }))
+            {
+                return false;
+            }
+
+            const double span = (samples_per_side - 1) * sample_spacing;
+            const double tolerance = std::max(1.0, mChunkWorldSize) * 1.0e-6;
+            if (std::abs(span - mChunkWorldSize) > tolerance)
+            {
+                return false;
+            }
+
+            Chunk chunk;
+            chunk.samples_per_side = samples_per_side;
+            chunk.sample_spacing = sample_spacing;
+            chunk.elevations = elevations;
+            chunk.version = terrain_version;
+            mChunks[std::make_pair(chunk_x, chunk_y)] = std::move(chunk);
+            return true;
+        }
+
+        bool unloadChunk(std::int32_t chunk_x, std::int32_t chunk_y)
+        {
+            return mChunks.erase(std::make_pair(chunk_x, chunk_y)) != 0;
+        }
+
+        TerrainSample sampleAt(double scene_x, double scene_y) const override
+        {
+            if (!std::isfinite(scene_x) || !std::isfinite(scene_y) ||
+                !std::isfinite(mChunkWorldSize) || mChunkWorldSize <= 0.0)
+            {
+                return TerrainSample::unavailable();
+            }
+
+            const double tile_x = std::floor(scene_x / mChunkWorldSize);
+            const double tile_y = std::floor(scene_y / mChunkWorldSize);
+            if (tile_x < std::numeric_limits<std::int32_t>::min() ||
+                tile_x > std::numeric_limits<std::int32_t>::max() ||
+                tile_y < std::numeric_limits<std::int32_t>::min() ||
+                tile_y > std::numeric_limits<std::int32_t>::max())
+            {
+                return TerrainSample::unavailable();
+            }
+
+            const auto found = mChunks.find(std::make_pair(
+                static_cast<std::int32_t>(tile_x),
+                static_cast<std::int32_t>(tile_y)));
+            if (found == mChunks.end())
+            {
+                return TerrainSample::unavailable();
+            }
+
+            const Chunk& chunk = found->second;
+            const double local_x = scene_x - tile_x * mChunkWorldSize;
+            const double local_y = scene_y - tile_y * mChunkWorldSize;
+            double grid_x = local_x / chunk.sample_spacing;
+            double grid_y = local_y / chunk.sample_spacing;
+
+            const double max_index = chunk.samples_per_side - 1;
+            const double epsilon = 1.0e-8;
+            if (grid_x < -epsilon || grid_y < -epsilon ||
+                grid_x > max_index + epsilon || grid_y > max_index + epsilon)
+            {
+                return TerrainSample::unavailable();
+            }
+
+            grid_x = std::max(0.0, std::min(grid_x, max_index));
+            grid_y = std::max(0.0, std::min(grid_y, max_index));
+
+            const std::uint32_t x0 = std::min(
+                static_cast<std::uint32_t>(std::floor(grid_x)),
+                chunk.samples_per_side - 2);
+            const std::uint32_t y0 = std::min(
+                static_cast<std::uint32_t>(std::floor(grid_y)),
+                chunk.samples_per_side - 2);
+            const double tx = grid_x - x0;
+            const double ty = grid_y - y0;
+            const std::uint32_t x1 = x0 + 1;
+            const std::uint32_t y1 = y0 + 1;
+
+            const auto at = [&chunk](std::uint32_t x, std::uint32_t y)
+            {
+                return chunk.elevations[
+                    static_cast<std::size_t>(y) * chunk.samples_per_side + x];
+            };
+
+            const double h00 = at(x0, y0);
+            const double h10 = at(x1, y0);
+            const double h01 = at(x0, y1);
+            const double h11 = at(x1, y1);
+            const double lower = h00 + (h10 - h00) * tx;
+            const double upper = h01 + (h11 - h01) * tx;
+            return TerrainSample::loaded(
+                lower + (upper - lower) * ty, chunk.version);
+        }
+
+    private:
+        struct Chunk
+        {
+            std::uint32_t samples_per_side = 0;
+            double sample_spacing = 0.0;
+            std::vector<double> elevations;
+            std::uint64_t version = 0;
+        };
+
+        double mChunkWorldSize;
+        std::map<std::pair<std::int32_t, std::int32_t>, Chunk> mChunks;
     };
 
     enum class WaterDepthStatus
