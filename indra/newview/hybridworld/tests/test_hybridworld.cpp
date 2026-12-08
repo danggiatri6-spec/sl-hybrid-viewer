@@ -358,6 +358,38 @@ static void testM3InputRoutingAndCharacterController()
     assert(approxEqual(cc.getPosition().z, 0.0f));
 }
 
+static void testRampSlopeLimitAndClimbing()
+{
+    HybridWorldCharacterController walkable;
+    walkable.reset({-3.5f, 0.f, 0.f}, 0.f);
+    walkable.setGroundZ(0.f);
+    walkable.setColliders({
+        {{-4.f, -2.f, 0.f}, {-1.f, 2.f, 1.f}, true}
+    });
+
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 5; ++i)
+        walkable.step(0.1f, forward);
+
+    // A 1:3 ramp is walkable and raises the character's feet with the surface.
+    assert(walkable.getPosition().x > -2.0f);
+    assert(walkable.getPosition().z > 0.6f);
+    assert(walkable.getPosition().z < 0.9f);
+
+    HybridWorldCharacterController too_steep;
+    too_steep.reset({-3.5f, 0.f, 0.f}, 0.f);
+    too_steep.setGroundZ(0.f);
+    too_steep.setColliders({
+        {{-4.f, -2.f, 0.f}, {-3.f, 2.f, 2.f}, true}
+    });
+    too_steep.step(0.1f, forward);
+
+    // A 2:1 ramp exceeds the 50-degree walkable limit and blocks movement.
+    assert(too_steep.getPosition().x < -3.4f);
+    assert(approxEqual(too_steep.getPosition().z, 0.f));
+}
+
 static void testM3StrafeTurnAndDiagonalSpeed()
 {
     HybridWorldCharacterController cc;

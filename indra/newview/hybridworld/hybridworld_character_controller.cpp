@@ -93,17 +93,37 @@ bool HybridWorldCharacterController::overlapsWall(const HWVec3& pos) const
 
     for (const auto& c : mColliders)
     {
-        if (c.is_ramp)
-        {
-            continue;
-        }
-        bool overlap_xy = (pos.x + mRadius > c.min_pt.x && pos.x - mRadius < c.max_pt.x &&
-                           pos.y + mRadius > c.min_pt.y && pos.y - mRadius < c.max_pt.y);
+        const bool overlap_xy = (pos.x + mRadius > c.min_pt.x && pos.x - mRadius < c.max_pt.x &&
+                                 pos.y + mRadius > c.min_pt.y && pos.y - mRadius < c.max_pt.y);
         if (!overlap_xy)
         {
             continue;
         }
-        // Step-up check: if top of collider is within step height above feet, it's walkable not a wall
+
+        if (c.is_ramp)
+        {
+            // Ramps are walkable only up to a defined slope. Without this
+            // check even a near-vertical ramp is traversable because each
+            // small frame step stays below the step-height threshold.
+            const float run = c.max_pt.x - c.min_pt.x;
+            const float rise = c.max_pt.z - c.min_pt.z;
+            constexpr float max_ramp_slope = 1.1917536f; // tan(50 degrees)
+            if (run <= 0.001f || std::abs(rise / run) > max_ramp_slope)
+            {
+                return true;
+            }
+
+            float t = (pos.x - c.min_pt.x) / run;
+            t = std::clamp(t, 0.0f, 1.0f);
+            const float ramp_surface = c.min_pt.z + t * rise;
+            if (ramp_surface > mPosition.z + mMaxStepHeight)
+            {
+                return true;
+            }
+            continue;
+        }
+
+        // Step-up check: if top of collider is within step height above feet, it's walkable not a wall.
         if (c.max_pt.z > pos.z + mMaxStepHeight && c.min_pt.z < pos.z + mHeight)
         {
             return true;
