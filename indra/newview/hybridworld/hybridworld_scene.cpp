@@ -117,6 +117,117 @@ HWVec3 rotateByQuaternion(const HWQuat& input, const HWVec3& v)
         qv.x*t.y - qv.y*t.x);
 }
 
+void appendPrimitiveTriangle(std::vector<HWVec3>& vertices, const HWVec3& a, const HWVec3& b, const HWVec3& c)
+{
+    vertices.push_back(a); vertices.push_back(b); vertices.push_back(c);
+}
+
+std::vector<HWVec3> buildPrimitiveTriangles(HybridWorldPrimitiveShape shape)
+{
+    std::vector<HWVec3> vertices;
+    constexpr float pi = 3.14159265358979323846f;
+    constexpr int segments = 32;
+    constexpr int rings = 16;
+    vertices.reserve(segments * rings * 6 + segments * 12);
+
+    if (shape == HybridWorldPrimitiveShape::Box)
+    {
+        static const S32 indices[36] = {
+            0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4,
+            3,7,6, 3,6,2, 0,4,7, 0,7,3, 1,2,6, 1,6,5
+        };
+        static const HWVec3 corners[8] = {
+            HWVec3(-.5f,-.5f,-.5f), HWVec3(.5f,-.5f,-.5f),
+            HWVec3(.5f,.5f,-.5f), HWVec3(-.5f,.5f,-.5f),
+            HWVec3(-.5f,-.5f,.5f), HWVec3(.5f,-.5f,.5f),
+            HWVec3(.5f,.5f,.5f), HWVec3(-.5f,.5f,.5f)
+        };
+        for (int i=0;i<36;i+=3)
+            appendPrimitiveTriangle(vertices,corners[indices[i]],corners[indices[i+1]],corners[indices[i+2]]);
+    }
+    else if (shape == HybridWorldPrimitiveShape::Sphere)
+    {
+        for (int ring=0;ring<rings;++ring)
+        {
+            const float v0=-.5f*pi+pi*ring/rings, v1=-.5f*pi+pi*(ring+1)/rings;
+            for (int seg=0;seg<segments;++seg)
+            {
+                const float u0=2*pi*seg/segments, u1=2*pi*(seg+1)/segments;
+                const auto p=[](float u,float v) {
+                    return HWVec3(.5f*std::cos(v)*std::cos(u),.5f*std::cos(v)*std::sin(u),.5f*std::sin(v));
+                };
+                const HWVec3 a=p(u0,v0),b=p(u1,v0),c=p(u1,v1),d=p(u0,v1);
+                appendPrimitiveTriangle(vertices,a,b,c); appendPrimitiveTriangle(vertices,a,c,d);
+            }
+        }
+    }
+    else if (shape == HybridWorldPrimitiveShape::Cylinder || shape == HybridWorldPrimitiveShape::Cone)
+    {
+        const bool cone=shape==HybridWorldPrimitiveShape::Cone;
+        for (int seg=0;seg<segments;++seg)
+        {
+            const float a0=2*pi*seg/segments,a1=2*pi*(seg+1)/segments;
+            const HWVec3 b0(.5f*std::cos(a0),.5f*std::sin(a0),-.5f);
+            const HWVec3 b1(.5f*std::cos(a1),.5f*std::sin(a1),-.5f);
+            const HWVec3 t0(cone?0.f:.5f*std::cos(a0),cone?0.f:.5f*std::sin(a0),.5f);
+            const HWVec3 t1(cone?0.f:.5f*std::cos(a1),cone?0.f:.5f*std::sin(a1),.5f);
+            appendPrimitiveTriangle(vertices,b0,b1,t1);
+            if (!cone) appendPrimitiveTriangle(vertices,b0,t1,t0);
+            appendPrimitiveTriangle(vertices,HWVec3(0,0,-.5f),b1,b0);
+            if (!cone) appendPrimitiveTriangle(vertices,HWVec3(0,0,.5f),t0,t1);
+        }
+    }
+    else if (shape == HybridWorldPrimitiveShape::Torus)
+    {
+        constexpr float major=.34f, minor=.16f;
+        for (int ring=0;ring<segments;++ring)
+        {
+            const float u0=2*pi*ring/segments,u1=2*pi*(ring+1)/segments;
+            for (int side=0;side<rings;++side)
+            {
+                const float v0=2*pi*side/rings,v1=2*pi*(side+1)/rings;
+                const auto p=[=](float u,float v) {
+                    const float radius=major+minor*std::cos(v);
+                    return HWVec3(radius*std::cos(u),radius*std::sin(u),minor*std::sin(v));
+                };
+                const HWVec3 a=p(u0,v0),b=p(u1,v0),c=p(u1,v1),d=p(u0,v1);
+                appendPrimitiveTriangle(vertices,a,b,c); appendPrimitiveTriangle(vertices,a,c,d);
+            }
+        }
+    }
+    return vertices;
+}
+
+bool intersectTriangle(const HWVec3& origin, const HWVec3& direction,
+                       const HWVec3& a, const HWVec3& b, const HWVec3& c,
+                       float& distance, HWVec3& normal)
+{
+    const HWVec3 edge1=b-a, edge2=c-a;
+    const HWVec3 p(direction.y*edge2.z-direction.z*edge2.y,
+                   direction.z*edge2.x-direction.x*edge2.z,
+                   direction.x*edge2.y-direction.y*edge2.x);
+    const float determinant=edge1.x*p.x+edge1.y*p.y+edge1.z*p.z;
+    if (std::abs(determinant)<1e-7f) return false;
+    const float inv=1.f/determinant;
+    const HWVec3 tvec=origin-a;
+    const float u=(tvec.x*p.x+tvec.y*p.y+tvec.z*p.z)*inv;
+    if (u<0.f || u>1.f) return false;
+    const HWVec3 q(tvec.y*edge1.z-tvec.z*edge1.y,
+                   tvec.z*edge1.x-tvec.x*edge1.z,
+                   tvec.x*edge1.y-tvec.y*edge1.x);
+    const float v=(direction.x*q.x+direction.y*q.y+direction.z*q.z)*inv;
+    if (v<0.f || u+v>1.f) return false;
+    const float t=(edge2.x*q.x+edge2.y*q.y+edge2.z*q.z)*inv;
+    if (t<0.f || !std::isfinite(t)) return false;
+    distance=t;
+    normal=HWVec3(edge1.y*edge2.z-edge1.z*edge2.y,
+                  edge1.z*edge2.x-edge1.x*edge2.z,
+                  edge1.x*edge2.y-edge1.y*edge2.x);
+    const float n=normal.length();
+    if (n>1e-7f) normal=normal*(1.f/n);
+    return true;
+}
+
 bool intersectUnitBox(const HWVec3& origin, const HWVec3& direction, float& distance, HWVec3& normal)
 {
     const float o[3] = {origin.x, origin.y, origin.z};
@@ -185,9 +296,22 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
                                  local_direction.y / transform.scale.y,
                                  local_direction.z / transform.scale.z);
 
-        float local_t = 0.0f;
+        const std::vector<HWVec3> triangles = buildPrimitiveTriangles(object.primitive_shape);
+        float local_t = std::numeric_limits<float>::infinity();
         HWVec3 local_normal;
-        if (!intersectUnitBox(local_origin, local_direction, local_t, local_normal)) continue;
+        for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+        {
+            float candidate_t = 0.0f;
+            HWVec3 candidate_normal;
+            if (intersectTriangle(local_origin, local_direction,
+                                  triangles[i], triangles[i + 1], triangles[i + 2],
+                                  candidate_t, candidate_normal) && candidate_t < local_t)
+            {
+                local_t = candidate_t;
+                local_normal = candidate_normal;
+            }
+        }
+        if (!std::isfinite(local_t)) continue;
 
         const HWVec3 local_hit = local_origin + local_direction * local_t;
         const HWVec3 world_hit = transform.position + rotateByQuaternion(
