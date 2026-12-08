@@ -1,5 +1,7 @@
 #include "hybridworld_controller.h"
 
+#include <filesystem>
+
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llselectmgr.h"
 #include "lldate.h"
@@ -760,6 +762,7 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 {
     // Authentication and session requests continue while the user is in native SL.
     pollRuntimeApiResults();
+    pollScenePackageDownload();
     pollDeviceAuthorizationIfDue();
 
     const bool refresh_pending = std::any_of(
@@ -934,6 +937,92 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 bool HybridWorldController::isRuntimeApiConfigured() const
 {
     return mRuntimeApi && mRuntimeApi->isConfigured();
+}
+
+bool HybridWorldController::configureSceneDelivery(
+    const std::string& trusted_https_origin,
+    const std::filesystem::path& cache_root)
+{
+    // Keep the origin deployment-controlled: no package field or grant response can set it.
+    if (trusted_https_origin.compare(0, 8, "https://") != 0 ||
+        trusted_https_origin.size() <= 8 ||
+        trusted_https_origin.find_first_of("/?#@\\\\ \\t\\r\\n", 8) != std::string::npos ||
+        !cache_root.is_absolute() ||
+        (mScenePackageDownloader &&
+         mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Complete &&
+         mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Failed))
+    {
+        return false;
+    }
+    mTrustedSceneOrigin = trusted_https_origin;
+    while (!mTrustedSceneOrigin.empty() && mTrustedSceneOrigin.back() == '/')
+        mTrustedSceneOrigin.pop_back();
+    mScenePackageCacheRoot = cache_root;
+    return true;
+}
+
+std::uint64_t HybridWorldController::requestScenePackageDownload()
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mSettings.world_id) ||
+        !isUuid(mSettings.scene_package_id) || mTrustedSceneOrigin.empty() ||
+        mScenePackageCacheRoot.empty() || mSceneGrantRequestId != 0)
+    {
+        return 0;
+    }
+    if (mScenePackageDownloader &&
+        mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Complete &&
+        mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Failed)
+    {
+        return 0;
+    }
+    const std::string path = "/api/v1/worlds/" + mSettings.world_id +
+        "/scenes/" + mSettings.scene_package_id + "/download-grants";
+    const std::uint64_t request_id = mRuntimeApi->postJson(
+        path, "{}", mRuntimeAuthTokens.access_token);
+    if (request_id == 0) return 0;
+    mSceneGrantRequestId = request_id;
+    return trackRuntimeRequest(request_id, RuntimeRequestKind::SceneDownloadGrant);
+}
+
+void HybridWorldController::pollScenePackageDownload()
+{
+    if (!mScenePackageDownloader) return;
+    std::string error;
+    mScenePackageDownloader->poll(error);
+    if (mScenePackageDownloader->state() == HybridWorldScenePackageDownloader::State::Failed)
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "InRealm scene package download failed: " << error << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        return;
+    }
+    if (!mScenePackageDownloader->isComplete()) return;
+
+    HybridWorldScene* scene = getHybridWorldScene();
+    if (!scene)
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "Cannot load downloaded package: no HybridWorldScene provider" << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        return;
+    }
+    const std::filesystem::path manifest_path =
+        mScenePackageDownloader->packagePath() / "scene_manifest.json";
+    if (!scene->loadScenePackage(manifest_path.string(), error))
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "Verified InRealm package could not be loaded: " << error << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        return;
+    }
+    mScenePackageDownloader.reset();
+    // loadScenePackage() replaces the scene's base asset and clears transient entity
+    // state; restore the authoritative Runtime entity snapshot after package loading.
+    requestRuntimeEntityList();
 }
 
 bool HybridWorldController::isRuntimeEntityEditingReady() const
