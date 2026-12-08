@@ -64,5 +64,7 @@ bool isValidHybridWorldObjectId(const std::string& id);
 bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& transform);
 bool isValidHybridWorldMaterial(const HybridWorldMaterial& material);
 bool isApprovedHybridWorldAssetUri(const std::string& uri);
+// Validate the complete wire/domain object before it enters the authoritative scene registry.
+bool isValidHybridWorldObject(const HybridWorldObject& object);
 
 } // namespace hybridworld
