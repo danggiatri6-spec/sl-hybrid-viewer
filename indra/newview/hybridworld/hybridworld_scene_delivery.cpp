@@ -131,8 +131,8 @@ bool HybridWorldSceneDeliveryClient::isValidOrigin(const std::string& origin)
 bool HybridWorldSceneDeliveryClient::isValidDeliveryPath(const std::string& path)
 {
     if (path.empty() || path.front() != '/' ||
-        path.find_first_of("?#%\\\\ \\t\\r\\n") != std::string::npos ||
-        path.find('\\0') != std::string::npos)
+        path.find_first_of("?#%\\ \t\r\n") != std::string::npos ||
+        path.find('\0') != std::string::npos)
     {
         return false;
     }
