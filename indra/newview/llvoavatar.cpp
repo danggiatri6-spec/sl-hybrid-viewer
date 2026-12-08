@@ -662,7 +662,7 @@ LLVOAvatar::LLVOAvatar(const LLUUID& id,
     mIsSitting(false),
     mHybridWorldPresentationOffset(LLVector3::zero),
     mHybridWorldPresentationRotationDelta(LLQuaternion::DEFAULT),
-    mHybridWorldPresentationOffsetApplied(false),
+    mHybridWorldPresentationTransformApplied(false),
     mTimeVisible(),
     mTyping(false),
     mMeshValid(false),
@@ -3031,7 +3031,7 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
             // from feeding back into the SL anchor on the next frame.
             LLVector3 sl_pos = mRoot->getWorldPosition();
             LLQuaternion sl_rot = mRoot->getWorldRotation();
-            if (mHybridWorldPresentationOffsetApplied)
+            if (mHybridWorldPresentationTransformApplied)
             {
                 sl_pos -= mHybridWorldPresentationOffset;
                 sl_rot = (~mHybridWorldPresentationRotationDelta) * sl_rot;
@@ -3063,10 +3063,10 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
                 mLastRootPos = presentation_pos;
                 mHybridWorldPresentationOffset = new_offset;
                 mHybridWorldPresentationRotationDelta = rotation_delta;
-                mHybridWorldPresentationOffsetApplied = true;
+                mHybridWorldPresentationTransformApplied = true;
                 mNeedsSkin = true;
             }
-            else if (mHybridWorldPresentationOffsetApplied)
+            else if (mHybridWorldPresentationTransformApplied)
             {
                 // No active InRealm pose: restore both components of the SL pose.
                 mRoot->touch();
@@ -3076,11 +3076,11 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
                 mLastRootPos = sl_pos;
                 mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
                 mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
-                mHybridWorldPresentationOffsetApplied = false;
+                mHybridWorldPresentationTransformApplied = false;
                 mNeedsSkin = true;
             }
         }
-        else if (mRoot && mHybridWorldPresentationOffsetApplied)
+        else if (mRoot && mHybridWorldPresentationTransformApplied)
         {
             // Restore the SL skeleton root on explicit exit, teleport recovery,
             // or any other transition that deactivates HybridWorld.
@@ -3094,7 +3094,7 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
             mLastRootPos = sl_pos;
             mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
             mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
-            mHybridWorldPresentationOffsetApplied = false;
+            mHybridWorldPresentationTransformApplied = false;
             mNeedsSkin = true;
         }
     }

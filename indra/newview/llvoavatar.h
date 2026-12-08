@@ -1192,7 +1192,7 @@ private:
     // Tracks the presentation-only translation applied to the skeleton root.
     LLVector3       mHybridWorldPresentationOffset;
     LLQuaternion    mHybridWorldPresentationRotationDelta;
-    bool            mHybridWorldPresentationOffsetApplied;
+    bool            mHybridWorldPresentationTransformApplied;
 
 /**                    Hierarchy
  **                                                                            **
