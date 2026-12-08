@@ -299,6 +299,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
+    // Start each sweep at the desired boom length; otherwise a previous
+    // obstruction would permanently clamp the camera after the wall clears.
+    mCameraRig.setCollisionDistance(mCameraRig.getDesiredDistance());
     mCameraPose = mCameraRig.buildPose(pose);
     if (mCameraRig.getMode() == HybridWorldCameraMode::ThirdPerson)
     {
