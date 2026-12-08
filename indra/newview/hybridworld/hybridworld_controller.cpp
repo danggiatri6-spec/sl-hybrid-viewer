@@ -976,6 +976,16 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     pollRuntimeRealtime(self_avatar_id);
 
+    // A failed terrain GET leaves its durable event at the head of the queue.
+    // Retry that same sequence; never skip it or ACK past it.
+    if (!mRuntimeTerrainChunkPending &&
+        mRuntimeTerrainRetryAt != std::chrono::system_clock::time_point{} &&
+        std::chrono::system_clock::now() >= mRuntimeTerrainRetryAt)
+    {
+        mRuntimeTerrainRetryAt = {};
+        drainRuntimeEvents();
+    }
+
     // ACK already-applied events before requesting more history. A failed ACK
     // never causes local event application to run a second time.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
