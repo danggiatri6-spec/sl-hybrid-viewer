@@ -12,6 +12,7 @@
 #include "hybridworld_settings.h"
 #include "hybridworld_state.h"
 #include "hybridworld_sync_client.h"
+#include <chrono>
 #include <memory>
 #include <unordered_map>
 #include <string>
@@ -113,6 +114,9 @@ private:
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
     std::uint64_t mRuntimeLastHeartbeatMs = 0;
+    bool mRuntimeRealtimeEverConnected = false;
+    bool mRuntimeResumePending = false;
+    std::chrono::system_clock::time_point mRuntimeResumeRetryAt{};
     HybridWorldAuthTokens mRuntimeAuthTokens;
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
