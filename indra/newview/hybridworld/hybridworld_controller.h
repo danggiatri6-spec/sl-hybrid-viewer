@@ -12,6 +12,7 @@
 #include "hybridworld_state.h"
 #include "hybridworld_sync_client.h"
 #include <memory>
+#include <unordered_map>
 #include <string>
 
 namespace hybridworld
@@ -78,6 +79,20 @@ public:
     bool shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const;
 
 private:
+    enum class RuntimeRequestKind
+    {
+        DeviceCode,
+        DeviceToken,
+        RefreshToken,
+        EnterWorld,
+        Checkpoint,
+        ResumeWorld,
+        LeaveWorld
+    };
+
+    std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
+    void applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result, RuntimeRequestKind kind);
+
     HybridWorldController();
 
     HybridWorldSettings mSettings;
@@ -89,6 +104,7 @@ private:
     std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
     HybridWorldAuthTokens mRuntimeAuthTokens;
     HybridWorldRuntimeSession mRuntimeSession;
+    std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
     uint64_t mOutgoingSeq = 0;
 };
 
