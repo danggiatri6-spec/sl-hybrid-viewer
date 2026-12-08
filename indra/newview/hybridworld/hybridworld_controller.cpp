@@ -269,6 +269,7 @@ HybridWorldController::HybridWorldController()
     : mSceneProvider(std::make_unique<HybridWorldScene>())
     , mLocomotionProvider(std::make_unique<HybridWorldCharacterController>())
     , mSyncProvider(std::make_unique<HybridWorldSyncClient>())
+    , mRuntimeWebSocket(std::make_unique<HybridWorldRuntimeWebSocketClient>())
 {
 }
 
@@ -361,7 +362,9 @@ void HybridWorldController::exitHybridWorld()
     }
 
     mInputRouter.setHybridModeActive(false);
+    requestWorldLeave();
     mSyncProvider->disconnect();
+    disconnectRuntimeRealtime();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.clearAvatars();
@@ -379,7 +382,9 @@ void HybridWorldController::onTeleportOrRegionChange()
 void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
+    requestWorldLeave();
     mSyncProvider->disconnect();
+    disconnectRuntimeRealtime();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.resetToDisabled();
@@ -457,6 +462,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
     {
         if (result.succeeded())
         {
+            disconnectRuntimeRealtime();
             mRuntimeSession.clear();
         }
         return;
@@ -628,6 +634,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
         }
+        connectRuntimeRealtime();
     }
 }
 
@@ -749,6 +756,7 @@ std::uint64_t HybridWorldController::requestWorldResume()
 
 std::uint64_t HybridWorldController::requestWorldLeave()
 {
+    disconnectRuntimeRealtime();
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
     {
         return 0;
@@ -796,6 +804,185 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
     }
 }
 
+bool HybridWorldController::connectRuntimeRealtime()
+{
+    if (!mRuntimeWebSocket || !mRuntimeSession.hasRealtimeTicket())
+    {
+        return false;
+    }
+
+    const std::string url = HybridWorldRuntimeWebSocketClient::buildWssUrl(
+        mSettings.api_base_url, mRuntimeSession.realtime_path);
+    if (url.empty())
+    {
+        return false;
+    }
+
+    if (!mRuntimeWebSocket->connectAsync(url, mRuntimeSession.ws_ticket))
+    {
+        return false;
+    }
+
+    // The ticket is single-use; retain no reusable copy in the session model.
+    mRuntimeSession.clearRealtimeTicket();
+    mRuntimeRealtimeSequence = 0;
+    mRuntimeLastAvatarSendMs = 0;
+    mRuntimeLastHeartbeatMs = 0;
+    return true;
+}
+
+void HybridWorldController::disconnectRuntimeRealtime()
+{
+    if (mRuntimeWebSocket)
+    {
+        mRuntimeWebSocket->disconnect();
+    }
+    mRuntimeRealtimeSequence = 0;
+    mRuntimeLastAvatarSendMs = 0;
+    mRuntimeLastHeartbeatMs = 0;
+}
+
+void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_id)
+{
+    if (!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected())
+    {
+        return;
+    }
+
+    const std::uint64_t now_ms = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+
+    // The server lease is renewed by application-level heartbeats, not WebSocket pings.
+    if (mRuntimeLastHeartbeatMs == 0 || now_ms - mRuntimeLastHeartbeatMs >= 30000)
+    {
+        if (mRuntimeWebSocket->sendText(
+                "{\"protocol_version\":1,\"type\":\"session.heartbeat\"}"))
+        {
+            mRuntimeLastHeartbeatMs = now_ms;
+        }
+    }
+
+    // Keep avatar state below the server's 100 Hz minimum accepted interval.
+    if (mRuntimeLastAvatarSendMs == 0 || now_ms - mRuntimeLastAvatarSendMs >= 50)
+    {
+        AvatarWorldState self_state;
+        if (mState.getAvatarState(self_avatar_id, self_state))
+        {
+            const HybridTransform& pose = self_state.world_transform;
+            std::ostringstream message;
+            message << std::setprecision(9)
+                    << "{\"protocol_version\":1,\"type\":\"avatar.state\","
+                    << "\"sequence\":" << ++mRuntimeRealtimeSequence << ","
+                    << "\"position\":[" << pose.position.x << "," << pose.position.y << "," << pose.position.z << "],"
+                    << "\"rotation\":[" << pose.rotation.x << "," << pose.rotation.y << ","
+                    << pose.rotation.z << "," << pose.rotation.w << "],"
+                    << "\"motion_state\":\"" << motionStateToString(mLocomotionProvider->getMotionState()) << "\","
+                    << "\"grounded\":" << (mLocomotionProvider->isGrounded() ? "true" : "false")
+                    << "}";
+            if (mRuntimeWebSocket->sendText(message.str()))
+            {
+                mRuntimeLastAvatarSendMs = now_ms;
+            }
+        }
+    }
+
+    for (const std::string& message : mRuntimeWebSocket->pollIncoming())
+    {
+        boost::json::value parsed;
+        try
+        {
+            parsed = boost::json::parse(message);
+        }
+        catch (const std::exception&)
+        {
+            continue;
+        }
+        if (!parsed.is_object())
+        {
+            continue;
+        }
+
+        const auto& envelope = parsed.as_object();
+        std::int64_t protocol_version = 0;
+        std::string type;
+        std::string instance_id;
+        std::string session_id;
+        if (!jsonInteger(envelope, "protocol_version", protocol_version) || protocol_version != 1 ||
+            !jsonString(envelope, "type", type) ||
+            !jsonString(envelope, "world_instance_id", instance_id) ||
+            instance_id != mRuntimeSession.world_instance_id ||
+            !jsonString(envelope, "session_id", session_id))
+        {
+            continue;
+        }
+
+        if (type == "presence.left")
+        {
+            if (session_id != mRuntimeSession.session_id)
+            {
+                mState.removeAvatar(session_id);
+            }
+            continue;
+        }
+
+        if (type != "avatar.state" || session_id == mRuntimeSession.session_id)
+        {
+            continue;
+        }
+
+        const auto payload_it = envelope.find("payload");
+        if (payload_it == envelope.end() || !payload_it->value().is_object())
+        {
+            continue;
+        }
+        const auto& payload = payload_it->value().as_object();
+        float position[3]{};
+        float rotation[4]{};
+        std::int64_t sequence = 0;
+        if (!jsonArray(payload, "position", position, 3) ||
+            !jsonArray(payload, "rotation", rotation, 4) ||
+            !jsonInteger(envelope, "sequence", sequence) || sequence <= 0)
+        {
+            continue;
+        }
+
+        const float norm_sq = rotation[0] * rotation[0] + rotation[1] * rotation[1] +
+                              rotation[2] * rotation[2] + rotation[3] * rotation[3];
+        if (!std::isfinite(norm_sq) || norm_sq < 0.25f || norm_sq > 2.25f)
+        {
+            continue;
+        }
+        const float inverse_norm = 1.0f / std::sqrt(norm_sq);
+        HWQuat orientation{
+            rotation[0] * inverse_norm, rotation[1] * inverse_norm,
+            rotation[2] * inverse_norm, rotation[3] * inverse_norm};
+
+        std::uint64_t timestamp_ms = now_ms;
+        std::chrono::system_clock::time_point event_time;
+        if (jsonDateTime(envelope, "at", event_time))
+        {
+            timestamp_ms = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    event_time.time_since_epoch()).count());
+        }
+
+        AvatarWorldState existing;
+        const std::uint64_t last_sequence =
+            mState.getAvatarState(session_id, existing) ? existing.last_sync_sequence : 0;
+        if (static_cast<std::uint64_t>(sequence) <= last_sequence)
+        {
+            continue;
+        }
+
+        mState.updateRemoteSyncPose(
+            session_id,
+            HybridTransform{{position[0], position[1], position[2]}, orientation},
+            static_cast<std::uint64_t>(sequence),
+            timestamp_ms);
+    }
+}
+
 void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
 {
     if (!isActive())
@@ -803,11 +990,16 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         return;
     }
 
+    pollRuntimeApiResults();
+    pollDeviceAuthorizationIfDue();
+
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, pose, true);
 
-    if (mSyncProvider->isConnected())
+    pollRuntimeRealtime(self_avatar_id);
+
+    if ((!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) && mSyncProvider->isConnected())
     {
         pollRemoteSyncStates(self_avatar_id);
 
