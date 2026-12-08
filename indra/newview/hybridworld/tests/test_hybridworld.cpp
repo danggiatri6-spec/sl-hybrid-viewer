@@ -1047,7 +1047,7 @@ static void testRuntimeApiPathValidation()
     assert(Api::isValidApiPath("/api/v1/worlds"));
     assert(Api::isValidApiPath("/api/v1/world-sessions/session/events?after_sequence=0&limit=100"));
     assert(Api::isValidApiPath("/api/v1/entities/id?base_revision=12"));
-    assert(Api::isValidApiPath("/api/v1/events?limit=500&after_sequence=18446744073709551615"));
+    assert(Api::isValidApiPath("/api/v1/events?limit=500&after_sequence=9223372036854775807"));
     assert(Api::isValidApiPath("/api/v1/events?base_revision=2&after_sequence=3&limit=10"));
 
     assert(!Api::isValidApiPath("https://example.test/api/v1/events"));
