@@ -139,6 +139,7 @@ private:
         DeleteEntity,
         ReplayRuntimeEvents,
         FetchRuntimeSnapshot,
+        FetchRuntimeTerrainChunk,
         AcknowledgeRuntimeEvents
     };
 
@@ -191,6 +192,12 @@ private:
     bool mRuntimeEventReplayBlocked = false;
     bool mRuntimeSnapshotRecoveryRequired = false;
     bool mRuntimeSnapshotPending = false;
+    bool mRuntimeTerrainChunkPending = false;
+    std::uint64_t mRuntimeTerrainPendingSequence = 0;
+    std::uint64_t mRuntimeTerrainExpectedVersion = 0;
+    std::int32_t mRuntimeTerrainPendingChunkX = 0;
+    std::int32_t mRuntimeTerrainPendingChunkY = 0;
+    std::chrono::system_clock::time_point mRuntimeTerrainRetryAt{};
     std::chrono::system_clock::time_point mRuntimeSnapshotRetryAt{};
     std::uint64_t mRuntimeSnapshotExpectedThroughSequence = 0;
     bool mRuntimeReplayHasMore = false;
