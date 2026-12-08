@@ -94,6 +94,7 @@ set(viewer_SOURCE_FILES
     hybridworld/hybridworld_character_controller.cpp
     hybridworld/hybridworld_runtime_api.cpp
     hybridworld/hybridworld_scene_delivery.cpp
+    hybridworld/hybridworld_scene_package_downloader.cpp
     hybridworld/hybridworld_runtime_websocket.cpp
     hybridworld/hybridworld_sync_protocol.cpp
     hybridworld/hybridworld_sync_client.cpp
