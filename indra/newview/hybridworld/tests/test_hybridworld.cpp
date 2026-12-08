@@ -1004,9 +1004,45 @@ static void testInRealmObjectMaterialValidationAndAssignment()
     scene.unloadScene();
 }
 
+static void testPrimitiveTriangleRayPickingMatchesRenderedShape()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObjectTransform transform;
+    const std::string sphere_id = "22345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(sphere_id, HybridWorldPrimitiveShape::Sphere, transform, error));
+
+    HybridWorldRay ray;
+    ray.origin = {0.f, 0.f, 2.f};
+    ray.direction = {0.f, 0.f, -1.f};
+    HybridWorldRayHit hit;
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == sphere_id);
+    assert(approxEqual(hit.world_position.z, 0.5f, 0.03f));
+
+    // This ray passes through the old unit-box proxy's corner but misses the sphere.
+    ray.origin = {0.49f, 0.49f, 2.f};
+    assert(!scene.raycast(ray, hit));
+
+    // The same geometry path is used for torus picking: its central hole is empty.
+    assert(scene.removeObject(sphere_id));
+    const std::string torus_id = "32345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(torus_id, HybridWorldPrimitiveShape::Torus, transform, error));
+    ray.origin = {0.f, 0.f, 2.f};
+    assert(!scene.raycast(ray, hit));
+    ray.origin = {0.34f, 0.f, 2.f};
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == torus_id);
+
+    scene.unloadScene();
+}
+
 int main()
 {
     testInRealmObjectMaterialValidationAndAssignment();
+    testPrimitiveTriangleRayPickingMatchesRenderedShape();
     testM0RayFrameConversion();
     testCameraModeAndOrbitLimits();
     testCameraHeadingIndependentOfBody();
