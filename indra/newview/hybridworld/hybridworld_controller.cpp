@@ -1841,7 +1841,7 @@ std::uint64_t HybridWorldController::acknowledgeRuntimeEvents(std::uint64_t sequ
         sequence <= mRuntimeSession.last_applied_event_sequence)
         return 0;
 
-    const std::string body = "{\\"sequence\\":" + std::to_string(sequence) + "}";
+    const std::string body = "{\"sequence\":" + std::to_string(sequence) + "}";
     const std::uint64_t request_id = mRuntimeApi->postJson(
         "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/ack",
         body, mRuntimeAuthTokens.access_token);
