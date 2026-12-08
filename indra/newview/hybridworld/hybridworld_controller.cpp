@@ -1270,6 +1270,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::int64_t through = 0, format = 0;
         std::string checksum, instance_id, raw_payload;
         if (!jsonInteger(outer, "through_sequence", through) || through < 0 ||
+            static_cast<std::uint64_t>(through) < mRuntimeSnapshotExpectedThroughSequence ||
             !jsonInteger(outer, "snapshot_format_version", format) || format != 1 ||
             !jsonString(outer, "payload_sha256_wire", checksum) || checksum.size() != 64 ||
             !jsonString(outer, "world_instance_id", instance_id) ||
@@ -1295,7 +1296,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         }
         const auto& payload = parsed_payload.as_object();
         std::int64_t payload_through = 0, payload_format = 0;
-        std::string payload_instance;
+        std::string payload_instance, payload_world;
         const auto entities_it = payload.find("entities");
         const auto terrain_it = payload.find("terrain_chunks");
         const auto audio_it = payload.find("room_audio");
@@ -1304,6 +1305,8 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             !jsonInteger(payload, "format_version", payload_format) || payload_format != format ||
             !jsonString(payload, "world_instance_id", payload_instance) ||
             payload_instance != mRuntimeSession.world_instance_id ||
+            !jsonString(payload, "world_id", payload_world) ||
+            payload_world != mRuntimeSession.world_id ||
             entities_it == payload.end() || !entities_it->value().is_array() ||
             terrain_it == payload.end() || !terrain_it->value().is_array() ||
             !terrain_it->value().as_array().empty() ||
@@ -1339,6 +1342,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeLocallyAppliedEventSequence = static_cast<std::uint64_t>(through);
         mRuntimeEventReplayBlocked = false;
         mRuntimeSnapshotRecoveryRequired = false;
+        mRuntimeSnapshotExpectedThroughSequence = 0;
         mRuntimeSnapshotRetryAt = {};
         std::vector<std::string> buffered;
         buffered.swap(mPendingEntityEvents);
@@ -1374,6 +1378,16 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             snapshot_required->value().as_bool())
         {
             const auto available = object.find("snapshot_available");
+            const auto through_it = object.find("snapshot_through_sequence");
+            std::int64_t snapshot_through = 0;
+            if (through_it == object.end() ||
+                !jsonInteger(object, "snapshot_through_sequence", snapshot_through) ||
+                snapshot_through < 0)
+            {
+                mRuntimeEventReplayBlocked = true;
+                return;
+            }
+            mRuntimeSnapshotExpectedThroughSequence = static_cast<std::uint64_t>(snapshot_through);
             mRuntimeSnapshotRecoveryRequired = true;
             mRuntimeEventReplayBlocked = true;
             mRuntimeSnapshotRetryAt = std::chrono::system_clock::now();
@@ -1800,6 +1814,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEventAckPending = false;
             mRuntimeEventReplayBlocked = false;
             mRuntimeSnapshotRecoveryRequired = false;
+            mRuntimeSnapshotExpectedThroughSequence = 0;
             mRuntimeSnapshotPending = false;
             mRuntimeSnapshotRetryAt = {};
             mRuntimeReplayHasMore = false;
