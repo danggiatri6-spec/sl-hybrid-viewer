@@ -434,6 +434,14 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         const auto it = mRuntimeRequestKinds.find(result.request_id);
         if (it != mRuntimeRequestKinds.end())
         {
+            if (it->second == RuntimeRequestKind::ResumeWorld)
+            {
+                mRuntimeResumePending = false;
+                if (!result.succeeded())
+                {
+                    mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+                }
+            }
             if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken ||
                 it->second == RuntimeRequestKind::DeviceCode)
             {
@@ -743,15 +751,22 @@ std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& posi
 
 std::uint64_t HybridWorldController::requestWorldResume()
 {
-    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || !isUuid(mRuntimeSession.session_id))
+    if (mRuntimeResumePending || !mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.session_id))
     {
         return 0;
     }
 
-    return trackRuntimeRequest(mRuntimeApi->postJson(
+    const std::uint64_t request_id = mRuntimeApi->postJson(
         "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/resume",
         "{}",
-        mRuntimeAuthTokens.access_token), RuntimeRequestKind::ResumeWorld);
+        mRuntimeAuthTokens.access_token);
+    if (request_id != 0)
+    {
+        mRuntimeResumePending = true;
+        trackRuntimeRequest(request_id, RuntimeRequestKind::ResumeWorld);
+    }
+    return request_id;
 }
 
 std::uint64_t HybridWorldController::requestWorldLeave()
@@ -828,6 +843,7 @@ bool HybridWorldController::connectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeRealtimeEverConnected = true;
     return true;
 }
 
@@ -840,6 +856,8 @@ void HybridWorldController::disconnectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeRealtimeEverConnected = false;
+    mRuntimeResumePending = false;
 }
 
 void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_id)
@@ -993,6 +1011,17 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     if (!isActive())
     {
         return;
+    }
+
+    if (mRuntimeRealtimeEverConnected && mRuntimeSession.hasRuntimeBinding() &&
+        mRuntimeWebSocket && !mRuntimeWebSocket->isRunning() &&
+        !mRuntimeWebSocket->isConnected() && !mRuntimeResumePending &&
+        std::chrono::system_clock::now() >= mRuntimeResumeRetryAt)
+    {
+        if (requestWorldResume() == 0)
+        {
+            mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
     }
 
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
