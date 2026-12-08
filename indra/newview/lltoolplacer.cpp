@@ -199,13 +199,20 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
         if (direction.normalize() < 0.0001f) return false;
         const F32 dir_z = direction.mV[VZ];
         F32 distance = 5.0f;
+        bool intersects_anchor_plane = false;
         if (llabs(dir_z) > 0.0001f)
         {
             const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
-            if (t > 0.0f) distance = llclamp(t, 2.0f, 64.0f);
+            if (t > 0.0f && t <= 64.0f)
+            {
+                distance = t;
+                intersects_anchor_plane = true;
+            }
         }
 
-        const LLVector3 placement = camera_origin + direction * distance;
+        LLVector3 placement = camera_origin + direction * distance;
+        if (!intersects_anchor_plane)
+            placement.mV[VZ] = anchor_origin.mV[VZ];
         hybridworld::HybridWorldObjectTransform transform;
         hybridworld::HybridTransform sl_placement;
         sl_placement.position = hybridworld::HWVec3(
