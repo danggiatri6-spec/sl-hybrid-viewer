@@ -899,6 +899,7 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
         mRuntimeAuthTokens.clear();
         mRuntimeSession.clear();
         mRuntimeRequestKinds.clear();
+        mRuntimeEntityRequestInstances.clear();
         mRuntimeLeavePending = false;
         mRuntimeLeaveRequestPending = false;
         mRuntimeLeaveRetryAt = {};
@@ -955,12 +956,21 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                                     kind == RuntimeRequestKind::CreateEntity ||
                                     kind == RuntimeRequestKind::UpdateEntity ||
                                     kind == RuntimeRequestKind::DeleteEntity;
-        if (entity_request && !isRuntimeEntityEditingReady())
+        if (entity_request)
         {
-            if (kind == RuntimeRequestKind::ListEntities)
-                mRuntimeEntitiesLoading = false;
-            mRuntimeRequestKinds.erase(result.request_id);
-            continue;
+            const auto context_it = mRuntimeEntityRequestInstances.find(result.request_id);
+            const bool same_instance =
+                context_it != mRuntimeEntityRequestInstances.end() &&
+                context_it->second == mRuntimeSession.world_instance_id;
+            if (!same_instance || !isRuntimeEntityEditingReady())
+            {
+                if (kind == RuntimeRequestKind::ListEntities && same_instance)
+                    mRuntimeEntitiesLoading = false;
+                mRuntimeEntityRequestInstances.erase(result.request_id);
+                mRuntimeRequestKinds.erase(result.request_id);
+                continue;
+            }
+            mRuntimeEntityRequestInstances.erase(context_it);
         }
         if (result.succeeded() || kind == RuntimeRequestKind::DeviceToken ||
             kind == RuntimeRequestKind::DeviceCode)
