@@ -1,9 +1,83 @@
 #include "hybridworld_controller.h"
 #include "llselectmgr.h"
 #include <chrono>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <utility>
 
 namespace hybridworld
 {
+
+namespace
+{
+
+std::string jsonEscape(const std::string& value)
+{
+    std::ostringstream out;
+    for (unsigned char ch : value)
+    {
+        switch (ch)
+        {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (ch < 0x20)
+                {
+                    out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                        << static_cast<unsigned int>(ch) << std::dec;
+                }
+                else
+                {
+                    out << static_cast<char>(ch);
+                }
+        }
+    }
+    return out.str();
+}
+
+std::string formEncode(const std::string& value)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    std::string encoded;
+    encoded.reserve(value.size() * 3);
+    for (unsigned char ch : value)
+    {
+        const bool unreserved = (ch >= 'A' && ch <= 'Z') ||
+                                (ch >= 'a' && ch <= 'z') ||
+                                (ch >= '0' && ch <= '9') ||
+                                ch == '-' || ch == '_' || ch == '.' || ch == '~';
+        if (unreserved)
+        {
+            encoded.push_back(static_cast<char>(ch));
+        }
+        else
+        {
+            encoded.push_back('%');
+            encoded.push_back(hex[(ch >> 4) & 0x0F]);
+            encoded.push_back(hex[ch & 0x0F]);
+        }
+    }
+    return encoded;
+}
+
+bool finiteVector(const HWVec3& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+bool finiteQuaternion(const HWQuat& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) &&
+           std::isfinite(value.z) && std::isfinite(value.w);
+}
+
+} // namespace
 
 HybridWorldController::HybridWorldController()
     : mSceneProvider(std::make_unique<HybridWorldScene>())
@@ -123,6 +197,148 @@ void HybridWorldController::onSLDisconnect()
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.resetToDisabled();
+}
+
+bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
+{
+    if (mRuntimeApi)
+    {
+        mRuntimeApi->stop();
+        mRuntimeApi.reset();
+    }
+
+    auto api = std::make_unique<HybridWorldRuntimeApi>(https_origin);
+    if (!api->start())
+    {
+        mSettings.api_base_url.clear();
+        return false;
+    }
+
+    mSettings.api_base_url = https_origin;
+    mRuntimeApi = std::move(api);
+    return true;
+}
+
+bool HybridWorldController::isRuntimeApiConfigured() const
+{
+    return mRuntimeApi && mRuntimeApi->isConfigured();
+}
+
+std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApiResults()
+{
+    return mRuntimeApi ? mRuntimeApi->pollResults()
+                       : std::vector<HybridWorldRuntimeApi::Result>{};
+}
+
+std::uint64_t HybridWorldController::requestDeviceAuthorization()
+{
+    if (!mRuntimeApi || mSettings.device_client_id.empty())
+    {
+        return 0;
+    }
+
+    return mRuntimeApi->postForm(
+        "/api/v1/auth/device/code",
+        "client_id=" + formEncode(mSettings.device_client_id));
+}
+
+std::uint64_t HybridWorldController::pollDeviceAuthorization(const std::string& device_code)
+{
+    if (!mRuntimeApi || device_code.empty() || mSettings.device_client_id.empty())
+    {
+        return 0;
+    }
+
+    const std::string body =
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code" +
+        std::string("&device_code=") + formEncode(device_code) +
+        "&client_id=" + formEncode(mSettings.device_client_id);
+    return mRuntimeApi->postForm("/api/v1/auth/device/token", body);
+}
+
+std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
+{
+    if (!mRuntimeApi || mRuntimeAuthTokens.refresh_token.empty())
+    {
+        return 0;
+    }
+
+    const std::string body =
+        "{\"refresh_token\":\"" + jsonEscape(mRuntimeAuthTokens.refresh_token) + "\"}";
+    return mRuntimeApi->postJson("/api/v1/auth/refresh", body);
+}
+
+std::uint64_t HybridWorldController::requestWorldEnter()
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        mSettings.world_id.empty() || mSettings.scene_package_id.empty())
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << "{"
+         << "\"scene_package_id\":\"" << jsonEscape(mSettings.scene_package_id) << "\","
+         << "\"room_key\":\"" << jsonEscape(mSettings.room_key) << "\","
+         << "\"client_build\":\"sl-hybrid-viewer\","
+         << "\"protocol_version\":1"
+         << "}";
+    return mRuntimeApi->postJson(
+        "/api/v1/worlds/" + mSettings.world_id + "/enter",
+        body.str(),
+        mRuntimeAuthTokens.access_token);
+}
+
+std::uint64_t HybridWorldController::requestRuntimeCheckpoint(const HWVec3& position,
+                                                               const HWQuat& rotation,
+                                                               const HWVec3& velocity,
+                                                               bool grounded)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        mRuntimeSession.session_id.empty() ||
+        !finiteVector(position) || !finiteVector(velocity) || !finiteQuaternion(rotation))
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << std::setprecision(9)
+         << "{"
+         << "\"position\":[" << position.x << "," << position.y << "," << position.z << "],"
+         << "\"rotation\":[" << rotation.x << "," << rotation.y << "," << rotation.z << "," << rotation.w << "],"
+         << "\"velocity\":[" << velocity.x << "," << velocity.y << "," << velocity.z << "],"
+         << "\"grounded\":" << (grounded ? "true" : "false")
+         << "}";
+    return mRuntimeApi->postJson(
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/checkpoint",
+        body.str(),
+        mRuntimeAuthTokens.access_token);
+}
+
+std::uint64_t HybridWorldController::requestWorldResume()
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
+    {
+        return 0;
+    }
+
+    return mRuntimeApi->postJson(
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/resume",
+        "{}",
+        mRuntimeAuthTokens.access_token);
+}
+
+std::uint64_t HybridWorldController::requestWorldLeave()
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
+    {
+        return 0;
+    }
+
+    return mRuntimeApi->postJson(
+        "/api/v1/sessions/" + mRuntimeSession.session_id + "/leave",
+        "{}",
+        mRuntimeAuthTokens.access_token);
 }
 
 bool HybridWorldController::startSync(const std::string& host, uint16_t port)
