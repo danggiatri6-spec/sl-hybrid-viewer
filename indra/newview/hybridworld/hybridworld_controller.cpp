@@ -572,10 +572,17 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string verification_uri;
         std::int64_t expires_in = 0;
         std::int64_t interval = 0;
+        std::string expected_verification_prefix = mSettings.api_base_url;
+        while (!expected_verification_prefix.empty() && expected_verification_prefix.back() == '/')
+        {
+            expected_verification_prefix.pop_back();
+        }
+        expected_verification_prefix += "/api/v1/auth/device/verify/";
         if (!jsonString(object, "device_code", device_code) ||
             !jsonString(object, "user_code", user_code) ||
             !jsonString(object, "verification_uri", verification_uri) ||
-            verification_uri.compare(0, 8, "https://") != 0 ||
+            verification_uri.compare(0, expected_verification_prefix.size(), expected_verification_prefix) != 0 ||
+            verification_uri.find_first_of("?#") != std::string::npos ||
             !jsonInteger(object, "expires_in", expires_in) || expires_in <= 0 ||
             !jsonInteger(object, "interval", interval) || interval < 5 || interval > 1800)
         {
