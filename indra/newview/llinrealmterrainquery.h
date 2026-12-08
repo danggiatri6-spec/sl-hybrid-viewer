@@ -43,6 +43,16 @@ namespace InRealm
         }
     };
 
+    // Implemented by an InRealm scene/chunk adapter. Coordinates are
+    // scene-local metres; implementations must return unavailable for chunks
+    // that are not loaded rather than inventing a fallback elevation.
+    class TerrainProvider
+    {
+    public:
+        virtual ~TerrainProvider() = default;
+        virtual TerrainSample sampleAt(double scene_x, double scene_y) const = 0;
+    };
+
     enum class WaterDepthStatus
     {
         OutsideBoundary,
@@ -67,6 +77,24 @@ namespace InRealm
             return status != WaterDepthStatus::TerrainUnavailable;
         }
     };
+
+    inline WaterDepthResult queryWaterDepth(
+        bool inside_water_boundary,
+        double water_surface_z,
+        const TerrainProvider& terrain_provider,
+        double scene_x,
+        double scene_y)
+    {
+        if (!inside_water_boundary)
+        {
+            WaterDepthResult result;
+            result.status = WaterDepthStatus::OutsideBoundary;
+            return result;
+        }
+
+        return queryWaterDepth(
+            true, water_surface_z, terrain_provider.sampleAt(scene_x, scene_y));
+    }
 
     // The caller supplies the result of the water body's horizontal-boundary
     // test. Water depth is always derived from the shared terrain sample;
