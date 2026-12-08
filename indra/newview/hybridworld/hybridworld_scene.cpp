@@ -1,6 +1,9 @@
 #include "hybridworld_scene.h"
 #include "hybridworld_object.h"
 #ifndef HYBRIDWORLD_STANDALONE
+#include "hybridworld_character_controller.h"
+#endif
+#ifndef HYBRIDWORLD_STANDALONE
 #include "hybridworld_controller.h"
 #endif
 
