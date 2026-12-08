@@ -453,7 +453,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 {
     if (kind == RuntimeRequestKind::LeaveWorld)
     {
-        mRuntimeSession.clear();
+        if (result.succeeded())
+        {
+            mRuntimeSession.clear();
+        }
         return;
     }
 
@@ -575,6 +578,13 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
         mRuntimeAuthTokens.access_token = std::move(access_token);
         mRuntimeAuthTokens.refresh_token = std::move(refresh_token);
+        if (kind == RuntimeRequestKind::DeviceToken)
+        {
+            mDeviceAuthorization.pending = false;
+            mDeviceAuthorization.authorized = true;
+            mDeviceAuthorization.last_error.clear();
+            mDeviceAuthorization.device_code.clear();
+        }
         mRuntimeAuthTokens.access_expires_at = access_expiry;
         mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
         if (kind == RuntimeRequestKind::DeviceToken)
@@ -632,6 +642,7 @@ std::uint64_t HybridWorldController::requestDeviceAuthorization()
     {
         return 0;
     }
+    mDeviceAuthorization.clear();
 
     return trackRuntimeRequest(mRuntimeApi->postForm(
         "/api/v1/auth/device/code",
@@ -658,6 +669,21 @@ std::uint64_t HybridWorldController::pollDeviceAuthorization(const std::string& 
             now + std::chrono::seconds(mDeviceAuthorization.poll_interval_seconds);
     }
     return trackRuntimeRequest(request_id, RuntimeRequestKind::DeviceToken);
+}
+
+std::uint64_t HybridWorldController::pollDeviceAuthorizationIfDue()
+{
+    if (!mDeviceAuthorization.canPoll())
+    {
+        return 0;
+    }
+    const auto request_id = pollDeviceAuthorization(mDeviceAuthorization.device_code);
+    if (request_id != 0)
+    {
+        mDeviceAuthorization.next_poll_at = std::chrono::system_clock::now() +
+            std::chrono::seconds(mDeviceAuthorization.interval_seconds);
+    }
+    return request_id;
 }
 
 std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
