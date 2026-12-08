@@ -59,6 +59,9 @@ struct HybridWorldRayHit
     float distance = 0.0f;
     HWVec3 world_position;
     HWVec3 world_normal;
+    bool is_gltf_asset = false;
+    int gltf_node_index = -1;
+    int gltf_primitive_index = -1;
 };
 
 struct AvatarWorldState

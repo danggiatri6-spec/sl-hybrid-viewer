@@ -51,8 +51,10 @@ public:
     bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);
 
     bool selectObject(const std::string& id);
-    void clearSelection() { mSelectedObjectId.clear(); }
+    void clearSelection();
     const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
+    int getSelectedGltfNodeIndex() const { return mSelectedGltfNodeIndex; }
+    int getSelectedGltfPrimitiveIndex() const { return mSelectedGltfPrimitiveIndex; }
     const HybridWorldObject* getSelectedObject() const;
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -66,6 +68,8 @@ private:
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
     std::string mSelectedObjectId;
+    int mSelectedGltfNodeIndex = -1;
+    int mSelectedGltfPrimitiveIndex = -1;
     std::vector<AABBCollider> mPackageColliders;
     bool mHasPackageGroundZ = false;
     float mPackageGroundZ = 0.0f;

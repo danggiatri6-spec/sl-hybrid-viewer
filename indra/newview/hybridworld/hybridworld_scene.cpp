@@ -204,6 +204,54 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
         found = true;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
+    // Reuse the Viewer GLTF asset's own octree-backed triangle intersection.
+    // The asset API expects the ray in glTF asset coordinates (Y-up when enabled),
+    // while HybridWorld rays are always scene-local Z-up coordinates.
+    if (mAsset)
+    {
+        HWVec3 asset_origin = ray.origin;
+        HWVec3 asset_direction = world_direction;
+        if (mConvertYUpToZUp)
+        {
+            asset_origin = HWVec3(ray.origin.x, ray.origin.z, -ray.origin.y);
+            asset_direction = HWVec3(world_direction.x, world_direction.z, -world_direction.y);
+        }
+
+        const HWVec3 asset_end = asset_origin + asset_direction * max_distance;
+        LLVector3 start_vec(asset_origin.x, asset_origin.y, asset_origin.z);
+        LLVector3 end_vec(asset_end.x, asset_end.y, asset_end.z);
+        LLVector4a start;
+        LLVector4a end;
+        start.load3(start_vec.mV);
+        end.load3(end_vec.mV);
+        LLVector4a intersection;
+        S32 primitive_index = -1;
+        const S32 node_index = mAsset->lineSegmentIntersect(
+            start, end, &intersection, nullptr, nullptr, nullptr, &primitive_index);
+        if (node_index >= 0)
+        {
+            const F32* hit = intersection.getF32ptr();
+            HWVec3 realm_hit(hit[0], hit[1], hit[2]);
+            if (mConvertYUpToZUp)
+                realm_hit = HWVec3(hit[0], -hit[2], hit[1]);
+            const float distance = (realm_hit - ray.origin).length();
+            if (distance <= nearest)
+            {
+                nearest = distance;
+                nearest_hit = HybridWorldRayHit{};
+                nearest_hit.distance = distance;
+                nearest_hit.world_position = realm_hit;
+                nearest_hit.world_normal = HWVec3{};
+                nearest_hit.is_gltf_asset = true;
+                nearest_hit.gltf_node_index = node_index;
+                nearest_hit.gltf_primitive_index = primitive_index;
+                found = true;
+            }
+        }
+    }
+#endif
+
     if (found) out_hit = nearest_hit;
     return found;
 }
@@ -217,6 +265,13 @@ bool HybridWorldScene::pickObject(const HybridWorldRay& ray, float max_distance)
         clearSelection();
         return false;
     }
+    if (hit.is_gltf_asset)
+    {
+        mSelectedObjectId.clear();
+        mSelectedGltfNodeIndex = hit.gltf_node_index;
+        mSelectedGltfPrimitiveIndex = hit.gltf_primitive_index;
+        return true;
+    }
     return selectObject(hit.object_id);
 }
 
@@ -224,7 +279,16 @@ bool HybridWorldScene::selectObject(const std::string& id)
 {
     if (mObjects.find(id) == mObjects.end()) return false;
     mSelectedObjectId = id;
+    mSelectedGltfNodeIndex = -1;
+    mSelectedGltfPrimitiveIndex = -1;
     return true;
+}
+
+void HybridWorldScene::clearSelection()
+{
+    mSelectedObjectId.clear();
+    mSelectedGltfNodeIndex = -1;
+    mSelectedGltfPrimitiveIndex = -1;
 }
 
 const HybridWorldObject* HybridWorldScene::getSelectedObject() const
