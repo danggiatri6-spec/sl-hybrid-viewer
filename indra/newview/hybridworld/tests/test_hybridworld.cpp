@@ -2,6 +2,7 @@
 #include "../hybridworld_camera_rig.h"
 #include "../hybridworld_sync_protocol.h"
 #include "../hybridworld_runtime_session.h"
+#include "../hybridworld_terrain_runtime.h"
 
 #include <chrono>
 #include <cassert>
@@ -1266,8 +1267,38 @@ static void testRemoteAvatarProxyLifecycle()
     assert(!scene.removeRemoteAvatarProxy(remote_session));
 }
 
+
+static HybridWorldTerrainChunk makeRuntimeTerrainChunk(int32_t x,int32_t y,uint64_t version,float base,float step=1.f)
+{
+    HybridWorldTerrainChunk c; c.chunk_x=x;c.chunk_y=y;c.samples_per_side=3;c.chunk_world_size=2.0;
+    c.sample_spacing=1.0;c.version=version;
+    c.elevations={base,base+step,base+2*step,base,base+step,base+2*step,base,base+step,base+2*step};
+    return c;
+}
+static void testRuntimeTerrainChunkSnapshots()
+{
+    HybridWorldTerrainRuntime terrain;
+    assert(terrain.replaceSnapshot({makeRuntimeTerrainChunk(0,0,1,10.f)}));
+    HybridWorldTerrainRuntime::GroundSample sample;
+    assert(terrain.sample(.5f,.5f,sample)); assert(approxEqual(sample.height,10.5f)); assert(sample.version==1);
+    assert(sample.normal.x<0.f);
+    assert(terrain.replaceSnapshot({makeRuntimeTerrainChunk(1,0,2,20.f)}));
+    assert(terrain.chunkCount()==1); assert(!terrain.sample(.5f,.5f,sample));
+    assert(terrain.sample(2.5f,.5f,sample)); assert(approxEqual(sample.height,20.5f));
+    auto invalid=makeRuntimeTerrainChunk(3,0,1,30.f); invalid.elevations.pop_back();
+    assert(!terrain.replaceSnapshot({invalid})); assert(terrain.chunkCount()==1);
+    assert(terrain.sample(2.5f,.5f,sample));
+    assert(!terrain.replaceSnapshot({makeRuntimeTerrainChunk(2,0,1,0.f),makeRuntimeTerrainChunk(2,0,2,1.f)}));
+    assert(terrain.chunkCount()==1);
+    assert(!terrain.upsertChunk(makeRuntimeTerrainChunk(1,0,2,99.f)));
+    assert(terrain.upsertChunk(makeRuntimeTerrainChunk(1,0,3,21.f)));
+    assert(!terrain.upsertChunk(makeRuntimeTerrainChunk(2,0,1,0.f,.5f)));
+    assert(terrain.sample(2.5f,.5f,sample)); assert(approxEqual(sample.height,21.5f));
+}
+
 int main()
 {
+    testRuntimeTerrainChunkSnapshots();
     testAuthoritativeEntityRevisionOrdering();
     testAuthoritativeEntitySnapshotReplacement();
     testRemoteAvatarProxyLifecycle();
