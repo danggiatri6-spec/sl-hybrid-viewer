@@ -137,10 +137,13 @@ Do not mark later steps complete merely because the existing SL water renderer i
 
 The first scene-local query primitive is now present:
 - `indra/newview/llinrealmterrainquery.h/.cpp` defines a scene-local `TerrainProvider` interface and terrain samples with explicit availability, elevation and terrain version.
+- `HeightfieldTerrainProvider` now loads, replaces and unloads square heightfield chunks, resolves negative scene coordinates with floor-based tile addressing, and samples elevations with bilinear interpolation.
+- Chunk samples are rejected when dimensions, spacing or elevation values are invalid; unloaded chunks remain explicitly unavailable.
+- Replacing a seabed chunk changes the derived water-depth result and exposes the new terrain version without changing water-body configuration.
 - Negative elevations are valid values; non-finite elevations are rejected.
 - `queryWaterDepth` derives depth from the water surface and the shared terrain sample. No maximum-depth field is stored.
 - Water-boundary exclusion and unavailable terrain are represented explicitly.
-- Eight TUT cases are registered for negative elevation, unloaded terrain, derived depth, above-surface terrain, boundary exclusion, non-finite input, provider coordinate forwarding and avoiding terrain queries outside a water boundary.
+- Fifteen TUT cases are registered for query semantics, provider forwarding, chunk loading/unloading, bilinear interpolation, negative chunk coordinates, chunk-edge selection, invalid data rejection, version replacement and water-depth refresh after seabed edits.
 
 This is a deliberately small query/value layer. It is not yet connected to scene chunk loading, collision, avatar movement, water rendering, or network replication. The tests are registered in CMake but still require a successful Viewer build/test run.
 
