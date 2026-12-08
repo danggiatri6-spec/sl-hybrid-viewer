@@ -39,7 +39,7 @@ struct GroundSurfaceSample
     float height = 0.0f;
     HWVec3 normal{0.0f, 0.0f, 1.0f};
     GroundSurfaceType type = GroundSurfaceType::DefaultPlane;
-    uint32_t surface_id = 0;
+    uint32_t surface_id = 0; // Query-local ID; not a persistent scene/entity identifier.
     bool walkable = true;
 };
 

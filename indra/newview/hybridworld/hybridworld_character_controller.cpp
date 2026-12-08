@@ -42,6 +42,9 @@ void HybridWorldCharacterController::setHeightField(HeightField height_field)
 GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(const HWVec3& pos, float max_surface_height) const
 {
     GroundSurfaceSample best;
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) ||
+        !std::isfinite(max_surface_height))
+        return best;
     bool found = false;
     const auto consider = [&best, &found, max_surface_height](float height, const HWVec3& normal,
                                                                GroundSurfaceType type, uint32_t surface_id,

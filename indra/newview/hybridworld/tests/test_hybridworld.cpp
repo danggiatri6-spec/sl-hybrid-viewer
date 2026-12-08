@@ -546,6 +546,9 @@ static void testGroundSurfaceSelectionAcrossMultipleFloors()
     // rather than silently snapping to the default plane above the character.
     const auto below_ground = building.queryGroundSurface({0.f, 0.f, -4.f}, -4.f);
     assert(!below_ground.hit);
+    const auto invalid_query = building.queryGroundSurface(
+        {0.f, 0.f, std::numeric_limits<float>::quiet_NaN()}, 10.f);
+    assert(!invalid_query.hit);
 }
 
 static void testFallingChoosesTheFloorActuallyCrossed()
