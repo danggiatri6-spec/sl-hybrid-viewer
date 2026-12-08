@@ -1560,6 +1560,13 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
         if (kind == RuntimeRequestKind::EnterWorld)
         {
+            mRuntimeSession.last_applied_event_sequence = 0;
+            mRuntimeEventReplayPending = false;
+            mRuntimeEventAckPending = false;
+            mRuntimeEventReplayBlocked = false;
+            mRuntimeReplayHasMore = false;
+            mPendingRuntimeAckSequence = 0;
+            mRuntimeEventReplayRetryAt = {};
             mRuntimeSession.world_id = mSettings.world_id;
             mRuntimeSession.scene_package_id = mSettings.scene_package_id;
             mRuntimeSession.room_key = mSettings.room_key;
