@@ -1106,6 +1106,8 @@ static void testAuthenticatedRuntimeSessionState()
     session.world_instance_id = "instance-uuid";
     session.session_id = "session-uuid";
     session.runtime_epoch = 4;
+    assert(session.last_applied_event_sequence == 0);
+    session.last_applied_event_sequence = 42;
     session.realtime_path = "/api/v1/instances/instance-uuid/realtime";
     session.ws_ticket = "single-use-ticket";
     session.ws_ticket_expires_at = now + std::chrono::seconds(30);
@@ -1125,6 +1127,7 @@ static void testAuthenticatedRuntimeSessionState()
     assert(session.hasRuntimeBinding());
 
     session.clear();
+    assert(session.last_applied_event_sequence == 0);
     assert(!session.hasWorldBinding());
     assert(!session.hasRuntimeBinding());
     assert(!session.checkpoint.available);
