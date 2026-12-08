@@ -4,40 +4,48 @@ Branch: `integration/hybridworld-unified`
 
 ## Integration contract
 
-This branch is the single staging line for the complete Hybrid Viewer. It is based on
-`feat/hybridworld-render-pipeline` so the scene package, reversible SL/InRealm space
-transform, camera rig, scene presentation and editing foundation remain intact.
+This is the single staging line for the complete Hybrid Viewer. It is based on
+`feat/hybridworld-render-pipeline`, preserving the scene package, reversible
+SL/InRealm space transform, camera rig, scene presentation and editing foundation.
 
-The authenticated Runtime implementation is being integrated as a separate subsystem.
-The source files are staged here, but the Controller/State/Viewer lifecycle integration
-is intentionally not claimed complete in this first integration commit.
+The authenticated Runtime is integrated as a separate subsystem. Conflicting core
+files are reconciled semantically; neither feature branch's Controller is copied over
+the other.
 
-## Phase 1 — staged Runtime modules
+## Completed integration work
 
-- Add production HTTPS Runtime API and TLS WebSocket implementation.
-- Add Runtime session and authentication data types.
-- Add standalone test transport stubs.
-- Register production sources in the Viewer CMake source list.
-- Register standalone stubs in the isolated HybridWorld test target.
-- Merge Runtime configuration fields into HybridWorld settings. The production Runtime
-  configuration is separate from the test-only sync transport.
+- Production HTTPS Runtime API, TLS WebSocket client and Runtime session types staged.
+- Production Runtime sources registered in the Viewer CMake source list; isolated
+  transport stubs remain confined to the standalone test target.
+- Runtime configuration fields merged into HybridWorld settings.
+- Controller exposes device authorization, polling, token refresh, World Enter/Leave,
+  checkpoint, resume, WSS heartbeat and sequenced Avatar State replication.
+- Scene entry retains `EntryContext`, package spawn/collision/heightfield setup,
+  SL-to-InRealm transform, camera rig and collision-aware camera behavior.
+- Controller frame loop continues in native SL mode for authentication and pending
+  Runtime requests, while retaining the render branch's movement/camera/presentation
+  update when HybridWorld is active.
+- Remote InRealm poses are buffered/interpolated in world coordinates and mapped
+  through the immutable space transform for presentation.
+- Viewer settings, World-menu device sign-in action and native API configuration are
+  wired into `llappviewer.cpp`.
+- Boost.JSON implementation is included header-only in exactly one translation unit,
+  with MSVC auto-linking disabled for Boost.JSON/Container.
+- Runtime session/token/ticket and interpolation regression coverage is added to the
+  scene/render standalone test suite.
+- Checkpoint restoration is merged into the terrain-aware Character Controller.
 
-## Phase 2 — required core reconciliation
+## Known functional gaps
 
-The following files require semantic integration, not branch-level overwrite:
-
-- `hybridworld_controller.cpp/.h`: preserve EntryContext, package spawn/collision,
-  reversible space transforms, camera rig and scene lifecycle while adding device
-  authorization, world enter/leave, checkpoint, resume and WSS lifecycle.
-- `hybridworld_state.cpp/.h` and `hybridworld_types.h`: preserve SL, world and
-  presentation pose separation while adding sequenced remote presence and buffered
-  interpolation state.
-- `hybridworld_character_controller.cpp/.h`: reconcile the renderer branch's
-  package collider/heightfield movement with Runtime motion and checkpoint state.
-- `llappviewer.cpp` and Viewer menu/XUI: preserve scene entry and presentation
-  integration while wiring authenticated sign-in and Runtime configuration.
-- Standalone tests: keep scene/package/space-transform tests and add Runtime
-  authorization, checkpoint, resume and remote-pose interpolation coverage.
+- The current SL avatar presentation hook updates existing simulator-created avatars.
+  It does not yet instantiate visible remote InRealm avatar proxies for sessions that
+  have no SL presence. Multiplayer transport state must not be confused with complete
+  remote-avatar rendering.
+- The authenticated scene catalog/package download and mapping from selected
+  `scene_package_id` to a locally validated manifest still need a complete user flow.
+- Object editing persistence/replication still needs end-to-end acceptance against the
+  InRealm Authoring API.
+- Runtime remote-avatar animation mapping and visible name-tag policy remain pending.
 
 ## Validation gates
 
@@ -47,10 +55,13 @@ The following files require semantic integration, not branch-level overwrite:
    standalone stub.
 4. Windows MSVC 14.42 Release/RelWithDebInfo build succeeds.
 5. Two independent Viewer instances pass authenticated movement, reconnect/resume,
-   leave and remote Avatar acceptance.
-6. Only after those gates may this branch be proposed against `hybridworld-dev`.
+   leave, and visible remote-avatar acceptance.
+6. Object editing changes persist and replicate through InRealm.
+7. Only after those gates may this branch be proposed against `hybridworld-dev`.
 
 ## Current status
 
-Phase 1 is staged. Phase 2 and all build/runtime validation remain pending. This branch
-is not release-ready and must not be merged into `hybridworld-dev` yet.
+Core source integration and Viewer sign-in/configuration wiring are committed.
+No standalone build, Windows Viewer build, CI pass, or two-Viewer runtime acceptance
+is claimed. This branch is not release-ready and must not be merged into
+`hybridworld-dev` yet.
