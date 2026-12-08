@@ -34,13 +34,15 @@ the other.
 - Runtime session/token/ticket and interpolation regression coverage is added to the
   scene/render standalone test suite.
 - Checkpoint restoration is merged into the terrain-aware Character Controller.
+- Remote sessions without SL presence render as transient body/head proxies in the local
+  scene. They are excluded from the editable and persistent object registry and are
+  removed when the server broadcasts `presence.left`.
 
 ## Known functional gaps
 
-- The current SL avatar presentation hook updates existing simulator-created avatars.
-  It does not yet instantiate visible remote InRealm avatar proxies for sessions that
-  have no SL presence. Multiplayer transport state must not be confused with complete
-  remote-avatar rendering.
+- Remote avatar proxies are deliberately simple cylinder/sphere placeholders, not
+  full SL avatars. Appearance, clothing, animation, identity/name tags and appearance
+  replication remain pending.
 - The authenticated scene catalog/package download and mapping from selected
   `scene_package_id` to a locally validated manifest still need a complete user flow.
 - Object editing persistence/replication still needs end-to-end acceptance against the
