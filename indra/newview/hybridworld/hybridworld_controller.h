@@ -138,6 +138,7 @@ private:
         UpdateEntity,
         DeleteEntity,
         ReplayRuntimeEvents,
+        FetchRuntimeSnapshot,
         AcknowledgeRuntimeEvents
     };
 
@@ -151,6 +152,7 @@ private:
     bool enqueueRuntimeEvent(const std::string& message);
     void drainRuntimeEvents();
     std::uint64_t requestRuntimeEventReplay();
+    std::uint64_t requestRuntimeSnapshot();
     std::uint64_t acknowledgeRuntimeEvents(std::uint64_t sequence);
 
     HybridWorldController();
@@ -187,6 +189,9 @@ private:
     std::map<std::uint64_t, std::string> mPendingRuntimeEvents;
     std::uint64_t mRuntimeLocallyAppliedEventSequence = 0;
     bool mRuntimeEventReplayBlocked = false;
+    bool mRuntimeSnapshotRecoveryRequired = false;
+    bool mRuntimeSnapshotPending = false;
+    std::chrono::system_clock::time_point mRuntimeSnapshotRetryAt{};
     bool mRuntimeReplayHasMore = false;
     std::uint64_t mPendingRuntimeAckSequence = 0;
     std::chrono::system_clock::time_point mRuntimeEventReplayRetryAt{};
