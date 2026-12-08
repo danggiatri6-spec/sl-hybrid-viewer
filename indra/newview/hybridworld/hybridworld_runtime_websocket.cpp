@@ -10,6 +10,7 @@
 #include <websocketpp/config/asio_client.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <stdexcept>
 #include <cctype>
 #include <utility>
@@ -39,6 +40,13 @@ bool parseWssHost(const std::string& url, std::string& host)
         authority.find_first_of("?#\\\\ \t\r\n") != std::string::npos ||
         authority_end == std::string::npos ||
         url.find_first_of("?#\\\\ \t\r\n", authority_end) != std::string::npos)
+    {
+        return false;
+    }
+    const std::string path = url.substr(authority_end);
+    if (path.compare(0, 19, "/api/v1/instances/") != 0 ||
+        path.size() < 9 || path.compare(path.size() - 9, 9, "/realtime") != 0 ||
+        path.find("..") != std::string::npos || path.find("//") != std::string::npos)
     {
         return false;
     }
@@ -175,7 +183,9 @@ std::string HybridWorldRuntimeWebSocketClient::buildWssUrl(
 {
     if (https_origin.compare(0, 8, "https://") != 0 ||
         https_origin.find_first_of("?#@\\\\ \t\r\n") != std::string::npos ||
-        realtime_path.compare(0, 8, "/api/v1/") != 0 ||
+        realtime_path.compare(0, 19, "/api/v1/instances/") != 0 ||
+        realtime_path.size() < 9 ||
+        realtime_path.compare(realtime_path.size() - 9, 9, "/realtime") != 0 ||
         realtime_path.find_first_of("?#\\\\ \t\r\n") != std::string::npos ||
         realtime_path.find("..") != std::string::npos ||
         realtime_path.find("//") != std::string::npos)
@@ -188,7 +198,7 @@ std::string HybridWorldRuntimeWebSocketClient::buildWssUrl(
     {
         origin.pop_back();
     }
-    if (origin.size() <= 8)
+    if (origin.size() <= 8 || origin.find('/', 8) != std::string::npos)
     {
         return {};
     }
@@ -218,6 +228,10 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
                 boost::asio::ssl::context::single_dh_use);
             context->set_default_verify_paths();
             context->set_verify_mode(boost::asio::ssl::verify_peer);
+            if (SSL_CTX_set_min_proto_version(context->native_handle(), TLS1_2_VERSION) != 1)
+            {
+                throw std::runtime_error("failed to require TLS 1.2 or newer");
+            }
             context->set_verify_callback(boost::asio::ssl::rfc2818_verification(host));
 
             auto connection = mImpl->client.get_con_from_hdl(handle);
