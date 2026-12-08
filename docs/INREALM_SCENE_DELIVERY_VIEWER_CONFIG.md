@@ -34,3 +34,7 @@ The cache root is local to the Viewer installation/user profile and must not be 
 ## Current integration boundary
 
 This flow loads the scene package's base GLB and its package resources. Runtime `gltf_instance` entity `asset_uri` values still require a separate authenticated asset-resolution/cache path; do not assume they are implicitly covered by the base scene package grant.
+
+## SL parcel anchor policy
+
+An SL parcel is an optional connection and identity anchor, not a fixed-size InRealm land unit. The Viewer must not require a 4m × 4m parcel, synthesize a 4m × 4m fallback parcel, or reject an otherwise valid InRealm entry because the SL parcel has a different footprint. When SL-to-InRealm coordinate mapping is active, validate the actual anchor transform; standalone InRealm entry uses an explicit realm-local spawn and does not depend on an SL parcel.
