@@ -37,12 +37,14 @@ public:
     bool sample(float x,float y,GroundSample& out) const {
         if (mChunks.empty()||!std::isfinite(x)||!std::isfinite(y)) return false;
         const double gx=static_cast<double>(x)/mChunkWorldSize, gy=static_cast<double>(y)/mChunkWorldSize;
-        int64_t cx=static_cast<int64_t>(std::floor(gx)), cy=static_cast<int64_t>(std::floor(gy));
-        double lx=static_cast<double>(x)-cx*mChunkWorldSize, ly=static_cast<double>(y)-cy*mChunkWorldSize;
-        if (lx<1e-8 && x>0.f) { --cx; lx=mChunkWorldSize; }
-        if (ly<1e-8 && y>0.f) { --cy; ly=mChunkWorldSize; }
-        if (cx<std::numeric_limits<int32_t>::min()||cx>std::numeric_limits<int32_t>::max()||
-            cy<std::numeric_limits<int32_t>::min()||cy>std::numeric_limits<int32_t>::max()) return false;
+        if (!std::isfinite(gx)||!std::isfinite(gy)||
+            gx<static_cast<double>(std::numeric_limits<int32_t>::min())||
+            gx>static_cast<double>(std::numeric_limits<int32_t>::max())||
+            gy<static_cast<double>(std::numeric_limits<int32_t>::min())||
+            gy>static_cast<double>(std::numeric_limits<int32_t>::max())) return false;
+        // Chunk boundaries belong to the chunk on their positive side (floor convention).
+        const int64_t cx=static_cast<int64_t>(std::floor(gx)), cy=static_cast<int64_t>(std::floor(gy));
+        const double lx=static_cast<double>(x)-cx*mChunkWorldSize, ly=static_cast<double>(y)-cy*mChunkWorldSize;
         auto it=mChunks.find(Key{static_cast<int32_t>(cx),static_cast<int32_t>(cy)});
         if (it==mChunks.end()) return false;
         const auto& c=it->second; const uint32_t n=c.samples_per_side;
