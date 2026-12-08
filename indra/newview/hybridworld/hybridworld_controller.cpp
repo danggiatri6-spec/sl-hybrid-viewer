@@ -845,6 +845,11 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
         acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
 
+    if (mRuntimeSnapshotRecoveryRequired && !mRuntimeSnapshotPending &&
+        mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        std::chrono::system_clock::now() >= mRuntimeSnapshotRetryAt)
+        requestRuntimeSnapshot();
+
     // Replay the durable Runtime log independently of transient WebSocket delivery.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
         !mRuntimeEventReplayBlocked && !mRuntimeEventReplayPending &&
@@ -1172,9 +1177,13 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         if (snapshot_required != object.end() && snapshot_required->value().is_bool() &&
             snapshot_required->value().as_bool())
         {
-            // Never advance across a retention gap. Snapshot restoration is a
-            // separate stage; fail closed until it is implemented.
+            const auto available = object.find("snapshot_available");
+            mRuntimeSnapshotRecoveryRequired = true;
             mRuntimeEventReplayBlocked = true;
+            mRuntimeSnapshotRetryAt = std::chrono::system_clock::now();
+            if (available != object.end() && available->value().is_bool() &&
+                available->value().as_bool())
+                requestRuntimeSnapshot();
             return;
         }
 
@@ -1594,6 +1603,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEventReplayPending = false;
             mRuntimeEventAckPending = false;
             mRuntimeEventReplayBlocked = false;
+            mRuntimeSnapshotRecoveryRequired = false;
+            mRuntimeSnapshotPending = false;
+            mRuntimeSnapshotRetryAt = {};
             mRuntimeReplayHasMore = false;
             mPendingRuntimeAckSequence = 0;
             mRuntimeEventReplayRetryAt = {};
@@ -1617,6 +1629,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeEventAckPending = false;
             mPendingRuntimeAckSequence = 0;
             mRuntimeEventReplayBlocked = false;
+            mRuntimeSnapshotRecoveryRequired = false;
+            mRuntimeSnapshotPending = false;
+            mRuntimeSnapshotRetryAt = {};
         }
         mRuntimeSession.ws_ticket = std::move(ticket);
         mRuntimeSession.ws_ticket_expires_at = ticket_expiry;
@@ -1861,6 +1876,23 @@ std::uint64_t HybridWorldController::requestRuntimeEventReplay()
     {
         mRuntimeEventReplayPending = true;
         trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ReplayRuntimeEvents);
+    }
+    return request_id;
+}
+
+std::uint64_t HybridWorldController::requestRuntimeSnapshot()
+{
+    if (mRuntimeSnapshotPending || !mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.session_id) || !mRuntimeSnapshotRecoveryRequired)
+        return 0;
+    const std::uint64_t request_id = mRuntimeApi->getJson(
+        "/api/v1/world-sessions/" + mRuntimeSession.session_id + "/snapshot",
+        mRuntimeAuthTokens.access_token);
+    if (request_id != 0)
+    {
+        mRuntimeSnapshotPending = true;
+        mRuntimeEntitiesLoading = true;
+        trackRuntimeEntityRequest(request_id, RuntimeRequestKind::FetchRuntimeSnapshot);
     }
     return request_id;
 }
