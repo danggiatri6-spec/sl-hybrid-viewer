@@ -17,6 +17,8 @@ struct HybridWorldTerrainChunk {
 };
 class HybridWorldTerrainRuntime {
 public:
+    using ChunkMap = std::map<std::pair<int32_t,int32_t>,HybridWorldTerrainChunk>;
+    const ChunkMap& chunks() const { return mChunks; }
     struct GroundSample { float height=0.f; HWVec3 normal{0.f,0.f,1.f}; uint64_t version=0; };
     bool replaceSnapshot(const std::vector<HybridWorldTerrainChunk>& chunks) {
         std::map<Key,HybridWorldTerrainChunk> candidate;
@@ -124,7 +126,7 @@ private:
         for(float v:c.elevations) if(!std::isfinite(v)) return false;
         return true;
     }
-    std::map<Key,HybridWorldTerrainChunk> mChunks;
+    ChunkMap mChunks;
     double mChunkWorldSize=0.0,mSampleSpacing=0.0;
 };
 } // namespace hybridworld
