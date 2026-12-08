@@ -2694,7 +2694,13 @@ void HybridWorldController::drainRuntimeEvents()
             }
             const auto& payload = payload_it->value().as_object();
             std::int64_t chunk_x = 0, chunk_y = 0, version = 0;
-            if (!jsonInteger(payload, "chunk_x", chunk_x) ||
+            std::string event_world_id;
+            const auto fetch_it = payload.find("fetch_required");
+            if (!jsonString(payload, "world_id", event_world_id) ||
+                event_world_id != mRuntimeSession.world_id ||
+                fetch_it == payload.end() || !fetch_it->value().is_bool() ||
+                !fetch_it->value().as_bool() ||
+                !jsonInteger(payload, "chunk_x", chunk_x) ||
                 !jsonInteger(payload, "chunk_y", chunk_y) ||
                 !jsonInteger(payload, "terrain_version", version) || version < 1 ||
                 chunk_x < std::numeric_limits<int32_t>::min() ||
