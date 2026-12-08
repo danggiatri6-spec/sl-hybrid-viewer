@@ -53,6 +53,9 @@ the other.
   replication remain pending.
 - The authenticated scene catalog/package download and mapping from selected
   `scene_package_id` to a locally validated manifest still need a complete user flow.
+- Native Viewer primitive placement routes to InRealm entity creation, uses the immutable
+  SL entry anchor for coordinate conversion, and selects the server-issued entity ID after
+  the create response.
 - Primitive shape, glTF asset URI, transform and PBR material edits are persisted;
   arbitrary future component types still need an explicit serialization contract.
 - The current scene API is wired to persistence, but a complete user-facing authoring
