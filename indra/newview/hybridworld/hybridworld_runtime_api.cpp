@@ -127,6 +127,22 @@ bool HybridWorldRuntimeApi::start()
 void HybridWorldRuntimeApi::stop()
 {
     mRunning.store(false);
+    std::deque<Request> cancelled;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        cancelled.swap(mRequests);
+        for (const auto& request : cancelled)
+        {
+            Result result;
+            result.request_id = request.id;
+            result.transport_error = "request cancelled during Runtime API shutdown";
+            if (mResults.size() >= 128)
+            {
+                mResults.pop_front();
+            }
+            mResults.push_back(std::move(result));
+        }
+    }
     mWake.notify_all();
     if (mWorker.joinable())
     {
@@ -252,12 +268,20 @@ void HybridWorldRuntimeApi::execute(Request request)
     {
         // HttpRequest delivers completion callbacks only when update() is pumped.
         // This worker owns the HttpRequest instance, so no Viewer/render thread is blocked.
-        while (!handler->isDone())
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
+        while (!handler->isDone() && std::chrono::steady_clock::now() < deadline)
         {
             http_request->update(100000);
         }
-        immediate = handler->takeResult();
-        immediate.request_id = request.id;
+        if (handler->isDone())
+        {
+            immediate = handler->takeResult();
+            immediate.request_id = request.id;
+        }
+        else
+        {
+            immediate.transport_error = "HTTP request did not complete before the client timeout";
+        }
     }
 
     {
