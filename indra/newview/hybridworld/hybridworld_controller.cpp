@@ -1,6 +1,9 @@
 #include "hybridworld_controller.h"
 #include "llselectmgr.h"
 #include "lldate.h"
+#include "../llweb.h"
+#include "../llnotificationsutil.h"
+#include "../llsd.h"
 
 #include <boost/json.hpp>
 #include <algorithm>
@@ -559,6 +562,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mDeviceAuthorization.next_poll_at =
             std::chrono::system_clock::now() + std::chrono::seconds(interval);
         mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Pending;
+
+        LLSD notification;
+        notification["MESSAGE"] =
+            "To sign in to InRealm, complete the authorization in your browser. "
+            "Enter this one-time code: " + mDeviceAuthorization.user_code +
+            "\\nThe code expires in " + std::to_string(expires_in / 60) + " minutes.";
+        LLNotificationsUtil::add("GenericAlert", notification);
+        LLWeb::loadURLExternal(mDeviceAuthorization.verification_uri);
         return;
     }
 
