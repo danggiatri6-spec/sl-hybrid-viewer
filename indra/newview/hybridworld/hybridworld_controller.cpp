@@ -580,13 +580,6 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
         mRuntimeAuthTokens.access_token = std::move(access_token);
         mRuntimeAuthTokens.refresh_token = std::move(refresh_token);
-        if (kind == RuntimeRequestKind::DeviceToken)
-        {
-            mDeviceAuthorization.pending = false;
-            mDeviceAuthorization.authorized = true;
-            mDeviceAuthorization.last_error.clear();
-            mDeviceAuthorization.device_code.clear();
-        }
         mRuntimeAuthTokens.access_expires_at = access_expiry;
         mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
         if (kind == RuntimeRequestKind::DeviceToken)
@@ -645,8 +638,6 @@ std::uint64_t HybridWorldController::requestDeviceAuthorization()
         return 0;
     }
     mDeviceAuthorization.clear();
-
-    mDeviceAuthorization.clear();
     return trackRuntimeRequest(mRuntimeApi->postForm(
         "/api/v1/auth/device/code",
         "client_id=" + formEncode(mSettings.device_client_id)), RuntimeRequestKind::DeviceCode);
@@ -680,13 +671,7 @@ std::uint64_t HybridWorldController::pollDeviceAuthorizationIfDue()
     {
         return 0;
     }
-    const auto request_id = pollDeviceAuthorization(mDeviceAuthorization.device_code);
-    if (request_id != 0)
-    {
-        mDeviceAuthorization.next_poll_at = std::chrono::system_clock::now() +
-            std::chrono::seconds(mDeviceAuthorization.interval_seconds);
-    }
-    return request_id;
+    return pollDeviceAuthorization(mDeviceAuthorization.device_code);
 }
 
 std::uint64_t HybridWorldController::refreshRuntimeAccessToken()
