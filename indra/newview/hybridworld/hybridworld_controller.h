@@ -5,6 +5,8 @@
 #include "hybridworld_interfaces.h"
 #include "hybridworld_presentation_adapter.h"
 #include "hybridworld_render_adapter.h"
+#include "hybridworld_runtime_api.h"
+#include "hybridworld_runtime_session.h"
 #include "hybridworld_scene.h"
 #include "hybridworld_settings.h"
 #include "hybridworld_state.h"
@@ -49,6 +51,26 @@ public:
     ILocomotionProvider& locomotion() { return *mLocomotionProvider; }
     ISyncProvider& syncClient() { return *mSyncProvider; }
 
+    bool configureRuntimeApi(const std::string& https_origin);
+    bool isRuntimeApiConfigured() const;
+    std::vector<HybridWorldRuntimeApi::Result> pollRuntimeApiResults();
+
+    std::uint64_t requestDeviceAuthorization();
+    std::uint64_t pollDeviceAuthorization(const std::string& device_code);
+    std::uint64_t refreshRuntimeAccessToken();
+    std::uint64_t requestWorldEnter();
+    std::uint64_t requestRuntimeCheckpoint(const HWVec3& position,
+                                           const HWQuat& rotation,
+                                           const HWVec3& velocity,
+                                           bool grounded);
+    std::uint64_t requestWorldResume();
+    std::uint64_t requestWorldLeave();
+
+    HybridWorldAuthTokens& runtimeAuthTokens() { return mRuntimeAuthTokens; }
+    const HybridWorldAuthTokens& runtimeAuthTokens() const { return mRuntimeAuthTokens; }
+    HybridWorldRuntimeSession& runtimeSession() { return mRuntimeSession; }
+    const HybridWorldRuntimeSession& runtimeSession() const { return mRuntimeSession; }
+
     bool startSync(const std::string& host, uint16_t port);
     void stopSync();
     void pollRemoteSyncStates(const std::string& self_avatar_id);
@@ -64,6 +86,9 @@ private:
     std::unique_ptr<IWorldSceneProvider> mSceneProvider;
     std::unique_ptr<ILocomotionProvider> mLocomotionProvider;
     std::unique_ptr<ISyncProvider> mSyncProvider;
+    std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
+    HybridWorldAuthTokens mRuntimeAuthTokens;
+    HybridWorldRuntimeSession mRuntimeSession;
     uint64_t mOutgoingSeq = 0;
 };
 
