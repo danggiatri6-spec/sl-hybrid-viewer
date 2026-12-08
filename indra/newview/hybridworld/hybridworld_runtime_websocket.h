@@ -27,6 +27,7 @@ public:
     void disconnect();
 
     bool isConnected() const { return mConnected.load(); }
+    bool isRunning() const { return mRunning.load(); }
     bool sendText(const std::string& payload);
     std::vector<std::string> pollIncoming();
     std::string getLastError() const;
