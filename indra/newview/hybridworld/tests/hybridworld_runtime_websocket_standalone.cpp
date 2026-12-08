@@ -3,6 +3,10 @@
 namespace hybridworld
 {
 
+struct HybridWorldRuntimeWebSocketClient::Impl
+{
+};
+
 HybridWorldRuntimeWebSocketClient::HybridWorldRuntimeWebSocketClient() = default;
 HybridWorldRuntimeWebSocketClient::~HybridWorldRuntimeWebSocketClient() = default;
 
