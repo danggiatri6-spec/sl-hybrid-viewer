@@ -90,7 +90,19 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     {
         cc->setGroundZ(spawn_pos.z);
     }
-    mState.setWorldPose(self_avatar_id, mLocomotionProvider->getTransform(), true);
+    const HybridTransform local_spawn_pose = mLocomotionProvider->getTransform();
+    mState.setWorldPose(self_avatar_id, local_spawn_pose, true);
+    HybridTransform presentation_spawn_pose;
+    if (!mSpaceTransform.realmToSL(local_spawn_pose, presentation_spawn_pose))
+    {
+        mSceneProvider->unloadScene();
+        mSpaceTransform = HybridWorldSpaceTransform();
+        mHasSpaceTransform = false;
+        mState.fail("Failed to map InRealm spawn into SL presentation coordinates");
+        out_error = "Failed to map InRealm spawn into SL presentation coordinates";
+        return false;
+    }
+    mState.setPresentationPose(self_avatar_id, presentation_spawn_pose);
     mInputRouter.setHybridModeActive(true);
 
     if (!mState.completeEnter())
@@ -223,6 +235,9 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
         {
             HybridTransform pose{pkt.position, pkt.rotation};
             mState.updateRemoteSyncPose(pkt.avatar_instance_id, pose, pkt.sequence, pkt.timestamp_ms);
+            HybridTransform presentation_pose;
+            if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
+                mState.setPresentationPose(pkt.avatar_instance_id, presentation_pose);
         }
     }
 }
@@ -237,6 +252,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, pose, true);
+    HybridTransform presentation_pose = pose;
+    if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
+        mState.setPresentationPose(self_avatar_id, presentation_pose);
 
     if (mSyncProvider->isConnected())
     {
