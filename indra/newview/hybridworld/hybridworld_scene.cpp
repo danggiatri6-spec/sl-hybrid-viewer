@@ -861,8 +861,9 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
     gGL.syncMatrices();
 }
 
-// First visible pass for scene-owned authoring objects. All registered shapes currently
-// use a unit-box proxy; exact sphere/cylinder/cone/torus meshes follow in the mesh pass.
+// First visible pass for scene-owned authoring objects. Registered primitives are
+// expanded to CPU triangle lists here and drawn with the forward/debug path. GPU mesh
+// buffers, vertex normals and UVs are a separate follow-up.
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              const std::string& selected_id,
                              const HybridWorldSpaceTransform* space_transform)
