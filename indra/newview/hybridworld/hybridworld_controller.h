@@ -145,6 +145,9 @@ private:
     std::uint64_t mRuntimeLastCheckpointMs = 0;
     bool mRuntimeRealtimeEverConnected = false;
     bool mRuntimeResumePending = false;
+    bool mRuntimeLeavePending = false;
+    bool mRuntimeLeaveRequestPending = false;
+    std::chrono::system_clock::time_point mRuntimeLeaveRetryAt{};
     std::chrono::system_clock::time_point mRuntimeResumeRetryAt{};
     std::chrono::system_clock::time_point mRuntimeTokenRefreshRetryAt{};
     HybridWorldAuthTokens mRuntimeAuthTokens;
