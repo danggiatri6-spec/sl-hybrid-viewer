@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <system_error>
+#include <utility>
 
 namespace hybridworld
 {
