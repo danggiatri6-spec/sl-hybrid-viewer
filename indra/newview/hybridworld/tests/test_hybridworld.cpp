@@ -1316,6 +1316,14 @@ static void testRuntimeTerrainChunkSnapshots()
     assert(seam.sample(-.5f,.5f,sample));
     assert(approxEqual(sample.height,9.5f));
     assert(!seam.sample(1.0e30f,.5f,sample));
+    // Snapshot and live updates must reject cracks against already-present neighbors.
+    assert(!seam.replaceSnapshot({makeRuntimeTerrainChunk(0,0,1,10.f),
+                                  makeRuntimeTerrainChunk(1,0,1,20.f)}));
+    assert(seam.chunkCount()==3);
+    assert(!seam.upsertChunk(makeRuntimeTerrainChunk(2,0,1,40.f)));
+    assert(seam.chunkCount()==3);
+    assert(seam.sample(2.5f,.5f,sample));
+    assert(approxEqual(sample.height,12.5f));
 
 }
 
