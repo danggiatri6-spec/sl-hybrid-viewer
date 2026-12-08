@@ -1253,10 +1253,27 @@ bool HybridWorldScene::updateRemoteAvatarProxy(const std::string& session_id,
                                                     MotionState motion_state,
                                                     bool grounded)
 {
+    const HWQuat& input_rotation = pose.rotation;
+    const float rotation_norm_sq =
+        input_rotation.x * input_rotation.x + input_rotation.y * input_rotation.y +
+        input_rotation.z * input_rotation.z + input_rotation.w * input_rotation.w;
     if (!mLoaded || !isValidHybridWorldObjectId(session_id) ||
         !std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) ||
-        !std::isfinite(pose.position.z))
+        !std::isfinite(pose.position.z) ||
+        std::abs(pose.position.x) > 1000000.0f ||
+        std::abs(pose.position.y) > 1000000.0f ||
+        std::abs(pose.position.z) > 1000000.0f ||
+        !std::isfinite(rotation_norm_sq) || rotation_norm_sq < 1e-8f ||
+        !std::isfinite(input_rotation.x) || !std::isfinite(input_rotation.y) ||
+        !std::isfinite(input_rotation.z) || !std::isfinite(input_rotation.w))
         return false;
+
+    const float inverse_rotation_norm = 1.0f / std::sqrt(rotation_norm_sq);
+    const HWQuat rotation{
+        input_rotation.x * inverse_rotation_norm,
+        input_rotation.y * inverse_rotation_norm,
+        input_rotation.z * inverse_rotation_norm,
+        input_rotation.w * inverse_rotation_norm};
 
     auto ids_it = mRemoteAvatarProxies.find(session_id);
     if (ids_it == mRemoteAvatarProxies.end())
@@ -1301,18 +1318,18 @@ bool HybridWorldScene::updateRemoteAvatarProxy(const std::string& session_id,
         ids_it = mRemoteAvatarProxies.emplace(session_id, std::move(ids)).first;
     }
 
-    const HWVec3 body_offset = rotateByQuaternion(pose.rotation, HWVec3(0.0f, 0.0f, 0.82f));
-    const HWVec3 head_offset = rotateByQuaternion(pose.rotation, HWVec3(0.0f, 0.0f, 1.58f));
+    const HWVec3 body_offset = rotateByQuaternion(rotation, HWVec3(0.0f, 0.0f, 0.82f));
+    const HWVec3 head_offset = rotateByQuaternion(rotation, HWVec3(0.0f, 0.0f, 1.58f));
     auto body_it = mRemoteAvatarObjects.find(ids_it->second.body_id);
     auto head_it = mRemoteAvatarObjects.find(ids_it->second.head_id);
     if (body_it == mRemoteAvatarObjects.end() || head_it == mRemoteAvatarObjects.end())
         return false;
 
     body_it->second.transform.position = pose.position + body_offset;
-    body_it->second.transform.rotation = pose.rotation;
+    body_it->second.transform.rotation = rotation;
     body_it->second.transform.scale = {0.48f, 0.34f, 0.88f};
     head_it->second.transform.position = pose.position + head_offset;
-    head_it->second.transform.rotation = pose.rotation;
+    head_it->second.transform.rotation = rotation;
     head_it->second.transform.scale = {0.29f, 0.29f, 0.29f};
 
     if (motion_state == MotionState::Fly || !grounded)
