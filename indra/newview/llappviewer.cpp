@@ -5953,13 +5953,13 @@ void LLAppViewer::idle()
                                              << anchor_error << LL_ENDL;
                 }
             }
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                static LLFrameTimer sHybridFrameTimer;
-                F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
-                if (dt > 0.1f) dt = 0.016f;
-                hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
-            }
+            // Tick the HybridWorld controller even in native SL mode so
+            // device authorization, token refresh, and pending Leave/Resume
+            // requests continue progressing before/after a world session.
+            static LLFrameTimer sHybridFrameTimer;
+            F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
+            if (dt > 0.1f) dt = 0.016f;
+            hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
         }
     }
 
