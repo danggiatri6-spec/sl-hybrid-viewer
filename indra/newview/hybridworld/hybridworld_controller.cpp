@@ -1659,6 +1659,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         // Fetch the authoritative object set after every enter/resume. Realtime
         // entity events are buffered until this snapshot has been applied.
         requestRuntimeEntityList();
+
+        // Scene delivery is optional until the deployment supplies its trusted
+        // Scene Origin and cache root. When configured, load the selected package
+        // automatically on initial entry and reconnect/resume.
+        if (!mTrustedSceneOrigin.empty() && !mScenePackageCacheRoot.empty())
+        {
+            requestScenePackageDownload();
+        }
     }
 }
 
