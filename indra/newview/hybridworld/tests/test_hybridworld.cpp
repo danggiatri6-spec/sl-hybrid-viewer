@@ -587,9 +587,27 @@ static void testHybridWorldCameraRig()
     assert(approxEqual(pose.distance, 0.f));
 }
 
+
+static void testCameraModeAndOrbitLimits()
+{
+    HybridWorldCameraRig camera;
+    camera.orbit(0.5f, 100.f);
+    HybridTransform avatar{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)};
+    auto pose = camera.buildPose(avatar);
+    assert(pose.pitch <= 1.15f);
+    camera.orbit(0.f, -200.f);
+    pose = camera.buildPose(avatar);
+    assert(pose.pitch >= -1.15f);
+    camera.setMode(HybridWorldCameraMode::FirstPerson);
+    assert(camera.getEffectiveDistance() == 0.f);
+    camera.setMode(HybridWorldCameraMode::ThirdPerson);
+    assert(camera.getEffectiveDistance() >= 0.f);
+}
+
 int main()
 {
     testM0RayFrameConversion();
+    testCameraModeAndOrbitLimits();
     testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();

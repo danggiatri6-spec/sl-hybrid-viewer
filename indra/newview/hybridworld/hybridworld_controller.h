@@ -58,6 +58,10 @@ public:
     bool hasSpaceTransform() const { return mHasSpaceTransform; }
     const HybridWorldCameraPose& cameraPose() const { return mCameraPose; }
     bool hasCameraPose() const { return mHasCameraPose; }
+    void orbitCamera(float yaw_delta, float pitch_delta);
+    void zoomCamera(float distance_delta);
+    void setCameraMode(HybridWorldCameraMode mode);
+    HybridWorldCameraMode cameraMode() const { return mCameraRig.getMode(); }
     const HybridWorldSpaceTransform& spaceTransform() const { return mSpaceTransform; }
 
     HybridWorldSettings& settings() { return mSettings; }

@@ -272,6 +272,24 @@ void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_
     }
 }
 
+void HybridWorldController::orbitCamera(float yaw_delta, float pitch_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.orbit(yaw_delta, pitch_delta);
+}
+
+void HybridWorldController::zoomCamera(float distance_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.zoom(distance_delta);
+}
+
+void HybridWorldController::setCameraMode(HybridWorldCameraMode mode)
+{
+    if (!isActive()) return;
+    mCameraRig.setMode(mode);
+}
+
 void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
 {
     if (!isActive())
@@ -282,6 +300,32 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
     mCameraPose = mCameraRig.buildPose(pose);
+    if (mCameraRig.getMode() == HybridWorldCameraMode::ThirdPerson)
+    {
+        // Sweep from the avatar focus toward the desired camera position.
+        // Use scene-local units and leave a small skin to avoid clipping into
+        // the intersected surface. Recompute every frame so the camera can
+        // smoothly recover when the obstruction disappears.
+        const HWVec3 boom = mCameraPose.position - mCameraPose.focus;
+        const float desired_distance = boom.length();
+        HybridWorldScene* scene = getHybridWorldScene();
+        if (scene && desired_distance > 0.001f)
+        {
+            HybridWorldRay ray;
+            ray.origin = mCameraPose.focus;
+            ray.direction = boom * (1.0f / desired_distance);
+            HybridWorldRayHit hit;
+            const float safe_distance = scene->raycast(ray, hit, desired_distance)
+                ? std::max(0.0f, hit.distance - 0.20f)
+                : desired_distance;
+            mCameraRig.setCollisionDistance(safe_distance);
+        }
+        else
+        {
+            mCameraRig.setCollisionDistance(desired_distance);
+        }
+        mCameraPose = mCameraRig.buildPose(pose);
+    }
     mHasCameraPose = true;
     mState.setWorldPose(self_avatar_id, pose, true);
     HybridTransform presentation_pose = pose;
