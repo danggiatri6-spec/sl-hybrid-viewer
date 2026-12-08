@@ -1002,7 +1002,9 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     // Replay the durable Runtime log independently of transient WebSocket delivery.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
         !mRuntimeEventReplayBlocked && !mRuntimeEventReplayPending &&
-        !mRuntimeTerrainChunkPending && !mRuntimeEventAckPending &&
+        !mRuntimeTerrainChunkPending &&
+        mRuntimeTerrainRetryAt == std::chrono::system_clock::time_point{} &&
+        !mRuntimeEventAckPending &&
         mRuntimeLocallyAppliedEventSequence == mRuntimeSession.last_applied_event_sequence &&
         std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
         requestRuntimeEventReplay();
