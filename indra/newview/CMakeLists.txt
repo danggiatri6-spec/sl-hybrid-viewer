@@ -92,6 +92,8 @@ set(viewer_SOURCE_FILES
     hybridworld/hybridworld_presentation_adapter.cpp
     hybridworld/hybridworld_input_router.cpp
     hybridworld/hybridworld_character_controller.cpp
+    hybridworld/hybridworld_runtime_api.cpp
+    hybridworld/hybridworld_runtime_websocket.cpp
     hybridworld/hybridworld_sync_protocol.cpp
     hybridworld/hybridworld_sync_client.cpp
     hybridworld/hybridworld_controller.cpp
@@ -785,6 +787,9 @@ set(viewer_HEADER_FILES
     ViewerInstall.cmake
     gltfscenemanager.h
     hybridworld/hybridworld_types.h
+    hybridworld/hybridworld_runtime_api.h
+    hybridworld/hybridworld_runtime_websocket.h
+    hybridworld/hybridworld_runtime_session.h
     hybridworld/hybridworld_interfaces.h
     hybridworld/hybridworld_settings.h
     hybridworld/hybridworld_state.h

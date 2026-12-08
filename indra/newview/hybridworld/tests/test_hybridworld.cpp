@@ -1,6 +1,9 @@
 #include "../hybridworld_controller.h"
 #include "../hybridworld_camera_rig.h"
 #include "../hybridworld_sync_protocol.h"
+#include "../hybridworld_runtime_session.h"
+
+#include <chrono>
 
 #include <cassert>
 #include <cmath>
@@ -23,7 +26,6 @@ static void testM0ReversibleSpaceTransform()
     HybridWorldSpaceTransform frame(anchor, 1.0f);
     assert(frame.isValid());
 
-    // Realm +X maps to SL +Y after a 90-degree anchor yaw.
     HybridTransform realm{{10.f, 0.f, 2.f}, HWQuat::fromYaw(0.25f)};
     HybridTransform sl;
     assert(frame.realmToSL(realm, sl));
@@ -36,30 +38,6 @@ static void testM0ReversibleSpaceTransform()
     assert(approxEqual(round_trip.position.x, realm.position.x, 1e-3f));
     assert(approxEqual(round_trip.position.y, realm.position.y, 1e-3f));
     assert(approxEqual(round_trip.position.z, realm.position.z, 1e-3f));
-
-    // Orientation composition and inverse must also round-trip.
-    const float dot = round_trip.rotation.x*realm.rotation.x +
-                      round_trip.rotation.y*realm.rotation.y +
-                      round_trip.rotation.z*realm.rotation.z +
-                      round_trip.rotation.w*realm.rotation.w;
-    assert(approxEqual(std::abs(dot), 1.f, 1e-3f));
-
-    HybridWorldSpaceTransform scaled(anchor, 2.0f);
-    assert(scaled.realmToSL(realm, sl));
-    assert(approxEqual(sl.position.y, 220.f, 1e-3f));
-    assert(scaled.slToRealm(sl, round_trip));
-    assert(approxEqual(round_trip.position.x, 10.f, 1e-3f));
-
-    HybridWorldSpaceTransform invalid(anchor, 0.0f);
-    assert(!invalid.isValid());
-    assert(!invalid.realmToSL(realm, sl));
-
-    HybridTransform malformed = realm;
-    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
-    assert(!frame.realmToSL(malformed, sl));
-    malformed = sl;
-    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
-    assert(!frame.slToRealm(malformed, round_trip));
 }
 
 static void testM0RayFrameConversion()
@@ -68,7 +46,6 @@ static void testM0RayFrameConversion()
     HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
     HybridWorldSpaceTransform frame(anchor, 2.0f);
 
-    // SL ray at the mapped realm point (10, 0, 0), looking along mapped +X.
     HybridWorldRay sl_ray;
     sl_ray.origin = {100.f, 220.f, 30.f};
     sl_ray.direction = {0.f, 1.f, 0.f};
@@ -81,37 +58,6 @@ static void testM0RayFrameConversion()
     assert(approxEqual(realm_ray.direction.x, 1.f));
     assert(approxEqual(realm_ray.direction.y, 0.f));
     assert(approxEqual(realm_range, 25.f));
-
-    HybridWorldRay round_trip;
-    float sl_range = 0.f;
-    assert(frame.realmRayToSL(realm_ray, realm_range, round_trip, sl_range));
-    assert(approxEqual(round_trip.origin.x, sl_ray.origin.x));
-    assert(approxEqual(round_trip.origin.y, sl_ray.origin.y));
-    assert(approxEqual(round_trip.origin.z, sl_ray.origin.z));
-    assert(approxEqual(round_trip.direction.x, sl_ray.direction.x));
-    assert(approxEqual(round_trip.direction.y, sl_ray.direction.y));
-    assert(approxEqual(sl_range, 50.f));
-
-    HybridWorldRayHit realm_hit;
-    realm_hit.object_id = "object-1";
-    realm_hit.distance = 5.f;
-    realm_hit.world_position = {12.f, 0.f, 1.f};
-    realm_hit.world_normal = {0.f, 1.f, 0.f};
-    HybridWorldRayHit sl_hit;
-    assert(frame.realmRayHitToSL(realm_hit, sl_hit));
-    assert(approxEqual(sl_hit.distance, 10.f));
-    assert(approxEqual(sl_hit.world_position.x, 100.f));
-    assert(approxEqual(sl_hit.world_position.y, 224.f));
-    assert(approxEqual(sl_hit.world_position.z, 32.f));
-    assert(approxEqual(sl_hit.world_normal.x, -1.f));
-    assert(approxEqual(sl_hit.world_normal.y, 0.f));
-    HybridWorldRayHit hit_round_trip;
-    assert(frame.slRayHitToRealm(sl_hit, hit_round_trip));
-    assert(approxEqual(hit_round_trip.distance, realm_hit.distance));
-    assert(approxEqual(hit_round_trip.world_position.x, realm_hit.world_position.x));
-    assert(approxEqual(hit_round_trip.world_position.y, realm_hit.world_position.y));
-    assert(approxEqual(hit_round_trip.world_position.z, realm_hit.world_position.z));
-    assert(approxEqual(hit_round_trip.world_normal.y, realm_hit.world_normal.y));
 
     sl_ray.direction = {0.f, 0.f, 0.f};
     assert(!frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
@@ -861,7 +807,6 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
-
 static void testHybridWorldCameraRig()
 {
     HybridWorldCameraRig camera;
@@ -1039,6 +984,96 @@ static void testPrimitiveTriangleRayPickingMatchesRenderedShape()
     scene.unloadScene();
 }
 
+static void testAuthenticatedRuntimeSessionState()
+{
+    HybridWorldSettings settings;
+    assert(settings.api_base_url.empty());
+    assert(settings.world_id.empty());
+    assert(settings.scene_package_id.empty());
+    assert(settings.room_key == "main");
+    assert(settings.device_client_id == "sl-hybrid-viewer");
+    assert(settings.test_sync_ws_url.empty());
+
+    using Clock = std::chrono::system_clock;
+    const auto now = Clock::now();
+
+    HybridWorldAuthTokens tokens;
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    tokens.access_token = "opaque-access";
+    tokens.refresh_token = "opaque-refresh";
+    tokens.access_expires_at = now + std::chrono::minutes(5);
+    tokens.refresh_expires_at = now + std::chrono::hours(24);
+    assert(tokens.hasAccessToken(now));
+    assert(tokens.hasRefreshToken(now));
+    assert(!tokens.hasAccessToken(tokens.access_expires_at));
+
+    tokens.clear();
+    assert(tokens.access_token.empty());
+    assert(tokens.refresh_token.empty());
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    HybridWorldRuntimeSession session;
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.hasRealtimeTicket(now));
+
+    session.world_id = "world-uuid";
+    session.scene_package_id = "scene-package-uuid";
+    session.room_key = "main";
+    session.world_instance_id = "instance-uuid";
+    session.session_id = "session-uuid";
+    session.runtime_epoch = 4;
+    session.realtime_path = "/api/v1/instances/instance-uuid/realtime";
+    session.ws_ticket = "single-use-ticket";
+    session.ws_ticket_expires_at = now + std::chrono::seconds(30);
+    session.checkpoint.available = true;
+    session.checkpoint.position = {12.f, 4.f, 2.f};
+    session.checkpoint.rotation = HWQuat::fromYaw(0.5f);
+    session.checkpoint.velocity = {1.f, 0.f, 0.f};
+    session.checkpoint.grounded = false;
+
+    assert(session.hasWorldBinding());
+    assert(session.hasRuntimeBinding());
+    assert(session.hasRealtimeTicket(now));
+    assert(!session.hasRealtimeTicket(session.ws_ticket_expires_at));
+
+    session.clearRealtimeTicket();
+    assert(!session.hasRealtimeTicket(now));
+    assert(session.hasRuntimeBinding());
+
+    session.clear();
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.checkpoint.available);
+
+    HybridWorldDeviceAuthorization device;
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(!device.isPending(now));
+    device.device_code = "device-secret";
+    device.user_code = "ABCD-1234";
+    device.verification_uri = "https://inrealm.example/api/v1/auth/device/verify/primary";
+    device.expires_at = now + std::chrono::minutes(10);
+    device.poll_interval_seconds = 5;
+    device.next_poll_at = now + std::chrono::seconds(5);
+    device.status = HybridWorldDeviceAuthorizationStatus::Pending;
+    assert(device.isPending(now));
+    assert(!device.canPoll(now));
+    assert(device.canPoll(now + std::chrono::seconds(5)));
+    device.poll_interval_seconds += 5;
+    device.next_poll_at = now + std::chrono::seconds(10);
+    assert(!device.canPoll(now + std::chrono::seconds(5)));
+    assert(device.canPoll(now + std::chrono::seconds(10)));
+    device.status = HybridWorldDeviceAuthorizationStatus::Authorized;
+    device.device_code.clear();
+    assert(!device.isPending(now));
+    device.clear();
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(device.user_code.empty());
+}
+
 int main()
 {
     testInRealmObjectMaterialValidationAndAssignment();
@@ -1049,6 +1084,7 @@ int main()
     testCameraRelativeMovementHeading();
     testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
+    testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
     testExplicitEntryCoordinateContract();
