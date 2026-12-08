@@ -937,58 +937,62 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
     for (const auto& result : results)
     {
         const auto it = mRuntimeRequestKinds.find(result.request_id);
-        if (it != mRuntimeRequestKinds.end())
+        if (it == mRuntimeRequestKinds.end())
+            continue;
+
+        // applyRuntimeApiResult() and recovery paths may enqueue new requests,
+        // which can rehash this unordered_map. Copy the kind and erase by key.
+        const RuntimeRequestKind kind = it->second;
+        if (result.succeeded() || kind == RuntimeRequestKind::DeviceToken ||
+            kind == RuntimeRequestKind::DeviceCode)
         {
-            if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken ||
-                it->second == RuntimeRequestKind::DeviceCode)
-            {
-                applyRuntimeApiResult(result, it->second);
-            }
-            else if (it->second == RuntimeRequestKind::ResumeWorld)
-            {
-                mRuntimeResumePending = false;
-                mRuntimeResumeRetryAt =
-                    std::chrono::system_clock::now() + std::chrono::seconds(5);
-            }
-            else if (it->second == RuntimeRequestKind::LeaveWorld)
-            {
-                mRuntimeLeaveRequestPending = false;
-                mRuntimeLeaveRetryAt =
-                    std::chrono::system_clock::now() + std::chrono::seconds(5);
-            }
-            else if (it->second == RuntimeRequestKind::ListEntities)
-            {
-                mRuntimeEntitiesLoading = false;
-                std::vector<std::string> pending;
-                pending.swap(mPendingEntityEvents);
-                for (const auto& event_message : pending)
-                    applyRuntimeEntityEvent(event_message);
-            }
-            else if (it->second == RuntimeRequestKind::CreateEntity ||
-                     it->second == RuntimeRequestKind::UpdateEntity ||
-                     it->second == RuntimeRequestKind::DeleteEntity)
-            {
-                // The local transform/material preview may be optimistic. On
-                // any rejection or transport failure, reconcile from the
-                // authoritative snapshot rather than retaining divergent state.
-                requestRuntimeEntityList();
-            }
-            else if (it->second == RuntimeRequestKind::RefreshToken)
-            {
-                if (result.http_status == 400 || result.http_status == 401)
-                {
-                    mRuntimeAuthTokens.clear();
-                    mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Expired;
-                    mDeviceAuthorization.error = "refresh_token_expired";
-                }
-                else
-                {
-                    mRuntimeTokenRefreshRetryAt =
-                        std::chrono::system_clock::now() + std::chrono::seconds(30);
-                }
-            }
-            mRuntimeRequestKinds.erase(it);
+            applyRuntimeApiResult(result, kind);
         }
+        else if (kind == RuntimeRequestKind::ResumeWorld)
+        {
+            mRuntimeResumePending = false;
+            mRuntimeResumeRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::LeaveWorld)
+        {
+            mRuntimeLeaveRequestPending = false;
+            mRuntimeLeaveRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::ListEntities)
+        {
+            mRuntimeEntitiesLoading = false;
+            std::vector<std::string> pending;
+            pending.swap(mPendingEntityEvents);
+            for (const auto& event_message : pending)
+                applyRuntimeEntityEvent(event_message);
+        }
+        else if (kind == RuntimeRequestKind::CreateEntity ||
+                 kind == RuntimeRequestKind::UpdateEntity ||
+                 kind == RuntimeRequestKind::DeleteEntity)
+        {
+            // The local transform/material preview may be optimistic. On any
+            // rejection or transport failure, reconcile from the authoritative
+            // snapshot rather than retaining divergent state.
+            requestRuntimeEntityList();
+        }
+        else if (kind == RuntimeRequestKind::RefreshToken)
+        {
+            if (result.http_status == 400 || result.http_status == 401)
+            {
+                mRuntimeAuthTokens.clear();
+                mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Expired;
+                mDeviceAuthorization.error = "refresh_token_expired";
+            }
+            else
+            {
+                mRuntimeTokenRefreshRetryAt =
+                    std::chrono::system_clock::now() + std::chrono::seconds(30);
+            }
+        }
+
+        mRuntimeRequestKinds.erase(result.request_id);
     }
 
     // Leave is idempotent on the Runtime API. Retry it until the server confirms
