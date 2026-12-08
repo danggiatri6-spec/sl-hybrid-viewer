@@ -133,6 +133,17 @@ Never send per-frame wave vertices or shader animation values through multiplaye
 
 Do not mark later steps complete merely because the existing SL water renderer is present.
 
+## 8.1 First code slice added
+
+The first scene-local query primitive is now present:
+- `indra/newview/llinrealmterrainquery.h/.cpp` defines a terrain sample with explicit availability, elevation and terrain version.
+- Negative elevations are valid values; non-finite elevations are rejected.
+- `queryWaterDepth` derives depth from the water surface and the shared terrain sample. No maximum-depth field is stored.
+- Water-boundary exclusion and unavailable terrain are represented explicitly.
+- Six TUT cases are registered for negative elevation, unloaded terrain, derived depth, above-surface terrain, boundary exclusion and non-finite input.
+
+This is a deliberately small query/value layer. It is not yet connected to scene chunk loading, collision, avatar movement, water rendering, or network replication. The tests are registered in CMake but still require a successful Viewer build/test run.
+
 ## 8. Acceptance criteria
 
 - Native SL terrain and water rendering remain unchanged when not in an InRealm scene.
