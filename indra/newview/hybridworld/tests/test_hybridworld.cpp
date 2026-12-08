@@ -1324,6 +1324,12 @@ static void testRuntimeTerrainChunkSnapshots()
     assert(seam.chunkCount()==3);
     assert(seam.sample(2.5f,.5f,sample));
     assert(approxEqual(sample.height,12.5f));
+    // The same edge contract applies to north/south neighbors.
+    assert(seam.upsertChunk(makeRuntimeTerrainChunk(0,1,1,10.f)));
+    assert(seam.sample(.5f,2.5f,sample));
+    assert(approxEqual(sample.height,10.5f));
+    assert(!seam.upsertChunk(makeRuntimeTerrainChunk(1,1,1,30.f)));
+    assert(seam.chunkCount()==4);
 
 }
 
