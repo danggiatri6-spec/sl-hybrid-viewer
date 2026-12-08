@@ -1271,7 +1271,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string checksum, instance_id, raw_payload;
         if (!jsonInteger(outer, "through_sequence", through) || through < 0 ||
             !jsonInteger(outer, "snapshot_format_version", format) || format != 1 ||
-            !jsonString(outer, "payload_sha256", checksum) || checksum.size() != 64 ||
+            !jsonString(outer, "payload_sha256_wire", checksum) || checksum.size() != 64 ||
             !jsonString(outer, "world_instance_id", instance_id) ||
             instance_id != mRuntimeSession.world_instance_id ||
             !extractJsonObjectRaw(result.body, "snapshot_payload", raw_payload) ||
