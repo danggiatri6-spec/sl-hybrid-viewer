@@ -32,7 +32,7 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
@@ -49,7 +49,7 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
                                           const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
     if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
