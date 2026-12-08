@@ -985,13 +985,15 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
 
 void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
 {
+    // Authentication, token refresh, and world-session requests must progress
+    // while the Viewer is still in native SL mode.
+    pollRuntimeApiResults();
+    pollDeviceAuthorizationIfDue();
+
     if (!isActive())
     {
         return;
     }
-
-    pollRuntimeApiResults();
-    pollDeviceAuthorizationIfDue();
 
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
