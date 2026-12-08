@@ -650,6 +650,7 @@ void HybridWorldController::exitHybridWorld()
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
     mRuntimeEntitiesLoading = false;
+    mRuntimeEntitySnapshotRetryAt = {};
     mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
@@ -685,6 +686,7 @@ void HybridWorldController::onSLDisconnect()
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
     mRuntimeEntitiesLoading = false;
+    mRuntimeEntitySnapshotRetryAt = {};
     mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
@@ -904,6 +906,9 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
         mRuntimeSession.clear();
         mRuntimeRequestKinds.clear();
         mRuntimeEntityRequestInstances.clear();
+        mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt = {};
+        mPendingEntityEvents.clear();
         mRuntimeLeavePending = false;
         mRuntimeLeaveRequestPending = false;
         mRuntimeLeaveRetryAt = {};
