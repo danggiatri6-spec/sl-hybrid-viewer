@@ -38,6 +38,12 @@ struct HybridWorldGpuMesh
     LLPointer<LLVertexBuffer> vertex_buffer;
     HybridWorldPrimitiveShape shape = HybridWorldPrimitiveShape::Box;
 };
+
+struct HybridWorldTerrainGpuMesh
+{
+    LLPointer<LLVertexBuffer> vertex_buffer;
+    std::uint64_t version = 0;
+};
 #endif
 
 bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
@@ -944,6 +950,7 @@ void HybridWorldScene::unloadScene()
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.clear();
+    mRuntimeTerrainGpuMeshes.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
