@@ -403,6 +403,30 @@ static void testAuthenticatedRuntimeSessionState()
     assert(!session.hasWorldBinding());
     assert(!session.hasRuntimeBinding());
     assert(!session.checkpoint.available);
+
+    HybridWorldDeviceAuthorization device;
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(!device.isPending(now));
+    device.device_code = "device-secret";
+    device.user_code = "ABCD-1234";
+    device.verification_uri = "https://inrealm.example/api/v1/auth/device/verify/primary";
+    device.expires_at = now + std::chrono::minutes(10);
+    device.poll_interval_seconds = 5;
+    device.next_poll_at = now + std::chrono::seconds(5);
+    device.status = HybridWorldDeviceAuthorizationStatus::Pending;
+    assert(device.isPending(now));
+    assert(!device.canPoll(now));
+    assert(device.canPoll(now + std::chrono::seconds(5)));
+    device.poll_interval_seconds += 5;
+    device.next_poll_at = now + std::chrono::seconds(10);
+    assert(!device.canPoll(now + std::chrono::seconds(5)));
+    assert(device.canPoll(now + std::chrono::seconds(10)));
+    device.status = HybridWorldDeviceAuthorizationStatus::Authorized;
+    device.device_code.clear();
+    assert(!device.isPending(now));
+    device.clear();
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(device.user_code.empty());
 }
 
 int main()
