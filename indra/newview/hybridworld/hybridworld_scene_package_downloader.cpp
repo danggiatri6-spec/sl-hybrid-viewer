@@ -42,8 +42,10 @@ bool isSafeVersion(const std::string& value)
 bool safeRelativePath(const std::string& value)
 {
     if (value.empty() || value.size() > 240 || value.front() == '/' ||
-        value.find('\\\\') != std::string::npos ||
+        value.find('\\') != std::string::npos ||
         value.find(':') != std::string::npos ||
+        value.find('%') != std::string::npos ||
+        value.find(' ') != std::string::npos ||
         value.find('\0') != std::string::npos)
         return false;
 
@@ -54,6 +56,13 @@ bool safeRelativePath(const std::string& value)
     {
         if (part.empty() || part == "." || part == "..")
             return false;
+        for (unsigned char ch : part.string())
+        {
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                  (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+                  ch == '+' || ch == '-'))
+                return false;
+        }
     }
     return true;
 }
@@ -138,11 +147,47 @@ bool HybridWorldScenePackageDownloader::begin(
     std::error_code ec;
     if (std::filesystem::is_directory(mFinalPath, ec) && !ec)
     {
-        // A cache hit is usable only after the caller has just obtained a new
-        // grant from InRealm. Cache lookup itself never grants authorization.
-        mGrant.clear();
-        mState = State::Complete;
-        return true;
+        // A cache hit still requires integrity validation. Authorization comes
+        // from the newly issued grant supplied to begin(), not from disk state.
+        const auto cached_manifest_path = mFinalPath / "scene_manifest.json";
+        std::string cache_error;
+        if (verifyScenePackageFileSha256(cached_manifest_path.string(),
+                                         mManifestSha256, cache_error))
+        {
+            std::ifstream input(cached_manifest_path, std::ios::binary);
+            const std::string json((std::istreambuf_iterator<char>(input)),
+                                   std::istreambuf_iterator<char>());
+            if (input.good() || input.eof())
+            {
+                HybridWorldScenePackageManifest cached;
+                if (parseScenePackageManifest(json, cached, cache_error) &&
+                    cached.scene_version == mVersion)
+                {
+                    const auto verify_cached = [&](const std::string& relative,
+                                                   const std::string& digest) {
+                        if (relative.empty()) return true;
+                        std::string resolved;
+                        if (!resolveScenePackagePath(mFinalPath.string(), relative,
+                                                     resolved, cache_error))
+                            return false;
+                        return verifyScenePackageFileSha256(resolved, digest, cache_error);
+                    };
+                    if (verify_cached(cached.scene_file, cached.scene_sha256) &&
+                        verify_cached(cached.collision_file, cached.collision_sha256) &&
+                        verify_cached(cached.heightmap_file, cached.heightmap_sha256))
+                    {
+                        mManifest = std::move(cached);
+                        mGrant.clear();
+                        mState = State::Complete;
+                        return true;
+                    }
+                }
+            }
+        }
+        // Corrupt or incomplete cache entries are never loaded. Remove and
+        // repopulate them through the verified staging path below.
+        std::filesystem::remove_all(mFinalPath, ec);
+        ec.clear();
     }
 
     const auto sequence = sStagingSequence.fetch_add(1);
