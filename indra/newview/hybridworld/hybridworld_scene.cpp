@@ -8,6 +8,9 @@
 #include <fstream>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <sstream>
 #include <limits>
 #include <filesystem>
 #include <vector>
@@ -41,15 +44,42 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    const bool runtime_authoritative = controller.isRuntimeApiConfigured();
+#else
+    const bool runtime_authoritative = false;
+#endif
+    if ((!runtime_authoritative && !isValidHybridWorldObjectId(id)) ||
+        (runtime_authoritative && !id.empty() && !isValidHybridWorldObjectId(id)))
+    {
+        out_error = "Object ID must be a canonical UUID unless the Runtime allocates it";
+        return false;
+    }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
-    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+    if (!id.empty() && mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
     object.id = id;
     object.kind = HybridWorldObjectKind::Primitive;
     object.primitive_shape = shape;
     object.transform = transform;
+#ifndef HYBRIDWORLD_STANDALONE
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.isRuntimeEntityEditingReady())
+        {
+            out_error = "InRealm Runtime session is not ready; object creation is disabled";
+            return false;
+        }
+        if (controller.requestCreateEntity(object) == 0)
+        {
+            out_error = "Could not queue the InRealm entity create request";
+            return false;
+        }
+        return true;
+    }
+#endif
     mObjects.emplace(id, object);
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.erase(id);
@@ -61,17 +91,119 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
                                           const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    const bool runtime_authoritative = controller.isRuntimeApiConfigured();
+#else
+    const bool runtime_authoritative = false;
+#endif
+    if ((!runtime_authoritative && !isValidHybridWorldObjectId(id)) ||
+        (runtime_authoritative && !id.empty() && !isValidHybridWorldObjectId(id)))
+    {
+        out_error = "Object ID must be a canonical UUID unless the Runtime allocates it";
+        return false;
+    }
     if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
-    if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
+    if (!id.empty() && mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
     HybridWorldObject object;
     object.id = id;
     object.kind = HybridWorldObjectKind::GltfInstance;
     object.asset_uri = asset_uri;
     object.transform = transform;
+#ifndef HYBRIDWORLD_STANDALONE
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.isRuntimeEntityEditingReady())
+        {
+            out_error = "InRealm Runtime session is not ready; object creation is disabled";
+            return false;
+        }
+        if (controller.requestCreateEntity(object) == 0)
+        {
+            out_error = "Could not queue the InRealm entity create request";
+            return false;
+        }
+        return true;
+    }
+#endif
     mObjects.emplace(id, object);
+    return true;
+}
+
+bool HybridWorldScene::replaceEntitySnapshot(const std::vector<HybridWorldObject>& entities)
+{
+    if (!mLoaded)
+        return false;
+
+    std::map<std::string, HybridWorldObject> replacement;
+    for (const auto& object : entities)
+    {
+        if (!isValidHybridWorldObject(object) ||
+            !replacement.emplace(object.id, object).second)
+        {
+            return false;
+        }
+    }
+
+    if (!mSelectedObjectId.empty() && replacement.find(mSelectedObjectId) == replacement.end())
+        clearSelection();
+
+    mObjects.swap(replacement);
+#ifndef HYBRIDWORLD_STANDALONE
+    // A complete authoritative snapshot may replace any entity's asset URI.
+    // Drop resolved instances atomically and let the resolver attach current assets.
+    mEntityAssets.clear();
+    // GPU meshes are keyed by entity ID and can encode the previous snapshot's
+    // geometry/material. Rebuild lazily from the new authoritative registry.
+    mGpuMeshes.clear();
+#endif
+    return true;
+}
+
+bool HybridWorldScene::upsertEntity(const HybridWorldObject& object)
+{
+    if (!mLoaded || !isValidHybridWorldObject(object))
+    {
+        return false;
+    }
+
+    const auto existing = mObjects.find(object.id);
+    if (existing != mObjects.end() && existing->second.revision > object.revision)
+    {
+        return true; // Ignore an older list snapshot or delayed realtime event.
+    }
+
+#ifndef HYBRIDWORLD_STANDALONE
+    if (existing != mObjects.end() &&
+        (existing->second.kind != object.kind || existing->second.asset_uri != object.asset_uri))
+        mEntityAssets.erase(object.id);
+#endif
+    mObjects[object.id] = object;
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(object.id);
+#endif
+    return true;
+}
+
+bool HybridWorldScene::applyEntityDeletion(const std::string& id, std::uint64_t revision)
+{
+    const auto existing = mObjects.find(id);
+    if (existing == mObjects.end())
+    {
+        return true;
+    }
+    if (existing->second.revision > revision)
+    {
+        return true; // A newer edit already won the race.
+    }
+    if (mSelectedObjectId == id) clearSelection();
+    mObjects.erase(existing);
+#ifndef HYBRIDWORLD_STANDALONE
+    mEntityAssets.erase(id);
+    mGpuMeshes.erase(id);
+#endif
     return true;
 }
 
@@ -79,9 +211,20 @@ bool HybridWorldScene::removeObject(const std::string& id)
 {
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.isRuntimeEntityEditingReady() ||
+            controller.requestDeleteEntity(id, it->second.revision) == 0)
+            return false;
+        return true; // Keep the object until the authoritative delete is acknowledged.
+    }
+#endif
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(it);
 #ifndef HYBRIDWORLD_STANDALONE
+    mEntityAssets.erase(id);
     mGpuMeshes.erase(id);
 #endif
     return true;
@@ -92,6 +235,15 @@ bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWor
     if (!isValidHybridWorldObjectTransform(transform)) return false;
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.isRuntimeEntityEditingReady() ||
+            controller.requestUpdateEntityTransform(id, it->second.revision, transform) == 0)
+            return false;
+    }
+#endif
     it->second.transform = transform;
     ++it->second.revision;
     return true;
@@ -102,6 +254,15 @@ bool HybridWorldScene::setObjectMaterial(const std::string& id, const HybridWorl
     if (!isValidHybridWorldMaterial(material)) return false;
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.isRuntimeEntityEditingReady() ||
+            controller.requestUpdateEntityMaterial(it->second, it->second.revision, material) == 0)
+            return false;
+    }
+#endif
     it->second.material = material;
     ++it->second.revision;
     return true;
@@ -113,9 +274,53 @@ const HybridWorldObject* HybridWorldScene::findObject(const std::string& id) con
     return it == mObjects.end() ? nullptr : &it->second;
 }
 
+#ifndef HYBRIDWORLD_STANDALONE
+bool HybridWorldScene::attachResolvedGltfAsset(
+    const std::string& entity_id,
+    const std::shared_ptr<LL::GLTF::Asset>& asset)
+{
+    if (!mLoaded || !asset) return false;
+    const auto object = mObjects.find(entity_id);
+    if (object == mObjects.end() ||
+        object->second.kind != HybridWorldObjectKind::GltfInstance ||
+        !isApprovedHybridWorldAssetUri(object->second.asset_uri))
+        return false;
+
+    // Asset::load()/loadBinary() performs GLTF preparation and GPU upload. This
+    // boundary accepts only an already-prepared asset from the trusted resolver.
+    mEntityAssets[entity_id] = asset;
+    return true;
+}
+#endif
+
 
 namespace
 {
+std::uint64_t remoteAvatarHash(const std::string& value)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (unsigned char ch : value)
+    {
+        hash ^= ch;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+std::string remoteAvatarObjectId(const std::string& value)
+{
+    const std::uint64_t a = remoteAvatarHash(value + "/a");
+    const std::uint64_t b = remoteAvatarHash(value + "/b");
+    std::ostringstream out;
+    out << std::hex << std::setfill('0')
+        << std::setw(8) << static_cast<std::uint32_t>(a >> 32) << '-'
+        << std::setw(4) << static_cast<std::uint16_t>((a >> 16) & 0xffffu) << '-'
+        << '4' << std::setw(3) << static_cast<std::uint16_t>(a & 0x0fffu) << '-'
+        << 'a' << std::setw(3) << static_cast<std::uint16_t>((b >> 48) & 0x0fffu) << '-'
+        << std::setw(12) << (b & 0x0000ffffffffffffull);
+    return out.str();
+}
+
 HWVec3 rotateByQuaternion(const HWQuat& input, const HWVec3& v)
 {
     const float n = std::sqrt(input.x*input.x + input.y*input.y + input.z*input.z + input.w*input.w);
@@ -279,6 +484,9 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
     for (const auto& entry : mObjects)
     {
         const HybridWorldObject& object = entry.second;
+        // A glTF entity is not a primitive proxy. Until its own asset instance
+        // and instance transform are queried, never report a false Box hit.
+        if (object.kind != HybridWorldObjectKind::Primitive) continue;
         const HybridWorldObjectTransform& transform = object.transform;
         if (!isValidHybridWorldObjectTransform(transform)) continue;
 
@@ -759,10 +967,12 @@ bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up
 
 void HybridWorldScene::unloadScene()
 {
+    clearRemoteAvatarProxies();
     clearSelection();
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.clear();
+    mEntityAssets.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
@@ -779,6 +989,20 @@ void HybridWorldScene::unloadScene()
 #ifndef HYBRIDWORLD_STANDALONE
 namespace
 {
+void applyEntityTransform(const HybridWorldObjectTransform* transform)
+{
+    if (!transform) return;
+    gGL.translatef(transform->position.x, transform->position.y, transform->position.z);
+    const LLQuaternion rotation(transform->rotation.x, transform->rotation.y,
+                                transform->rotation.z, transform->rotation.w);
+    F32 angle = 0.f;
+    LLVector3 axis;
+    rotation.getAngleAxis(&angle, axis);
+    if (angle > 1e-6f)
+        gGL.rotatef(angle * 180.f / F_PI, axis.mV[VX], axis.mV[VY], axis.mV[VZ]);
+    gGL.scalef(transform->scale.x, transform->scale.y, transform->scale.z);
+}
+
 void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
 {
     if (!space_transform)
@@ -802,7 +1026,8 @@ void applySceneSpaceTransform(const HybridWorldSpaceTransform* space_transform)
 void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
                            bool want_alpha, bool unlit,
                            const HybridWorldSpaceTransform* space_transform,
-                           S32 selected_node_index, S32 selected_primitive_index)
+                           S32 selected_node_index, S32 selected_primitive_index,
+                           const HybridWorldObjectTransform* entity_transform = nullptr)
 {
     U8 base_variant = want_alpha ? LLGLSLShader::GLTFVariant::ALPHA_BLEND : 0;
     if (unlit)
@@ -824,6 +1049,7 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
     applySceneSpaceTransform(space_transform);
+    applyEntityTransform(entity_transform);
     if (convert_y_up_to_z_up)
     {
         // +90 deg around X converts glTF Y-up to SL Z-up
@@ -1219,6 +1445,137 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
 
 } // namespace
 
+bool HybridWorldScene::updateRemoteAvatarProxy(const std::string& session_id,
+                                                    const HybridTransform& pose,
+                                                    MotionState motion_state,
+                                                    bool grounded)
+{
+    const HWQuat& input_rotation = pose.rotation;
+    const float rotation_norm_sq =
+        input_rotation.x * input_rotation.x + input_rotation.y * input_rotation.y +
+        input_rotation.z * input_rotation.z + input_rotation.w * input_rotation.w;
+    if (!mLoaded || !isValidHybridWorldObjectId(session_id) ||
+        !std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) ||
+        !std::isfinite(pose.position.z) ||
+        std::abs(pose.position.x) > 1000000.0f ||
+        std::abs(pose.position.y) > 1000000.0f ||
+        std::abs(pose.position.z) > 1000000.0f ||
+        !std::isfinite(rotation_norm_sq) || rotation_norm_sq < 1e-8f ||
+        !std::isfinite(input_rotation.x) || !std::isfinite(input_rotation.y) ||
+        !std::isfinite(input_rotation.z) || !std::isfinite(input_rotation.w))
+        return false;
+
+    const float inverse_rotation_norm = 1.0f / std::sqrt(rotation_norm_sq);
+    const HWQuat rotation{
+        input_rotation.x * inverse_rotation_norm,
+        input_rotation.y * inverse_rotation_norm,
+        input_rotation.z * inverse_rotation_norm,
+        input_rotation.w * inverse_rotation_norm};
+
+    auto ids_it = mRemoteAvatarProxies.find(session_id);
+    if (ids_it == mRemoteAvatarProxies.end())
+    {
+        std::string seed = session_id;
+        RemoteAvatarProxyIds ids;
+        for (unsigned int attempt = 0; attempt < 32; ++attempt)
+        {
+            const std::string suffix = attempt == 0 ? std::string() : ("/" + std::to_string(attempt));
+            ids.body_id = remoteAvatarObjectId(seed + suffix + "/body");
+            ids.head_id = remoteAvatarObjectId(seed + suffix + "/head");
+            if (ids.body_id != ids.head_id &&
+                mRemoteAvatarObjects.find(ids.body_id) == mRemoteAvatarObjects.end() &&
+                mRemoteAvatarObjects.find(ids.head_id) == mRemoteAvatarObjects.end())
+                break;
+            ids.body_id.clear();
+            ids.head_id.clear();
+        }
+        if (ids.body_id.empty() || ids.head_id.empty())
+            return false;
+
+        HybridWorldObject body;
+        body.id = ids.body_id;
+        body.kind = HybridWorldObjectKind::Primitive;
+        body.primitive_shape = HybridWorldPrimitiveShape::Cylinder;
+        body.material.base_color[0] = 0.28f;
+        body.material.base_color[1] = 0.48f;
+        body.material.base_color[2] = 0.78f;
+        body.material.base_color[3] = 1.0f;
+
+        HybridWorldObject head;
+        head.id = ids.head_id;
+        head.kind = HybridWorldObjectKind::Primitive;
+        head.primitive_shape = HybridWorldPrimitiveShape::Sphere;
+        head.material.base_color[0] = 0.78f;
+        head.material.base_color[1] = 0.66f;
+        head.material.base_color[2] = 0.54f;
+        head.material.base_color[3] = 1.0f;
+
+        mRemoteAvatarObjects.emplace(body.id, body);
+        mRemoteAvatarObjects.emplace(head.id, head);
+        ids_it = mRemoteAvatarProxies.emplace(session_id, std::move(ids)).first;
+    }
+
+    const HWVec3 body_offset = rotateByQuaternion(rotation, HWVec3(0.0f, 0.0f, 0.82f));
+    const HWVec3 head_offset = rotateByQuaternion(rotation, HWVec3(0.0f, 0.0f, 1.58f));
+    auto body_it = mRemoteAvatarObjects.find(ids_it->second.body_id);
+    auto head_it = mRemoteAvatarObjects.find(ids_it->second.head_id);
+    if (body_it == mRemoteAvatarObjects.end() || head_it == mRemoteAvatarObjects.end())
+        return false;
+
+    body_it->second.transform.position = pose.position + body_offset;
+    body_it->second.transform.rotation = rotation;
+    body_it->second.transform.scale = {0.48f, 0.34f, 0.88f};
+    head_it->second.transform.position = pose.position + head_offset;
+    head_it->second.transform.rotation = rotation;
+    head_it->second.transform.scale = {0.29f, 0.29f, 0.29f};
+
+    if (motion_state == MotionState::Fly || !grounded)
+    {
+        body_it->second.material.base_color[0] = 0.18f;
+        body_it->second.material.base_color[1] = 0.62f;
+        body_it->second.material.base_color[2] = 0.88f;
+    }
+    else if (motion_state == MotionState::Run)
+    {
+        body_it->second.material.base_color[0] = 0.78f;
+        body_it->second.material.base_color[1] = 0.38f;
+        body_it->second.material.base_color[2] = 0.16f;
+    }
+    else
+    {
+        body_it->second.material.base_color[0] = 0.28f;
+        body_it->second.material.base_color[1] = 0.48f;
+        body_it->second.material.base_color[2] = 0.78f;
+    }
+    ++body_it->second.revision;
+    ++head_it->second.revision;
+    return true;
+}
+
+bool HybridWorldScene::removeRemoteAvatarProxy(const std::string& session_id)
+{
+    auto it = mRemoteAvatarProxies.find(session_id);
+    if (it == mRemoteAvatarProxies.end())
+        return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    mRemoteAvatarGpuMeshes.erase(it->second.body_id);
+    mRemoteAvatarGpuMeshes.erase(it->second.head_id);
+#endif
+    mRemoteAvatarObjects.erase(it->second.body_id);
+    mRemoteAvatarObjects.erase(it->second.head_id);
+    mRemoteAvatarProxies.erase(it);
+    return true;
+}
+
+void HybridWorldScene::clearRemoteAvatarProxies()
+{
+    mRemoteAvatarProxies.clear();
+    mRemoteAvatarObjects.clear();
+#ifndef HYBRIDWORLD_STANDALONE
+    mRemoteAvatarGpuMeshes.clear();
+#endif
+}
+
 void HybridWorldScene::renderOpaque(bool unlit)
 {
     if (!mLoaded) return;
@@ -1232,11 +1589,22 @@ void HybridWorldScene::renderOpaque(bool unlit)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
+    for (auto& entry : mEntityAssets)
+    {
+        const auto object = mObjects.find(entry.first);
+        if (object == mObjects.end() || object->second.kind != HybridWorldObjectKind::GltfInstance ||
+            !entry.second)
+            continue;
+        entry.second->update();
+        renderAssetPrimitives(*entry.second, true, false, unlit, space_transform, -1, -1,
+                              &object->second.transform);
+    }
+    renderRegisteredObjects(mRemoteAvatarObjects, mRemoteAvatarGpuMeshes, std::string(), space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
 {
-    if (!mLoaded || !mAsset) return;
+    if (!mLoaded) return;
     // Transparent GLTF geometry requires the alpha-blend PBR variant. Do not
     // redraw the entire asset as opaque in this pass when that variant is absent:
     // opaque fallback rendering is already handled by renderOpaque().
@@ -1246,8 +1614,19 @@ void HybridWorldScene::renderAlpha(bool unlit)
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
-                          mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    if (mAsset)
+        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    for (auto& entry : mEntityAssets)
+    {
+        const auto object = mObjects.find(entry.first);
+        if (object == mObjects.end() || object->second.kind != HybridWorldObjectKind::GltfInstance ||
+            !entry.second)
+            continue;
+        entry.second->update();
+        renderAssetPrimitives(*entry.second, true, true, unlit, space_transform, -1, -1,
+                              &object->second.transform);
+    }
 }
 #endif
 

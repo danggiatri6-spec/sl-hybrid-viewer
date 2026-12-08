@@ -92,10 +92,25 @@ bool HybridWorldRuntimeApi::isValidHttpsOrigin(const std::string& origin)
 
 bool HybridWorldRuntimeApi::isValidApiPath(const std::string& path)
 {
-    return path.compare(0, 8, "/api/v1/") == 0 &&
-           path.find("..") == std::string::npos &&
-           path.find("//") == std::string::npos &&
-           path.find_first_of("?#\\\\ \t\r\n") == std::string::npos;
+    const std::size_t query = path.find('?');
+    const std::string route = path.substr(0, query);
+    if (route.compare(0, 8, "/api/v1/") != 0 ||
+        route.find("..") != std::string::npos ||
+        route.find("//") != std::string::npos ||
+        route.find_first_of("?#\\\\ \t\r\n") != std::string::npos)
+    {
+        return false;
+    }
+    if (query == std::string::npos)
+    {
+        return true;
+    }
+    const std::string parameter = path.substr(query);
+    const std::string prefix = "?base_revision=";
+    return parameter.compare(0, prefix.size(), prefix) == 0 &&
+           parameter.size() > prefix.size() &&
+           std::all_of(parameter.begin() + prefix.size(), parameter.end(),
+                       [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
 }
 
 bool HybridWorldRuntimeApi::isConfigured() const
@@ -150,6 +165,17 @@ void HybridWorldRuntimeApi::stop()
     }
 }
 
+std::uint64_t HybridWorldRuntimeApi::getJson(const std::string& api_path,
+                                              const std::string& bearer_token)
+{
+    Request request;
+    request.path = api_path;
+    request.bearer_token = bearer_token;
+    request.content_type = ContentType::Json;
+    request.method = HttpMethod::Get;
+    return enqueue(std::move(request));
+}
+
 std::uint64_t HybridWorldRuntimeApi::postJson(const std::string& api_path,
                                                const std::string& json_body,
                                                const std::string& bearer_token)
@@ -159,6 +185,7 @@ std::uint64_t HybridWorldRuntimeApi::postJson(const std::string& api_path,
     request.body = json_body;
     request.bearer_token = bearer_token;
     request.content_type = ContentType::Json;
+    request.method = HttpMethod::Post;
     return enqueue(std::move(request));
 }
 
@@ -169,6 +196,31 @@ std::uint64_t HybridWorldRuntimeApi::postForm(const std::string& api_path,
     request.path = api_path;
     request.body = form_body;
     request.content_type = ContentType::Form;
+    request.method = HttpMethod::Post;
+    return enqueue(std::move(request));
+}
+
+std::uint64_t HybridWorldRuntimeApi::patchJson(const std::string& api_path,
+                                                const std::string& json_body,
+                                                const std::string& bearer_token)
+{
+    Request request;
+    request.path = api_path;
+    request.body = json_body;
+    request.bearer_token = bearer_token;
+    request.content_type = ContentType::Json;
+    request.method = HttpMethod::Patch;
+    return enqueue(std::move(request));
+}
+
+std::uint64_t HybridWorldRuntimeApi::deleteResource(const std::string& api_path,
+                                                     const std::string& bearer_token)
+{
+    Request request;
+    request.path = api_path;
+    request.bearer_token = bearer_token;
+    request.content_type = ContentType::Json;
+    request.method = HttpMethod::Delete;
     return enqueue(std::move(request));
 }
 
@@ -249,16 +301,38 @@ void HybridWorldRuntimeApi::execute(Request request)
         headers->append("Authorization", "Bearer " + request.bearer_token);
     }
 
-    auto* body = new LLCore::BufferArray();
-    if (!request.body.empty())
-    {
-        body->append(request.body.data(), request.body.size());
-    }
-
+    LLCore::BufferArray* body = nullptr;
+    LLCore::HttpHandle handle(LLCORE_HTTP_HANDLE_INVALID);
     const std::string url = mHttpsOrigin + request.path;
-    const LLCore::HttpHandle handle = http_request->requestPost(
-        LLCore::HttpRequest::DEFAULT_POLICY_ID, url, body, options, headers, handler);
-    body->release();
+    if (request.method == HttpMethod::Get)
+    {
+        handle = http_request->requestGet(
+            LLCore::HttpRequest::DEFAULT_POLICY_ID, url, options, headers, handler);
+    }
+    else if (request.method == HttpMethod::Delete)
+    {
+        handle = http_request->requestDelete(
+            LLCore::HttpRequest::DEFAULT_POLICY_ID, url, options, headers, handler);
+    }
+    else
+    {
+        body = new LLCore::BufferArray();
+        if (!request.body.empty())
+        {
+            body->append(request.body.data(), request.body.size());
+        }
+        if (request.method == HttpMethod::Patch)
+        {
+            handle = http_request->requestPatch(
+                LLCore::HttpRequest::DEFAULT_POLICY_ID, url, body, options, headers, handler);
+        }
+        else
+        {
+            handle = http_request->requestPost(
+                LLCore::HttpRequest::DEFAULT_POLICY_ID, url, body, options, headers, handler);
+        }
+        body->release();
+    }
 
     if (handle == LLCore::HttpHandle(LLCORE_HTTP_HANDLE_INVALID))
     {

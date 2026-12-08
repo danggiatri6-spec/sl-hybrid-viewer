@@ -74,4 +74,28 @@ bool isApprovedHybridWorldAssetUri(const std::string& uri)
     return true;
 }
 
+bool isValidHybridWorldObject(const HybridWorldObject& object)
+{
+    if (!isValidHybridWorldObjectId(object.id) ||
+        !isValidHybridWorldObjectTransform(object.transform) ||
+        object.revision == 0 ||
+        !isValidHybridWorldMaterial(object.material))
+        return false;
+
+    switch (object.kind)
+    {
+        case HybridWorldObjectKind::Primitive:
+            return object.asset_uri.empty() &&
+                (object.primitive_shape == HybridWorldPrimitiveShape::Box ||
+                 object.primitive_shape == HybridWorldPrimitiveShape::Sphere ||
+                 object.primitive_shape == HybridWorldPrimitiveShape::Cylinder ||
+                 object.primitive_shape == HybridWorldPrimitiveShape::Cone ||
+                 object.primitive_shape == HybridWorldPrimitiveShape::Torus);
+        case HybridWorldObjectKind::GltfInstance:
+            return isApprovedHybridWorldAssetUri(object.asset_uri);
+        default:
+            return false;
+    }
+}
+
 } // namespace hybridworld

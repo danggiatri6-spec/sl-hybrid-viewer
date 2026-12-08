@@ -44,6 +44,22 @@ public:
 
     // Scene-owned object registry. IDs are InRealm-issued UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
+    // Replace the persistent entity registry from a complete authoritative snapshot.
+    // Validation is atomic: a malformed/duplicate entity leaves the current scene intact.
+    bool replaceEntitySnapshot(const std::vector<HybridWorldObject>& entities);
+    // Apply an authoritative InRealm event without generating a local edit.
+    bool upsertEntity(const HybridWorldObject& object);
+    bool applyEntityDeletion(const std::string& id, std::uint64_t revision);
+
+    // Transient render-only proxies for InRealm sessions without an SL avatar.
+    // They are deliberately excluded from getObjects(), picking and persistence.
+    bool updateRemoteAvatarProxy(const std::string& session_id,
+                                 const HybridTransform& pose,
+                                 MotionState motion_state,
+                                 bool grounded);
+    bool removeRemoteAvatarProxy(const std::string& session_id);
+    void clearRemoteAvatarProxies();
+    std::size_t remoteAvatarProxyCount() const { return mRemoteAvatarProxies.size(); }
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
     bool setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform);
@@ -66,6 +82,12 @@ public:
 #ifndef HYBRIDWORLD_STANDALONE
     void renderOpaque(bool unlit = false) override;
     void renderAlpha(bool unlit = false) override;
+
+    // Attach an already-resolved, prepared Viewer GLTF asset to one InRealm entity.
+    // URI resolution/download is deliberately handled by the InRealm asset adapter,
+    // never by passing inrealm:// or arbitrary HTTPS URLs to SL asset storage.
+    bool attachResolvedGltfAsset(const std::string& entity_id,
+                                 const std::shared_ptr<LL::GLTF::Asset>& asset);
 #endif
 
 private:
@@ -73,8 +95,16 @@ private:
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
+    struct RemoteAvatarProxyIds
+    {
+        std::string body_id;
+        std::string head_id;
+    };
+    std::map<std::string, RemoteAvatarProxyIds> mRemoteAvatarProxies;
+    std::map<std::string, HybridWorldObject> mRemoteAvatarObjects;
 #ifndef HYBRIDWORLD_STANDALONE
     std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
+    std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mRemoteAvatarGpuMeshes;
 #endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
@@ -89,6 +119,10 @@ private:
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
+    // Each Runtime GLTF entity owns an independent scene instance reference and transform.
+    // Asset objects are shared only when an upstream resolver deliberately supplies the
+    // same prepared asset; transforms remain per entity in mObjects.
+    std::map<std::string, std::shared_ptr<LL::GLTF::Asset>> mEntityAssets;
 #endif
 };
 

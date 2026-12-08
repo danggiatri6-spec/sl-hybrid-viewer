@@ -16891,5 +16891,71 @@
       <key>Value</key>
       <integer>8765</integer>
     </map>
+    <key>InRealmApiBaseUrl</key>
+    <map>
+      <key>Comment</key>
+      <string>HTTPS origin of the InRealm API, for example https://api.example.com.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmSceneOriginUrl</key>
+    <map>
+      <key>Comment</key>
+      <string>Deployment-trusted HTTPS Scene Origin used to download verified InRealm scene packages. Never populated from scene metadata.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmWorldId</key>
+    <map>
+      <key>Comment</key>
+      <string>InRealm world UUID used by the authenticated HybridWorld runtime.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmScenePackageId</key>
+    <map>
+      <key>Comment</key>
+      <string>Published InRealm scene package UUID for the selected world.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmRoomKey</key>
+    <map>
+      <key>Comment</key>
+      <string>Room key within the selected InRealm world.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>main</string>
+    </map>
+    <key>InRealmDeviceClientId</key>
+    <map>
+      <key>Comment</key>
+      <string>Public native Viewer OAuth device client identifier registered with InRealm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>sl-hybrid-viewer</string>
+    </map>
 </map>
 </llsd>
