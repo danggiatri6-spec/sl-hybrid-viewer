@@ -1,5 +1,8 @@
 #include "../hybridworld_controller.h"
 #include "../hybridworld_sync_protocol.h"
+#include "../hybridworld_runtime_session.h"
+
+#include <chrono>
 
 #include <cassert>
 #include <cmath>
@@ -336,9 +339,68 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
+static void testAuthenticatedRuntimeSessionState()
+{
+    using Clock = std::chrono::system_clock;
+    const auto now = Clock::now();
+
+    HybridWorldAuthTokens tokens;
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    tokens.access_token = "opaque-access";
+    tokens.refresh_token = "opaque-refresh";
+    tokens.access_expires_at = now + std::chrono::minutes(5);
+    tokens.refresh_expires_at = now + std::chrono::hours(24);
+    assert(tokens.hasAccessToken(now));
+    assert(tokens.hasRefreshToken(now));
+    assert(!tokens.hasAccessToken(tokens.access_expires_at));
+
+    tokens.clear();
+    assert(tokens.access_token.empty());
+    assert(tokens.refresh_token.empty());
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    HybridWorldRuntimeSession session;
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.hasRealtimeTicket(now));
+
+    session.world_id = "world-uuid";
+    session.scene_package_id = "scene-package-uuid";
+    session.room_key = "main";
+    session.world_instance_id = "instance-uuid";
+    session.session_id = "session-uuid";
+    session.runtime_epoch = 4;
+    session.realtime_path = "/api/v1/instances/instance-uuid/realtime";
+    session.ws_ticket = "single-use-ticket";
+    session.ws_ticket_expires_at = now + std::chrono::seconds(30);
+    session.checkpoint.available = true;
+    session.checkpoint.position = {12.f, 4.f, 2.f};
+    session.checkpoint.rotation = HWQuat::fromYaw(0.5f);
+    session.checkpoint.velocity = {1.f, 0.f, 0.f};
+    session.checkpoint.grounded = false;
+
+    assert(session.hasWorldBinding());
+    assert(session.hasRuntimeBinding());
+    assert(session.hasRealtimeTicket(now));
+    assert(!session.hasRealtimeTicket(session.ws_ticket_expires_at));
+
+    session.clearRealtimeTicket();
+    assert(!session.hasRealtimeTicket(now));
+    assert(session.hasRuntimeBinding());
+
+    session.clear();
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.checkpoint.available);
+}
+
 int main()
 {
     testM1StateMachineAndSceneLifecycle();
+    testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
     testM3InputRoutingAndCharacterController();
