@@ -946,7 +946,7 @@ bool HybridWorldController::configureSceneDelivery(
     // Keep the origin deployment-controlled: no package field or grant response can set it.
     if (trusted_https_origin.compare(0, 8, "https://") != 0 ||
         trusted_https_origin.size() <= 8 ||
-        trusted_https_origin.find_first_of("/?#@\\\\ \\t\\r\\n", 8) != std::string::npos ||
+        trusted_https_origin.find_first_of("/?#@\\ \t\r\n", 8) != std::string::npos ||
         !cache_root.is_absolute() ||
         (mScenePackageDownloader &&
          mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Complete &&
