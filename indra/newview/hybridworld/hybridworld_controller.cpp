@@ -839,7 +839,7 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     // Replay the durable Runtime log independently of transient WebSocket delivery.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
         !mRuntimeEventReplayBlocked && !mRuntimeEventReplayPending &&
-        !mRuntimeEventAckPending &&
+        !mRuntimeEventAckPending && !mRuntimeEntitiesLoading &&
         std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
         requestRuntimeEventReplay();
 
@@ -2074,18 +2074,14 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
             continue;
         }
 
-        if (type == "entity.created" || type == "entity.updated" || type == "entity.deleted")
+        if (type == "entity.created" || type == "entity.updated" || type == "entity.deleted" ||
+            type == "room.audio.state" || type == "terrain.chunk.updated")
         {
-            if (mRuntimeEntitiesLoading)
-            {
-                if (mPendingEntityEvents.size() >= 2048)
-                    mPendingEntityEvents.erase(mPendingEntityEvents.begin());
-                mPendingEntityEvents.push_back(message);
-            }
-            else
-            {
-                applyRuntimeEntityEvent(message);
-            }
+            // Durable state changes are applied only by the ordered HTTP replay
+            // stream. WebSocket frames are wake-up hints, not a second mutation
+            // path; this prevents replay/live races and duplicate application.
+            if (!mRuntimeEventReplayBlocked)
+                mRuntimeEventReplayRetryAt = {};
             continue;
         }
 
