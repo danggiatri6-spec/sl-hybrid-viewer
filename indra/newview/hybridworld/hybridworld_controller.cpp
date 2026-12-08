@@ -1264,7 +1264,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mScenePackageCacheRoot.empty() ||
             requested_world_id != mSettings.world_id ||
             requested_package_id != mSettings.scene_package_id)
+        {
+            mSceneDownloadPreEntry = false;
             return;
+        }
 
         boost::json::value response;
         try { response = boost::json::parse(result.body); }
@@ -1273,9 +1276,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 #ifndef HYBRIDWORLD_STANDALONE
             LL_WARNS("HybridWorld") << "Malformed InRealm scene download grant response" << LL_ENDL;
 #endif
+            mSceneDownloadPreEntry = false;
             return;
         }
-        if (!response.is_object()) return;
+        if (!response.is_object())
+        {
+            mSceneDownloadPreEntry = false;
+            return;
+        }
         const auto& object = response.as_object();
         std::string grant;
         std::string package_id;
@@ -1291,6 +1299,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 #ifndef HYBRIDWORLD_STANDALONE
             LL_WARNS("HybridWorld") << "Scene download grant response does not match the selected package" << LL_ENDL;
 #endif
+            mSceneDownloadPreEntry = false;
             return;
         }
 
@@ -1309,6 +1318,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mScenePackageDownloader.reset();
             mDownloadingSceneWorldId.clear();
             mDownloadingScenePackageId.clear();
+            mSceneDownloadPreEntry = false;
         }
         return;
     }
