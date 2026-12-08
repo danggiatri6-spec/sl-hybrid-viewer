@@ -1086,9 +1086,8 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
             gGL.rotatef(angle * 180.f / F_PI,axis.mV[VX],axis.mV[VY],axis.mV[VZ]);
         gGL.scalef(object.transform.scale.x,object.transform.scale.y,object.transform.scale.z);
 
-        LLVertexBuffer* vb = cached->vertex_buffer.get();
-        vb->setBuffer();
-        vb->drawArrays(LLRender::TRIANGLES,0,vb->getNumVerts());
+        cached->vertex_buffer->setBuffer();
+        cached->vertex_buffer->drawArrays(LLRender::TRIANGLES,0,cached->vertex_buffer->getNumVerts());
         LLVertexBuffer::unbind();
         gGL.popMatrix();
 
