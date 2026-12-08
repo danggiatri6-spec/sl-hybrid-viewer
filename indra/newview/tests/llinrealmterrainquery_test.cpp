@@ -246,4 +246,27 @@ namespace tut
     }
 
 
+    template<> template<>
+    void inrealmterrainquery_object::test<16>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        InRealm::TerrainChunkData chunk;
+        chunk.chunk_x = -1;
+        chunk.chunk_y = 2;
+        chunk.samples_per_side = 2;
+        chunk.chunk_world_size = 10.0;
+        chunk.sample_spacing = 10.0;
+        chunk.elevations = {-7.0, -7.0, -17.0, -17.0};
+        chunk.version = 63;
+
+        ensure("API-shaped terrain payload loads",
+            terrain.loadChunk(chunk));
+        const InRealm::TerrainSample sample = terrain.sampleAt(-5.0, 25.0);
+        ensure("API payload sample available", sample.isUsable());
+        ensure_equals("API payload elevation decoded", sample.elevation, -12.0);
+        ensure_equals("API payload version preserved", sample.version,
+            static_cast<std::uint64_t>(63));
+    }
+
+
 }
