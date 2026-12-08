@@ -1008,6 +1008,9 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
         return false;
     }
 
+    constexpr float pi = 3.14159265358979323846f;
+    constexpr float inv_two_pi = 1.0f / (2.0f * pi);
+    constexpr float major_radius = 0.34f;
     for (size_t i = 0; i + 2 < triangles.size(); i += 3)
     {
         const HWVec3& a = triangles[i];
@@ -1015,19 +1018,103 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
         const HWVec3& c = triangles[i + 2];
         const HWVec3 e1(b.x-a.x,b.y-a.y,b.z-a.z);
         const HWVec3 e2(c.x-a.x,c.y-a.y,c.z-a.z);
-        HWVec3 normal(e1.y*e2.z-e1.z*e2.y,
-                      e1.z*e2.x-e1.x*e2.z,
-                      e1.x*e2.y-e1.y*e2.x);
-        const float length = normal.length();
-        if (length > 1e-7f) normal = normal * (1.f / length);
+        HWVec3 face_normal(e1.y*e2.z-e1.z*e2.y,
+                           e1.z*e2.x-e1.x*e2.z,
+                           e1.x*e2.y-e1.y*e2.x);
+        const float face_length = face_normal.length();
+        if (face_length > 1e-7f) face_normal = face_normal * (1.f / face_length);
 
-        for (size_t j = 0; j < 3; ++j)
+        const bool cylinder_cap = object.primitive_shape == HybridWorldPrimitiveShape::Cylinder &&
+            std::abs(a.z-b.z)<1e-5f && std::abs(b.z-c.z)<1e-5f &&
+            (std::abs(a.z-0.5f)<1e-5f || std::abs(a.z+0.5f)<1e-5f);
+        const bool cone_cap = object.primitive_shape == HybridWorldPrimitiveShape::Cone &&
+            std::abs(a.z+0.5f)<1e-5f && std::abs(b.z+0.5f)<1e-5f &&
+            std::abs(c.z+0.5f)<1e-5f;
+        const bool cylinder_side = object.primitive_shape == HybridWorldPrimitiveShape::Cylinder && !cylinder_cap;
+        const bool cone_side = object.primitive_shape == HybridWorldPrimitiveShape::Cone && !cone_cap;
+
+        float u[3] = {0.f,0.f,0.f};
+        float v[3] = {0.f,0.f,0.f};
+        for (size_t j=0;j<3;++j)
         {
-            const HWVec3& p = triangles[i+j];
+            const HWVec3& p=triangles[i+j];
+            HWVec3 normal=face_normal;
+            switch (object.primitive_shape)
+            {
+                case HybridWorldPrimitiveShape::Sphere:
+                {
+                    normal=p;
+                    const float n=normal.length();
+                    if(n>1e-7f) normal=normal*(1.f/n);
+                    u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                    v[j]=std::asin(std::max(-1.f,std::min(1.f,2.f*p.z)))/pi+0.5f;
+                    break;
+                }
+                case HybridWorldPrimitiveShape::Torus:
+                {
+                    const float radial=std::sqrt(p.x*p.x+p.y*p.y);
+                    const float safe_radial=std::max(radial,1e-7f);
+                    normal=HWVec3(p.x-major_radius*p.x/safe_radial,
+                                  p.y-major_radius*p.y/safe_radial,p.z);
+                    const float n=normal.length();
+                    if(n>1e-7f) normal=normal*(1.f/n);
+                    u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                    v[j]=std::atan2(p.z,radial-major_radius)*inv_two_pi+0.5f;
+                    break;
+                }
+                case HybridWorldPrimitiveShape::Cylinder:
+                    if(cylinder_cap)
+                    {
+                        normal=HWVec3(0.f,0.f,a.z>0.f?1.f:-1.f);
+                        u[j]=p.x+0.5f; v[j]=p.y+0.5f;
+                    }
+                    else
+                    {
+                        normal=HWVec3(p.x,p.y,0.f);
+                        const float n=normal.length();
+                        if(n>1e-7f) normal=normal*(1.f/n);
+                        u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                        v[j]=p.z+0.5f;
+                    }
+                    break;
+                case HybridWorldPrimitiveShape::Cone:
+                    if(cone_cap)
+                    {
+                        normal=HWVec3(0.f,0.f,-1.f);
+                        u[j]=p.x+0.5f; v[j]=p.y+0.5f;
+                    }
+                    else
+                    {
+                        normal=HWVec3(p.x,p.y,0.5f);
+                        const float n=normal.length();
+                        if(n>1e-7f) normal=normal*(1.f/n);
+                        u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                        v[j]=p.z+0.5f;
+                    }
+                    break;
+                case HybridWorldPrimitiveShape::Box:
+                default:
+                    if(std::abs(face_normal.x)>=std::abs(face_normal.y) &&
+                       std::abs(face_normal.x)>=std::abs(face_normal.z))
+                    { u[j]=p.y+0.5f; v[j]=p.z+0.5f; }
+                    else if(std::abs(face_normal.y)>=std::abs(face_normal.z))
+                    { u[j]=p.x+0.5f; v[j]=p.z+0.5f; }
+                    else
+                    { u[j]=p.x+0.5f; v[j]=p.y+0.5f; }
+                    break;
+            }
             *positions++ = LLVector3(p.x,p.y,p.z);
             *normals++ = LLVector3(normal.x,normal.y,normal.z);
-            *texcoords++ = LLVector2(p.x + 0.5f,p.y + 0.5f);
         }
+
+        // Keep triangles crossing the angular seam locally continuous.
+        const float min_u=std::min(u[0],std::min(u[1],u[2]));
+        const float max_u=std::max(u[0],std::max(u[1],u[2]));
+        if(max_u-min_u>0.5f)
+            for(float& value:u) if(value<0.5f) value+=1.f;
+
+        for(size_t j=0;j<3;++j)
+            *texcoords++=LLVector2(u[j],v[j]);
     }
 
     buffer->unmapBuffer();
@@ -1035,7 +1122,6 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
     out_mesh.shape = object.primitive_shape;
     return true;
 }
-
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
