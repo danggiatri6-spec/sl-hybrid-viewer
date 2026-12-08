@@ -1553,12 +1553,16 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string ticket;
         std::string realtime_path;
         std::int64_t runtime_epoch = 0;
+        std::int64_t last_ack_server_sequence = 0;
         std::chrono::system_clock::time_point ticket_expiry;
         if (!jsonString(object, "world_instance_id", instance_id) ||
             !jsonString(object, "session_id", session_id) ||
             !jsonString(object, "ws_ticket", ticket) ||
             !jsonString(object, "realtime_path", realtime_path) ||
             !jsonInteger(object, "runtime_epoch", runtime_epoch) ||
+            (kind == RuntimeRequestKind::ResumeWorld &&
+             (!jsonInteger(object, "last_ack_server_sequence", last_ack_server_sequence) ||
+              last_ack_server_sequence < 0)) ||
             !jsonDateTime(object, "ws_ticket_expires_at", ticket_expiry))
         {
             return;
@@ -1580,6 +1584,17 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeSession.world_instance_id = std::move(instance_id);
         mRuntimeSession.session_id = std::move(session_id);
         mRuntimeSession.runtime_epoch = runtime_epoch;
+        if (kind == RuntimeRequestKind::ResumeWorld)
+        {
+            // The server ACK cursor is authoritative after process restart.
+            // Never trust a stale in-memory cursor over the durable session row.
+            mRuntimeSession.last_applied_event_sequence =
+                static_cast<std::uint64_t>(last_ack_server_sequence);
+            mRuntimeEventReplayPending = false;
+            mRuntimeEventAckPending = false;
+            mPendingRuntimeAckSequence = 0;
+            mRuntimeEventReplayBlocked = false;
+        }
         mRuntimeSession.ws_ticket = std::move(ticket);
         mRuntimeSession.ws_ticket_expires_at = ticket_expiry;
         mRuntimeSession.realtime_path = std::move(realtime_path);
