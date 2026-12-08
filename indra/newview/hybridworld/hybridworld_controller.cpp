@@ -841,7 +841,8 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     // never causes local event application to run a second time.
     if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
         !mRuntimeEventAckPending &&
-        mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence)
+        mRuntimeLocallyAppliedEventSequence > mRuntimeSession.last_applied_event_sequence &&
+        std::chrono::system_clock::now() >= mRuntimeEventReplayRetryAt)
         acknowledgeRuntimeEvents(mRuntimeLocallyAppliedEventSequence);
 
     // Replay the durable Runtime log independently of transient WebSocket delivery.
