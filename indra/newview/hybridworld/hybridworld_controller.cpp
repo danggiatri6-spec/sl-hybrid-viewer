@@ -921,6 +921,23 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                 mRuntimeLeaveRetryAt =
                     std::chrono::system_clock::now() + std::chrono::seconds(5);
             }
+            else if (it->second == RuntimeRequestKind::ListEntities)
+            {
+                mRuntimeEntitiesLoading = false;
+                std::vector<std::string> pending;
+                pending.swap(mPendingEntityEvents);
+                for (const auto& event_message : pending)
+                    applyRuntimeEntityEvent(event_message);
+            }
+            else if (it->second == RuntimeRequestKind::CreateEntity ||
+                     it->second == RuntimeRequestKind::UpdateEntity ||
+                     it->second == RuntimeRequestKind::DeleteEntity)
+            {
+                // A revision conflict means another editor won. Reload the
+                // authoritative snapshot rather than retrying stale data.
+                if (result.http_status == 409 || result.http_status == 404)
+                    requestRuntimeEntityList();
+            }
             else if (it->second == RuntimeRequestKind::RefreshToken)
             {
                 if (result.http_status == 400 || result.http_status == 401)
@@ -1492,7 +1509,6 @@ std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject
 {
     if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
         !isUuid(mRuntimeSession.world_instance_id) ||
-        !isValidHybridWorldObjectId(object.id) ||
         !isValidHybridWorldObjectTransform(object.transform))
     {
         return 0;
