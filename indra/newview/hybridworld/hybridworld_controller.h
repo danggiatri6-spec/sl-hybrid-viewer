@@ -84,6 +84,7 @@ public:
 
     bool configureRuntimeApi(const std::string& https_origin);
     bool isRuntimeApiConfigured() const;
+    bool isRuntimeEntityEditingReady() const;
     std::vector<HybridWorldRuntimeApi::Result> pollRuntimeApiResults();
 
     std::uint64_t requestDeviceAuthorization();
