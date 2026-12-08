@@ -211,4 +211,25 @@ namespace tut
     }
 
 
+    template<> template<>
+    void inrealmterrainquery_object::test<14>()
+    {
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> first_bottom(9, -5.0);
+        const std::vector<double> edited_bottom(9, -15.0);
+        ensure("initial seabed chunk loads",
+            terrain.loadChunk(0, 0, 3, 5.0, first_bottom, 50));
+        const InRealm::WaterDepthResult initial =
+            InRealm::queryWaterDepth(true, 5.0, terrain, 5.0, 5.0);
+        ensure_equals("initial depth derived from seabed", initial.depth, 10.0);
+        ensure("seabed edit replaces terrain chunk",
+            terrain.loadChunk(0, 0, 3, 5.0, edited_bottom, 51));
+        const InRealm::WaterDepthResult after_edit =
+            InRealm::queryWaterDepth(true, 5.0, terrain, 5.0, 5.0);
+        ensure_equals("water depth follows edited seabed", after_edit.depth, 20.0);
+        ensure_equals("water depth reports new terrain version", after_edit.terrain_version,
+            static_cast<std::uint64_t>(51));
+    }
+
+
 }
