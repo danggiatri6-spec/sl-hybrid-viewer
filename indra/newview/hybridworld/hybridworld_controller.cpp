@@ -1116,7 +1116,11 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             if (parseRuntimeEntity(entity_json, entity))
             {
                 if (auto* scene = getHybridWorldScene())
+                {
                     scene->upsertEntity(entity);
+                    if (kind == RuntimeRequestKind::CreateEntity)
+                        scene->selectObject(entity.id);
+                }
             }
         }
         return;
