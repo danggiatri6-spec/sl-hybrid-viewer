@@ -7,6 +7,7 @@
 #include "hybridworld_presentation_adapter.h"
 #include "hybridworld_render_adapter.h"
 #include "hybridworld_runtime_api.h"
+#include "hybridworld_scene_package_downloader.h"
 #include "hybridworld_runtime_session.h"
 #include "hybridworld_runtime_websocket.h"
 #include "hybridworld_scene.h"
@@ -16,6 +17,7 @@
 #include "hybridworld_sync_client.h"
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -87,6 +89,11 @@ public:
     bool isRuntimeEntityEditingReady() const;
     std::vector<HybridWorldRuntimeApi::Result> pollRuntimeApiResults();
 
+    // Scene Origin is deployment-trusted configuration, never read from package metadata.
+    bool configureSceneDelivery(const std::string& trusted_https_origin,
+                                const std::filesystem::path& cache_root);
+    std::uint64_t requestScenePackageDownload();
+
     std::uint64_t requestDeviceAuthorization();
     std::uint64_t pollDeviceAuthorization(const std::string& device_code);
     std::uint64_t pollDeviceAuthorizationIfDue();
@@ -135,7 +142,8 @@ private:
         ListEntities,
         CreateEntity,
         UpdateEntity,
-        DeleteEntity
+        DeleteEntity,
+        SceneDownloadGrant
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
@@ -145,6 +153,7 @@ private:
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
     void applyRuntimeEntityEvent(const std::string& message);
+    void pollScenePackageDownload();
 
     HybridWorldController();
 
@@ -155,6 +164,10 @@ private:
     std::unique_ptr<ILocomotionProvider> mLocomotionProvider;
     std::unique_ptr<ISyncProvider> mSyncProvider;
     std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
+    std::unique_ptr<HybridWorldScenePackageDownloader> mScenePackageDownloader;
+    std::string mTrustedSceneOrigin;
+    std::filesystem::path mScenePackageCacheRoot;
+    std::uint64_t mSceneGrantRequestId = 0;
     std::unique_ptr<HybridWorldRuntimeWebSocketClient> mRuntimeWebSocket;
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
