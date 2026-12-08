@@ -516,6 +516,40 @@ static void testGroundSurfaceQueryReturnsNormalAndIdentity()
     assert(ramp_hit.normal.x < 0.0f && ramp_hit.normal.z > 0.0f);
 }
 
+static void testGroundSurfaceSelectionAcrossMultipleFloors()
+{
+    HybridWorldCharacterController building;
+    building.setGroundZ(0.0f);
+    // Three stacked floors, including a basement below the default ground datum.
+    building.setColliders({
+        {{-3.f, -3.f, 6.f}, {3.f, 3.f, 6.2f}, false},
+        {{-3.f, -3.f, 3.f}, {3.f, 3.f, 3.2f}, false},
+        {{-3.f, -3.f, -3.f}, {3.f, 3.f, -2.8f}, false}
+    });
+
+    const auto upper = building.queryGroundSurface({0.f, 0.f, 8.f}, 8.f);
+    assert(upper.type == GroundSurfaceType::Collider);
+    assert(upper.surface_id == 2);
+    assert(approxEqual(upper.height, 6.f));
+
+    const auto middle = building.queryGroundSurface({0.f, 0.f, 5.f}, 5.f);
+    assert(middle.type == GroundSurfaceType::Collider);
+    assert(middle.surface_id == 3);
+    assert(approxEqual(middle.height, 3.f));
+
+    const auto basement = building.queryGroundSurface({0.f, 0.f, -2.f}, -2.f);
+    assert(basement.type == GroundSurfaceType::Collider);
+    assert(basement.surface_id == 4);
+    assert(approxEqual(basement.height, -3.f));
+
+    // If no lower collider is present, the default plane remains a valid
+    // candidate only when it is below the caller's ceiling.
+    const auto below_ground = building.queryGroundSurface({0.f, 0.f, -4.f}, -4.f);
+    assert(approxEqual(below_ground.height, -4.f) == false);
+    assert(below_ground.type == GroundSurfaceType::Collider);
+    assert(approxEqual(below_ground.height, -3.f));
+}
+
 static void testFixedStepFrameRateIndependence()
 {
     HybridWorldCharacterController sixty_hz;
@@ -827,6 +861,7 @@ int main()
     testM3InputRoutingAndCharacterController();
     testM3StrafeTurnAndDiagonalSpeed();
     testGroundSurfaceQueryReturnsNormalAndIdentity();
+    testGroundSurfaceSelectionAcrossMultipleFloors();
     testFixedStepFrameRateIndependence();
     testHighSpeedFallSweepsIntermediatePlatform();
     testStepHeightAndWallSliding();

@@ -51,6 +51,7 @@ public:
     void clearHeightField() { mHeightField = HeightField{}; }
     void setGroundZ(float ground_z) { if (std::isfinite(ground_z)) mDefaultGroundZ = ground_z; }
     GroundSurfaceSample queryGroundSurface(const HWVec3& pos) const;
+    GroundSurfaceSample queryGroundSurface(const HWVec3& pos, float max_surface_height) const;
 
     void step(float dt_sec, const MovementInputState& input) override;
     void setMovementHeading(float yaw_rad)
@@ -70,7 +71,7 @@ public:
 
 private:
     void stepFixed(float dt_sec, const MovementInputState& input);
-    GroundSurfaceSample sampleGroundSurfaceInternal(const HWVec3& pos) const;
+    GroundSurfaceSample sampleGroundSurfaceInternal(const HWVec3& pos, float max_surface_height) const;
     float sampleGroundHeight(const HWVec3& pos) const;
     bool blocksHorizontalMove(const HWVec3& from, const HWVec3& to) const;
 

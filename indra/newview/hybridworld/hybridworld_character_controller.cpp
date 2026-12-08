@@ -38,26 +38,29 @@ void HybridWorldCharacterController::setHeightField(HeightField height_field)
     mHeightField = std::move(height_field);
 }
 
-GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(const HWVec3& pos) const
+GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(const HWVec3& pos, float max_surface_height) const
 {
     GroundSurfaceSample best;
-    best.height = mDefaultGroundZ;
-    best.type = GroundSurfaceType::DefaultPlane;
-    best.surface_id = 0;
-
-    const auto consider = [&best, &pos, this](float height, const HWVec3& normal,
-                                               GroundSurfaceType type, uint32_t surface_id,
-                                               bool walkable) {
+    bool found = false;
+    const auto consider = [&best, &found, max_surface_height](float height, const HWVec3& normal,
+                                                               GroundSurfaceType type, uint32_t surface_id,
+                                                               bool walkable) {
         if (!std::isfinite(height) || !std::isfinite(normal.x) ||
             !std::isfinite(normal.y) || !std::isfinite(normal.z) ||
-            height > pos.z + mMaxStepHeight || height <= best.height)
+            height > max_surface_height || (found && height <= best.height))
             return;
         best.height = height;
         best.normal = normal;
         best.type = type;
         best.surface_id = surface_id;
         best.walkable = walkable;
+        found = true;
     };
+
+    // The default plane is one candidate, not a lower bound. This matters for
+    // basements and tunnels whose floors are below the outdoor ground datum.
+    consider(mDefaultGroundZ, {0.0f, 0.0f, 1.0f},
+             GroundSurfaceType::DefaultPlane, 0, true);
 
     if (mHeightField.width >= 2 && mHeightField.height >= 2 &&
         mHeightField.samples.size() == static_cast<size_t>(mHeightField.width) * mHeightField.height)
@@ -128,12 +131,17 @@ GroundSurfaceSample HybridWorldCharacterController::sampleGroundSurfaceInternal(
 
 GroundSurfaceSample HybridWorldCharacterController::queryGroundSurface(const HWVec3& pos) const
 {
-    return sampleGroundSurfaceInternal(pos);
+    return sampleGroundSurfaceInternal(pos, pos.z + mMaxStepHeight);
+}
+
+GroundSurfaceSample HybridWorldCharacterController::queryGroundSurface(const HWVec3& pos, float max_surface_height) const
+{
+    return sampleGroundSurfaceInternal(pos, max_surface_height);
 }
 
 float HybridWorldCharacterController::sampleGroundHeight(const HWVec3& pos) const
 {
-    return sampleGroundSurfaceInternal(pos).height;
+    return sampleGroundSurfaceInternal(pos, pos.z + mMaxStepHeight).height;
 }
 
 bool HybridWorldCharacterController::blocksHorizontalMove(const HWVec3& from, const HWVec3& pos) const
@@ -371,7 +379,7 @@ void HybridWorldCharacterController::stepFixed(float dt_sec, const MovementInput
         // by then the platform may be more than one step-height above us.
         HWVec3 ground_probe = mPosition;
         ground_probe.z = previous_z;
-        const float crossed_surface_z = sampleGroundHeight(ground_probe);
+        const float crossed_surface_z = sampleGroundSurfaceInternal(ground_probe, previous_z).height;
         const bool crossed_surface =
             previous_z >= crossed_surface_z && mPosition.z <= crossed_surface_z;
 
