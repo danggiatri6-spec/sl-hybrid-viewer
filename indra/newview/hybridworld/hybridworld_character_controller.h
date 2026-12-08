@@ -3,6 +3,7 @@
 #include "hybridworld_interfaces.h"
 #include "hybridworld_input_router.h"
 #include "hybridworld_types.h"
+#include "hybridworld_terrain_runtime.h"
 #include <vector>
 
 namespace hybridworld
@@ -51,6 +52,9 @@ public:
     void setColliders(std::vector<AABBCollider> colliders);
     void setHeightField(HeightField height_field);
     void clearHeightField() { mHeightField = HeightField{}; }
+    bool replaceRuntimeTerrainSnapshot(const std::vector<HybridWorldTerrainChunk>& chunks) { return mRuntimeTerrain.replaceSnapshot(chunks); }
+    bool upsertRuntimeTerrainChunk(const HybridWorldTerrainChunk& chunk) { return mRuntimeTerrain.upsertChunk(chunk); }
+    void clearRuntimeTerrain() { mRuntimeTerrain.clear(); }
     void setGroundZ(float ground_z) { if (std::isfinite(ground_z)) mDefaultGroundZ = ground_z; }
     GroundSurfaceSample queryGroundSurface(const HWVec3& pos) const;
     GroundSurfaceSample queryGroundSurface(const HWVec3& pos, float max_surface_height) const;
@@ -100,6 +104,7 @@ private:
 
     std::vector<AABBCollider> mColliders;
     HeightField mHeightField;
+    HybridWorldTerrainRuntime mRuntimeTerrain;
 };
 
 } // namespace hybridworld
