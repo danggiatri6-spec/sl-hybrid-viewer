@@ -1,4 +1,5 @@
 #include "hybridworld_controller.h"
+#include "hybridworld_character_controller.h"
 
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llselectmgr.h"
