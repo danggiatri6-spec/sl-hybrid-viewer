@@ -53,8 +53,8 @@ the other.
   replication remain pending.
 - The authenticated scene catalog/package download and mapping from selected
   `scene_package_id` to a locally validated manifest still need a complete user flow.
-- Material/component editing is not yet persisted; current Runtime-backed scene
-  mutations cover object creation, transforms and deletion.
+- Primitive shape, glTF asset URI, transform and PBR material edits are persisted;
+  arbitrary future component types still need an explicit serialization contract.
 - The current scene API is wired to persistence, but a complete user-facing authoring
   workflow, permission-denied UX and conflict-recovery UX still need implementation.
 - Entity list/event ordering has per-entity revision protection, but there is not yet a
@@ -70,8 +70,8 @@ the other.
 4. Windows MSVC 14.42 Release/RelWithDebInfo build succeeds.
 5. Two independent Viewer instances pass authenticated movement, reconnect/resume,
    leave, and visible remote-avatar proxy acceptance.
-6. Primitive/glTF create, transform and delete operations persist and replicate through
-   InRealm; material/component editing and conflict UX are separately accepted.
+6. Primitive/glTF create, transform, delete and PBR material operations persist and
+   replicate through InRealm; future component types and conflict UX are separately accepted.
 7. Only after those gates may this branch be proposed against `hybridworld-dev`.
 
 ## Current status
