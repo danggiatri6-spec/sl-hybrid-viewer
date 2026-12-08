@@ -521,6 +521,12 @@ std::uint64_t HybridWorldController::trackRuntimeRequest(std::uint64_t request_i
 void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
                                                    RuntimeRequestKind kind)
 {
+    if (kind == RuntimeRequestKind::RefreshToken)
+    {
+        mRuntimeTokenRefreshRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(30);
+    }
+
     if (kind == RuntimeRequestKind::ResumeWorld)
     {
         mRuntimeResumePending = false;
