@@ -1338,7 +1338,11 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             return;
         }
         HybridWorldTerrainChunk chunk;
-        if (!parseRuntimeTerrainChunk(response, chunk) ||
+        std::string response_world_id;
+        if (!response.is_object() ||
+            !jsonString(response.as_object(), "world_id", response_world_id) ||
+            response_world_id != mRuntimeSession.world_id ||
+            !parseRuntimeTerrainChunk(response, chunk) ||
             chunk.chunk_x != mRuntimeTerrainPendingChunkX ||
             chunk.chunk_y != mRuntimeTerrainPendingChunkY ||
             chunk.version < mRuntimeTerrainExpectedVersion ||
@@ -2692,7 +2696,7 @@ void HybridWorldController::drainRuntimeEvents()
             std::int64_t chunk_x = 0, chunk_y = 0, version = 0;
             if (!jsonInteger(payload, "chunk_x", chunk_x) ||
                 !jsonInteger(payload, "chunk_y", chunk_y) ||
-                !jsonInteger(payload, "version", version) || version < 1 ||
+                !jsonInteger(payload, "terrain_version", version) || version < 1 ||
                 chunk_x < std::numeric_limits<int32_t>::min() ||
                 chunk_x > std::numeric_limits<int32_t>::max() ||
                 chunk_y < std::numeric_limits<int32_t>::min() ||
