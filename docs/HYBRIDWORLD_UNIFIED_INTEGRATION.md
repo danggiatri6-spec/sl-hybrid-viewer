@@ -45,7 +45,7 @@ the other.
   `scene_package_id` to a locally validated manifest still need a complete user flow.
 - Object editing persistence/replication still needs end-to-end acceptance against the
   InRealm Authoring API.
-- Runtime remote-avatar animation mapping and visible name-tag policy remain pending.
+- Runtime remote-avatar animation mapping, appearance/clothing replication and visible name-tag policy remain pending.
 
 ## Validation gates
 
@@ -55,7 +55,7 @@ the other.
    standalone stub.
 4. Windows MSVC 14.42 Release/RelWithDebInfo build succeeds.
 5. Two independent Viewer instances pass authenticated movement, reconnect/resume,
-   leave, and visible remote-avatar acceptance.
+   leave, and visible remote-avatar proxy acceptance.
 6. Object editing changes persist and replicate through InRealm.
 7. Only after those gates may this branch be proposed against `hybridworld-dev`.
 
