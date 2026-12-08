@@ -3,6 +3,7 @@
 #include "hybridworld_controller.h"
 #include "../llagent.h"
 #include "../llviewercamera.h"
+#include "../llviewerjoystick.h"
 
 #include "../llviewerobject.h"
 #include "../llviewerregion.h"
@@ -11,6 +12,29 @@
 
 namespace hybridworld
 {
+
+bool HybridWorldViewerBridge::updateCamera()
+{
+    auto& controller = HybridWorldController::instance();
+    if (!controller.isActive() || !controller.hasSpaceTransform() || !controller.hasCameraPose())
+        return false;
+
+    const auto& pose = controller.cameraPose();
+    HybridTransform realm_camera;
+    realm_camera.position = pose.position;
+    HybridTransform realm_focus;
+    realm_focus.position = pose.focus;
+    HybridTransform sl_camera;
+    HybridTransform sl_focus;
+    const auto& frame = controller.spaceTransform();
+    if (!frame.realmToSL(realm_camera, sl_camera) || !frame.realmToSL(realm_focus, sl_focus))
+        return false;
+
+    const LLVector3 camera_position(sl_camera.position.x, sl_camera.position.y, sl_camera.position.z);
+    const LLVector3 focus_position(sl_focus.position.x, sl_focus.position.y, sl_focus.position.z);
+    LLViewerJoystick::getInstance()->setCameraNeedsUpdate(true);
+    return gViewerCamera.updateCameraLocation(camera_position, LLVector3(0.f, 0.f, 1.f), focus_position);
+}
 
 bool HybridWorldViewerBridge::pickSceneAtScreen(S32 x, S32 y)
 {

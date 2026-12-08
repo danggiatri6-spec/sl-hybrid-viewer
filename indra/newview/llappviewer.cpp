@@ -255,6 +255,7 @@
 #include "llviewerassetstats.h"
 #include "gltfscenemanager.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 #include "workqueue.h"
 using namespace LL;
@@ -6105,6 +6106,10 @@ void LLAppViewer::idle()
         }
 
         gAgentCamera.updateCamera();
+        if (hybridworld::HybridWorldController::instance().isActive())
+        {
+            hybridworld::HybridWorldViewerBridge::updateCamera();
+        }
     }
 
     // update media focus

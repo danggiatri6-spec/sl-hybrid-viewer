@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hybridworld_character_controller.h"
+#include "hybridworld_camera_rig.h"
 #include "hybridworld_input_router.h"
 #include "hybridworld_interfaces.h"
 #include "hybridworld_presentation_adapter.h"
@@ -55,6 +56,8 @@ public:
     HybridModeState getMode() const { return mState.getMode(); }
 
     bool hasSpaceTransform() const { return mHasSpaceTransform; }
+    const HybridWorldCameraPose& cameraPose() const { return mCameraPose; }
+    bool hasCameraPose() const { return mHasCameraPose; }
     const HybridWorldSpaceTransform& spaceTransform() const { return mSpaceTransform; }
 
     HybridWorldSettings& settings() { return mSettings; }
@@ -85,6 +88,9 @@ private:
     std::unique_ptr<ISyncProvider> mSyncProvider;
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
+    HybridWorldCameraRig mCameraRig;
+    HybridWorldCameraPose mCameraPose;
+    bool mHasCameraPose = false;
     bool mHasSpaceTransform = false;
 };
 

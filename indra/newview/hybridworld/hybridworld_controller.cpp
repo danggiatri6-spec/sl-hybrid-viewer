@@ -124,6 +124,9 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
     mState.setPresentationPose(self_avatar_id, presentation_spawn_pose);
+    mCameraRig.reset();
+    mCameraPose = mCameraRig.buildPose(local_spawn_pose);
+    mHasCameraPose = true;
     mInputRouter.setHybridModeActive(true);
 
     if (!mState.completeEnter())
@@ -202,6 +205,9 @@ void HybridWorldController::exitHybridWorld()
     mState.clearAvatars();
     mSpaceTransform = HybridWorldSpaceTransform();
     mHasSpaceTransform = false;
+    mCameraRig.reset();
+    mCameraPose = HybridWorldCameraPose{};
+    mHasCameraPose = false;
     mState.completeExit();
 }
 
@@ -221,6 +227,9 @@ void HybridWorldController::onSLDisconnect()
     mSceneProvider->unloadScene();
     mSpaceTransform = HybridWorldSpaceTransform();
     mHasSpaceTransform = false;
+    mCameraRig.reset();
+    mCameraPose = HybridWorldCameraPose{};
+    mHasCameraPose = false;
     mState.resetToDisabled();
 }
 
@@ -272,6 +281,8 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
+    mCameraPose = mCameraRig.buildPose(pose);
+    mHasCameraPose = true;
     mState.setWorldPose(self_avatar_id, pose, true);
     HybridTransform presentation_pose = pose;
     if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
