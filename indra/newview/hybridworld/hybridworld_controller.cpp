@@ -1001,6 +1001,75 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         return;
     }
 
+    if (kind == RuntimeRequestKind::ListEntities)
+    {
+        boost::json::value list_response;
+        try { list_response = boost::json::parse(result.body); }
+        catch (const std::exception&) { mRuntimeEntitiesLoading = false; return; }
+        if (!list_response.is_object())
+        {
+            mRuntimeEntitiesLoading = false;
+            return;
+        }
+        const auto items_it = list_response.as_object().find("items");
+        if (items_it == list_response.as_object().end() || !items_it->value().is_array())
+        {
+            mRuntimeEntitiesLoading = false;
+            return;
+        }
+        if (auto* scene = getHybridWorldScene())
+        {
+            for (const auto& item : items_it->value().as_array())
+            {
+                if (!item.is_object()) continue;
+                HybridWorldObject entity;
+                if (parseRuntimeEntity(item.as_object(), entity))
+                    scene->upsertEntity(entity);
+            }
+        }
+        mRuntimeEntitiesLoading = false;
+        std::vector<std::string> pending;
+        pending.swap(mPendingEntityEvents);
+        for (const auto& event_message : pending)
+            applyRuntimeEntityEvent(event_message);
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::CreateEntity ||
+        kind == RuntimeRequestKind::UpdateEntity ||
+        kind == RuntimeRequestKind::DeleteEntity)
+    {
+        boost::json::value mutation_response;
+        try { mutation_response = boost::json::parse(result.body); }
+        catch (const std::exception&) { return; }
+        if (!mutation_response.is_object()) return;
+        const auto entity_it = mutation_response.as_object().find("entity");
+        if (entity_it == mutation_response.as_object().end() || !entity_it->value().is_object())
+            return;
+        const auto& entity_json = entity_it->value().as_object();
+        std::string entity_id;
+        std::int64_t revision = 0;
+        if (kind == RuntimeRequestKind::DeleteEntity)
+        {
+            if (jsonString(entity_json, "id", entity_id) &&
+                jsonInteger(entity_json, "revision", revision) && revision > 0)
+            {
+                if (auto* scene = getHybridWorldScene())
+                    scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
+            }
+        }
+        else
+        {
+            HybridWorldObject entity;
+            if (parseRuntimeEntity(entity_json, entity))
+            {
+                if (auto* scene = getHybridWorldScene())
+                    scene->upsertEntity(entity);
+            }
+        }
+        return;
+    }
+
     boost::json::value parsed;
     try
     {
@@ -1241,6 +1310,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mRuntimeResumeRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
         }
+        // Fetch the authoritative object set after every enter/resume. Realtime
+        // entity events are buffered until this snapshot has been applied.
+        requestRuntimeEntityList();
     }
 }
 
@@ -1592,11 +1664,28 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         if (!jsonInteger(envelope, "protocol_version", protocol_version) || protocol_version != 1 ||
             !jsonString(envelope, "type", type) ||
             !jsonString(envelope, "world_instance_id", instance_id) ||
-            instance_id != mRuntimeSession.world_instance_id ||
-            !jsonString(envelope, "session_id", session_id))
+            instance_id != mRuntimeSession.world_instance_id)
         {
             continue;
         }
+
+        if (type == "entity.created" || type == "entity.updated" || type == "entity.deleted")
+        {
+            if (mRuntimeEntitiesLoading)
+            {
+                if (mPendingEntityEvents.size() >= 2048)
+                    mPendingEntityEvents.erase(mPendingEntityEvents.begin());
+                mPendingEntityEvents.push_back(message);
+            }
+            else
+            {
+                applyRuntimeEntityEvent(message);
+            }
+            continue;
+        }
+
+        if (!jsonString(envelope, "session_id", session_id))
+            continue;
 
         if (type == "presence.left")
         {
@@ -1673,6 +1762,51 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
     }
 
     mState.interpolateRemotePoses(now_ms, 100);
+}
+
+void HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
+{
+    boost::json::value parsed;
+    try { parsed = boost::json::parse(message); }
+    catch (const std::exception&) { return; }
+    if (!parsed.is_object()) return;
+
+    const auto& envelope = parsed.as_object();
+    std::string type;
+    std::string instance_id;
+    if (!jsonString(envelope, "type", type) ||
+        !jsonString(envelope, "world_instance_id", instance_id) ||
+        instance_id != mRuntimeSession.world_instance_id)
+        return;
+
+    const auto payload_it = envelope.find("payload");
+    if (payload_it == envelope.end() || !payload_it->value().is_object())
+        return;
+    const auto& payload = payload_it->value().as_object();
+
+    if (type == "entity.deleted")
+    {
+        std::string entity_id;
+        std::int64_t revision = 0;
+        if (!jsonString(envelope, "entity_id", entity_id))
+            jsonString(payload, "id", entity_id);
+        if (!jsonInteger(envelope, "revision", revision))
+            jsonInteger(payload, "revision", revision);
+        if (!isUuid(entity_id) || revision < 1)
+            return;
+        if (auto* scene = getHybridWorldScene())
+            scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
+        return;
+    }
+
+    if (type == "entity.created" || type == "entity.updated")
+    {
+        HybridWorldObject entity;
+        if (!parseRuntimeEntity(payload, entity))
+            return;
+        if (auto* scene = getHybridWorldScene())
+            scene->upsertEntity(entity);
+    }
 }
 
 } // namespace hybridworld
