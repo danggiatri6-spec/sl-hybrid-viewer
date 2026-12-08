@@ -476,6 +476,8 @@ static void testHighSpeedFallSweepsIntermediatePlatform()
     falling.setColliders({{{-2.f, -2.f, 5.f}, {2.f, 2.f, 5.2f}, false}});
 
     MovementInputState no_input;
+    falling.step(1.f / 60.f, no_input); // First tick recognizes the elevated spawn as airborne.
+    assert(!falling.isGrounded());
     for (int i = 0; i < 240 && !falling.isGrounded(); ++i)
         falling.step(1.f / 60.f, no_input);
 
