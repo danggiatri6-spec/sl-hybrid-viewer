@@ -135,7 +135,9 @@ private:
         ListEntities,
         CreateEntity,
         UpdateEntity,
-        DeleteEntity
+        DeleteEntity,
+        ReplayRuntimeEvents,
+        AcknowledgeRuntimeEvents
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
@@ -144,7 +146,9 @@ private:
     bool connectRuntimeRealtime();
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
-    void applyRuntimeEntityEvent(const std::string& message);
+    bool applyRuntimeEntityEvent(const std::string& message);
+    std::uint64_t requestRuntimeEventReplay();
+    std::uint64_t acknowledgeRuntimeEvents(std::uint64_t sequence);
 
     HybridWorldController();
 
@@ -175,6 +179,12 @@ private:
     bool mRuntimeEntitiesLoading = false;
     std::chrono::system_clock::time_point mRuntimeEntitySnapshotRetryAt{};
     std::vector<std::string> mPendingEntityEvents;
+    bool mRuntimeEventReplayPending = false;
+    bool mRuntimeEventAckPending = false;
+    bool mRuntimeEventReplayBlocked = false;
+    bool mRuntimeReplayHasMore = false;
+    std::uint64_t mPendingRuntimeAckSequence = 0;
+    std::chrono::system_clock::time_point mRuntimeEventReplayRetryAt{};
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
     HybridWorldCameraRig mCameraRig;
