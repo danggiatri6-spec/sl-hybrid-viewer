@@ -37,4 +37,4 @@ This flow loads the scene package's base GLB and its package resources. Runtime 
 
 ## SL parcel anchor policy
 
-An SL parcel is an optional connection and identity anchor, not a fixed-size InRealm land unit. The Viewer must not require a 4m × 4m parcel, synthesize a 4m × 4m fallback parcel, or reject an otherwise valid InRealm entry because the SL parcel has a different footprint. When SL-to-InRealm coordinate mapping is active, validate the actual anchor transform; standalone InRealm entry uses an explicit realm-local spawn and does not depend on an SL parcel.
+An SL parcel is an optional connection and identity anchor, not a fixed-size InRealm land unit. The Viewer must not require a 4m × 4m parcel, synthesize a 4m × 4m fallback parcel, or reject an otherwise valid InRealm entry because the SL parcel has a different footprint. The current Viewer startup path still requires a valid SL region and current parcel context to capture the connection anchor; it no longer requires a 4m × 4m parcel or parcel-center positioning. A truly parcel-free / SL-independent standalone entry path is a separate follow-up and must not be treated as implemented by this integration.
