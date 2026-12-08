@@ -41,7 +41,7 @@ struct HybridWorldMaterial
     std::string base_color_texture_uri;
 };
 
-// IDs are Otherlife-issued UUID strings. SL local IDs and asset UUIDs are never used here.
+// IDs are InRealm-issued UUID strings. SL local IDs and asset UUIDs are never used here.
 struct HybridWorldObjectTransform
 {
     HWVec3 position;
