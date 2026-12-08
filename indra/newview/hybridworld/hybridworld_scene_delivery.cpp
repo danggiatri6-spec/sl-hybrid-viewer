@@ -109,31 +109,93 @@ bool HybridWorldSceneDeliveryClient::isValidOrigin(const std::string& origin)
 bool HybridWorldSceneDeliveryClient::isValidDeliveryPath(const std::string& path)
 {
     if (path.empty() || path.front() != '/' ||
-        path.find_first_of("?#\\\\ \t\r\n") != std::string::npos ||
-        path.find('\0') != std::string::npos ||
-        path.find("..") != std::string::npos ||
-        path.find("//") != std::string::npos)
+        path.find_first_of("?#%\\\\ \\t\\r\\n") != std::string::npos ||
+        path.find('\\0') != std::string::npos)
     {
         return false;
     }
 
-    const std::string manifest_prefix = "/v1/worlds/";
-    const std::string assets_marker = "/assets/";
-    if (path.compare(0, manifest_prefix.size(), manifest_prefix) != 0)
+    std::vector<std::string> segments;
+    std::size_t begin = 1;
+    while (begin <= path.size())
+    {
+        const std::size_t end = path.find('/', begin);
+        const std::string segment = path.substr(
+            begin, end == std::string::npos ? std::string::npos : end - begin);
+        if (segment.empty() || segment == "." || segment == "..")
+        {
+            return false;
+        }
+        segments.push_back(segment);
+        if (end == std::string::npos)
+        {
+            break;
+        }
+        begin = end + 1;
+    }
+
+    if (segments.size() < 6 || segments[0] != "v1" ||
+        segments[1] != "worlds" || segments[3] != "packages")
     {
         return false;
     }
 
-    const std::size_t marker = path.find(assets_marker);
-    const bool manifest = path.size() > 9 &&
-        path.compare(path.size() - 9, 9, "/manifest") == 0;
-    if (!manifest && marker == std::string::npos)
+    const auto is_uuid = [](const std::string& value) {
+        if (value.size() != 36) return false;
+        for (std::size_t i = 0; i < value.size(); ++i)
+        {
+            if (i == 8 || i == 13 || i == 18 || i == 23)
+            {
+                if (value[i] != '-') return false;
+            }
+            else if (!((value[i] >= '0' && value[i] <= '9') ||
+                       (value[i] >= 'a' && value[i] <= 'f') ||
+                       (value[i] >= 'A' && value[i] <= 'F')))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (!is_uuid(segments[2]) || !is_uuid(segments[4]) ||
+        segments[5].empty() || segments[5].size() > 64)
+    {
+        return false;
+    }
+    for (unsigned char ch : segments[5])
+    {
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+              ch == '+' || ch == '-'))
+        {
+            return false;
+        }
+    }
+
+    if (segments.size() == 7 && segments[6] == "manifest")
+    {
+        return true;
+    }
+    if (segments.size() < 8 || segments[6] != "assets")
     {
         return false;
     }
 
-    // Only the route family is accepted here. The backend binds every route
-    // segment to the signed world/package/version grant.
+    // The asset suffix is a normalized package-relative path. Encoded
+    // separators and dot segments are rejected above rather than decoded.
+    for (std::size_t i = 7; i < segments.size(); ++i)
+    {
+        for (unsigned char ch : segments[i])
+        {
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                  (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+                  ch == '+' || ch == '-'))
+            {
+                return false;
+            }
+        }
+    }
     return true;
 }
 
