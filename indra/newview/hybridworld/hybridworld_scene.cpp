@@ -23,16 +23,25 @@
 #include "llglslshader.h"
 #include "../llviewershadermgr.h"
 #include "llrender.h"
+#include "llvertexbuffer.h"
+#include "llstrider.h"
 #endif
 
 namespace hybridworld
 {
+#ifndef HYBRIDWORLD_STANDALONE
+struct HybridWorldGpuMesh
+{
+    LLPointer<LLVertexBuffer> vertex_buffer;
+    HybridWorldPrimitiveShape shape = HybridWorldPrimitiveShape::Box;
+};
+#endif
 
 bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
                                          const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
 
@@ -42,6 +51,9 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
     object.primitive_shape = shape;
     object.transform = transform;
     mObjects.emplace(id, object);
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(id);
+#endif
     return true;
 }
 
@@ -49,7 +61,7 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
                                           const HybridWorldObjectTransform& transform, std::string& out_error)
 {
     if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
-    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be an Otherlife UUID"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Object ID must be a canonical InRealm UUID"; return false; }
     if (!isApprovedHybridWorldAssetUri(asset_uri)) { out_error = "Asset URI is not approved"; return false; }
     if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid object transform"; return false; }
     if (mObjects.find(id) != mObjects.end()) { out_error = "Object ID already exists"; return false; }
@@ -69,6 +81,9 @@ bool HybridWorldScene::removeObject(const std::string& id)
     if (it == mObjects.end()) return false;
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(it);
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(id);
+#endif
     return true;
 }
 
@@ -78,6 +93,16 @@ bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWor
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
     it->second.transform = transform;
+    ++it->second.revision;
+    return true;
+}
+
+bool HybridWorldScene::setObjectMaterial(const std::string& id, const HybridWorldMaterial& material)
+{
+    if (!isValidHybridWorldMaterial(material)) return false;
+    auto it = mObjects.find(id);
+    if (it == mObjects.end()) return false;
+    it->second.material = material;
     ++it->second.revision;
     return true;
 }
@@ -107,41 +132,136 @@ HWVec3 rotateByQuaternion(const HWQuat& input, const HWVec3& v)
         qv.x*t.y - qv.y*t.x);
 }
 
-bool intersectUnitBox(const HWVec3& origin, const HWVec3& direction, float& distance, HWVec3& normal)
+void appendPrimitiveTriangle(std::vector<HWVec3>& vertices, const HWVec3& a, const HWVec3& b, const HWVec3& c)
 {
-    const float o[3] = {origin.x, origin.y, origin.z};
-    const float d[3] = {direction.x, direction.y, direction.z};
-    float t_min = -std::numeric_limits<float>::infinity();
-    float t_max = std::numeric_limits<float>::infinity();
-    int near_axis = -1;
-    float near_sign = 0.0f;
-    for (int axis = 0; axis < 3; ++axis)
+    vertices.push_back(a); vertices.push_back(b); vertices.push_back(c);
+}
+
+std::vector<HWVec3> buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape shape)
+{
+    std::vector<HWVec3> vertices;
+    constexpr float pi = 3.14159265358979323846f;
+    constexpr int segments = 32;
+    constexpr int rings = 16;
+    vertices.reserve(segments * rings * 6 + segments * 12);
+
+    if (shape == HybridWorldPrimitiveShape::Box)
     {
-        if (std::abs(d[axis]) < 0.000001f)
+        static const S32 indices[36] = {
+            0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4,
+            3,7,6, 3,6,2, 0,4,7, 0,7,3, 1,2,6, 1,6,5
+        };
+        static const HWVec3 corners[8] = {
+            HWVec3(-.5f,-.5f,-.5f), HWVec3(.5f,-.5f,-.5f),
+            HWVec3(.5f,.5f,-.5f), HWVec3(-.5f,.5f,-.5f),
+            HWVec3(-.5f,-.5f,.5f), HWVec3(.5f,-.5f,.5f),
+            HWVec3(.5f,.5f,.5f), HWVec3(-.5f,.5f,.5f)
+        };
+        for (int i=0;i<36;i+=3)
+            appendPrimitiveTriangle(vertices,corners[indices[i]],corners[indices[i+1]],corners[indices[i+2]]);
+    }
+    else if (shape == HybridWorldPrimitiveShape::Sphere)
+    {
+        for (int ring=0;ring<rings;++ring)
         {
-            if (o[axis] < -0.5f || o[axis] > 0.5f) return false;
-            continue;
+            const float v0=-.5f*pi+pi*ring/rings, v1=-.5f*pi+pi*(ring+1)/rings;
+            for (int seg=0;seg<segments;++seg)
+            {
+                const float u0=2*pi*seg/segments, u1=2*pi*(seg+1)/segments;
+                const auto p=[](float u,float v) {
+                    return HWVec3(.5f*std::cos(v)*std::cos(u),.5f*std::cos(v)*std::sin(u),.5f*std::sin(v));
+                };
+                const HWVec3 a=p(u0,v0),b=p(u1,v0),c=p(u1,v1),d=p(u0,v1);
+                appendPrimitiveTriangle(vertices,a,b,c); appendPrimitiveTriangle(vertices,a,c,d);
+            }
         }
-        float t1 = (-0.5f - o[axis]) / d[axis];
-        float t2 = ( 0.5f - o[axis]) / d[axis];
-        float sign = -1.0f;
-        if (t1 > t2) { std::swap(t1, t2); sign = 1.0f; }
-        if (t1 > t_min) { t_min = t1; near_axis = axis; near_sign = sign; }
-        t_max = std::min(t_max, t2);
-        if (t_min > t_max) return false;
     }
-    const float t = t_min >= 0.0f ? t_min : t_max;
-    if (t < 0.0f || !std::isfinite(t)) return false;
-    distance = t;
-    normal = HWVec3(0,0,0);
-    if (near_axis >= 0)
+    else if (shape == HybridWorldPrimitiveShape::Cylinder || shape == HybridWorldPrimitiveShape::Cone)
     {
-        if (near_axis == 0) normal.x = near_sign;
-        if (near_axis == 1) normal.y = near_sign;
-        if (near_axis == 2) normal.z = near_sign;
+        const bool cone=shape==HybridWorldPrimitiveShape::Cone;
+        for (int seg=0;seg<segments;++seg)
+        {
+            const float a0=2*pi*seg/segments,a1=2*pi*(seg+1)/segments;
+            const HWVec3 b0(.5f*std::cos(a0),.5f*std::sin(a0),-.5f);
+            const HWVec3 b1(.5f*std::cos(a1),.5f*std::sin(a1),-.5f);
+            const HWVec3 t0(cone?0.f:.5f*std::cos(a0),cone?0.f:.5f*std::sin(a0),.5f);
+            const HWVec3 t1(cone?0.f:.5f*std::cos(a1),cone?0.f:.5f*std::sin(a1),.5f);
+            appendPrimitiveTriangle(vertices,b0,b1,t1);
+            if (!cone) appendPrimitiveTriangle(vertices,b0,t1,t0);
+            appendPrimitiveTriangle(vertices,HWVec3(0,0,-.5f),b1,b0);
+            if (!cone) appendPrimitiveTriangle(vertices,HWVec3(0,0,.5f),t0,t1);
+        }
     }
+    else if (shape == HybridWorldPrimitiveShape::Torus)
+    {
+        constexpr float major=.34f, minor=.16f;
+        for (int ring=0;ring<segments;++ring)
+        {
+            const float u0=2*pi*ring/segments,u1=2*pi*(ring+1)/segments;
+            for (int side=0;side<rings;++side)
+            {
+                const float v0=2*pi*side/rings,v1=2*pi*(side+1)/rings;
+                const auto p=[=](float u,float v) {
+                    const float radius=major+minor*std::cos(v);
+                    return HWVec3(radius*std::cos(u),radius*std::sin(u),minor*std::sin(v));
+                };
+                const HWVec3 a=p(u0,v0),b=p(u1,v0),c=p(u1,v1),d=p(u0,v1);
+                appendPrimitiveTriangle(vertices,a,b,c); appendPrimitiveTriangle(vertices,a,c,d);
+            }
+        }
+    }
+    return vertices;
+}
+
+const std::vector<HWVec3>& primitiveTriangles(HybridWorldPrimitiveShape shape)
+{
+    static const std::vector<HWVec3> box = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Box);
+    static const std::vector<HWVec3> sphere = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Sphere);
+    static const std::vector<HWVec3> cylinder = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Cylinder);
+    static const std::vector<HWVec3> cone = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Cone);
+    static const std::vector<HWVec3> torus = buildPrimitiveTrianglesUncached(HybridWorldPrimitiveShape::Torus);
+    switch (shape)
+    {
+        case HybridWorldPrimitiveShape::Sphere: return sphere;
+        case HybridWorldPrimitiveShape::Cylinder: return cylinder;
+        case HybridWorldPrimitiveShape::Cone: return cone;
+        case HybridWorldPrimitiveShape::Torus: return torus;
+        case HybridWorldPrimitiveShape::Box:
+        default: return box;
+    }
+}
+
+bool intersectTriangle(const HWVec3& origin, const HWVec3& direction,
+                       const HWVec3& a, const HWVec3& b, const HWVec3& c,
+                       float& distance, HWVec3& normal)
+{
+    const HWVec3 edge1=b-a, edge2=c-a;
+    const HWVec3 p(direction.y*edge2.z-direction.z*edge2.y,
+                   direction.z*edge2.x-direction.x*edge2.z,
+                   direction.x*edge2.y-direction.y*edge2.x);
+    const float determinant=edge1.x*p.x+edge1.y*p.y+edge1.z*p.z;
+    if (std::abs(determinant)<1e-7f) return false;
+    const float inv=1.f/determinant;
+    const HWVec3 tvec=origin-a;
+    const float u=(tvec.x*p.x+tvec.y*p.y+tvec.z*p.z)*inv;
+    if (u<0.f || u>1.f) return false;
+    const HWVec3 q(tvec.y*edge1.z-tvec.z*edge1.y,
+                   tvec.z*edge1.x-tvec.x*edge1.z,
+                   tvec.x*edge1.y-tvec.y*edge1.x);
+    const float v=(direction.x*q.x+direction.y*q.y+direction.z*q.z)*inv;
+    if (v<0.f || u+v>1.f) return false;
+    const float t=(edge2.x*q.x+edge2.y*q.y+edge2.z*q.z)*inv;
+    if (t<0.f || !std::isfinite(t)) return false;
+    distance=t;
+    normal=HWVec3(edge1.y*edge2.z-edge1.z*edge2.y,
+                  edge1.z*edge2.x-edge1.x*edge2.z,
+                  edge1.x*edge2.y-edge1.y*edge2.x);
+    const float n=normal.length();
+    if (n>1e-7f) normal=normal*(1.f/n);
     return true;
 }
+
+
 } // namespace
 
 bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance) const
@@ -175,9 +295,22 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
                                  local_direction.y / transform.scale.y,
                                  local_direction.z / transform.scale.z);
 
-        float local_t = 0.0f;
+        const std::vector<HWVec3>& triangles = primitiveTriangles(object.primitive_shape);
+        float local_t = std::numeric_limits<float>::infinity();
         HWVec3 local_normal;
-        if (!intersectUnitBox(local_origin, local_direction, local_t, local_normal)) continue;
+        for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+        {
+            float candidate_t = 0.0f;
+            HWVec3 candidate_normal;
+            if (intersectTriangle(local_origin, local_direction,
+                                  triangles[i], triangles[i + 1], triangles[i + 2],
+                                  candidate_t, candidate_normal) && candidate_t < local_t)
+            {
+                local_t = candidate_t;
+                local_normal = candidate_normal;
+            }
+        }
+        if (!std::isfinite(local_t)) continue;
 
         const HWVec3 local_hit = local_origin + local_direction * local_t;
         const HWVec3 world_hit = transform.position + rotateByQuaternion(
@@ -629,6 +762,7 @@ void HybridWorldScene::unloadScene()
     clearSelection();
     mObjects.clear();
 #ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.clear();
     mAsset.reset();
 #endif
     mScenePath.clear();
@@ -851,13 +985,155 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
     gGL.syncMatrices();
 }
 
-// First visible pass for scene-owned authoring objects. All registered shapes currently
-// use a unit-box proxy; exact sphere/cylinder/cone/torus meshes follow in the mesh pass.
+// First visible pass for scene-owned authoring objects. Registered primitives are
+// expanded to CPU triangle lists here and drawn with the forward/debug path. GPU mesh
+// buffers, vertex normals and UVs are a separate follow-up.
+bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& out_mesh)
+{
+    const std::vector<HWVec3>& triangles = primitiveTriangles(object.primitive_shape);
+    if (triangles.empty() || triangles.size() > 65535) return false;
+
+    LLPointer<LLVertexBuffer> buffer = new LLVertexBuffer(
+        LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0);
+    if (!buffer->allocateBuffer(static_cast<U32>(triangles.size()), 0)) return false;
+
+    LLStrider<LLVector3> positions;
+    LLStrider<LLVector3> normals;
+    LLStrider<LLVector2> texcoords;
+    if (!buffer->getVertexStrider(positions) ||
+        !buffer->getNormalStrider(normals) ||
+        !buffer->getTexCoord0Strider(texcoords))
+    {
+        buffer->unmapBuffer();
+        return false;
+    }
+
+    constexpr float pi = 3.14159265358979323846f;
+    constexpr float inv_two_pi = 1.0f / (2.0f * pi);
+    constexpr float major_radius = 0.34f;
+    for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+    {
+        const HWVec3& a = triangles[i];
+        const HWVec3& b = triangles[i + 1];
+        const HWVec3& c = triangles[i + 2];
+        const HWVec3 e1(b.x-a.x,b.y-a.y,b.z-a.z);
+        const HWVec3 e2(c.x-a.x,c.y-a.y,c.z-a.z);
+        HWVec3 face_normal(e1.y*e2.z-e1.z*e2.y,
+                           e1.z*e2.x-e1.x*e2.z,
+                           e1.x*e2.y-e1.y*e2.x);
+        const float face_length = face_normal.length();
+        if (face_length > 1e-7f) face_normal = face_normal * (1.f / face_length);
+
+        const bool cylinder_cap = object.primitive_shape == HybridWorldPrimitiveShape::Cylinder &&
+            std::abs(a.z-b.z)<1e-5f && std::abs(b.z-c.z)<1e-5f &&
+            (std::abs(a.z-0.5f)<1e-5f || std::abs(a.z+0.5f)<1e-5f);
+        const bool cone_cap = object.primitive_shape == HybridWorldPrimitiveShape::Cone &&
+            std::abs(a.z+0.5f)<1e-5f && std::abs(b.z+0.5f)<1e-5f &&
+            std::abs(c.z+0.5f)<1e-5f;
+        const bool cylinder_side = object.primitive_shape == HybridWorldPrimitiveShape::Cylinder && !cylinder_cap;
+        const bool cone_side = object.primitive_shape == HybridWorldPrimitiveShape::Cone && !cone_cap;
+
+        float u[3] = {0.f,0.f,0.f};
+        float v[3] = {0.f,0.f,0.f};
+        for (size_t j=0;j<3;++j)
+        {
+            const HWVec3& p=triangles[i+j];
+            HWVec3 normal=face_normal;
+            switch (object.primitive_shape)
+            {
+                case HybridWorldPrimitiveShape::Sphere:
+                {
+                    normal=p;
+                    const float n=normal.length();
+                    if(n>1e-7f) normal=normal*(1.f/n);
+                    u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                    v[j]=std::asin(std::max(-1.f,std::min(1.f,2.f*p.z)))/pi+0.5f;
+                    break;
+                }
+                case HybridWorldPrimitiveShape::Torus:
+                {
+                    const float radial=std::sqrt(p.x*p.x+p.y*p.y);
+                    const float safe_radial=std::max(radial,1e-7f);
+                    normal=HWVec3(p.x-major_radius*p.x/safe_radial,
+                                  p.y-major_radius*p.y/safe_radial,p.z);
+                    const float n=normal.length();
+                    if(n>1e-7f) normal=normal*(1.f/n);
+                    u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                    v[j]=std::atan2(p.z,radial-major_radius)*inv_two_pi+0.5f;
+                    break;
+                }
+                case HybridWorldPrimitiveShape::Cylinder:
+                    if(cylinder_cap)
+                    {
+                        normal=HWVec3(0.f,0.f,a.z>0.f?1.f:-1.f);
+                        u[j]=p.x+0.5f; v[j]=p.y+0.5f;
+                    }
+                    else
+                    {
+                        normal=HWVec3(p.x,p.y,0.f);
+                        const float n=normal.length();
+                        if(n>1e-7f) normal=normal*(1.f/n);
+                        u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                        v[j]=p.z+0.5f;
+                    }
+                    break;
+                case HybridWorldPrimitiveShape::Cone:
+                    if(cone_cap)
+                    {
+                        normal=HWVec3(0.f,0.f,-1.f);
+                        u[j]=p.x+0.5f; v[j]=p.y+0.5f;
+                    }
+                    else
+                    {
+                        normal=HWVec3(p.x,p.y,0.5f);
+                        const float n=normal.length();
+                        if(n>1e-7f) normal=normal*(1.f/n);
+                        u[j]=std::atan2(p.y,p.x)*inv_two_pi+0.5f;
+                        v[j]=p.z+0.5f;
+                    }
+                    break;
+                case HybridWorldPrimitiveShape::Box:
+                default:
+                    if(std::abs(face_normal.x)>=std::abs(face_normal.y) &&
+                       std::abs(face_normal.x)>=std::abs(face_normal.z))
+                    { u[j]=p.y+0.5f; v[j]=p.z+0.5f; }
+                    else if(std::abs(face_normal.y)>=std::abs(face_normal.z))
+                    { u[j]=p.x+0.5f; v[j]=p.z+0.5f; }
+                    else
+                    { u[j]=p.x+0.5f; v[j]=p.y+0.5f; }
+                    break;
+            }
+            *positions++ = LLVector3(p.x,p.y,p.z);
+            *normals++ = LLVector3(normal.x,normal.y,normal.z);
+        }
+
+        // Keep triangles crossing the angular seam locally continuous.
+        const float min_u=std::min(u[0],std::min(u[1],u[2]));
+        const float max_u=std::max(u[0],std::max(u[1],u[2]));
+        if(max_u-min_u>0.5f)
+            for(float& value:u) if(value<0.5f) value+=1.f;
+
+        for(size_t j=0;j<3;++j)
+            *texcoords++=LLVector2(u[j],v[j]);
+    }
+
+    buffer->unmapBuffer();
+    out_mesh.vertex_buffer = buffer;
+    out_mesh.shape = object.primitive_shape;
+    return true;
+}
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
+                             std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
                              const HybridWorldSpaceTransform* space_transform)
 {
-    if (objects.empty()) return;
+    if (objects.empty()) { gpu_meshes.clear(); return; }
+
+    for (auto it = gpu_meshes.begin(); it != gpu_meshes.end(); )
+    {
+        if (objects.find(it->first) == objects.end()) it = gpu_meshes.erase(it);
+        else ++it;
+    }
 
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
     LLGLDisable cull_face(GL_CULL_FACE);
@@ -867,53 +1143,71 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     applySceneSpaceTransform(space_transform);
     gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
-    static const S32 triangles[36] = {
-        0,2,1, 0,3,2, 4,5,6, 4,6,7,
-        0,1,5, 0,5,4, 3,7,6, 3,6,2,
-        0,4,7, 0,7,3, 1,2,6, 1,6,5
-    };
-    static const HWVec3 corners[8] = {
-        HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
-        HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
-        HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
-        HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
-    };
-    static const S32 edges[24] = {
-        0,1, 1,2, 2,3, 3,0, 4,5, 5,6, 6,7, 7,4, 0,4, 1,5, 2,6, 3,7
-    };
-
     for (const auto& entry : objects)
     {
         const HybridWorldObject& object = entry.second;
-        const bool selected = object.id == selected_id;
-        HWVec3 world[8];
-        for (S32 i = 0; i < 8; ++i)
+        if (object.kind != HybridWorldObjectKind::Primitive) continue;
+
+        auto& cached = gpu_meshes[entry.first];
+        if (!cached || cached->shape != object.primitive_shape ||
+            cached->vertex_buffer.isNull())
         {
-            const HWVec3 scaled(corners[i].x * object.transform.scale.x,
-                                corners[i].y * object.transform.scale.y,
-                                corners[i].z * object.transform.scale.z);
-            world[i] = object.transform.position + rotateByQuaternion(object.transform.rotation, scaled);
+            cached = std::make_shared<HybridWorldGpuMesh>();
+            if (!buildGpuPrimitiveMesh(object, *cached))
+            {
+                gpu_meshes.erase(entry.first);
+                continue;
+            }
         }
 
-        gGL.diffuseColor4f(selected ? 0.95f : 0.18f,
-                           selected ? 0.72f : 0.42f,
-                           selected ? 0.12f : 0.62f, 1.0f);
-        gGL.begin(LLRender::TRIANGLES);
-        for (S32 i = 0; i < 36; ++i)
-        {
-            const HWVec3& v = world[triangles[i]];
-            gGL.vertex3f(v.x, v.y, v.z);
-        }
-        gGL.end();
+        const bool selected = object.id == selected_id;
+        const HybridWorldMaterial& material = object.material;
+        gGL.diffuseColor4f(selected ? 0.95f : material.base_color[0],
+                           selected ? 0.72f : material.base_color[1],
+                           selected ? 0.12f : material.base_color[2],
+                           selected ? 1.0f : material.base_color[3]);
+
+        gGL.pushMatrix();
+        gGL.translatef(object.transform.position.x,object.transform.position.y,object.transform.position.z);
+        const LLQuaternion rotation(object.transform.rotation.x,object.transform.rotation.y,
+                                    object.transform.rotation.z,object.transform.rotation.w);
+        F32 angle = 0.f;
+        LLVector3 axis;
+        rotation.getAngleAxis(&angle,axis);
+        if (angle > 1e-6f)
+            gGL.rotatef(angle * 180.f / F_PI,axis.mV[VX],axis.mV[VY],axis.mV[VZ]);
+        gGL.scalef(object.transform.scale.x,object.transform.scale.y,object.transform.scale.z);
+
+        cached->vertex_buffer->setBuffer();
+        cached->vertex_buffer->drawArrays(LLRender::TRIANGLES,0,cached->vertex_buffer->getNumVerts());
+        LLVertexBuffer::unbind();
+        gGL.popMatrix();
 
         if (selected)
         {
-            gGL.diffuseColor4f(1.0f, 0.85f, 0.15f, 1.0f);
-            gGL.begin(LLRender::LINES);
-            for (S32 i = 0; i < 24; ++i)
+            HWVec3 bounds[8];
+            static const HWVec3 corners[8] = {
+                HWVec3(-0.5f,-0.5f,-0.5f), HWVec3(0.5f,-0.5f,-0.5f),
+                HWVec3(0.5f,0.5f,-0.5f), HWVec3(-0.5f,0.5f,-0.5f),
+                HWVec3(-0.5f,-0.5f,0.5f), HWVec3(0.5f,-0.5f,0.5f),
+                HWVec3(0.5f,0.5f,0.5f), HWVec3(-0.5f,0.5f,0.5f)
+            };
+            static const S32 edges[24] = {
+                0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7
+            };
+            for (int i=0;i<8;++i)
             {
-                const HWVec3& v = world[edges[i]];
-                gGL.vertex3f(v.x, v.y, v.z);
+                const HWVec3 scaled(corners[i].x*object.transform.scale.x,
+                                    corners[i].y*object.transform.scale.y,
+                                    corners[i].z*object.transform.scale.z);
+                bounds[i]=object.transform.position+rotateByQuaternion(object.transform.rotation,scaled);
+            }
+            gGL.diffuseColor4f(1.0f,0.85f,0.15f,1.0f);
+            gGL.begin(LLRender::LINES);
+            for (int i=0;i<24;++i)
+            {
+                const HWVec3& v=bounds[edges[i]];
+                gGL.vertex3f(v.x,v.y,v.z);
             }
             gGL.end();
         }
@@ -931,24 +1225,29 @@ void HybridWorldScene::renderOpaque(bool unlit)
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    if (mAsset && !gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
+    // Always enter the scene renderer when an asset is loaded. The renderer
+    // selects the PBR path when available and its CPU/immediate-mode fallback
+    // otherwise; gating here would make the fallback unreachable.
+    if (mAsset)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
-    renderRegisteredObjects(mObjects, mSelectedObjectId, space_transform);
+    renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
 {
     if (!mLoaded || !mAsset) return;
+    // Transparent GLTF geometry requires the alpha-blend PBR variant. Do not
+    // redraw the entire asset as opaque in this pass when that variant is absent:
+    // opaque fallback rendering is already handled by renderOpaque().
+    const U8 alpha_variant = static_cast<U8>(LLGLSLShader::GLTFVariant::ALPHA_BLEND |
+        (unlit ? LLGLSLShader::GLTFVariant::UNLIT : 0));
+    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() <= alpha_variant) return;
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.empty())
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
-                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
-    else
-        renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
-                              mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                          mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
 }
 #endif
 

@@ -944,8 +944,105 @@ static void testCameraModeAndOrbitLimits()
     assert(camera.getEffectiveDistance() >= 0.f);
 }
 
+
+static void testInRealmObjectMaterialValidationAndAssignment()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    const std::string object_id = "12345678-1234-4234-8234-123456789abc";
+    HybridWorldObjectTransform transform;
+    transform.position = {1.f, 2.f, 3.f};
+    assert(scene.createPrimitive(object_id, HybridWorldPrimitiveShape::Sphere, transform, error));
+
+    const HybridWorldObject* object = scene.findObject(object_id);
+    assert(object != nullptr);
+    assert(object->revision == 1);
+
+    HybridWorldMaterial material;
+    material.base_color[0] = 0.2f;
+    material.base_color[1] = 0.4f;
+    material.base_color[2] = 0.8f;
+    material.base_color[3] = 0.75f;
+    material.metallic_factor = 0.6f;
+    material.roughness_factor = 0.25f;
+    material.alpha_mode = HybridWorldAlphaMode::Blend;
+    material.alpha_cutoff = 0.35f;
+    assert(isValidHybridWorldMaterial(material));
+    assert(scene.setObjectMaterial(object_id, material));
+
+    object = scene.findObject(object_id);
+    assert(object != nullptr);
+    assert(object->revision == 2);
+    assert(approxEqual(object->material.base_color[2], 0.8f));
+    assert(approxEqual(object->material.metallic_factor, 0.6f));
+    assert(object->material.alpha_mode == HybridWorldAlphaMode::Blend);
+
+    HybridWorldMaterial invalid = material;
+    invalid.metallic_factor = 1.01f;
+    assert(!isValidHybridWorldMaterial(invalid));
+    assert(!scene.setObjectMaterial(object_id, invalid));
+    assert(scene.findObject(object_id)->revision == 2);
+
+    invalid = material;
+    invalid.base_color[3] = std::numeric_limits<float>::quiet_NaN();
+    assert(!isValidHybridWorldMaterial(invalid));
+
+    invalid = material;
+    invalid.base_color_texture_uri = "file:///etc/passwd";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "javascript:alert(1)";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "otherlife://assets/texture/abc";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "inrealm://assets/texture/abc";
+    assert(isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "https://assets.example.test/texture/abc";
+    assert(isValidHybridWorldMaterial(invalid));
+
+    scene.unloadScene();
+}
+
+static void testPrimitiveTriangleRayPickingMatchesRenderedShape()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObjectTransform transform;
+    const std::string sphere_id = "22345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(sphere_id, HybridWorldPrimitiveShape::Sphere, transform, error));
+
+    HybridWorldRay ray;
+    ray.origin = {0.f, 0.f, 2.f};
+    ray.direction = {0.f, 0.f, -1.f};
+    HybridWorldRayHit hit;
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == sphere_id);
+    assert(approxEqual(hit.world_position.z, 0.5f, 0.03f));
+
+    // This ray passes through the old unit-box proxy's corner but misses the sphere.
+    ray.origin = {0.49f, 0.49f, 2.f};
+    assert(!scene.raycast(ray, hit));
+
+    // The same geometry path is used for torus picking: its central hole is empty.
+    assert(scene.removeObject(sphere_id));
+    const std::string torus_id = "32345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(torus_id, HybridWorldPrimitiveShape::Torus, transform, error));
+    ray.origin = {0.f, 0.f, 2.f};
+    assert(!scene.raycast(ray, hit));
+    ray.origin = {0.34f, 0.f, 2.f};
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == torus_id);
+
+    scene.unloadScene();
+}
+
 int main()
 {
+    testInRealmObjectMaterialValidationAndAssignment();
+    testPrimitiveTriangleRayPickingMatchesRenderedShape();
     testM0RayFrameConversion();
     testCameraModeAndOrbitLimits();
     testCameraHeadingIndependentOfBody();

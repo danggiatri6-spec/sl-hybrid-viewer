@@ -10,6 +10,11 @@
 #include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
+class LLVertexBuffer;
+namespace hybridworld { struct HybridWorldGpuMesh; }
+#endif
+
+#ifndef HYBRIDWORLD_STANDALONE
 namespace LL { namespace GLTF { class Asset; } }
 #endif
 
@@ -37,11 +42,12 @@ public:
     const std::string& getScenePath() const override { return mScenePath; }
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
-    // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
+    // Scene-owned object registry. IDs are InRealm-issued UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
     bool setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform);
+    bool setObjectMaterial(const std::string& id, const HybridWorldMaterial& material);
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
@@ -67,6 +73,9 @@ private:
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
+#ifndef HYBRIDWORLD_STANDALONE
+    std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
+#endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
     int mSelectedGltfPrimitiveIndex = -1;
