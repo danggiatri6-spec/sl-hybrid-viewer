@@ -49,9 +49,11 @@ the other.
 
 ## Integration constraints retained from the product contract
 
-- SL entry remains anchored to a verified 4m × 4m connection parcel. The latest
-  `hybridworld-dev` convenience change that makes this check optional is not copied
-  into the unified branch; it would weaken the required entry/handoff contract.
+- The SL parcel is an optional connection/identity anchor, not a fixed-size InRealm
+  land unit. Do not require a 4m × 4m parcel, synthesize a 4m × 4m fallback parcel,
+  or reject entry because the user's SL land footprint differs from that example.
+  The anchor transform must be valid when SL-to-InRealm coordinate mapping is used;
+  standalone InRealm entry may use an explicit realm-local spawn without an SL parcel.
 - Entry continues to require a validated scene package manifest. Direct arbitrary
   glTF/GLB path entry is not enabled by default because it bypasses package-level
   hashes, embedded-resource checks, spawn, collision and terrain metadata.
