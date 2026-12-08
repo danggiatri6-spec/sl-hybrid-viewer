@@ -27,7 +27,7 @@
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llselectmgr.h"
 #include "lldate.h"
-#include "llweb.h"
+#include "../llweb.h"
 #include "llnotificationsutil.h"
 #include "llsd.h"
 #endif
