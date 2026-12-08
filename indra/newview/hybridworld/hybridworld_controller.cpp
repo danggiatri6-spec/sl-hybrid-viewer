@@ -366,6 +366,38 @@ bool parseRuntimeEntity(const boost::json::object& source, HybridWorldObject& ou
         return false;
     }
 
+    if (components)
+    {
+        const auto material_it = components->find("material");
+        if (material_it != components->end() && material_it->value().is_object())
+        {
+            const auto& material_json = material_it->value().as_object();
+            float base_color[4]{};
+            float metallic = 0.0f;
+            float roughness = 1.0f;
+            float alpha_cutoff = 0.5f;
+            std::string alpha_mode = "opaque";
+            if (!jsonArray(material_json, "base_color", base_color, 4) ||
+                !jsonNumber(material_json.at("metallic_factor"), metallic) ||
+                !jsonNumber(material_json.at("roughness_factor"), roughness) ||
+                !jsonNumber(material_json.at("alpha_cutoff"), alpha_cutoff))
+                return false;
+            jsonString(material_json, "alpha_mode", alpha_mode);
+            for (int i = 0; i < 4; ++i) out.material.base_color[i] = base_color[i];
+            out.material.metallic_factor = metallic;
+            out.material.roughness_factor = roughness;
+            out.material.alpha_cutoff = alpha_cutoff;
+            if (alpha_mode == "opaque") out.material.alpha_mode = HybridWorldAlphaMode::Opaque;
+            else if (alpha_mode == "mask") out.material.alpha_mode = HybridWorldAlphaMode::Mask;
+            else if (alpha_mode == "blend") out.material.alpha_mode = HybridWorldAlphaMode::Blend;
+            else return false;
+            const auto texture_it = material_json.find("base_color_texture_uri");
+            if (texture_it != material_json.end() && texture_it->value().is_string())
+                out.material.base_color_texture_uri = texture_it->value().as_string().c_str();
+            if (!isValidHybridWorldMaterial(out.material)) return false;
+        }
+    }
+
     return isValidHybridWorldObjectTransform(out.transform);
 }
 
@@ -1550,6 +1582,46 @@ std::uint64_t HybridWorldController::requestUpdateEntityTransform(
     return trackRuntimeRequest(mRuntimeApi->patchJson(
         "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities/" + entity_id,
         body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::UpdateEntity);
+}
+
+std::uint64_t HybridWorldController::requestUpdateEntityMaterial(
+    const HybridWorldObject& object, std::uint64_t base_revision,
+    const HybridWorldMaterial& material)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(object.id) ||
+        base_revision == 0 || !isValidHybridWorldMaterial(material))
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << std::setprecision(9)
+         << "{\"base_revision\":" << base_revision << ",\"components\":{";
+    if (object.kind == HybridWorldObjectKind::GltfInstance)
+    {
+        if (!isApprovedHybridWorldAssetUri(object.asset_uri)) return 0;
+        body << "\"asset_uri\":\"" << jsonEscape(object.asset_uri) << "\",";
+    }
+    else
+    {
+        body << "\"primitive_shape\":\"" << primitiveShapeName(object.primitive_shape) << "\",";
+    }
+    const char* alpha_mode = material.alpha_mode == HybridWorldAlphaMode::Mask ? "mask" :
+                             material.alpha_mode == HybridWorldAlphaMode::Blend ? "blend" : "opaque";
+    body << "\"material\":{\"base_color\":["
+         << material.base_color[0] << "," << material.base_color[1] << ","
+         << material.base_color[2] << "," << material.base_color[3] << "],"
+         << "\"metallic_factor\":" << material.metallic_factor << ","
+         << "\"roughness_factor\":" << material.roughness_factor << ","
+         << "\"alpha_mode\":\"" << alpha_mode << "\","
+         << "\"alpha_cutoff\":" << material.alpha_cutoff << ","
+         << "\"base_color_texture_uri\":\""
+         << jsonEscape(material.base_color_texture_uri) << "\"}}";
+    return trackRuntimeRequest(mRuntimeApi->patchJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id +
+        "/entities/" + object.id, body.str(), mRuntimeAuthTokens.access_token),
+        RuntimeRequestKind::UpdateEntity);
 }
 
 std::uint64_t HybridWorldController::requestDeleteEntity(
