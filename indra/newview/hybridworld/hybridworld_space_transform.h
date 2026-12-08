@@ -87,6 +87,43 @@ public:
         return std::isfinite(sl_max_distance) && sl_max_distance > 0.0f;
     }
 
+    // Convert raycast hit metadata along with its position, normal, and range.
+    bool realmRayHitToSL(const HybridWorldRayHit& realm_hit, HybridWorldRayHit& sl_hit) const
+    {
+        if (!mValid || !finite(realm_hit.world_position) || !finite(realm_hit.world_normal) ||
+            !std::isfinite(realm_hit.distance) || realm_hit.distance < 0.0f ||
+            realm_hit.world_normal.lengthSquared() <= 1e-12f) return false;
+        HybridTransform realm_point;
+        realm_point.position = realm_hit.world_position;
+        HybridWorldRayHit converted = realm_hit;
+        if (!realmToSL(realm_point, realm_point) ||
+            !realmDirectionToSL(realm_hit.world_normal, converted.world_normal)) return false;
+        converted.world_position = realm_point.position;
+        converted.world_normal = converted.world_normal * (1.0f / converted.world_normal.length());
+        converted.distance = realm_hit.distance * mScale;
+        if (!std::isfinite(converted.distance)) return false;
+        sl_hit = converted;
+        return true;
+    }
+
+    bool slRayHitToRealm(const HybridWorldRayHit& sl_hit, HybridWorldRayHit& realm_hit) const
+    {
+        if (!mValid || !finite(sl_hit.world_position) || !finite(sl_hit.world_normal) ||
+            !std::isfinite(sl_hit.distance) || sl_hit.distance < 0.0f ||
+            sl_hit.world_normal.lengthSquared() <= 1e-12f) return false;
+        HybridTransform sl_point;
+        sl_point.position = sl_hit.world_position;
+        HybridWorldRayHit converted = sl_hit;
+        if (!slToRealm(sl_point, sl_point) ||
+            !slDirectionToRealm(sl_hit.world_normal, converted.world_normal)) return false;
+        converted.world_position = sl_point.position;
+        converted.world_normal = converted.world_normal * (1.0f / converted.world_normal.length());
+        converted.distance = sl_hit.distance / mScale;
+        if (!std::isfinite(converted.distance)) return false;
+        realm_hit = converted;
+        return true;
+    }
+
 private:
     static bool finite(const HWVec3& v)
     {

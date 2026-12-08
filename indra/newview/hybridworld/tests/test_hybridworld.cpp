@@ -90,6 +90,27 @@ static void testM0RayFrameConversion()
     assert(approxEqual(round_trip.direction.y, sl_ray.direction.y));
     assert(approxEqual(sl_range, 50.f));
 
+    HybridWorldRayHit realm_hit;
+    realm_hit.object_id = "object-1";
+    realm_hit.distance = 5.f;
+    realm_hit.world_position = {12.f, 0.f, 1.f};
+    realm_hit.world_normal = {0.f, 1.f, 0.f};
+    HybridWorldRayHit sl_hit;
+    assert(frame.realmRayHitToSL(realm_hit, sl_hit));
+    assert(approxEqual(sl_hit.distance, 10.f));
+    assert(approxEqual(sl_hit.world_position.x, 100.f));
+    assert(approxEqual(sl_hit.world_position.y, 224.f));
+    assert(approxEqual(sl_hit.world_position.z, 32.f));
+    assert(approxEqual(sl_hit.world_normal.x, -1.f));
+    assert(approxEqual(sl_hit.world_normal.y, 0.f));
+    HybridWorldRayHit hit_round_trip;
+    assert(frame.slRayHitToRealm(sl_hit, hit_round_trip));
+    assert(approxEqual(hit_round_trip.distance, realm_hit.distance));
+    assert(approxEqual(hit_round_trip.world_position.x, realm_hit.world_position.x));
+    assert(approxEqual(hit_round_trip.world_position.y, realm_hit.world_position.y));
+    assert(approxEqual(hit_round_trip.world_position.z, realm_hit.world_position.z));
+    assert(approxEqual(hit_round_trip.world_normal.y, realm_hit.world_normal.y));
+
     sl_ray.direction = {0.f, 0.f, 0.f};
     assert(!frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
 }
