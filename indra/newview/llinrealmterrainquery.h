@@ -78,24 +78,6 @@ namespace InRealm
         }
     };
 
-    inline WaterDepthResult queryWaterDepth(
-        bool inside_water_boundary,
-        double water_surface_z,
-        const TerrainProvider& terrain_provider,
-        double scene_x,
-        double scene_y)
-    {
-        if (!inside_water_boundary)
-        {
-            WaterDepthResult result;
-            result.status = WaterDepthStatus::OutsideBoundary;
-            return result;
-        }
-
-        return queryWaterDepth(
-            true, water_surface_z, terrain_provider.sampleAt(scene_x, scene_y));
-    }
-
     // The caller supplies the result of the water body's horizontal-boundary
     // test. Water depth is always derived from the shared terrain sample;
     // there is intentionally no authored max-depth field.
@@ -131,6 +113,24 @@ namespace InRealm
         result.depth = derived_depth;
         return result;
     }
+    inline WaterDepthResult queryWaterDepth(
+        bool inside_water_boundary,
+        double water_surface_z,
+        const TerrainProvider& terrain_provider,
+        double scene_x,
+        double scene_y)
+    {
+        if (!inside_water_boundary)
+        {
+            WaterDepthResult result;
+            result.status = WaterDepthStatus::OutsideBoundary;
+            return result;
+        }
+
+        return queryWaterDepth(
+            true, water_surface_z, terrain_provider.sampleAt(scene_x, scene_y));
+    }
+
 }
 
 #endif // LL_INREALM_TERRAIN_QUERY_H
