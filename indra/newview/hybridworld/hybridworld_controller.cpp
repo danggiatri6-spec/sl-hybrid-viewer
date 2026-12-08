@@ -280,6 +280,119 @@ bool parseCheckpoint(const boost::json::object& object, HybridWorldRuntimeCheckp
     return true;
 }
 
+bool parseRuntimeEntity(const boost::json::object& source, HybridWorldObject& out)
+{
+    std::string id;
+    std::string entity_type;
+    std::int64_t revision = 0;
+    if (!jsonString(source, "id", id) || !isUuid(id) ||
+        !jsonString(source, "entity_type", entity_type) ||
+        !jsonInteger(source, "revision", revision) || revision < 1)
+    {
+        return false;
+    }
+
+    const auto transform_it = source.find("transform");
+    if (transform_it == source.end() || !transform_it->value().is_object())
+    {
+        return false;
+    }
+    const auto& transform = transform_it->value().as_object();
+    float position[3]{};
+    float rotation[4]{};
+    float scale[3]{};
+    if (!jsonArray(transform, "position", position, 3) ||
+        !jsonArray(transform, "rotation", rotation, 4) ||
+        !jsonArray(transform, "scale", scale, 3))
+    {
+        return false;
+    }
+
+    out = {};
+    out.id = std::move(id);
+    out.revision = static_cast<std::uint64_t>(revision);
+    out.transform.position = {position[0], position[1], position[2]};
+    out.transform.rotation = {rotation[0], rotation[1], rotation[2], rotation[3]};
+    out.transform.scale = {scale[0], scale[1], scale[2]};
+
+    const float norm_sq = out.transform.rotation.x * out.transform.rotation.x +
+                          out.transform.rotation.y * out.transform.rotation.y +
+                          out.transform.rotation.z * out.transform.rotation.z +
+                          out.transform.rotation.w * out.transform.rotation.w;
+    if (!std::isfinite(norm_sq) || norm_sq < 0.000001f)
+    {
+        return false;
+    }
+    const float inverse_norm = 1.0f / std::sqrt(norm_sq);
+    out.transform.rotation.x *= inverse_norm;
+    out.transform.rotation.y *= inverse_norm;
+    out.transform.rotation.z *= inverse_norm;
+    out.transform.rotation.w *= inverse_norm;
+
+    const auto components_it = source.find("components");
+    const boost::json::object* components = nullptr;
+    if (components_it != source.end() && components_it->value().is_object())
+    {
+        components = &components_it->value().as_object();
+    }
+
+    if (entity_type == "primitive")
+    {
+        out.kind = HybridWorldObjectKind::Primitive;
+        std::string shape = "box";
+        if (components)
+        {
+            jsonString(*components, "primitive_shape", shape);
+            jsonString(*components, "shape", shape);
+        }
+        if (shape == "sphere") out.primitive_shape = HybridWorldPrimitiveShape::Sphere;
+        else if (shape == "cylinder") out.primitive_shape = HybridWorldPrimitiveShape::Cylinder;
+        else if (shape == "cone") out.primitive_shape = HybridWorldPrimitiveShape::Cone;
+        else if (shape == "torus") out.primitive_shape = HybridWorldPrimitiveShape::Torus;
+        else if (shape == "box") out.primitive_shape = HybridWorldPrimitiveShape::Box;
+        else return false;
+    }
+    else if (entity_type == "gltf_instance")
+    {
+        out.kind = HybridWorldObjectKind::GltfInstance;
+        if (!components || !jsonString(*components, "asset_uri", out.asset_uri) ||
+            !isApprovedHybridWorldAssetUri(out.asset_uri))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        return false;
+    }
+
+    return isValidHybridWorldObjectTransform(out.transform);
+}
+
+std::string primitiveShapeName(HybridWorldPrimitiveShape shape)
+{
+    switch (shape)
+    {
+        case HybridWorldPrimitiveShape::Sphere: return "sphere";
+        case HybridWorldPrimitiveShape::Cylinder: return "cylinder";
+        case HybridWorldPrimitiveShape::Cone: return "cone";
+        case HybridWorldPrimitiveShape::Torus: return "torus";
+        case HybridWorldPrimitiveShape::Box:
+        default: return "box";
+    }
+}
+
+std::string entityTransformJson(const HybridWorldObjectTransform& transform)
+{
+    std::ostringstream body;
+    body << std::setprecision(9)
+         << "{\"position\":[" << transform.position.x << "," << transform.position.y << "," << transform.position.z << "],"
+         << "\"rotation\":[" << transform.rotation.x << "," << transform.rotation.y << ","
+         << transform.rotation.z << "," << transform.rotation.w << "],"
+         << "\"scale\":[" << transform.scale.x << "," << transform.scale.y << "," << transform.scale.z << "]}";
+    return body.str();
+}
+
 } // namespace
 
 HybridWorldController::HybridWorldController()
@@ -1282,6 +1395,89 @@ std::uint64_t HybridWorldController::requestWorldLeave()
             std::chrono::system_clock::now() + std::chrono::seconds(5);
     }
     return request_id;
+}
+
+std::uint64_t HybridWorldController::requestRuntimeEntityList()
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.world_instance_id))
+    {
+        return 0;
+    }
+    mRuntimeEntitiesLoading = true;
+    const std::uint64_t request_id = mRuntimeApi->getJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities",
+        mRuntimeAuthTokens.access_token);
+    if (request_id == 0)
+    {
+        mRuntimeEntitiesLoading = false;
+        return 0;
+    }
+    return trackRuntimeRequest(request_id, RuntimeRequestKind::ListEntities);
+}
+
+std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject& object)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.world_instance_id) ||
+        !isValidHybridWorldObjectId(object.id) ||
+        !isValidHybridWorldObjectTransform(object.transform))
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << "{\"entity_type\":\""
+         << (object.kind == HybridWorldObjectKind::GltfInstance ? "gltf_instance" : "primitive")
+         << "\",\"transform\":" << entityTransformJson(object.transform)
+         << ",\"components\":{";
+    if (object.kind == HybridWorldObjectKind::GltfInstance)
+    {
+        if (!isApprovedHybridWorldAssetUri(object.asset_uri)) return 0;
+        body << "\"asset_uri\":\"" << jsonEscape(object.asset_uri) << "\"";
+    }
+    else
+    {
+        body << "\"primitive_shape\":\"" << primitiveShapeName(object.primitive_shape) << "\"";
+    }
+    body << "}}";
+    return trackRuntimeRequest(mRuntimeApi->postJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities",
+        body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::CreateEntity);
+}
+
+std::uint64_t HybridWorldController::requestUpdateEntityTransform(
+    const std::string& entity_id, std::uint64_t base_revision,
+    const HybridWorldObjectTransform& transform)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        base_revision == 0 || !isValidHybridWorldObjectTransform(transform))
+    {
+        return 0;
+    }
+    std::ostringstream body;
+    body << "{\"base_revision\":" << base_revision
+         << ",\"transform\":" << entityTransformJson(transform) << "}";
+    return trackRuntimeRequest(mRuntimeApi->patchJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities/" + entity_id,
+        body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::UpdateEntity);
+}
+
+std::uint64_t HybridWorldController::requestDeleteEntity(
+    const std::string& entity_id, std::uint64_t base_revision)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        base_revision == 0)
+    {
+        return 0;
+    }
+    const std::string path =
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id +
+        "/entities/" + entity_id + "?base_revision=" + std::to_string(base_revision);
+    return trackRuntimeRequest(mRuntimeApi->deleteResource(
+        path, mRuntimeAuthTokens.access_token), RuntimeRequestKind::DeleteEntity);
 }
 
 bool HybridWorldController::connectRuntimeRealtime()
