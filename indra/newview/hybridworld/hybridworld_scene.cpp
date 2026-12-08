@@ -53,6 +53,23 @@ bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimiti
     object.kind = HybridWorldObjectKind::Primitive;
     object.primitive_shape = shape;
     object.transform = transform;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.runtimeSession().hasRuntimeBinding())
+        {
+            out_error = "InRealm Runtime session is not ready; object creation is disabled";
+            return false;
+        }
+        if (controller.requestCreateEntity(object) == 0)
+        {
+            out_error = "Could not queue the InRealm entity create request";
+            return false;
+        }
+        return true;
+    }
+#endif
     mObjects.emplace(id, object);
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.erase(id);
@@ -74,6 +91,23 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
     object.kind = HybridWorldObjectKind::GltfInstance;
     object.asset_uri = asset_uri;
     object.transform = transform;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.runtimeSession().hasRuntimeBinding())
+        {
+            out_error = "InRealm Runtime session is not ready; object creation is disabled";
+            return false;
+        }
+        if (controller.requestCreateEntity(object) == 0)
+        {
+            out_error = "Could not queue the InRealm entity create request";
+            return false;
+        }
+        return true;
+    }
+#endif
     mObjects.emplace(id, object);
     return true;
 }
@@ -111,13 +145,28 @@ bool HybridWorldScene::applyEntityDeletion(const std::string& id, std::uint64_t 
     {
         return true; // A newer edit already won the race.
     }
-    return removeObject(id);
+    if (mSelectedObjectId == id) clearSelection();
+    mObjects.erase(existing);
+#ifndef HYBRIDWORLD_STANDALONE
+    mGpuMeshes.erase(id);
+#endif
+    return true;
 }
 
 bool HybridWorldScene::removeObject(const std::string& id)
 {
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.runtimeSession().hasRuntimeBinding() ||
+            controller.requestDeleteEntity(id, it->second.revision) == 0)
+            return false;
+        return true; // Keep the object until the authoritative delete is acknowledged.
+    }
+#endif
     if (mSelectedObjectId == id) clearSelection();
     mObjects.erase(it);
 #ifndef HYBRIDWORLD_STANDALONE
@@ -131,6 +180,15 @@ bool HybridWorldScene::setObjectTransform(const std::string& id, const HybridWor
     if (!isValidHybridWorldObjectTransform(transform)) return false;
     auto it = mObjects.find(id);
     if (it == mObjects.end()) return false;
+#ifndef HYBRIDWORLD_STANDALONE
+    auto& controller = HybridWorldController::instance();
+    if (controller.isRuntimeApiConfigured())
+    {
+        if (!controller.runtimeSession().hasRuntimeBinding() ||
+            controller.requestUpdateEntityTransform(id, it->second.revision, transform) == 0)
+            return false;
+    }
+#endif
     it->second.transform = transform;
     ++it->second.revision;
     return true;
