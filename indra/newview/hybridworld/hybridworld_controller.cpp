@@ -354,6 +354,14 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     // The native SL selection is not a HybridWorld selection. Clear it locally on entry.
     LLSelectMgr::getInstance()->clearSelections();
 
+    // If the user has already authenticated and configured a published scene,
+    // join the authoritative InRealm runtime as part of HybridWorld entry.
+    if (isRuntimeApiConfigured() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeSession.hasRuntimeBinding())
+    {
+        requestWorldEnter();
+    }
+
     return true;
 }
 
@@ -656,6 +664,10 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             mDeviceAuthorization.device_code.clear();
             mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Authorized;
             mDeviceAuthorization.error.clear();
+            if (isActive() && !mRuntimeSession.hasRuntimeBinding())
+            {
+                requestWorldEnter();
+            }
         }
         return;
     }
