@@ -341,6 +341,14 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
 
 static void testAuthenticatedRuntimeSessionState()
 {
+    HybridWorldSettings settings;
+    assert(settings.api_base_url.empty());
+    assert(settings.world_id.empty());
+    assert(settings.scene_package_id.empty());
+    assert(settings.room_key == "main");
+    assert(settings.device_client_id == "sl-hybrid-viewer");
+    assert(settings.test_sync_ws_url.empty());
+
     using Clock = std::chrono::system_clock;
     const auto now = Clock::now();
 
