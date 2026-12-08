@@ -483,7 +483,7 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
                 }
                 else
                 {
-                    mRuntimeResumeRetryAt =
+                    mRuntimeTokenRefreshRetryAt =
                         std::chrono::system_clock::now() + std::chrono::seconds(30);
                 }
             }
@@ -645,6 +645,7 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
         if (kind == RuntimeRequestKind::RefreshToken)
         {
+            mRuntimeTokenRefreshRetryAt = {};
             mRuntimeResumeRetryAt = {};
         }
         if (kind == RuntimeRequestKind::DeviceToken)
@@ -1090,7 +1091,7 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
         mRuntimeRequestKinds.begin(), mRuntimeRequestKinds.end(),
         [](const auto& request) { return request.second == RuntimeRequestKind::RefreshToken; });
     if (!mRuntimeAuthTokens.hasAccessToken() && mRuntimeAuthTokens.hasRefreshToken() &&
-        !refresh_pending)
+        !refresh_pending && std::chrono::system_clock::now() >= mRuntimeTokenRefreshRetryAt)
     {
         refreshRuntimeAccessToken();
     }
