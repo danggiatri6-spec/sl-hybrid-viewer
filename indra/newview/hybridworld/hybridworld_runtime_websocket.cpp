@@ -9,6 +9,7 @@
 #include <websocketpp/config/asio_client.hpp>
 
 #include <algorithm>
+#include <stdexcept>
 #include <cctype>
 #include <utility>
 
@@ -34,7 +35,9 @@ bool parseWssHost(const std::string& url, std::string& host)
         authority_begin,
         authority_end == std::string::npos ? std::string::npos : authority_end - authority_begin);
     if (authority.empty() || authority.find('@') != std::string::npos ||
-        authority.find_first_of("?#\\\\ \t\r\n") != std::string::npos)
+        authority.find_first_of("?#\\\\ \t\r\n") != std::string::npos ||
+        authority_end == std::string::npos ||
+        url.find_first_of("?#\\\\ \t\r\n", authority_end) != std::string::npos)
     {
         return false;
     }
@@ -129,7 +132,11 @@ bool HybridWorldRuntimeWebSocketClient::sendText(const std::string& payload)
         return false;
     }
 
-    const websocketpp::connection_hdl handle = mImpl->handle;
+    websocketpp::connection_hdl handle;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        handle = mImpl->handle;
+    }
     mImpl->client.get_io_service().post([this, handle, payload] {
         websocketpp::lib::error_code error;
         mImpl->client.send(handle, payload, websocketpp::frame::opcode::text, error);
@@ -221,7 +228,10 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
         });
 
         client.set_open_handler([this](websocketpp::connection_hdl handle) {
-            mImpl->handle = handle;
+            {
+                std::lock_guard<std::mutex> lock(mMutex);
+                mImpl->handle = handle;
+            }
             mConnected.store(true);
         });
 
