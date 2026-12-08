@@ -31,6 +31,7 @@
 #endif
 
 #include "llviewermenu.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -2236,6 +2237,36 @@ class LLAdvancedDumpAttachments : public view_listener_t
     }
 };
 
+
+
+//////////////////////////////
+// INREALM DEVICE AUTH LOGIN //
+//////////////////////////////
+
+class LLHybridWorldInRealmLogin : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        auto& controller = hybridworld::HybridWorldController::instance();
+        if (!controller.isRuntimeApiConfigured())
+        {
+            LLSD args;
+            args["MESSAGE"] =
+                "Configure InRealmApiBaseUrl, InRealmWorldId, and InRealmScenePackageId "
+                "in Viewer settings before signing in.";
+            LLNotificationsUtil::add("GenericAlert", args);
+            return true;
+        }
+
+        if (controller.requestDeviceAuthorization() == 0)
+        {
+            LLSD args;
+            args["MESSAGE"] = "Could not start InRealm device authorization. Check the API and device client settings.";
+            LLNotificationsUtil::add("GenericAlert", args);
+        }
+        return true;
+    }
+};
 
 
 /////////////////////
@@ -10319,6 +10350,7 @@ void initialize_menus()
     view_listener_t::addMenu(new LLAdvancedCheckDebugCharacterVis(), "Advanced.CheckDebugCharacterVis");
     view_listener_t::addMenu(new LLAdvancedDumpAttachments(), "Advanced.DumpAttachments");
     view_listener_t::addMenu(new LLAdvancedRebakeTextures(), "Advanced.RebakeTextures");
+    view_listener_t::addMenu(new LLHybridWorldInRealmLogin(), "HybridWorld.InRealmLogin");
     view_listener_t::addMenu(new LLAdvancedDebugAvatarTextures(), "Advanced.DebugAvatarTextures");
     view_listener_t::addMenu(new LLAdvancedDumpAvatarLocalTextures(), "Advanced.DumpAvatarLocalTextures");
     // Advanced > Network

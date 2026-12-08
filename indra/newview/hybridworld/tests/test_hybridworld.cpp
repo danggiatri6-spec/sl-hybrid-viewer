@@ -1,5 +1,8 @@
 #include "../hybridworld_controller.h"
 #include "../hybridworld_sync_protocol.h"
+#include "../hybridworld_runtime_session.h"
+
+#include <chrono>
 
 #include <cassert>
 #include <cmath>
@@ -12,6 +15,35 @@ using namespace hybridworld;
 static bool approxEqual(float a, float b, float eps = 1e-4f)
 {
     return std::abs(a - b) <= eps;
+}
+
+static void testDeviceAuthorizationPollingState()
+{
+    HybridWorldDeviceAuthorization auth;
+    const auto now = std::chrono::system_clock::now();
+    auth.device_code = "device-code";
+    auth.user_code = "ABCD-1234";
+    auth.verification_uri = "https://api.example.test/api/v1/auth/device/verify/primary";
+    auth.interval_seconds = 5;
+    auth.expires_at = now + std::chrono::minutes(5);
+    auth.next_poll_at = now + std::chrono::seconds(5);
+    auth.pending = true;
+
+    assert(auth.isValid(now));
+    assert(!auth.canPoll(now));
+    assert(auth.canPoll(now + std::chrono::seconds(5)));
+    assert(!auth.isValid(now + std::chrono::minutes(6)));
+
+    auth.interval_seconds = 10;
+    auth.next_poll_at = now + std::chrono::seconds(10);
+    assert(!auth.canPoll(now + std::chrono::seconds(9)));
+    assert(auth.canPoll(now + std::chrono::seconds(10)));
+
+    auth.clear();
+    assert(!auth.pending);
+    assert(auth.device_code.empty());
+    assert(auth.user_code.empty());
+    assert(auth.verification_uri.empty());
 }
 
 static void testM1StateMachineAndSceneLifecycle()
@@ -177,6 +209,18 @@ static void testM3InputRoutingAndCharacterController()
     }
     assert(cc.isGrounded());
     assert(approxEqual(cc.getPosition().z, 0.0f));
+
+    // Resume restores the saved pose, velocity, and airborne state.
+    const HybridTransform saved_pose{{14.f, -3.f, 8.f}, HWQuat::fromYaw(1.1f)};
+    const HWVec3 saved_velocity{1.5f, -0.5f, 2.0f};
+    cc.restoreCheckpoint(saved_pose, saved_velocity, false);
+    assert(approxEqual(cc.getPosition().x, 14.f));
+    assert(approxEqual(cc.getPosition().y, -3.f));
+    assert(approxEqual(cc.getPosition().z, 8.f));
+    assert(approxEqual(cc.getVelocity().x, 1.5f));
+    assert(approxEqual(cc.getVelocity().z, 2.0f));
+    assert(!cc.isGrounded());
+    assert(approxEqual(cc.getYaw(), 1.1f));
 }
 
 static void testM4SyncProtocol()
@@ -336,9 +380,118 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
+static void testAuthenticatedRuntimeSessionState()
+{
+    HybridWorldSettings settings;
+    assert(settings.api_base_url.empty());
+    assert(settings.world_id.empty());
+    assert(settings.scene_package_id.empty());
+    assert(settings.room_key == "main");
+    assert(settings.device_client_id == "sl-hybrid-viewer");
+    assert(settings.test_sync_ws_url.empty());
+
+    using Clock = std::chrono::system_clock;
+    const auto now = Clock::now();
+
+    HybridWorldAuthTokens tokens;
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    tokens.access_token = "opaque-access";
+    tokens.refresh_token = "opaque-refresh";
+    tokens.access_expires_at = now + std::chrono::minutes(5);
+    tokens.refresh_expires_at = now + std::chrono::hours(24);
+    assert(tokens.hasAccessToken(now));
+    assert(tokens.hasRefreshToken(now));
+    assert(!tokens.hasAccessToken(tokens.access_expires_at));
+
+    tokens.clear();
+    assert(tokens.access_token.empty());
+    assert(tokens.refresh_token.empty());
+    assert(!tokens.hasAccessToken(now));
+    assert(!tokens.hasRefreshToken(now));
+
+    HybridWorldRuntimeSession session;
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.hasRealtimeTicket(now));
+
+    session.world_id = "world-uuid";
+    session.scene_package_id = "scene-package-uuid";
+    session.room_key = "main";
+    session.world_instance_id = "instance-uuid";
+    session.session_id = "session-uuid";
+    session.runtime_epoch = 4;
+    session.realtime_path = "/api/v1/instances/instance-uuid/realtime";
+    session.ws_ticket = "single-use-ticket";
+    session.ws_ticket_expires_at = now + std::chrono::seconds(30);
+    session.checkpoint.available = true;
+    session.checkpoint.position = {12.f, 4.f, 2.f};
+    session.checkpoint.rotation = HWQuat::fromYaw(0.5f);
+    session.checkpoint.velocity = {1.f, 0.f, 0.f};
+    session.checkpoint.grounded = false;
+
+    assert(session.hasWorldBinding());
+    assert(session.hasRuntimeBinding());
+    assert(session.hasRealtimeTicket(now));
+    assert(!session.hasRealtimeTicket(session.ws_ticket_expires_at));
+
+    session.clearRealtimeTicket();
+    assert(!session.hasRealtimeTicket(now));
+    assert(session.hasRuntimeBinding());
+
+    session.clear();
+    assert(!session.hasWorldBinding());
+    assert(!session.hasRuntimeBinding());
+    assert(!session.checkpoint.available);
+
+    HybridWorldDeviceAuthorization device;
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(!device.isPending(now));
+    device.device_code = "device-secret";
+    device.user_code = "ABCD-1234";
+    device.verification_uri = "https://inrealm.example/api/v1/auth/device/verify/primary";
+    device.expires_at = now + std::chrono::minutes(10);
+    device.poll_interval_seconds = 5;
+    device.next_poll_at = now + std::chrono::seconds(5);
+    device.status = HybridWorldDeviceAuthorizationStatus::Pending;
+    assert(device.isPending(now));
+    assert(!device.canPoll(now));
+    assert(device.canPoll(now + std::chrono::seconds(5)));
+    device.poll_interval_seconds += 5;
+    device.next_poll_at = now + std::chrono::seconds(10);
+    assert(!device.canPoll(now + std::chrono::seconds(5)));
+    assert(device.canPoll(now + std::chrono::seconds(10)));
+    device.status = HybridWorldDeviceAuthorizationStatus::Authorized;
+    device.device_code.clear();
+    assert(!device.isPending(now));
+    device.clear();
+    assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
+    assert(device.user_code.empty());
+
+    HybridWorldState remote_states;
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)},
+        1, 1000, MotionState::Walk, false);
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{10.f, 2.f, 0.f}, HWQuat::fromYaw(1.5707963f)},
+        2, 1100, MotionState::Run, true);
+    remote_states.interpolateRemotePoses(1150, 100);
+    AvatarWorldState remote;
+    assert(remote_states.getAvatarState("remote-session", remote));
+    assert(approxEqual(remote.presentation_transform.position.x, 5.f));
+    assert(approxEqual(remote.presentation_transform.position.y, 1.f));
+    assert(remote.remote_motion_state == MotionState::Run);
+    assert(remote.remote_grounded);
+}
+
 int main()
 {
+    testDeviceAuthorizationPollingState();
     testM1StateMachineAndSceneLifecycle();
+    testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
     testM3InputRoutingAndCharacterController();

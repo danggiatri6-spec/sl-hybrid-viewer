@@ -1,7 +1,63 @@
 #include "hybridworld_state.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace hybridworld
 {
+
+namespace
+{
+
+HWQuat normalized(const HWQuat& q)
+{
+    const float length_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!std::isfinite(length_sq) || length_sq < 1e-8f)
+    {
+        return {};
+    }
+    const float inverse_length = 1.0f / std::sqrt(length_sq);
+    return {q.x * inverse_length, q.y * inverse_length,
+            q.z * inverse_length, q.w * inverse_length};
+}
+
+HWQuat slerp(const HWQuat& from, const HWQuat& to, float alpha)
+{
+    HWQuat a = normalized(from);
+    HWQuat b = normalized(to);
+    float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (dot < 0.0f)
+    {
+        dot = -dot;
+        b = {-b.x, -b.y, -b.z, -b.w};
+    }
+    dot = std::clamp(dot, -1.0f, 1.0f);
+
+    if (dot > 0.9995f)
+    {
+        return normalized({
+            a.x + alpha * (b.x - a.x),
+            a.y + alpha * (b.y - a.y),
+            a.z + alpha * (b.z - a.z),
+            a.w + alpha * (b.w - a.w)});
+    }
+
+    const float angle = std::acos(dot);
+    const float sin_angle = std::sin(angle);
+    if (std::abs(sin_angle) < 1e-6f)
+    {
+        return b;
+    }
+    const float from_weight = std::sin((1.0f - alpha) * angle) / sin_angle;
+    const float to_weight = std::sin(alpha * angle) / sin_angle;
+    return normalized({
+        from_weight * a.x + to_weight * b.x,
+        from_weight * a.y + to_weight * b.y,
+        from_weight * a.z + to_weight * b.z,
+        from_weight * a.w + to_weight * b.w});
+}
+
+} // namespace
 
 HybridModeState HybridWorldState::getMode() const
 {
@@ -95,19 +151,76 @@ void HybridWorldState::setWorldPose(const std::string& avatar_id,
     entry.presentation_transform = use_world ? world_pose : entry.sl_transform;
 }
 
-void HybridWorldState::updateRemoteSyncPose(const std::string& avatar_id,
-                                            const HybridTransform& world_pose,
-                                            uint64_t sequence,
-                                            uint64_t timestamp_ms)
+void HybridWorldState::updateRemoteSyncPose(
+    const std::string& avatar_id,
+    const HybridTransform& world_pose,
+    uint64_t sequence,
+    uint64_t timestamp_ms,
+    MotionState motion_state,
+    bool grounded)
 {
     std::lock_guard<std::mutex> lock(mMutex);
     auto& entry = mAvatars[avatar_id];
+    if (entry.last_sync_sequence == 0 || timestamp_ms <= entry.last_update_ms)
+    {
+        entry.previous_world_transform = world_pose;
+        entry.previous_sync_timestamp_ms = timestamp_ms;
+    }
+    else
+    {
+        entry.previous_world_transform = entry.world_transform;
+        entry.previous_sync_timestamp_ms = entry.last_update_ms;
+    }
     entry.avatar_id = avatar_id;
     entry.world_transform = world_pose;
     entry.use_world_transform = true;
     entry.presentation_transform = world_pose;
     entry.last_sync_sequence = sequence;
     entry.last_update_ms = timestamp_ms;
+    entry.remote_motion_state = motion_state;
+    entry.remote_grounded = grounded;
+}
+
+void HybridWorldState::interpolateRemotePoses(uint64_t now_ms, uint64_t interpolation_delay_ms)
+{
+    std::lock_guard<std::mutex> lock(mMutex);
+    const uint64_t sample_time = now_ms > interpolation_delay_ms
+        ? now_ms - interpolation_delay_ms
+        : 0;
+
+    for (auto& avatar_entry : mAvatars)
+    {
+        auto& entry = avatar_entry.second;
+        if (entry.last_sync_sequence == 0)
+        {
+            continue;
+        }
+
+        const uint64_t previous_time = entry.previous_sync_timestamp_ms;
+        const uint64_t target_time = entry.last_update_ms;
+        if (target_time <= previous_time || sample_time >= target_time)
+        {
+            entry.presentation_transform = entry.world_transform;
+            continue;
+        }
+
+        if (sample_time <= previous_time)
+        {
+            entry.presentation_transform = entry.previous_world_transform;
+            continue;
+        }
+
+        const float alpha = static_cast<float>(sample_time - previous_time) /
+                            static_cast<float>(target_time - previous_time);
+        const HWVec3& from = entry.previous_world_transform.position;
+        const HWVec3& to = entry.world_transform.position;
+        entry.presentation_transform.position = {
+            from.x + (to.x - from.x) * alpha,
+            from.y + (to.y - from.y) * alpha,
+            from.z + (to.z - from.z) * alpha};
+        entry.presentation_transform.rotation =
+            slerp(entry.previous_world_transform.rotation, entry.world_transform.rotation, alpha);
+    }
 }
 
 void HybridWorldState::markSLPresenceInvalid(const std::string& avatar_id)

@@ -19,6 +19,7 @@ class HybridWorldCharacterController : public ILocomotionProvider
 {
 public:
     void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f) override;
+    void restoreCheckpoint(const HybridTransform& pose, const HWVec3& velocity, bool grounded);
     void setColliders(std::vector<AABBCollider> colliders);
     void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
 

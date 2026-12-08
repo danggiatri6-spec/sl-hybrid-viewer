@@ -5837,6 +5837,32 @@ void LLAppViewer::idle()
                 static bool sPrevHybridEnabled = false;
                 const bool hybrid_enabled = gSavedSettings.getBOOL("HybridWorldEnabled");
                 auto& hw = hybridworld::HybridWorldController::instance();
+
+                // Read native InRealm connection/world settings once per change.
+                // The Runtime API worker is started only when the configured origin changes.
+                static std::string sInRealmConfiguredApiOrigin;
+                const std::string inrealm_api_origin = gSavedSettings.getString("InRealmApiBaseUrl");
+                hw.settings().world_id = gSavedSettings.getString("InRealmWorldId");
+                hw.settings().scene_package_id = gSavedSettings.getString("InRealmScenePackageId");
+                hw.settings().room_key = gSavedSettings.getString("InRealmRoomKey");
+                hw.settings().device_client_id = gSavedSettings.getString("InRealmDeviceClientId");
+                if (inrealm_api_origin != sInRealmConfiguredApiOrigin)
+                {
+                    sInRealmConfiguredApiOrigin = inrealm_api_origin;
+                    if (!inrealm_api_origin.empty())
+                    {
+                        if (!hw.configureRuntimeApi(inrealm_api_origin))
+                        {
+                            LL_WARNS("HybridWorld") << "Could not configure InRealm Runtime API at "
+                                                    << inrealm_api_origin << LL_ENDL;
+                        }
+                    }
+                    else
+                    {
+                        hw.configureRuntimeApi(std::string());
+                    }
+                }
+
                 if (hybrid_enabled && !hw.isActive())
                 {
                     if (!sPrevHybridEnabled)
@@ -5953,13 +5979,13 @@ void LLAppViewer::idle()
                                              << anchor_error << LL_ENDL;
                 }
             }
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                static LLFrameTimer sHybridFrameTimer;
-                F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
-                if (dt > 0.1f) dt = 0.016f;
-                hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
-            }
+            // Tick the HybridWorld controller even in native SL mode so
+            // device authorization, token refresh, and pending Leave/Resume
+            // requests continue progressing before/after a world session.
+            static LLFrameTimer sHybridFrameTimer;
+            F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
+            if (dt > 0.1f) dt = 0.016f;
+            hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
         }
     }
 

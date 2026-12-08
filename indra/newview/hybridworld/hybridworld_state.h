@@ -26,7 +26,13 @@ public:
     // Dual-coordinate registry (SL authoritative vs Hybrid presentation)
     void updateSLAuthoritativePose(const std::string& avatar_id, const HybridTransform& sl_pose, bool presence_valid);
     void setWorldPose(const std::string& avatar_id, const HybridTransform& world_pose, bool use_world);
-    void updateRemoteSyncPose(const std::string& avatar_id, const HybridTransform& world_pose, uint64_t sequence, uint64_t timestamp_ms);
+    void updateRemoteSyncPose(const std::string& avatar_id,
+                              const HybridTransform& world_pose,
+                              uint64_t sequence,
+                              uint64_t timestamp_ms,
+                              MotionState motion_state = MotionState::Idle,
+                              bool grounded = true);
+    void interpolateRemotePoses(uint64_t now_ms, uint64_t interpolation_delay_ms = 100);
     void markSLPresenceInvalid(const std::string& avatar_id);
     bool getAvatarState(const std::string& avatar_id, AvatarWorldState& out_state) const;
     std::vector<AvatarWorldState> getAllAvatarStates() const;

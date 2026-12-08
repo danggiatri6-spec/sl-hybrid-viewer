@@ -44,27 +44,6 @@ struct HybridTransform
     HWQuat rotation;
 };
 
-struct AvatarWorldState
-{
-    std::string avatar_id;
-    HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
-    HybridTransform world_transform;        // Otherlife local controller or sync server pose
-    HybridTransform presentation_transform; // Final render pose applied by adapter
-    bool use_world_transform = false;
-    bool sl_presence_valid = false;
-    uint64_t last_sync_sequence = 0;
-    uint64_t last_update_ms = 0;
-};
-
-enum class HybridModeState : uint8_t
-{
-    Disabled = 0,
-    Entering,
-    Active,
-    Exiting,
-    Failed
-};
-
 enum class MotionState : uint8_t
 {
     Idle = 0,
@@ -74,6 +53,31 @@ enum class MotionState : uint8_t
     Fall,
     Land,
     Fly
+};
+
+struct AvatarWorldState
+{
+    std::string avatar_id;
+    HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
+    HybridTransform world_transform;        // Otherlife local controller or sync server pose
+    HybridTransform presentation_transform; // Final render pose applied by adapter
+    bool use_world_transform = false;
+    bool sl_presence_valid = false;
+    HybridTransform previous_world_transform;
+    uint64_t previous_sync_timestamp_ms = 0;
+    uint64_t last_sync_sequence = 0;
+    uint64_t last_update_ms = 0;
+    MotionState remote_motion_state = MotionState::Idle;
+    bool remote_grounded = true;
+};
+
+enum class HybridModeState : uint8_t
+{
+    Disabled = 0,
+    Entering,
+    Active,
+    Exiting,
+    Failed
 };
 
 inline const char* motionStateToString(MotionState state)
