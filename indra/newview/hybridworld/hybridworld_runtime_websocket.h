@@ -36,6 +36,7 @@ public:
 
 private:
     void workerLoop();
+    void sendHeartbeat();
     void setLastError(const std::string& error);
 
     struct Impl;
