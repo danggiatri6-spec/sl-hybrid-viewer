@@ -8,6 +8,7 @@ namespace hybridworld
 
 void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_rad)
 {
+    mFixedStepAccumulator = 0.0f;
     mPosition = spawn_pos;
     mVelocity = {0.0f, 0.0f, 0.0f};
     mYawRad = yaw_rad;
