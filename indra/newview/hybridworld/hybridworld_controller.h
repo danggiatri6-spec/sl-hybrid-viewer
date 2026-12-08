@@ -118,6 +118,7 @@ private:
     bool mRuntimeRealtimeEverConnected = false;
     bool mRuntimeResumePending = false;
     std::chrono::system_clock::time_point mRuntimeResumeRetryAt{};
+    std::chrono::system_clock::time_point mRuntimeTokenRefreshRetryAt{};
     HybridWorldAuthTokens mRuntimeAuthTokens;
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
