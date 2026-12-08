@@ -192,6 +192,7 @@ private:
     bool mRuntimeSnapshotRecoveryRequired = false;
     bool mRuntimeSnapshotPending = false;
     std::chrono::system_clock::time_point mRuntimeSnapshotRetryAt{};
+    std::uint64_t mRuntimeSnapshotExpectedThroughSequence = 0;
     bool mRuntimeReplayHasMore = false;
     std::uint64_t mPendingRuntimeAckSequence = 0;
     std::chrono::system_clock::time_point mRuntimeEventReplayRetryAt{};
