@@ -241,6 +241,9 @@ bool HybridWorldScene::raycast(const HybridWorldRay& ray, HybridWorldRayHit& out
                 realm_hit = HWVec3(hit[0], -hit[2], hit[1]);
                 realm_normal = HWVec3(normal[0], -normal[2], normal[1]);
             }
+            const float normal_length = realm_normal.length();
+            if (normal_length > 0.000001f)
+                realm_normal = realm_normal * (1.0f / normal_length);
             const float distance = (realm_hit - ray.origin).length();
             if (distance <= nearest)
             {
