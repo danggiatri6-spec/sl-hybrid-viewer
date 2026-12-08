@@ -139,6 +139,7 @@ private:
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
+    std::uint64_t trackRuntimeEntityRequest(std::uint64_t request_id, RuntimeRequestKind kind);
     void applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result, RuntimeRequestKind kind);
     bool connectRuntimeRealtime();
     void disconnectRuntimeRealtime();
@@ -170,6 +171,7 @@ private:
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
     std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
+    std::unordered_map<std::uint64_t, std::string> mRuntimeEntityRequestInstances;
     bool mRuntimeEntitiesLoading = false;
     std::vector<std::string> mPendingEntityEvents;
     uint64_t mOutgoingSeq = 0;
