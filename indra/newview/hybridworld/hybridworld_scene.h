@@ -2,10 +2,17 @@
 
 #include "hybridworld_interfaces.h"
 #include "hybridworld_object.h"
+#include "hybridworld_scene_package.h"
 #include "hybridworld_types.h"
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
+
+#ifndef HYBRIDWORLD_STANDALONE
+class LLVertexBuffer;
+namespace hybridworld { struct HybridWorldGpuMesh; }
+#endif
 
 #ifndef HYBRIDWORLD_STANDALONE
 namespace LL { namespace GLTF { class Asset; } }
@@ -21,27 +28,39 @@ public:
     ~HybridWorldScene() override;
 
     bool loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error) override;
+    bool loadScenePackage(const std::string& manifest_path, std::string& out_error);
+    const std::vector<AABBCollider>& getPackageColliders() const { return mPackageColliders; }
+    bool hasPackageGroundZ() const { return mHasPackageGroundZ; }
+    float getPackageGroundZ() const { return mPackageGroundZ; }
+    const HWVec3& getPackageSpawn() const { return mPackageSpawn; }
+    float getPackageSpawnYaw() const { return mPackageSpawnYaw; }
+    bool hasPackageHeightField() const { return mHasPackageHeightField; }
+    const HeightField& getPackageHeightField() const { return mPackageHeightField; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
     const std::string& getScenePath() const override { return mScenePath; }
     bool usesYUpToZUp() const { return mConvertYUpToZUp; }
 
-    // Scene-owned object registry. IDs are Otherlife UUIDs, independent of SL objects.
+    // Scene-owned object registry. IDs are InRealm-issued UUIDs, independent of SL objects.
     bool createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool createGltfInstance(const std::string& id, const std::string& asset_uri, const HybridWorldObjectTransform& transform, std::string& out_error);
     bool removeObject(const std::string& id);
     bool setObjectTransform(const std::string& id, const HybridWorldObjectTransform& transform);
+    bool setObjectMaterial(const std::string& id, const HybridWorldMaterial& material);
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
-    // Raycast against conservative unit local bounds transformed by each object.
+    // Ray input, hit position, hit normal, and max_distance all use InRealm scene-local units.
+    // Convert SL camera rays with HybridWorldSpaceTransform before calling this API.
     bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;
     bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);
 
     bool selectObject(const std::string& id);
-    void clearSelection() { mSelectedObjectId.clear(); }
+    void clearSelection();
     const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
+    int getSelectedGltfNodeIndex() const { return mSelectedGltfNodeIndex; }
+    int getSelectedGltfPrimitiveIndex() const { return mSelectedGltfPrimitiveIndex; }
     const HybridWorldObject* getSelectedObject() const;
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -54,7 +73,19 @@ private:
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
+#ifndef HYBRIDWORLD_STANDALONE
+    std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
+#endif
     std::string mSelectedObjectId;
+    int mSelectedGltfNodeIndex = -1;
+    int mSelectedGltfPrimitiveIndex = -1;
+    std::vector<AABBCollider> mPackageColliders;
+    bool mHasPackageGroundZ = false;
+    float mPackageGroundZ = 0.0f;
+    HWVec3 mPackageSpawn{0.0f, 0.0f, 0.0f};
+    float mPackageSpawnYaw = 0.0f;
+    bool mHasPackageHeightField = false;
+    HeightField mPackageHeightField;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;

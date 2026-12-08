@@ -1,9 +1,11 @@
 #include "../hybridworld_controller.h"
+#include "../hybridworld_camera_rig.h"
 #include "../hybridworld_sync_protocol.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,107 @@ using namespace hybridworld;
 static bool approxEqual(float a, float b, float eps = 1e-4f)
 {
     return std::abs(a - b) <= eps;
+}
+
+static void testM0ReversibleSpaceTransform()
+{
+    const float half_pi = 1.57079632679f;
+    HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
+    HybridWorldSpaceTransform frame(anchor, 1.0f);
+    assert(frame.isValid());
+
+    // Realm +X maps to SL +Y after a 90-degree anchor yaw.
+    HybridTransform realm{{10.f, 0.f, 2.f}, HWQuat::fromYaw(0.25f)};
+    HybridTransform sl;
+    assert(frame.realmToSL(realm, sl));
+    assert(approxEqual(sl.position.x, 100.f, 1e-3f));
+    assert(approxEqual(sl.position.y, 210.f, 1e-3f));
+    assert(approxEqual(sl.position.z, 32.f, 1e-3f));
+
+    HybridTransform round_trip;
+    assert(frame.slToRealm(sl, round_trip));
+    assert(approxEqual(round_trip.position.x, realm.position.x, 1e-3f));
+    assert(approxEqual(round_trip.position.y, realm.position.y, 1e-3f));
+    assert(approxEqual(round_trip.position.z, realm.position.z, 1e-3f));
+
+    // Orientation composition and inverse must also round-trip.
+    const float dot = round_trip.rotation.x*realm.rotation.x +
+                      round_trip.rotation.y*realm.rotation.y +
+                      round_trip.rotation.z*realm.rotation.z +
+                      round_trip.rotation.w*realm.rotation.w;
+    assert(approxEqual(std::abs(dot), 1.f, 1e-3f));
+
+    HybridWorldSpaceTransform scaled(anchor, 2.0f);
+    assert(scaled.realmToSL(realm, sl));
+    assert(approxEqual(sl.position.y, 220.f, 1e-3f));
+    assert(scaled.slToRealm(sl, round_trip));
+    assert(approxEqual(round_trip.position.x, 10.f, 1e-3f));
+
+    HybridWorldSpaceTransform invalid(anchor, 0.0f);
+    assert(!invalid.isValid());
+    assert(!invalid.realmToSL(realm, sl));
+
+    HybridTransform malformed = realm;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.realmToSL(malformed, sl));
+    malformed = sl;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.slToRealm(malformed, round_trip));
+}
+
+static void testM0RayFrameConversion()
+{
+    const float half_pi = 1.57079632679f;
+    HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
+    HybridWorldSpaceTransform frame(anchor, 2.0f);
+
+    // SL ray at the mapped realm point (10, 0, 0), looking along mapped +X.
+    HybridWorldRay sl_ray;
+    sl_ray.origin = {100.f, 220.f, 30.f};
+    sl_ray.direction = {0.f, 1.f, 0.f};
+    HybridWorldRay realm_ray;
+    float realm_range = 0.f;
+    assert(frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
+    assert(approxEqual(realm_ray.origin.x, 10.f));
+    assert(approxEqual(realm_ray.origin.y, 0.f));
+    assert(approxEqual(realm_ray.origin.z, 0.f));
+    assert(approxEqual(realm_ray.direction.x, 1.f));
+    assert(approxEqual(realm_ray.direction.y, 0.f));
+    assert(approxEqual(realm_range, 25.f));
+
+    HybridWorldRay round_trip;
+    float sl_range = 0.f;
+    assert(frame.realmRayToSL(realm_ray, realm_range, round_trip, sl_range));
+    assert(approxEqual(round_trip.origin.x, sl_ray.origin.x));
+    assert(approxEqual(round_trip.origin.y, sl_ray.origin.y));
+    assert(approxEqual(round_trip.origin.z, sl_ray.origin.z));
+    assert(approxEqual(round_trip.direction.x, sl_ray.direction.x));
+    assert(approxEqual(round_trip.direction.y, sl_ray.direction.y));
+    assert(approxEqual(sl_range, 50.f));
+
+    HybridWorldRayHit realm_hit;
+    realm_hit.object_id = "object-1";
+    realm_hit.distance = 5.f;
+    realm_hit.world_position = {12.f, 0.f, 1.f};
+    realm_hit.world_normal = {0.f, 1.f, 0.f};
+    HybridWorldRayHit sl_hit;
+    assert(frame.realmRayHitToSL(realm_hit, sl_hit));
+    assert(approxEqual(sl_hit.distance, 10.f));
+    assert(approxEqual(sl_hit.world_position.x, 100.f));
+    assert(approxEqual(sl_hit.world_position.y, 224.f));
+    assert(approxEqual(sl_hit.world_position.z, 32.f));
+    assert(approxEqual(sl_hit.world_normal.x, -1.f));
+    assert(approxEqual(sl_hit.world_normal.y, 0.f));
+    HybridWorldRayHit hit_round_trip;
+    assert(frame.slRayHitToRealm(sl_hit, hit_round_trip));
+    assert(approxEqual(hit_round_trip.distance, realm_hit.distance));
+    assert(approxEqual(hit_round_trip.world_position.x, realm_hit.world_position.x));
+    assert(approxEqual(hit_round_trip.world_position.y, realm_hit.world_position.y));
+    assert(approxEqual(hit_round_trip.world_position.z, realm_hit.world_position.z));
+    assert(approxEqual(hit_round_trip.world_normal.y, realm_hit.world_normal.y));
+
+    sl_ray.direction = {0.f, 0.f, 0.f};
+    assert(!frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
 }
 
 static void testM1StateMachineAndSceneLifecycle()
@@ -90,6 +193,70 @@ static void testM1ObjectOwnershipFilterAndCoordinateConversion()
     assert(approxEqual(back.x, gltf_pt.x) && approxEqual(back.y, gltf_pt.y) && approxEqual(back.z, gltf_pt.z));
 }
 
+static void testExplicitEntryCoordinateContract()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+
+    HybridWorldController::EntryContext entry;
+    entry.sl_anchor = {{128.f, 96.f, 24.f}, HWQuat::fromYaw(0.5f)};
+    entry.realm_spawn = {{4.f, -3.f, 2.f}, HWQuat::fromYaw(1.25f)};
+    entry.world_to_sl_scale = 1.5f;
+
+    std::string err;
+    HybridWorldController::EntryContext invalid_entry = entry;
+    invalid_entry.realm_spawn.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "invalid-entry-av", invalid_entry, err));
+    assert(!ctrl.isActive());
+    assert(!ctrl.hasSpaceTransform());
+
+    err.clear();
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "entry-contract-av", entry, err));
+    assert(ctrl.hasSpaceTransform());
+    assert(approxEqual(ctrl.spaceTransform().getScale(), 1.5f));
+
+    HybridTransform mapped;
+    assert(ctrl.spaceTransform().realmToSL(entry.realm_spawn, mapped));
+    assert(approxEqual(mapped.position.x, 128.f + 1.5f * (std::cos(0.5f) * 4.f - std::sin(0.5f) * -3.f)));
+    assert(approxEqual(mapped.position.y, 96.f + 1.5f * (std::sin(0.5f) * 4.f + std::cos(0.5f) * -3.f)));
+
+    auto* character = dynamic_cast<HybridWorldCharacterController*>(&ctrl.locomotion());
+    assert(character != nullptr);
+    const HybridTransform initial = character->getTransform();
+    assert(approxEqual(initial.position.x, 4.f));
+    assert(approxEqual(initial.position.y, -3.f));
+    assert(approxEqual(initial.position.z, 2.f));
+    assert(approxEqual(character->getYaw(), 1.25f));
+
+    AvatarWorldState entry_state;
+    assert(ctrl.state().getAvatarState("entry-contract-av", entry_state));
+    assert(approxEqual(entry_state.world_transform.position.x, 4.f));
+    assert(approxEqual(entry_state.presentation_transform.position.x, mapped.position.x));
+    assert(approxEqual(entry_state.presentation_transform.position.y, mapped.position.y));
+    assert(approxEqual(entry_state.presentation_transform.position.z, mapped.position.z));
+    assert(approxEqual(entry_state.presentation_transform.rotation.z, mapped.rotation.z));
+    assert(approxEqual(entry_state.presentation_transform.rotation.w, mapped.rotation.w));
+
+    // Each local movement update must retain realm coordinates while publishing
+    // a separately mapped SL presentation pose.
+    ctrl.stepFrame(0.016f, "entry-contract-av");
+    assert(ctrl.state().getAvatarState("entry-contract-av", entry_state));
+    HybridTransform expected_after_step;
+    assert(ctrl.spaceTransform().realmToSL(entry_state.world_transform, expected_after_step));
+    assert(approxEqual(entry_state.presentation_transform.position.x, expected_after_step.position.x));
+    assert(approxEqual(entry_state.presentation_transform.position.y, expected_after_step.position.y));
+    assert(approxEqual(entry_state.presentation_transform.position.z, expected_after_step.position.z));
+
+    ctrl.exitHybridWorld();
+    assert(!ctrl.hasSpaceTransform());
+
+    // The compatibility overload keeps historical behavior without claiming
+    // that an explicit SL<->InRealm coordinate frame was supplied.
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "legacy-entry-av", {12.f, 8.f, 3.f}, err));
+    assert(!ctrl.hasSpaceTransform());
+    ctrl.exitHybridWorld();
+}
+
 static void testM2DualCoordinateIsolation()
 {
     HybridWorldState state;
@@ -135,13 +302,25 @@ static void testM3InputRoutingAndCharacterController()
     assert(router.getMovementInput().forward);
     router.setUIFocusActive(true);
     assert(!router.getMovementInput().forward);
-    assert(router.handleMovementKey('W', true) == InputRouteResult::PassToSL);
+    // UI focus consumes movement keys instead of leaking them to SL bindings.
+    assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.handleMovementKey('A', true) == InputRouteResult::HandledByHybridWorld);
+    assert(!router.getMovementInput().strafe_left);
 
-    // Window focus loss clears held keys
+    // A/D strafe and arrow keys turn independently.
     router.setUIFocusActive(false);
+    assert(router.handleMovementKey('A', true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().strafe_left);
+    assert(router.handleMovementKey(KEY_RIGHT, true) == InputRouteResult::HandledByHybridWorld);
+    assert(router.getMovementInput().turn_right);
+    assert(router.handleMovementKey('A', false) == InputRouteResult::HandledByHybridWorld);
+    assert(!router.getMovementInput().strafe_left);
+
+    // Window focus loss clears held keys.
     assert(router.handleMovementKey('W', true) == InputRouteResult::HandledByHybridWorld);
     router.onWindowFocusLost();
     assert(!router.getMovementInput().forward);
+    assert(!router.getMovementInput().turn_right);
 
     // Character controller: walk, wall collision, ramp climb, jump & gravity
     HybridWorldCharacterController cc;
@@ -177,6 +356,352 @@ static void testM3InputRoutingAndCharacterController()
     }
     assert(cc.isGrounded());
     assert(approxEqual(cc.getPosition().z, 0.0f));
+}
+
+static void testRampSlopeLimitAndClimbing()
+{
+    HybridWorldCharacterController walkable;
+    walkable.reset({-3.5f, 0.f, 0.f}, 0.f);
+    walkable.setGroundZ(0.f);
+    walkable.setColliders({
+        {{-4.f, -2.f, 0.f}, {-1.f, 2.f, 1.f}, true}
+    });
+
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 5; ++i)
+        walkable.step(0.1f, forward);
+
+    // A 1:3 ramp is walkable and raises the character's feet with the surface.
+    assert(walkable.getPosition().x > -2.0f);
+    assert(walkable.getPosition().z > 0.6f);
+    assert(walkable.getPosition().z < 0.9f);
+
+    HybridWorldCharacterController too_steep;
+    too_steep.reset({-3.5f, 0.f, 0.f}, 0.f);
+    too_steep.setGroundZ(0.f);
+    too_steep.setColliders({
+        {{-4.f, -2.f, 0.f}, {-3.f, 2.f, 2.f}, true}
+    });
+    too_steep.step(0.1f, forward);
+
+    // A 2:1 ramp exceeds the 50-degree walkable limit and blocks movement.
+    assert(too_steep.getPosition().x < -3.4f);
+    assert(approxEqual(too_steep.getPosition().z, 0.f));
+}
+
+
+static void testStepHeightAndWallSliding()
+{
+    // A step below the configured 0.45 m limit is traversable.
+    HybridWorldCharacterController low_step;
+    low_step.reset({0.f, 0.f, 0.f}, 0.f);
+    low_step.setGroundZ(0.f);
+    low_step.setColliders({{{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.3f}, false}});
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 5; ++i) low_step.step(0.1f, forward);
+    assert(low_step.getPosition().x > 1.5f);
+    assert(approxEqual(low_step.getPosition().z, 0.3f, 1e-3f));
+
+    // A step above the limit remains a blocking obstacle.
+    HybridWorldCharacterController high_step;
+    high_step.reset({0.f, 0.f, 0.f}, 0.f);
+    high_step.setGroundZ(0.f);
+    high_step.setColliders({{{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.8f}, false}});
+    for (int i = 0; i < 10; ++i) high_step.step(0.1f, forward);
+    assert(high_step.getPosition().x <= 0.651f);
+    assert(approxEqual(high_step.getPosition().z, 0.f));
+
+    // A diagonal approach to a finite wall must stop normal penetration but
+    // continue moving along the wall face instead of freezing at the corner.
+    HybridWorldCharacterController slide;
+    slide.reset({0.f, 0.f, 0.f}, 0.f);
+    slide.setGroundZ(0.f);
+    slide.setColliders({{{1.f, -2.f, 0.f}, {1.3f, 0.2f, 3.f}, false}});
+    MovementInputState diagonal;
+    diagonal.forward = true;
+    diagonal.strafe_right = true;
+    for (int i = 0; i < 20; ++i) slide.step(0.05f, diagonal);
+    assert(slide.getPosition().x <= 0.651f);
+    assert(slide.getPosition().y < -1.0f);
+}
+
+
+static void testCeilingCollisionAndFallingOffEdge()
+{
+    HybridWorldCharacterController under_ceiling;
+    under_ceiling.reset({0.f, 0.f, 0.f}, 0.f);
+    under_ceiling.setGroundZ(0.f);
+    // Ceiling underside at 2.0 m; avatar height is 1.8 m.
+    under_ceiling.setColliders({{{-2.f, -2.f, 2.f}, {2.f, 2.f, 2.2f}, false}});
+    MovementInputState jump;
+    jump.jump = true;
+    under_ceiling.step(0.1f, jump);
+    assert(under_ceiling.getPosition().z <= 0.201f);
+    assert(approxEqual(under_ceiling.getVelocity().z, 0.f));
+
+    HybridWorldCharacterController ledge;
+    ledge.reset({0.f, 0.f, 1.f}, 0.f);
+    ledge.setGroundZ(0.f);
+    // A raised platform ends at x=0.5; after leaving it the controller must fall.
+    ledge.setColliders({{{-2.f, -2.f, 0.f}, {0.5f, 2.f, 1.f}, false}});
+    MovementInputState forward;
+    forward.forward = true;
+    ledge.step(0.1f, forward);
+    ledge.step(0.1f, forward);
+    ledge.step(0.1f, forward);
+    assert(ledge.getPosition().x > 0.85f);
+    assert(!ledge.isGrounded());
+    forward.forward = false;
+    bool saw_land = false;
+    for (int i = 0; i < 20; ++i)
+    {
+        ledge.step(0.05f, forward);
+        saw_land = saw_land || ledge.getMotionState() == MotionState::Land;
+    }
+    assert(ledge.isGrounded());
+    assert(approxEqual(ledge.getPosition().z, 0.f, 1e-3f));
+    assert(saw_land);
+}
+
+
+static void testHighSpeedFallSweepsIntermediatePlatform()
+{
+    HybridWorldCharacterController falling;
+    falling.reset({0.f, 0.f, 100.f}, 0.f);
+    falling.setGroundZ(0.f);
+    // A raised platform sits well above the default ground. A fast fall must
+    // land on it even when one fixed tick moves farther than max step height.
+    falling.setColliders({{{-2.f, -2.f, 5.f}, {2.f, 2.f, 5.2f}, false}});
+
+    MovementInputState no_input;
+    falling.step(1.f / 60.f, no_input); // First tick recognizes the elevated spawn as airborne.
+    assert(!falling.isGrounded());
+    for (int i = 0; i < 240 && !falling.isGrounded(); ++i)
+        falling.step(1.f / 60.f, no_input);
+
+    assert(falling.isGrounded());
+    assert(approxEqual(falling.getPosition().z, 5.f, 1e-3f));
+    assert(approxEqual(falling.getVelocity().z, 0.f));
+}
+
+static void testGroundSurfaceQueryReturnsNormalAndIdentity()
+{
+    HybridWorldCharacterController terrain;
+    HeightField field;
+    field.width = 2;
+    field.height = 2;
+    field.cell_size = 1.0f;
+    field.samples = {0.0f, 1.0f, 0.0f, 1.0f};
+    terrain.setHeightField(field);
+    terrain.setGroundZ(-10.0f);
+
+    const GroundSurfaceSample terrain_hit = terrain.queryGroundSurface({0.5f, 0.5f, 2.0f});
+    assert(terrain_hit.type == GroundSurfaceType::HeightField);
+    assert(terrain_hit.surface_id == 1);
+    assert(approxEqual(terrain_hit.height, 0.5f));
+    assert(terrain_hit.walkable);
+    assert(terrain_hit.normal.x < 0.0f);
+    assert(approxEqual(terrain_hit.normal.z, 1.0f / std::sqrt(2.0f), 1e-3f));
+
+    HybridWorldCharacterController ramp;
+    ramp.setGroundZ(-10.0f);
+    ramp.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    const GroundSurfaceSample ramp_hit = ramp.queryGroundSurface({1.f, 0.f, 2.f});
+    assert(ramp_hit.type == GroundSurfaceType::Ramp);
+    assert(ramp_hit.surface_id == 2);
+    assert(approxEqual(ramp_hit.height, 0.5f));
+    assert(ramp_hit.walkable);
+    assert(ramp_hit.normal.x < 0.0f && ramp_hit.normal.z > 0.0f);
+}
+
+static void testGroundSurfaceSelectionAcrossMultipleFloors()
+{
+    HybridWorldCharacterController building;
+    building.setGroundZ(0.0f);
+    // Three stacked floors, including a basement below the default ground datum.
+    building.setColliders({
+        {{-3.f, -3.f, 6.f}, {3.f, 3.f, 6.2f}, false},
+        {{-3.f, -3.f, 3.f}, {3.f, 3.f, 3.2f}, false},
+        {{-3.f, -3.f, -3.2f}, {3.f, 3.f, -3.f}, false}
+    });
+
+    const auto upper = building.queryGroundSurface({0.f, 0.f, 8.f}, 8.f);
+    assert(upper.type == GroundSurfaceType::Collider);
+    assert(upper.surface_id == 2);
+    assert(approxEqual(upper.height, 6.f));
+
+    const auto middle = building.queryGroundSurface({0.f, 0.f, 5.f}, 5.f);
+    assert(middle.type == GroundSurfaceType::Collider);
+    assert(middle.surface_id == 3);
+    assert(approxEqual(middle.height, 3.f));
+
+    const auto basement = building.queryGroundSurface({0.f, 0.f, -2.f}, -2.f);
+    assert(basement.type == GroundSurfaceType::Collider);
+    assert(basement.surface_id == 4);
+    assert(approxEqual(basement.height, -3.f));
+
+    // No candidate below the requested ceiling must be reported as a miss,
+    // rather than silently snapping to the default plane above the character.
+    const auto below_ground = building.queryGroundSurface({0.f, 0.f, -4.f}, -4.f);
+    assert(!below_ground.hit);
+    const auto invalid_query = building.queryGroundSurface(
+        {0.f, 0.f, std::numeric_limits<float>::quiet_NaN()}, 10.f);
+    assert(!invalid_query.hit);
+}
+
+static void testFallingChoosesTheFloorActuallyCrossed()
+{
+    const std::vector<AABBCollider> floors{
+        {{-3.f, -3.f, 6.f}, {3.f, 3.f, 6.2f}, false},
+        {{-3.f, -3.f, 3.f}, {3.f, 3.f, 3.2f}, false},
+        {{-3.f, -3.f, -3.2f}, {3.f, 3.f, -3.f}, false}
+    };
+    const auto fall_to_floor = [&floors](float spawn_z, float expected_z) {
+        HybridWorldCharacterController character;
+        character.setGroundZ(0.0f);
+        character.setColliders(floors);
+        character.reset({0.f, 0.f, spawn_z});
+        MovementInputState no_input;
+        for (int i = 0; i < 240 && (!character.isGrounded() || i == 0); ++i)
+            character.step(1.f / 60.f, no_input);
+        assert(character.isGrounded());
+        assert(approxEqual(character.getPosition().z, expected_z, 1e-3f));
+    };
+
+    fall_to_floor(8.f, 6.f);    // Upper storey
+    fall_to_floor(5.f, 3.f);    // Middle storey
+    fall_to_floor(-2.f, -3.f);  // Basement below the outdoor ground datum
+}
+
+static void testGroundedMovementFollowsRampAndSteps()
+{
+    MovementInputState forward;
+    forward.forward = true;
+
+    HybridWorldCharacterController ramp;
+    ramp.reset({0.f, 0.f, 0.f}, 0.f);
+    ramp.setGroundZ(-2.f);
+    ramp.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    for (int i = 0; i < 6; ++i)
+        ramp.step(1.f / 60.f, forward);
+    assert(ramp.getPosition().x > 0.3f);
+    assert(ramp.getPosition().z > 0.1f);
+    assert(ramp.isGrounded());
+
+    HybridWorldCharacterController descending;
+    descending.reset({1.5f, 0.f, 0.75f}, 0.f);
+    descending.setGroundZ(-2.f);
+    descending.setColliders({{{0.f, -1.f, 0.f}, {2.f, 1.f, 1.f}, true}});
+    forward.forward = false;
+    forward.backward = true;
+    for (int i = 0; i < 6; ++i)
+        descending.step(1.f / 60.f, forward);
+    assert(descending.getPosition().x < 1.5f);
+    assert(descending.getPosition().z < 0.75f);
+    assert(descending.isGrounded());
+
+    HybridWorldCharacterController blocked_step;
+    blocked_step.reset({0.f, 0.f, 0.f}, 0.f);
+    blocked_step.setGroundZ(0.f);
+    blocked_step.setColliders({
+        {{1.f, -1.f, 0.f}, {1.5f, 1.f, 0.3f}, false},
+        {{0.7f, -1.f, 1.0f}, {1.8f, 1.f, 2.5f}, false}
+    });
+    forward.forward = true;
+    forward.backward = false;
+    for (int i = 0; i < 12; ++i)
+        blocked_step.step(1.f / 60.f, forward);
+    assert(blocked_step.getPosition().x < 0.651f);
+    assert(approxEqual(blocked_step.getPosition().z, 0.f));
+}
+
+static void testCollisionGeometryRejectsInvalidInput()
+{
+    HybridWorldCharacterController controller;
+    controller.setGroundZ(0.f);
+    controller.setColliders({
+        {{-1.f, -1.f, 1.f}, {1.f, 1.f, 1.2f}, false},
+        {{2.f, -1.f, 0.f}, {1.f, 1.f, 1.f}, false}, // Inverted X bounds
+        {{-1.f, -1.f, 0.f}, {1.f, 1.f, std::numeric_limits<float>::infinity()}, false},
+        {{-1.f, -1.f, 0.f}, {1.f, 1.f, 1.f}, true} // Valid ramp
+    });
+    const auto floor = controller.queryGroundSurface({0.f, 0.f, 2.f});
+    assert(floor.hit);
+    assert(floor.type == GroundSurfaceType::Collider);
+    assert(floor.surface_id == 2); // Invalid middle collider was discarded.
+
+    HeightField invalid;
+    invalid.width = 2;
+    invalid.height = 2;
+    invalid.cell_size = 1.f;
+    invalid.samples = {0.f, 1.f, 0.f, std::numeric_limits<float>::quiet_NaN()};
+    controller.setHeightField(invalid);
+    const auto no_heightfield = controller.queryGroundSurface({0.5f, 0.5f, 2.f});
+    assert(no_heightfield.type == GroundSurfaceType::Collider);
+
+    controller.reset({std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f});
+    assert(approxEqual(controller.getPosition().x, 0.f));
+    assert(approxEqual(controller.getPosition().y, 0.f));
+    assert(approxEqual(controller.getPosition().z, 0.f));
+}
+
+static void testFixedStepFrameRateIndependence()
+{
+    HybridWorldCharacterController sixty_hz;
+    HybridWorldCharacterController thirty_hz;
+    sixty_hz.reset({0.f, 0.f, 0.f}, 0.f);
+    thirty_hz.reset({0.f, 0.f, 0.f}, 0.f);
+    sixty_hz.setGroundZ(0.f);
+    thirty_hz.setGroundZ(0.f);
+
+    MovementInputState forward;
+    forward.forward = true;
+    for (int i = 0; i < 60; ++i) sixty_hz.step(1.f / 60.f, forward);
+    for (int i = 0; i < 30; ++i) thirty_hz.step(1.f / 30.f, forward);
+
+    assert(approxEqual(sixty_hz.getPosition().x, thirty_hz.getPosition().x, 1e-3f));
+    assert(approxEqual(sixty_hz.getPosition().y, thirty_hz.getPosition().y, 1e-3f));
+    assert(approxEqual(sixty_hz.getPosition().z, thirty_hz.getPosition().z, 1e-3f));
+
+    // Invalid and zero frame deltas must not poison the accumulator.
+    const auto before = sixty_hz.getPosition();
+    sixty_hz.step(0.f, forward);
+    sixty_hz.step(std::numeric_limits<float>::quiet_NaN(), forward);
+    assert(approxEqual(sixty_hz.getPosition().x, before.x));
+    assert(approxEqual(sixty_hz.getPosition().y, before.y));
+}
+
+static void testM3StrafeTurnAndDiagonalSpeed()
+{
+    HybridWorldCharacterController cc;
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    cc.setGroundZ(0.f);
+
+    MovementInputState strafe;
+    strafe.strafe_right = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, strafe);
+    assert(std::abs(cc.getPosition().x) < 1e-3f);
+    assert(cc.getPosition().y < -3.4f);
+    assert(approxEqual(cc.getYaw(), 0.f));
+
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    MovementInputState turn;
+    turn.turn_left = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, turn);
+    assert(cc.getYaw() > 2.0f);
+    assert(approxEqual(cc.getPosition().x, 0.f));
+    assert(approxEqual(cc.getPosition().y, 0.f));
+
+    cc.reset({0.f, 0.f, 0.f}, 0.f);
+    MovementInputState diagonal;
+    diagonal.forward = true;
+    diagonal.strafe_right = true;
+    for (int i = 0; i < 10; ++i) cc.step(0.1f, diagonal);
+    const float travelled = cc.getPosition().length();
+    // Diagonal movement is normalized to the same 3.5 m/s walk speed.
+    assert(travelled > 3.45f && travelled < 3.55f);
 }
 
 static void testM4SyncProtocol()
@@ -336,12 +861,208 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
+
+static void testHybridWorldCameraRig()
+{
+    HybridWorldCameraRig camera;
+    HybridTransform avatar{{10.f, 20.f, 3.f}, HWQuat::fromYaw(0.0f)};
+    auto pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.focus.x, 10.f));
+    assert(approxEqual(pose.focus.y, 20.f));
+    assert(approxEqual(pose.focus.z, 4.55f));
+    assert(pose.position.x < pose.focus.x);
+    assert(approxEqual(pose.distance, 4.f));
+
+    camera.orbit(1.57079632679f, 0.2f);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.yaw, 1.57079632679f, 1e-3f));
+    assert(pose.position.y < pose.focus.y);
+    assert(pose.pitch > 0.28f);
+
+    camera.setCollisionDistance(1.0f);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 1.0f));
+    assert(approxEqual((pose.position - pose.focus).length(), 1.0f, 1e-3f));
+
+    camera.zoom(-50.f);
+    assert(approxEqual(camera.getDesiredDistance(), 1.25f));
+    camera.zoom(500.f);
+    assert(approxEqual(camera.getDesiredDistance(), 12.f));
+
+    camera.setMode(HybridWorldCameraMode::FirstPerson);
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 0.f));
+    assert(approxEqual(pose.position.x, pose.focus.x - std::cos(pose.yaw) * std::cos(pose.pitch), 1e-3f));
+    assert(approxEqual(pose.position.y, pose.focus.y - std::sin(pose.yaw) * std::cos(pose.pitch), 1e-3f));
+    assert(approxEqual(pose.position.z, pose.focus.z - std::sin(pose.pitch), 1e-3f));
+
+    camera.setMode(HybridWorldCameraMode::ThirdPerson);
+    camera.setCollisionDistance(std::numeric_limits<float>::quiet_NaN());
+    pose = camera.buildPose(avatar);
+    assert(approxEqual(pose.distance, 0.f));
+}
+
+
+static void testCameraHeadingIndependentOfBody()
+{
+    HybridWorldCameraRig camera;
+    camera.reset(0.75f);
+    HybridTransform avatar{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)};
+    const float initial_view = camera.getViewYaw(avatar);
+    avatar.rotation = HWQuat::fromYaw(1.2f);
+    assert(std::abs(camera.getViewYaw(avatar) - initial_view) < 1e-4f);
+    camera.orbit(0.2f, 0.f);
+    assert(std::abs(camera.getViewYaw(avatar) - 0.95f) < 1e-4f);
+}
+
+static void testCameraRelativeMovementHeading()
+{
+    HybridWorldCharacterController character;
+    character.reset({0.f, 0.f, 0.f}, 0.f);
+    character.setMovementHeading(1.57079632679f);
+    MovementInputState input;
+    input.forward = true;
+    character.step(0.1f, input);
+    const auto pose = character.getTransform();
+    assert(character.getPosition().y > character.getPosition().x);
+    assert(pose.rotation.z > 0.0f);
+}
+
+static void testCameraModeAndOrbitLimits()
+{
+    HybridWorldCameraRig camera;
+    camera.orbit(0.5f, 100.f);
+    HybridTransform avatar{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)};
+    auto pose = camera.buildPose(avatar);
+    assert(pose.pitch <= 1.15f);
+    camera.orbit(0.f, -200.f);
+    pose = camera.buildPose(avatar);
+    assert(pose.pitch >= -1.15f);
+    camera.setMode(HybridWorldCameraMode::FirstPerson);
+    assert(camera.getEffectiveDistance() == 0.f);
+    camera.setMode(HybridWorldCameraMode::ThirdPerson);
+    assert(camera.getEffectiveDistance() >= 0.f);
+}
+
+
+static void testInRealmObjectMaterialValidationAndAssignment()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    const std::string object_id = "12345678-1234-4234-8234-123456789abc";
+    HybridWorldObjectTransform transform;
+    transform.position = {1.f, 2.f, 3.f};
+    assert(scene.createPrimitive(object_id, HybridWorldPrimitiveShape::Sphere, transform, error));
+
+    const HybridWorldObject* object = scene.findObject(object_id);
+    assert(object != nullptr);
+    assert(object->revision == 1);
+
+    HybridWorldMaterial material;
+    material.base_color[0] = 0.2f;
+    material.base_color[1] = 0.4f;
+    material.base_color[2] = 0.8f;
+    material.base_color[3] = 0.75f;
+    material.metallic_factor = 0.6f;
+    material.roughness_factor = 0.25f;
+    material.alpha_mode = HybridWorldAlphaMode::Blend;
+    material.alpha_cutoff = 0.35f;
+    assert(isValidHybridWorldMaterial(material));
+    assert(scene.setObjectMaterial(object_id, material));
+
+    object = scene.findObject(object_id);
+    assert(object != nullptr);
+    assert(object->revision == 2);
+    assert(approxEqual(object->material.base_color[2], 0.8f));
+    assert(approxEqual(object->material.metallic_factor, 0.6f));
+    assert(object->material.alpha_mode == HybridWorldAlphaMode::Blend);
+
+    HybridWorldMaterial invalid = material;
+    invalid.metallic_factor = 1.01f;
+    assert(!isValidHybridWorldMaterial(invalid));
+    assert(!scene.setObjectMaterial(object_id, invalid));
+    assert(scene.findObject(object_id)->revision == 2);
+
+    invalid = material;
+    invalid.base_color[3] = std::numeric_limits<float>::quiet_NaN();
+    assert(!isValidHybridWorldMaterial(invalid));
+
+    invalid = material;
+    invalid.base_color_texture_uri = "file:///etc/passwd";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "javascript:alert(1)";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "otherlife://assets/texture/abc";
+    assert(!isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "inrealm://assets/texture/abc";
+    assert(isValidHybridWorldMaterial(invalid));
+    invalid.base_color_texture_uri = "https://assets.example.test/texture/abc";
+    assert(isValidHybridWorldMaterial(invalid));
+
+    scene.unloadScene();
+}
+
+static void testPrimitiveTriangleRayPickingMatchesRenderedShape()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObjectTransform transform;
+    const std::string sphere_id = "22345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(sphere_id, HybridWorldPrimitiveShape::Sphere, transform, error));
+
+    HybridWorldRay ray;
+    ray.origin = {0.f, 0.f, 2.f};
+    ray.direction = {0.f, 0.f, -1.f};
+    HybridWorldRayHit hit;
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == sphere_id);
+    assert(approxEqual(hit.world_position.z, 0.5f, 0.03f));
+
+    // This ray passes through the old unit-box proxy's corner but misses the sphere.
+    ray.origin = {0.49f, 0.49f, 2.f};
+    assert(!scene.raycast(ray, hit));
+
+    // The same geometry path is used for torus picking: its central hole is empty.
+    assert(scene.removeObject(sphere_id));
+    const std::string torus_id = "32345678-1234-4234-8234-123456789abc";
+    assert(scene.createPrimitive(torus_id, HybridWorldPrimitiveShape::Torus, transform, error));
+    ray.origin = {0.f, 0.f, 2.f};
+    assert(!scene.raycast(ray, hit));
+    ray.origin = {0.34f, 0.f, 2.f};
+    assert(scene.raycast(ray, hit));
+    assert(hit.object_id == torus_id);
+
+    scene.unloadScene();
+}
+
 int main()
 {
+    testInRealmObjectMaterialValidationAndAssignment();
+    testPrimitiveTriangleRayPickingMatchesRenderedShape();
+    testM0RayFrameConversion();
+    testCameraModeAndOrbitLimits();
+    testCameraHeadingIndependentOfBody();
+    testCameraRelativeMovementHeading();
+    testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
+    testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();
+    testM3StrafeTurnAndDiagonalSpeed();
+    testGroundSurfaceQueryReturnsNormalAndIdentity();
+    testGroundSurfaceSelectionAcrossMultipleFloors();
+    testFallingChoosesTheFloorActuallyCrossed();
+    testGroundedMovementFollowsRampAndSteps();
+    testCollisionGeometryRejectsInvalidInput();
+    testFixedStepFrameRateIndependence();
+    testHighSpeedFallSweepsIntermediatePlatform();
+    testStepHeightAndWallSliding();
+    testCeilingCollisionAndFallingOffEdge();
     testM4SyncProtocol();
     testRepeatedEnterExitStress();
     testPluggableBackendReplacement();

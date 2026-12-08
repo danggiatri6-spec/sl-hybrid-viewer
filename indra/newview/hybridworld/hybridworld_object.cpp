@@ -7,7 +7,7 @@ namespace hybridworld
 
 bool isValidHybridWorldObjectId(const std::string& id)
 {
-    // Accept canonical UUID text only; identity is allocated by Otherlife, not by the Viewer.
+    // Accept canonical UUID text only; identity is allocated by InRealm, not by the Viewer.
     if (id.size() != 36) return false;
     for (size_t i = 0; i < id.size(); ++i)
     {
@@ -42,11 +42,30 @@ bool isValidHybridWorldObjectTransform(const HybridWorldObjectTransform& t)
            s.x <= 10000.0f && s.y <= 10000.0f && s.z <= 10000.0f;
 }
 
+bool isValidHybridWorldMaterial(const HybridWorldMaterial& material)
+{
+    for (float component : material.base_color)
+    {
+        if (!std::isfinite(component) || component < 0.0f || component > 1.0f)
+            return false;
+    }
+    if (!std::isfinite(material.metallic_factor) || material.metallic_factor < 0.0f || material.metallic_factor > 1.0f ||
+        !std::isfinite(material.roughness_factor) || material.roughness_factor < 0.0f || material.roughness_factor > 1.0f ||
+        !std::isfinite(material.alpha_cutoff) || material.alpha_cutoff < 0.0f || material.alpha_cutoff > 1.0f)
+        return false;
+    if (material.alpha_mode != HybridWorldAlphaMode::Opaque &&
+        material.alpha_mode != HybridWorldAlphaMode::Mask &&
+        material.alpha_mode != HybridWorldAlphaMode::Blend)
+        return false;
+    return material.base_color_texture_uri.empty() ||
+           isApprovedHybridWorldAssetUri(material.base_color_texture_uri);
+}
+
 bool isApprovedHybridWorldAssetUri(const std::string& uri)
 {
     if (uri.empty() || uri.size() > 2048) return false;
-    // Initial allowlist: HTTPS remote assets or explicitly managed otherlife:// references.
-    if (uri.compare(0, 8, "https://") != 0 && uri.compare(0, 11, "otherlife://") != 0)
+    // Initial allowlist: HTTPS remote assets or explicitly managed inrealm:// references.
+    if (uri.compare(0, 8, "https://") != 0 && uri.compare(0, 10, "inrealm://") != 0)
         return false;
     for (unsigned char c : uri)
     {

@@ -9,8 +9,10 @@ struct MovementInputState
 {
     bool forward = false;
     bool backward = false;
-    bool left = false;
-    bool right = false;
+    bool strafe_left = false;
+    bool strafe_right = false;
+    bool turn_left = false;
+    bool turn_right = false;
     bool jump = false;
     bool run = false;
     bool vertical_up = false;

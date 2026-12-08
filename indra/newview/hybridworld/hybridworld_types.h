@@ -44,11 +44,31 @@ struct HybridTransform
     HWQuat rotation;
 };
 
+// Rays passed to HybridWorldScene are expressed in InRealm scene-local coordinates.
+struct HybridWorldRay
+{
+    HWVec3 origin;
+    HWVec3 direction{0.0f, 0.0f, -1.0f};
+};
+
+// Hit positions and normals returned by HybridWorldScene::raycast are also
+// expressed in InRealm scene-local coordinates (not SL presentation space).
+struct HybridWorldRayHit
+{
+    std::string object_id;
+    float distance = 0.0f;
+    HWVec3 world_position;
+    HWVec3 world_normal;
+    bool is_gltf_asset = false;
+    int gltf_node_index = -1;
+    int gltf_primitive_index = -1;
+};
+
 struct AvatarWorldState
 {
     std::string avatar_id;
     HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
-    HybridTransform world_transform;        // Otherlife local controller or sync server pose
+    HybridTransform world_transform;        // InRealm local controller or sync server pose
     HybridTransform presentation_transform; // Final render pose applied by adapter
     bool use_world_transform = false;
     bool sl_presence_valid = false;
