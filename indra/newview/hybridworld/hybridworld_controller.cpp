@@ -447,6 +447,12 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
             {
                 applyRuntimeApiResult(result, it->second);
             }
+            else if (it->second == RuntimeRequestKind::ResumeWorld)
+            {
+                mRuntimeResumePending = false;
+                mRuntimeResumeRetryAt =
+                    std::chrono::system_clock::now() + std::chrono::seconds(5);
+            }
             mRuntimeRequestKinds.erase(it);
         }
     }
@@ -466,6 +472,13 @@ std::uint64_t HybridWorldController::trackRuntimeRequest(std::uint64_t request_i
 void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
                                                    RuntimeRequestKind kind)
 {
+    if (kind == RuntimeRequestKind::ResumeWorld)
+    {
+        mRuntimeResumePending = false;
+        mRuntimeResumeRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(5);
+    }
+
     if (kind == RuntimeRequestKind::LeaveWorld)
     {
         if (result.succeeded())
@@ -642,7 +655,15 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
         }
-        connectRuntimeRealtime();
+        if (connectRuntimeRealtime())
+        {
+            mRuntimeResumeRetryAt = {};
+        }
+        else if (kind == RuntimeRequestKind::ResumeWorld)
+        {
+            mRuntimeResumeRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
     }
 }
 
