@@ -35,13 +35,19 @@ public:
     bool start();
     void stop();
 
-    // All requests use HTTPS POST. The API accepts JSON for runtime operations
-    // and form encoding for OAuth device authorization and refresh operations.
+    // All requests use the authenticated HTTPS Runtime origin.
+    std::uint64_t getJson(const std::string& api_path,
+                          const std::string& bearer_token);
     std::uint64_t postJson(const std::string& api_path,
                            const std::string& json_body,
                            const std::string& bearer_token = {});
     std::uint64_t postForm(const std::string& api_path,
                            const std::string& form_body);
+    std::uint64_t patchJson(const std::string& api_path,
+                            const std::string& json_body,
+                            const std::string& bearer_token);
+    std::uint64_t deleteResource(const std::string& api_path,
+                                 const std::string& bearer_token);
 
     // Called from the Viewer thread; completion callbacks are drained here.
     std::vector<Result> pollResults();
@@ -53,6 +59,14 @@ private:
         Form
     };
 
+    enum class HttpMethod
+    {
+        Get,
+        Post,
+        Patch,
+        Delete
+    };
+
     struct Request
     {
         std::uint64_t id = 0;
@@ -60,6 +74,7 @@ private:
         std::string body;
         std::string bearer_token;
         ContentType content_type = ContentType::Json;
+        HttpMethod method = HttpMethod::Post;
     };
 
     static bool isValidHttpsOrigin(const std::string& origin);

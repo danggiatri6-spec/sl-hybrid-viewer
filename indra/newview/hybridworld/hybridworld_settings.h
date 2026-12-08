@@ -9,8 +9,7 @@ struct HybridWorldSettings
 {
     std::string scene_path;
 
-    // InRealm Control Plane configuration. World and scene IDs are selected
-    // from the authenticated catalog; empty means not configured.
+    // InRealm Control Plane configuration. Empty values mean not configured.
     std::string api_base_url;
     std::string device_client_id = "sl-hybrid-viewer";
     std::string world_id;

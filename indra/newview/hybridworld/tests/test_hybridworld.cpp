@@ -4,7 +4,6 @@
 #include "../hybridworld_runtime_session.h"
 
 #include <chrono>
-
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -26,6 +25,7 @@ static void testM0ReversibleSpaceTransform()
     HybridWorldSpaceTransform frame(anchor, 1.0f);
     assert(frame.isValid());
 
+    // Realm +X maps to SL +Y after a 90-degree anchor yaw.
     HybridTransform realm{{10.f, 0.f, 2.f}, HWQuat::fromYaw(0.25f)};
     HybridTransform sl;
     assert(frame.realmToSL(realm, sl));
@@ -38,6 +38,30 @@ static void testM0ReversibleSpaceTransform()
     assert(approxEqual(round_trip.position.x, realm.position.x, 1e-3f));
     assert(approxEqual(round_trip.position.y, realm.position.y, 1e-3f));
     assert(approxEqual(round_trip.position.z, realm.position.z, 1e-3f));
+
+    // Orientation composition and inverse must also round-trip.
+    const float dot = round_trip.rotation.x*realm.rotation.x +
+                      round_trip.rotation.y*realm.rotation.y +
+                      round_trip.rotation.z*realm.rotation.z +
+                      round_trip.rotation.w*realm.rotation.w;
+    assert(approxEqual(std::abs(dot), 1.f, 1e-3f));
+
+    HybridWorldSpaceTransform scaled(anchor, 2.0f);
+    assert(scaled.realmToSL(realm, sl));
+    assert(approxEqual(sl.position.y, 220.f, 1e-3f));
+    assert(scaled.slToRealm(sl, round_trip));
+    assert(approxEqual(round_trip.position.x, 10.f, 1e-3f));
+
+    HybridWorldSpaceTransform invalid(anchor, 0.0f);
+    assert(!invalid.isValid());
+    assert(!invalid.realmToSL(realm, sl));
+
+    HybridTransform malformed = realm;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.realmToSL(malformed, sl));
+    malformed = sl;
+    malformed.rotation = {0.f, 0.f, 0.f, 0.f};
+    assert(!frame.slToRealm(malformed, round_trip));
 }
 
 static void testM0RayFrameConversion()
@@ -46,6 +70,7 @@ static void testM0RayFrameConversion()
     HybridTransform anchor{{100.f, 200.f, 30.f}, HWQuat::fromYaw(half_pi)};
     HybridWorldSpaceTransform frame(anchor, 2.0f);
 
+    // SL ray at the mapped realm point (10, 0, 0), looking along mapped +X.
     HybridWorldRay sl_ray;
     sl_ray.origin = {100.f, 220.f, 30.f};
     sl_ray.direction = {0.f, 1.f, 0.f};
@@ -58,6 +83,37 @@ static void testM0RayFrameConversion()
     assert(approxEqual(realm_ray.direction.x, 1.f));
     assert(approxEqual(realm_ray.direction.y, 0.f));
     assert(approxEqual(realm_range, 25.f));
+
+    HybridWorldRay round_trip;
+    float sl_range = 0.f;
+    assert(frame.realmRayToSL(realm_ray, realm_range, round_trip, sl_range));
+    assert(approxEqual(round_trip.origin.x, sl_ray.origin.x));
+    assert(approxEqual(round_trip.origin.y, sl_ray.origin.y));
+    assert(approxEqual(round_trip.origin.z, sl_ray.origin.z));
+    assert(approxEqual(round_trip.direction.x, sl_ray.direction.x));
+    assert(approxEqual(round_trip.direction.y, sl_ray.direction.y));
+    assert(approxEqual(sl_range, 50.f));
+
+    HybridWorldRayHit realm_hit;
+    realm_hit.object_id = "object-1";
+    realm_hit.distance = 5.f;
+    realm_hit.world_position = {12.f, 0.f, 1.f};
+    realm_hit.world_normal = {0.f, 1.f, 0.f};
+    HybridWorldRayHit sl_hit;
+    assert(frame.realmRayHitToSL(realm_hit, sl_hit));
+    assert(approxEqual(sl_hit.distance, 10.f));
+    assert(approxEqual(sl_hit.world_position.x, 100.f));
+    assert(approxEqual(sl_hit.world_position.y, 224.f));
+    assert(approxEqual(sl_hit.world_position.z, 32.f));
+    assert(approxEqual(sl_hit.world_normal.x, -1.f));
+    assert(approxEqual(sl_hit.world_normal.y, 0.f));
+    HybridWorldRayHit hit_round_trip;
+    assert(frame.slRayHitToRealm(sl_hit, hit_round_trip));
+    assert(approxEqual(hit_round_trip.distance, realm_hit.distance));
+    assert(approxEqual(hit_round_trip.world_position.x, realm_hit.world_position.x));
+    assert(approxEqual(hit_round_trip.world_position.y, realm_hit.world_position.y));
+    assert(approxEqual(hit_round_trip.world_position.z, realm_hit.world_position.z));
+    assert(approxEqual(hit_round_trip.world_normal.y, realm_hit.world_normal.y));
 
     sl_ray.direction = {0.f, 0.f, 0.f};
     assert(!frame.slRayToRealm(sl_ray, 50.f, realm_ray, realm_range));
@@ -807,6 +863,7 @@ static void testRemoteSequenceMonotonicityAndProviderSwapWhileActive()
     ctrl.setSyncProvider(nullptr);
 }
 
+
 static void testHybridWorldCameraRig()
 {
     HybridWorldCameraRig camera;
@@ -1072,10 +1129,123 @@ static void testAuthenticatedRuntimeSessionState()
     device.clear();
     assert(device.status == HybridWorldDeviceAuthorizationStatus::Idle);
     assert(device.user_code.empty());
+
+    HybridWorldState remote_states;
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{0.f, 0.f, 0.f}, HWQuat::fromYaw(0.f)},
+        1, 1000, MotionState::Walk, false);
+    remote_states.updateRemoteSyncPose(
+        "remote-session",
+        HybridTransform{{10.f, 2.f, 0.f}, HWQuat::fromYaw(1.5707963f)},
+        2, 1100, MotionState::Run, true);
+    remote_states.interpolateRemotePoses(1150, 100);
+    AvatarWorldState remote;
+    assert(remote_states.getAvatarState("remote-session", remote));
+    assert(approxEqual(remote.presentation_transform.position.x, 5.f));
+    assert(approxEqual(remote.presentation_transform.position.y, 1.f));
+    assert(remote.remote_motion_state == MotionState::Run);
+    assert(remote.remote_grounded);
+}
+
+static void testAuthoritativeEntityRevisionOrdering()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObject entity;
+    entity.id = "12345678-1234-4234-a234-123456789abc";
+    entity.kind = HybridWorldObjectKind::Primitive;
+    entity.primitive_shape = HybridWorldPrimitiveShape::Box;
+    entity.transform.position = {1.f, 2.f, 3.f};
+    entity.transform.rotation = HWQuat::fromYaw(0.25f);
+    entity.transform.scale = {1.f, 1.f, 1.f};
+    entity.revision = 1;
+    assert(scene.upsertEntity(entity));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(entity.id) != nullptr);
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 1.f));
+
+    HybridWorldObject updated = entity;
+    updated.transform.position = {5.f, 6.f, 7.f};
+    updated.revision = 2;
+    assert(scene.upsertEntity(updated));
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 5.f));
+
+    // A delayed list snapshot/event cannot roll a newer edit backward.
+    assert(scene.upsertEntity(entity));
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 5.f));
+
+    // A stale delete is ignored, but the matching/newer delete is applied.
+    assert(scene.applyEntityDeletion(entity.id, 1));
+    assert(scene.findObject(entity.id) != nullptr);
+    assert(scene.applyEntityDeletion(entity.id, 2));
+    assert(scene.findObject(entity.id) == nullptr);
+}
+
+static void testAuthoritativeEntitySnapshotReplacement()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObject first;
+    first.id = "12345678-1234-4234-a234-123456789abc";
+    first.kind = HybridWorldObjectKind::Primitive;
+    first.transform.rotation = HWQuat::fromYaw(0.f);
+    first.revision = 1;
+
+    HybridWorldObject second = first;
+    second.id = "22345678-1234-4234-a234-123456789abc";
+
+    assert(scene.replaceEntitySnapshot({first, second}));
+    assert(scene.getObjects().size() == 2);
+    assert(scene.selectObject(first.id));
+
+    // A reconnect snapshot is a complete set, not a patch: deleted server
+    // entities must disappear locally even if their delete event was missed.
+    assert(scene.replaceEntitySnapshot({second}));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(first.id) == nullptr);
+    assert(scene.findObject(second.id) != nullptr);
+    assert(scene.getSelectedObjectId().empty());
+
+    // A malformed/duplicate snapshot is rejected atomically.
+    HybridWorldObject invalid = second;
+    invalid.revision = 0;
+    assert(!scene.replaceEntitySnapshot({invalid}));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(second.id) != nullptr);
+    assert(!scene.replaceEntitySnapshot({second, second}));
+    assert(scene.getObjects().size() == 1);
+}
+
+static void testRemoteAvatarProxyLifecycle()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+    const std::string remote_session = "12345678-1234-4234-a234-123456789abc";
+    HybridTransform pose{{4.f, 2.f, 0.f}, HWQuat::fromYaw(0.5f)};
+    assert(scene.updateRemoteAvatarProxy(remote_session, pose, MotionState::Walk, true));
+    assert(scene.remoteAvatarProxyCount() == 1);
+    // Remote proxies are render-only: they never enter the editable object registry.
+    assert(scene.getObjects().empty());
+    pose.position = {8.f, 3.f, 1.f};
+    assert(scene.updateRemoteAvatarProxy(remote_session, pose, MotionState::Fly, false));
+    assert(scene.remoteAvatarProxyCount() == 1);
+    assert(scene.removeRemoteAvatarProxy(remote_session));
+    assert(scene.remoteAvatarProxyCount() == 0);
+    assert(!scene.removeRemoteAvatarProxy(remote_session));
 }
 
 int main()
 {
+    testAuthoritativeEntityRevisionOrdering();
+    testAuthoritativeEntitySnapshotReplacement();
+    testRemoteAvatarProxyLifecycle();
+    testAuthenticatedRuntimeSessionState();
     testInRealmObjectMaterialValidationAndAssignment();
     testPrimitiveTriangleRayPickingMatchesRenderedShape();
     testM0RayFrameConversion();
@@ -1084,7 +1254,6 @@ int main()
     testCameraRelativeMovementHeading();
     testHybridWorldCameraRig();
     testM1StateMachineAndSceneLifecycle();
-    testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
     testM2DualCoordinateIsolation();
     testExplicitEntryCoordinateContract();
