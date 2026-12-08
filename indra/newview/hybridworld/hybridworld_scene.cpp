@@ -806,7 +806,7 @@ void renderAssetPrimitives(LL::GLTF::Asset& asset, bool convert_y_up_to_z_up,
 
     // Visual feedback for GLTF mesh selection. The node/primitive indices are
     // scoped to this loaded Asset; they are not persistent editable object IDs.
-    if (selected_node_index >= 0 && selected_primitive_index >= 0 &&
+    if (!want_alpha && selected_node_index >= 0 && selected_primitive_index >= 0 &&
         selected_node_index < static_cast<S32>(asset.mNodes.size()))
     {
         const auto& selected_node = asset.mNodes[selected_node_index];
