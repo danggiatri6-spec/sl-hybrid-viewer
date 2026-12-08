@@ -118,14 +118,17 @@ void HybridWorldRuntimeWebSocketClient::disconnect()
     mRunning.store(false);
     mConnected.store(false);
 
-    if (mImpl)
     {
-        try
+        std::lock_guard<std::mutex> lock(mMutex);
+        if (mImpl)
         {
-            mImpl->client.stop();
-        }
-        catch (...)
-        {
+            try
+            {
+                mImpl->client.stop();
+            }
+            catch (...)
+            {
+            }
         }
     }
 
@@ -137,16 +140,13 @@ void HybridWorldRuntimeWebSocketClient::disconnect()
 
 bool HybridWorldRuntimeWebSocketClient::sendText(const std::string& payload)
 {
+    std::lock_guard<std::mutex> lock(mMutex);
     if (!mRunning.load() || !mConnected.load() || !mImpl)
     {
         return false;
     }
 
-    websocketpp::connection_hdl handle;
-    {
-        std::lock_guard<std::mutex> lock(mMutex);
-        handle = mImpl->handle;
-    }
+    const websocketpp::connection_hdl handle = mImpl->handle;
     mImpl->client.get_io_service().post([this, handle, payload] {
         websocketpp::lib::error_code error;
         mImpl->client.send(handle, payload, websocketpp::frame::opcode::text, error);
@@ -216,6 +216,10 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
         client.clear_access_channels(websocketpp::log::alevel::all);
         client.clear_error_channels(websocketpp::log::elevel::all);
         client.init_asio();
+        if (!mRunning.load())
+        {
+            return;
+        }
 
         client.set_tls_init_handler([this, host](websocketpp::connection_hdl handle) {
             RuntimeWsContext context =
@@ -279,6 +283,11 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
         {
             setLastError(error.message());
             mRunning.store(false);
+            return;
+        }
+
+        if (!mRunning.load())
+        {
             return;
         }
 
