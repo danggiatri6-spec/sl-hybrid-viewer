@@ -1148,6 +1148,42 @@ static void testAuthenticatedRuntimeSessionState()
     assert(remote.remote_grounded);
 }
 
+static void testAuthoritativeEntityRevisionOrdering()
+{
+    HybridWorldScene scene;
+    std::string error;
+    assert(scene.loadScene(HYBRIDWORLD_TEST_GLTF_PATH, true, error));
+
+    HybridWorldObject entity;
+    entity.id = "12345678-1234-4234-a234-123456789abc";
+    entity.kind = HybridWorldObjectKind::Primitive;
+    entity.primitive_shape = HybridWorldPrimitiveShape::Box;
+    entity.transform.position = {1.f, 2.f, 3.f};
+    entity.transform.rotation = HWQuat::fromYaw(0.25f);
+    entity.transform.scale = {1.f, 1.f, 1.f};
+    entity.revision = 1;
+    assert(scene.upsertEntity(entity));
+    assert(scene.getObjects().size() == 1);
+    assert(scene.findObject(entity.id) != nullptr);
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 1.f));
+
+    HybridWorldObject updated = entity;
+    updated.transform.position = {5.f, 6.f, 7.f};
+    updated.revision = 2;
+    assert(scene.upsertEntity(updated));
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 5.f));
+
+    // A delayed list snapshot/event cannot roll a newer edit backward.
+    assert(scene.upsertEntity(entity));
+    assert(approxEqual(scene.findObject(entity.id)->transform.position.x, 5.f));
+
+    // A stale delete is ignored, but the matching/newer delete is applied.
+    assert(scene.applyEntityDeletion(entity.id, 1));
+    assert(scene.findObject(entity.id) != nullptr);
+    assert(scene.applyEntityDeletion(entity.id, 2));
+    assert(scene.findObject(entity.id) == nullptr);
+}
+
 static void testRemoteAvatarProxyLifecycle()
 {
     HybridWorldScene scene;
@@ -1169,6 +1205,7 @@ static void testRemoteAvatarProxyLifecycle()
 
 int main()
 {
+    testAuthoritativeEntityRevisionOrdering();
     testRemoteAvatarProxyLifecycle();
     testAuthenticatedRuntimeSessionState();
     testInRealmObjectMaterialValidationAndAssignment();
