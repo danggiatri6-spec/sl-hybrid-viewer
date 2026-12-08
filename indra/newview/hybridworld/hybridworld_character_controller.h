@@ -8,6 +8,16 @@
 namespace hybridworld
 {
 
+struct HeightField
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    float origin_x = 0.0f;
+    float origin_y = 0.0f;
+    float cell_size = 1.0f;
+    std::vector<float> samples;
+};
+
 struct AABBCollider
 {
     HWVec3 min_pt;
@@ -20,6 +30,8 @@ class HybridWorldCharacterController : public ILocomotionProvider
 public:
     void reset(const HWVec3& spawn_pos, float yaw_rad = 0.0f) override;
     void setColliders(std::vector<AABBCollider> colliders);
+    void setHeightField(HeightField height_field);
+    void clearHeightField() { mHeightField = HeightField{}; }
     void setGroundZ(float ground_z) { mDefaultGroundZ = ground_z; }
 
     void step(float dt_sec, const MovementInputState& input) override;
@@ -56,6 +68,7 @@ private:
     float mMaxStepHeight = 0.45f;
 
     std::vector<AABBCollider> mColliders;
+    HeightField mHeightField;
 };
 
 } // namespace hybridworld

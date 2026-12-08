@@ -2,10 +2,12 @@
 
 #include "hybridworld_interfaces.h"
 #include "hybridworld_object.h"
+#include "hybridworld_scene_package.h"
 #include "hybridworld_types.h"
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #ifndef HYBRIDWORLD_STANDALONE
 namespace LL { namespace GLTF { class Asset; } }
@@ -21,6 +23,14 @@ public:
     ~HybridWorldScene() override;
 
     bool loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error) override;
+    bool loadScenePackage(const std::string& manifest_path, std::string& out_error);
+    const std::vector<AABBCollider>& getPackageColliders() const { return mPackageColliders; }
+    bool hasPackageGroundZ() const { return mHasPackageGroundZ; }
+    float getPackageGroundZ() const { return mPackageGroundZ; }
+    const HWVec3& getPackageSpawn() const { return mPackageSpawn; }
+    float getPackageSpawnYaw() const { return mPackageSpawnYaw; }
+    bool hasPackageHeightField() const { return mHasPackageHeightField; }
+    const HeightField& getPackageHeightField() const { return mPackageHeightField; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -35,7 +45,11 @@ public:
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
-    // Raycast against conservative unit local bounds transformed by each object.\n    bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;\n    bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);\n\n    bool selectObject(const std::string& id);
+    // Raycast against conservative unit local bounds transformed by each object.
+    bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;
+    bool pickObject(const HybridWorldRay& ray, float max_distance = 10000.0f);
+
+    bool selectObject(const std::string& id);
     void clearSelection() { mSelectedObjectId.clear(); }
     const std::string& getSelectedObjectId() const { return mSelectedObjectId; }
     const HybridWorldObject* getSelectedObject() const;
@@ -51,6 +65,13 @@ private:
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
     std::string mSelectedObjectId;
+    std::vector<AABBCollider> mPackageColliders;
+    bool mHasPackageGroundZ = false;
+    float mPackageGroundZ = 0.0f;
+    HWVec3 mPackageSpawn{0.0f, 0.0f, 0.0f};
+    float mPackageSpawnYaw = 0.0f;
+    bool mHasPackageHeightField = false;
+    HeightField mPackageHeightField;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
