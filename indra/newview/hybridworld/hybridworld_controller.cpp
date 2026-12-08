@@ -996,6 +996,8 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         else if (kind == RuntimeRequestKind::ListEntities)
         {
             mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
             std::vector<std::string> pending;
             pending.swap(mPendingEntityEvents);
             for (const auto& event_message : pending)
@@ -1036,6 +1038,15 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
         std::chrono::system_clock::now() >= mRuntimeLeaveRetryAt)
     {
         requestWorldLeave();
+    }
+
+    // A failed/malformed snapshot must not leave optimistic local edits or stale
+    // entities indefinitely. Retry with backoff while this Runtime session is active.
+    if (mRuntimeEntitySnapshotRetryAt != std::chrono::system_clock::time_point{} &&
+        std::chrono::system_clock::now() >= mRuntimeEntitySnapshotRetryAt &&
+        !mRuntimeEntitiesLoading && isRuntimeEntityEditingReady())
+    {
+        requestRuntimeEntityList();
     }
     return results;
 }
@@ -1105,16 +1116,26 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
     {
         boost::json::value list_response;
         try { list_response = boost::json::parse(result.body); }
-        catch (const std::exception&) { mRuntimeEntitiesLoading = false; return; }
+        catch (const std::exception&)
+        {
+            mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+            return;
+        }
         if (!list_response.is_object())
         {
             mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
             return;
         }
         const auto items_it = list_response.as_object().find("items");
         if (items_it == list_response.as_object().end() || !items_it->value().is_array())
         {
             mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
             return;
         }
         std::vector<HybridWorldObject> snapshot;
@@ -1130,10 +1151,11 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
             }
             snapshot.push_back(std::move(entity));
         }
+        bool snapshot_applied = false;
         if (valid_snapshot)
         {
             if (auto* scene = getHybridWorldScene())
-                scene->replaceEntitySnapshot(snapshot);
+                snapshot_applied = scene->replaceEntitySnapshot(snapshot);
         }
 #ifndef HYBRIDWORLD_STANDALONE
         else
@@ -1143,6 +1165,9 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         }
 #endif
         mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt = snapshot_applied
+            ? std::chrono::system_clock::time_point{}
+            : std::chrono::system_clock::now() + std::chrono::seconds(5);
         std::vector<std::string> pending;
         pending.swap(mPendingEntityEvents);
         for (const auto& event_message : pending)
@@ -1617,8 +1642,11 @@ std::uint64_t HybridWorldController::requestRuntimeEntityList()
     if (request_id == 0)
     {
         mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(5);
         return 0;
     }
+    mRuntimeEntitySnapshotRetryAt = {};
     return trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ListEntities);
 }
 
