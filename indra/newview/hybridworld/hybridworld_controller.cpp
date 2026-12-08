@@ -362,6 +362,16 @@ void HybridWorldController::exitHybridWorld()
     }
 
     mInputRouter.setHybridModeActive(false);
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken())
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+        {
+            velocity = character->getVelocity();
+        }
+        const HybridTransform pose = mLocomotionProvider->getTransform();
+        requestRuntimeCheckpoint(pose.position, pose.rotation, velocity, mLocomotionProvider->isGrounded());
+    }
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
@@ -382,6 +392,16 @@ void HybridWorldController::onTeleportOrRegionChange()
 void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken())
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+        {
+            velocity = character->getVelocity();
+        }
+        const HybridTransform pose = mLocomotionProvider->getTransform();
+        requestRuntimeCheckpoint(pose.position, pose.rotation, velocity, mLocomotionProvider->isGrounded());
+    }
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
@@ -655,6 +675,23 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
         }
+        if (kind == RuntimeRequestKind::ResumeWorld && mRuntimeSession.checkpoint.available)
+        {
+            const auto& saved = mRuntimeSession.checkpoint;
+            if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+            {
+                character->restoreCheckpoint(
+                    HybridTransform{saved.position, saved.rotation}, saved.velocity, saved.grounded);
+            }
+            else
+            {
+                const HWQuat& q = saved.rotation;
+                const float yaw = std::atan2(
+                    2.0f * (q.w * q.z + q.x * q.y),
+                    1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+                mLocomotionProvider->reset(saved.position, yaw);
+            }
+        }
         if (connectRuntimeRealtime())
         {
             mRuntimeResumeRetryAt = {};
@@ -864,6 +901,7 @@ bool HybridWorldController::connectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeLastCheckpointMs = 0;
     mRuntimeRealtimeEverConnected = true;
     return true;
 }
@@ -877,6 +915,7 @@ void HybridWorldController::disconnectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeLastCheckpointMs = 0;
     mRuntimeRealtimeEverConnected = false;
     mRuntimeResumePending = false;
 }
@@ -1048,6 +1087,24 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
     mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
     HybridTransform pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, pose, true);
+
+    const std::uint64_t now_ms = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        (mRuntimeLastCheckpointMs == 0 || now_ms - mRuntimeLastCheckpointMs >= 5000))
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+        {
+            velocity = character->getVelocity();
+        }
+        if (requestRuntimeCheckpoint(
+                pose.position, pose.rotation, velocity, mLocomotionProvider->isGrounded()) != 0)
+        {
+            mRuntimeLastCheckpointMs = now_ms;
+        }
+    }
 
     pollRuntimeRealtime(self_avatar_id);
 
