@@ -160,6 +160,7 @@ static void testInRealmPresentationModeIsIndependentAndRegionBound()
     assert(ctrl.settings().environment_panorama_path.empty());
 
     ctrl.settings().inrealm_presentation_enabled = false;
+    ctrl.settings().environment_panorama_path.clear();
 }
 
 static void testExplicitEntryCoordinateContract()
