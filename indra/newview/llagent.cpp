@@ -1027,10 +1027,11 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
     {
         if (mRegionp)
         {
-            // Region changes are an independent HybridWorld exit path. Drain
-            // held keys and transient Agent locomotion before the router unlocks
-            // native SL input, just as the explicit UI exit path does.
-            if (hybridworld::HybridWorldController::instance().isActive())
+            // An SL region change ends only an SL-anchored bridge session.
+            // Standalone InRealm sessions own their coordinates and must survive
+            // SL teleports/region lifecycle changes without touching local motion.
+            auto& hybrid_controller = hybridworld::HybridWorldController::instance();
+            if (hybrid_controller.isActive() && hybrid_controller.hasSpaceTransform())
             {
                 if (gKeyboard)
                 {
@@ -1038,8 +1039,8 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
                     gKeyboard->resetKeys();
                 }
                 clearHybridWorldLocomotionState();
+                hybrid_controller.onTeleportOrRegionChange();
             }
-            hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
         }
 
         LL_INFOS("AgentLocation","Teleport") << "Moving agent into region: handle " << regionp->getHandle()
