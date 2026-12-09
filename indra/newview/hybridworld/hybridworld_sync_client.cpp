@@ -49,6 +49,7 @@ namespace
 {
 
 #ifdef _WIN32
+// Winsock initialization and raw socket helpers are Windows-only.
 struct WsaGuard
 {
     WsaGuard()
@@ -63,7 +64,6 @@ void ensureWsaInitialized()
 {
     static WsaGuard sGuard;
 }
-#endif
 
 bool sendAll(uintptr_t sock, const uint8_t* data, size_t len)
 {
@@ -129,6 +129,7 @@ std::vector<uint8_t> encodeClientWsFrame(const std::string& payload, uint8_t opc
     }
     return frame;
 }
+#endif // _WIN32
 
 } // namespace
 
