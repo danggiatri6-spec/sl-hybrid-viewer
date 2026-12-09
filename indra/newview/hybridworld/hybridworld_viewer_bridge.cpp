@@ -123,7 +123,7 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
 
 bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vobj)
 {
-    if (!HybridWorldController::instance().isActive())
+    if (!HybridWorldController::instance().isPresentationActive())
     {
         return true;
     }
@@ -132,7 +132,7 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
 
 bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 {
-    if (!HybridWorldController::instance().isActive() || !group)
+    if (!HybridWorldController::instance().isPresentationActive() || !group)
     {
         return true;
     }
@@ -192,7 +192,7 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 
 bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const LLDrawInfo* info)
 {
-    if (!HybridWorldController::instance().isActive())
+    if (!HybridWorldController::instance().isPresentationActive())
     {
         return true;
     }
