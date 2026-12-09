@@ -62,6 +62,9 @@ public:
     // realm_spawn is expressed in scene-local InRealm units.
     struct EntryContext
     {
+        // False for standalone InRealm sessions. When true, this snapshot is
+        // used only for optional SL presentation bridging, never locomotion.
+        bool has_sl_anchor = true;
         HybridTransform sl_anchor;
         HybridTransform realm_spawn;
         float world_to_sl_scale = 1.0f;
