@@ -9,6 +9,7 @@
 #include "../llviewerregion.h"
 #include "../llspatialpartition.h"
 #include "../lldrawable.h"
+#include "../inrealm/inrealm_parcel_visibility.h"
 
 namespace hybridworld
 {
@@ -126,6 +127,10 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     if (!HybridWorldController::instance().isActive())
     {
         return true;
+    }
+    if (inrealm::ParcelVisibilityPolicy::shouldApplyTo(vobj))
+    {
+        return inrealm::ParcelVisibilityPolicy::shouldRender(vobj);
     }
     return HybridWorldController::instance().shouldRenderViewerObject(classifyObject(vobj));
 }
