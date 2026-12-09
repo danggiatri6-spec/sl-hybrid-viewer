@@ -2546,8 +2546,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
                 {
                     const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
                     if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
-                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)) ||
-                        (hw_settings.hide_sl_world_objects && (part->mDrawableType == LLPipeline::RENDER_TYPE_GRASS || part->mDrawableType == LLPipeline::RENDER_TYPE_TREE)))
+                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)))
                     {
                         continue;
                     }
@@ -6667,11 +6666,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
             if (hybridworld::HybridWorldController::instance().isActive())
             {
                 const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
-                    (hw_settings.hide_sl_world_objects &&
-                     (j == LLViewerRegion::PARTITION_VOLUME ||
-                      j == LLViewerRegion::PARTITION_TREE ||
-                      j == LLViewerRegion::PARTITION_GRASS)))
+                if (hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN)
                 {
                     continue;
                 }
