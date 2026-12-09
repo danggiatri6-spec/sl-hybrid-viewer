@@ -2545,7 +2545,8 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
                 if (hybridworld::HybridWorldController::instance().isPresentationActive())
                 {
                     const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                    if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
+                    if ((hw_settings.hide_sl_world_objects && i == LLViewerRegion::PARTITION_VO_CACHE) ||
+                        (hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
                         (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)) ||
                         (hw_settings.hide_sl_world_objects && (part->mDrawableType == LLPipeline::RENDER_TYPE_GRASS || part->mDrawableType == LLPipeline::RENDER_TYPE_TREE)))
                     {
@@ -2559,9 +2560,13 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             }
         }
 
-        //scan the VO Cache tree
+        // The VO cache is a separate world-object culling path. Do not let cached
+        // neighboring prims bypass the InRealm presentation visibility policy.
         LLVOCachePartition* vo_part = region->getVOCachePartition();
-        if(vo_part)
+        const auto& hw_controller = hybridworld::HybridWorldController::instance();
+        const bool hide_cached_world_objects = hw_controller.isPresentationActive() &&
+                                               hw_controller.settings().hide_sl_world_objects;
+        if (vo_part && !hide_cached_world_objects)
         {
             vo_part->cull(camera, sUseOcclusion > 0);
         }
