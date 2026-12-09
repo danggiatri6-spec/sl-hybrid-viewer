@@ -10,7 +10,7 @@ struct HybridWorldSettings
     std::string scene_path;
 
     // SL-connected InRealm presentation mode is independent of the walkable HybridWorld mode.
-    // The panorama path is a local Viewer texture path for the first native-render milestone;
+    // The panorama path is relative to the Viewer's local texture search directory for the first native-render milestone;
     // authenticated backend delivery will populate this field in a later phase.
     bool inrealm_presentation_enabled = false;
     std::string environment_panorama_path;
