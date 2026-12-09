@@ -32,11 +32,7 @@
 #include "llsd.h"
 #endif
 
-// Boost.JSON is used header-only in this translation unit. Keep the implementation
-// in exactly one TU and disable MSVC auto-linking to absent Boost.JSON/Container libs.
-#define BOOST_JSON_NO_LIB
-#define BOOST_CONTAINER_NO_LIB
-#include <boost/json/src.hpp>
+#include <boost/json.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
