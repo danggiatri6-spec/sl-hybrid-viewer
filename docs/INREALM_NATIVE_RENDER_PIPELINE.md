@@ -1,6 +1,6 @@
 # InRealm Native Viewer Render Pipeline
 
-**Status:** Architecture and implementation contract  
+**Status:** Native panorama implementation in progress; runtime validation pending  
 **Target branch:** `hybridworld-dev`  
 **Implementation branch:** `feature/inrealm-native-render-pipeline`  
 **Product scope:** SL-connected InRealm panoramic environment; not a walkable world in this phase.
@@ -42,6 +42,7 @@ The repository already has native render integration; it is not starting from a 
 | `indra/newview/pipeline.cpp::LLPipeline::renderGeomPostDeferred` | Calls `HybridWorldScene::renderAlpha()` in the post-deferred path |
 | `indra/newview/hybridworld/hybridworld_viewer_bridge.cpp` | Viewer camera bridge, object classification and render visibility policy |
 | `indra/newview/hybridworld/hybridworld_scene.cpp` | Viewer GPU mesh and glTF scene rendering |
+| `indra/newview/lldrawpoolwlsky.cpp::renderDeferred` | Existing WindLight sky pass; now has an InRealm panorama override using the Viewer's `gEnvironmentMapProgram` HDRI/equirectangular shader path |
 
 This is genuine in-process rendering through the Viewer graphics context. It is materially different from a desktop overlay.
 
@@ -51,9 +52,10 @@ This is genuine in-process rendering through the Viewer graphics context. It is 
 
 Add a dedicated environment pass in the world render sequence, after frame/depth target setup and before opaque world geometry.
 
-- Render a camera-centered inside-facing sphere/cube or fullscreen environment primitive.
-- Sample the equirectangular panorama with correct seam, pole and orientation handling.
-- Use the exact active Viewer view orientation and projection/FOV; remove camera translation so the panorama remains infinitely distant.
+- Reuse the existing native WindLight sky dome and `gEnvironmentMapProgram` shader (`HAS_HDRI` branch in `app_settings/shaders/class1/deferred/skyV.glsl` and `skyF.glsl`), which already samples a 2D equirectangular environment map.
+- Load the initial local test image through `LLViewerTextureList::getImageFromFile`; bind its Viewer-managed GL texture only on the render thread.
+- The sky dome uses the active Viewer modelview/projection, and the existing shader computes camera-relative direction, so camera translation does not create parallax while yaw/pitch and FOV remain native.
+- Exclude reflection/probe cameras from the initial presentation override; regular SL sky remains the fallback until the panorama texture is ready.
 - Set depth test/write and culling explicitly; restore every changed GL state.
 - Do not clear the Viewer depth buffer in this pass.
 - Use the same HDR/tonemap/color-space conventions as the Viewer pipeline.
@@ -101,7 +103,7 @@ The Viewer camera is the only camera authority in this mode.
 ## 7. Implementation order
 
 1. **R0 — Render-path audit:** trace all world, VO cache, bridge, avatar, shadow, reflection, snapshot and picking paths; add tests or debug counters proving which SL categories are visible.
-2. **R1 — Native panorama pass:** load one local test equirectangular image and render it as the world background using the live Viewer camera.
+2. **R1 — Native panorama pass (implementation started):** the WindLight sky pool now has an InRealm override using the existing HDRI/equirectangular shader. Presentation mode is separate from walkable HybridWorld locomotion, and a local panorama path is supplied through `HybridWorldSettings`. Build and in-viewer validation are still required.
 3. **R2 — Parcel/world exclusion:** hide neighboring SL geometry consistently across all render passes while preserving configured avatar/attachments and HUD.
 4. **R3 — InRealm asset delivery:** bind authenticated scene metadata from the InRealm service and resolve a panorama asset without exposing reusable secrets in the Viewer.
 5. **R4 — Lifecycle and regression:** verify entry/exit, teleport, disconnect, resize, camera modes, snapshots, reflections, and normal SL rendering restoration.
