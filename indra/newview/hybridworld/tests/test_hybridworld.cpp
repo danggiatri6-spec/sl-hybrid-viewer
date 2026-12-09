@@ -1353,8 +1353,35 @@ static void testRemoteAvatarProxyLifecycle()
     assert(!scene.removeRemoteAvatarProxy(remote_session));
 }
 
+static void testAvatarDescriptorSeparatesIdentityAppearanceAndPose()
+{
+    HybridWorldAvatarDescriptor descriptor;
+    descriptor.avatar_id = "inrealm-user-1";
+    descriptor.identity_provider = "secondlife-link";
+    descriptor.identity_subject = "opaque-linked-subject";
+    descriptor.display_name = "Resident";
+    AvatarAppearanceAssetRef appearance;
+    appearance.provider = "authorized-local-cache";
+    appearance.asset_ref = "opaque-appearance-ref";
+    appearance.version = "1";
+    appearance.content_sha256 = std::string(64, 'a');
+    appearance.media_type = "application/vnd.inrealm.avatar-appearance";
+    appearance.authorization_scope = "avatar.appearance.read";
+    descriptor.appearance_assets.push_back(appearance);
+
+    assert(descriptor.schema_version == 1);
+    assert(descriptor.avatar_id == "inrealm-user-1");
+    assert(descriptor.appearance_assets.size() == 1);
+    assert(descriptor.appearance_assets.front().asset_ref == "opaque-appearance-ref");
+    AvatarWorldState pose;
+    pose.avatar_id = descriptor.avatar_id;
+    pose.world_transform.position = {4.f, 5.f, 6.f};
+    assert(approxEqual(pose.world_transform.position.x, 4.f));
+}
+
 int main()
 {
+    testAvatarDescriptorSeparatesIdentityAppearanceAndPose();
     testCompleteEntityPayloadValidation();
     testGltfEntityIsNotPickedAsPrimitiveProxy();
     testAuthoritativeEntityRevisionOrdering();
