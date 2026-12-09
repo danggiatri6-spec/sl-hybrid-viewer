@@ -5893,7 +5893,7 @@ void LLAppViewer::idle()
                                     gKeyboard->resetKeyDownAndHandle();
                                     gKeyboard->resetKeys();
                                 }
-    
+
                                 // Cancel native autopilot first (user-cancel avoids restoring
                                 // its previous fly state), then clear all transient Agent
                                 // locomotion state while preserving user preferences such as
@@ -5901,7 +5901,7 @@ void LLAppViewer::idle()
                                 gAgent.stopAutoPilot(true);
                                 gAgent.clearHybridWorldLocomotionState();
                                 gAgent.setControlFlags(AGENT_CONTROL_STOP);
-    
+
                                 // Clear any latched game-controller output and send
                                 // a neutral GameControlData state to capable regions.
                                 LLGameControl::clearAllStates();
@@ -5911,7 +5911,7 @@ void LLAppViewer::idle()
                                 {
                                     sendGameControlData();
                                 }
-    
+
                                 LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                                 if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
                                 {
