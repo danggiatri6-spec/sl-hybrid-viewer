@@ -64,6 +64,7 @@
 #include "llface.h"
 #include "llfeaturemanager.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "inrealm/inrealm_parcel_visibility.h"
 #include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llfloatertelehub.h"
 #include "llfloaterreg.h"
@@ -2495,7 +2496,8 @@ bool LLPipeline::isWaterClip()
 
 void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
 {
-    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE; //LL_RECORD_BLOCK_TIME(FTM_CULL);
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
+    inrealm::ParcelVisibilityPolicy::refresh(); //LL_RECORD_BLOCK_TIME(FTM_CULL);
     LL_PROFILE_GPU_ZONE("updateCull"); // should always be zero GPU time, but drop a timer to flush stuff out
 
     bool water_clip = isWaterClip();
@@ -2542,16 +2544,6 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             LLSpatialPartition* part = region->getSpatialPartition(i);
             if (part)
             {
-                if (hybridworld::HybridWorldController::instance().isActive())
-                {
-                    const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                    if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
-                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)) ||
-                        (hw_settings.hide_sl_world_objects && (part->mDrawableType == LLPipeline::RENDER_TYPE_GRASS || part->mDrawableType == LLPipeline::RENDER_TYPE_TREE)))
-                    {
-                        continue;
-                    }
-                }
                 if (hasRenderType(part->mDrawableType))
                 {
                     part->cull(camera);
@@ -2567,11 +2559,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         }
     }
 
-    const bool hide_hw_sky = hybridworld::HybridWorldController::instance().isActive() &&
-                             hybridworld::HybridWorldController::instance().settings().hide_sl_sky_geometry;
-
-    if (!hide_hw_sky &&
-        hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
+    if (hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
         gSky.mVOSkyp.notNull() &&
         gSky.mVOSkyp->mDrawable.notNull())
     {
@@ -2581,8 +2569,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         stop_glerror();
     }
 
-    if (!hide_hw_sky &&
-        hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
+    if (hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
         gPipeline.canUseWindLightShaders() &&
         gSky.mVOWLSkyp.notNull() &&
         gSky.mVOWLSkyp->mDrawable.notNull())
@@ -6664,18 +6651,6 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
 
         for (U32 j = 0; j < LLViewerRegion::NUM_PARTITIONS; j++)
         {
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
-                    (hw_settings.hide_sl_world_objects &&
-                     (j == LLViewerRegion::PARTITION_VOLUME ||
-                      j == LLViewerRegion::PARTITION_TREE ||
-                      j == LLViewerRegion::PARTITION_GRASS)))
-                {
-                    continue;
-                }
-            }
             if ((j == LLViewerRegion::PARTITION_VOLUME) ||
                 (j == LLViewerRegion::PARTITION_BRIDGE) ||
                 (j == LLViewerRegion::PARTITION_AVATAR) || // for attachments

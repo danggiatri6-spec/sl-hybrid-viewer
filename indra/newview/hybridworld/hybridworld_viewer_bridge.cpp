@@ -1,3 +1,27 @@
+/**
+ * @file hybridworld_viewer_bridge.cpp
+ *
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, Linden Research, Inc.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #include "../llviewerprecompiledheaders.h"
 #include "hybridworld_viewer_bridge.h"
 #include "hybridworld_controller.h"
@@ -9,6 +33,7 @@
 #include "../llviewerregion.h"
 #include "../llspatialpartition.h"
 #include "../lldrawable.h"
+#include "../inrealm/inrealm_parcel_visibility.h"
 
 namespace hybridworld
 {
@@ -123,16 +148,44 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
 
 bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vobj)
 {
-    if (!HybridWorldController::instance().isActive())
+    const bool visibility_active = HybridWorldController::instance().isActive() ||
+                                   inrealm::ParcelVisibilityPolicy::isEnabled();
+    if (!visibility_active)
     {
         return true;
     }
-    return HybridWorldController::instance().shouldRenderViewerObject(classifyObject(vobj));
+    if (vobj && vobj->getPCode() == LLViewerObject::LL_VO_SURFACE_PATCH)
+    {
+        // Terrain triangles are clipped against the configured parcel in the
+        // terrain geometry path; do not suppress the entire patch draw-info.
+        return true;
+    }
+    if (inrealm::ParcelVisibilityPolicy::shouldApplyTo(vobj))
+    {
+        return inrealm::ParcelVisibilityPolicy::shouldRender(vobj);
+    }
+
+    const ObjectOwnershipDescriptor desc = classifyObject(vobj);
+    if (desc.is_hud || desc.is_avatar || desc.is_attachment || desc.has_avatar_ancestor)
+    {
+        return true;
+    }
+    if (desc.category == RenderObjectCategory::UnknownWorldObject ||
+        desc.category == RenderObjectCategory::AnimeshWorld)
+    {
+        // Only known ordinary SL world objects are parcel-filtered. Unknown or
+        // specialized objects remain visible by default.
+        return true;
+    }
+    return HybridWorldController::instance().isActive()
+               ? HybridWorldController::instance().shouldRenderViewerObject(desc)
+               : true;
 }
 
 bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 {
-    if (!HybridWorldController::instance().isActive() || !group)
+    if ((!HybridWorldController::instance().isActive() &&
+         !inrealm::ParcelVisibilityPolicy::isEnabled()) || !group)
     {
         return true;
     }
@@ -177,22 +230,17 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
         return false;
     }
 
-    if (ptype == LLViewerRegion::PARTITION_VOLUME ||
-        ptype == LLViewerRegion::PARTITION_TERRAIN ||
-        ptype == LLViewerRegion::PARTITION_WATER ||
-        ptype == LLViewerRegion::PARTITION_VOIDWATER ||
-        ptype == LLViewerRegion::PARTITION_GRASS ||
-        ptype == LLViewerRegion::PARTITION_TREE)
-    {
-        return false;
-    }
-
+    // Non-avatar spatial groups remain eligible. Individual draw infos are
+    // filtered only when their owner is a known ordinary SL world object.
+    // Terrain geometry is clipped in LLVOSurfacePatch; water and other
+    // environment layers remain visible.
     return true;
 }
 
 bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const LLDrawInfo* info)
 {
-    if (!HybridWorldController::instance().isActive())
+    if (!HybridWorldController::instance().isActive() &&
+        !inrealm::ParcelVisibilityPolicy::isEnabled())
     {
         return true;
     }
