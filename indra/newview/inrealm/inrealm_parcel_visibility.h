@@ -3,6 +3,8 @@
 #include "inrealm_parcel_identity.h"
 
 class LLViewerObject;
+class LLViewerRegion;
+class LLVector3;
 
 namespace inrealm
 {
@@ -19,6 +21,8 @@ public:
     static bool shouldApplyTo(const LLViewerObject* object);
     static bool shouldRender(const LLViewerObject* object);
     static bool isConfiguredParcelCurrent();
+    static bool isTerrainFilteringActive();
+    static bool isPositionInsideConfiguredParcel(const LLViewerRegion* region, const LLVector3& region_position);
 };
 
 } // namespace inrealm
