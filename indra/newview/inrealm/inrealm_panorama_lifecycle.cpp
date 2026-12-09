@@ -25,6 +25,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "inrealm_panorama_lifecycle.h"
+#include "inrealm_parcel_visibility.h"
 
 #include <algorithm>
 #include <cctype>
@@ -35,6 +36,7 @@ namespace inrealm
 std::uint64_t PanoramaLifecycle::beginResolve(const ParcelIdentity& identity)
 {
     ++mGeneration;
+    ParcelVisibilityPolicy::clear();
     mDescriptor = PanoramaDescriptor{};
     mParcel = identity;
     mState = identity.isValid() ? PanoramaState::Resolving : PanoramaState::Failed;
@@ -99,6 +101,7 @@ bool PanoramaLifecycle::markActive(std::uint64_t generation)
         return false;
     }
 
+    ParcelVisibilityPolicy::setConfiguredParcel(mParcel);
     mState = PanoramaState::Active;
     return true;
 }
@@ -110,6 +113,7 @@ void PanoramaLifecycle::fail(std::uint64_t generation)
         return;
     }
 
+    ParcelVisibilityPolicy::clear();
     mDescriptor = PanoramaDescriptor{};
     mState = PanoramaState::Failed;
 }
@@ -117,6 +121,7 @@ void PanoramaLifecycle::fail(std::uint64_t generation)
 void PanoramaLifecycle::disable()
 {
     ++mGeneration;
+    ParcelVisibilityPolicy::clear();
     mDescriptor = PanoramaDescriptor{};
     mParcel = ParcelIdentity{};
     mState = PanoramaState::Disabled;
