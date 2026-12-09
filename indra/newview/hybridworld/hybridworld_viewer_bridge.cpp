@@ -138,7 +138,16 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     {
         return inrealm::ParcelVisibilityPolicy::shouldRender(vobj);
     }
-    return HybridWorldController::instance().shouldRenderViewerObject(classifyObject(vobj));
+
+    const ObjectOwnershipDescriptor desc = classifyObject(vobj);
+    if (desc.category == RenderObjectCategory::UnknownWorldObject ||
+        desc.category == RenderObjectCategory::AnimeshWorld)
+    {
+        // Only known ordinary SL world objects are parcel-filtered. Unknown or
+        // specialized objects remain visible by default.
+        return true;
+    }
+    return HybridWorldController::instance().shouldRenderViewerObject(desc);
 }
 
 bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
