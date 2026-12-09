@@ -41,6 +41,7 @@ void ensureWsaInitialized()
 }
 #endif
 
+#ifdef _WIN32
 bool sendAll(uintptr_t sock, const uint8_t* data, size_t len)
 {
     size_t sent = 0;
@@ -105,6 +106,7 @@ std::vector<uint8_t> encodeClientWsFrame(const std::string& payload, uint8_t opc
     }
     return frame;
 }
+#endif // _WIN32
 
 } // namespace
 
