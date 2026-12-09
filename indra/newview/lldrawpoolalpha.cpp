@@ -44,6 +44,7 @@
 #include "llviewerwindow.h"
 #include "pipeline.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llviewershadermgr.h"
 #include "llviewerregion.h"
 #include "lldrawpoolwater.h"
@@ -650,7 +651,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, bool depth_only, bool rigged)
             for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
             {
                 LLDrawInfo& params = **k;
-                if ((bool)params.mAvatar != rigged)
+                if ((bool)params.mAvatar != rigged ||
+                    !hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, &params))
                 {
                     continue;
                 }
