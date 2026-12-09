@@ -42,7 +42,9 @@ bool HybridWorldPresentationAdapter::computePresentationOffset(const HybridWorld
 
 HybridTransform HybridWorldPresentationAdapter::resolveEffectivePose(const AvatarWorldState& av_state)
 {
-    if (av_state.use_world_transform && av_state.sl_presence_valid)
+    // InRealm pose is authoritative for presentation whenever the world
+    // transform is active, including standalone sessions without SL presence.
+    if (av_state.use_world_transform)
     {
         return av_state.presentation_transform;
     }
@@ -62,7 +64,8 @@ bool HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(bool hybrid_act
     {
         return false;
     }
-    return av_state.use_world_transform && av_state.sl_presence_valid;
+    // Standalone InRealm avatars have no SL anchor to cull against.
+    return av_state.use_world_transform;
 }
 
 } // namespace hybridworld
