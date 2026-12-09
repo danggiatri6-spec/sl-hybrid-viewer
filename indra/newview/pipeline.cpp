@@ -64,6 +64,7 @@
 #include "llface.h"
 #include "llfeaturemanager.h"
 #include "hybridworld/hybridworld_controller.h"
+#include "inrealm/inrealm_parcel_visibility.h"
 #include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llfloatertelehub.h"
 #include "llfloaterreg.h"
@@ -2495,7 +2496,8 @@ bool LLPipeline::isWaterClip()
 
 void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
 {
-    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE; //LL_RECORD_BLOCK_TIME(FTM_CULL);
+    LL_PROFILE_ZONE_SCOPED_CATEGORY_PIPELINE;
+    inrealm::ParcelVisibilityPolicy::refresh(); //LL_RECORD_BLOCK_TIME(FTM_CULL);
     LL_PROFILE_GPU_ZONE("updateCull"); // should always be zero GPU time, but drop a timer to flush stuff out
 
     bool water_clip = isWaterClip();
@@ -2542,10 +2544,6 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             LLSpatialPartition* part = region->getSpatialPartition(i);
             if (part)
             {
-                if (hybridworld::HybridWorldController::instance().isActive())
-                {
-                    const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                }
                 if (hasRenderType(part->mDrawableType))
                 {
                     part->cull(camera);
