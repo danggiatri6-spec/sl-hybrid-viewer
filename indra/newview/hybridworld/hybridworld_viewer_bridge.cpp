@@ -183,11 +183,16 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
     }
 
     if (ptype == LLViewerRegion::PARTITION_VOLUME ||
-        ptype == LLViewerRegion::PARTITION_TERRAIN ||
-        ptype == LLViewerRegion::PARTITION_WATER ||
-        ptype == LLViewerRegion::PARTITION_VOIDWATER ||
         ptype == LLViewerRegion::PARTITION_GRASS ||
         ptype == LLViewerRegion::PARTITION_TREE)
+    {
+        // Alpha objects are filtered individually by shouldRenderDrawInfo().
+        return true;
+    }
+
+    if (ptype == LLViewerRegion::PARTITION_TERRAIN ||
+        ptype == LLViewerRegion::PARTITION_WATER ||
+        ptype == LLViewerRegion::PARTITION_VOIDWATER)
     {
         return false;
     }
