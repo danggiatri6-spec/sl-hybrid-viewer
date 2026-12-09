@@ -68,7 +68,7 @@ Use a HybridWorld presentation policy to suppress neighboring SL geometry while 
 
 - Filter at cull/render-map construction, not by deleting objects or mutating simulator state.
 - Apply consistently to Simple, Alpha, Fullbright, Bump, PBR/glTF, grass, tree, terrain and water paths.
-- Audit VO cache partition and bridge/child-object paths; skipping one spatial partition is not proof that all neighboring geometry is excluded.
+- The first presentation implementation now suppresses the separate `LLVOCachePartition::cull` path and skips `PARTITION_VO_CACHE` when `hide_sl_world_objects` is enabled. Bridge/child-object paths still require further audit; this is not proof that every neighboring geometry path is excluded.
 - Apply the same policy to shadow, reflection, probe, snapshot and auxiliary render passes, or explicitly disable those passes while this presentation mode is active.
 - Keep picking consistent: hidden SL geometry must not remain clickable or block InRealm-related UI selection.
 - Preserve SL avatar body and worn attachments only according to the explicit avatar-visibility setting.
