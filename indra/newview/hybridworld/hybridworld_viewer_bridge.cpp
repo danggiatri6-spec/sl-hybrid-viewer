@@ -124,7 +124,9 @@ ObjectOwnershipDescriptor HybridWorldViewerBridge::classifyObject(const LLViewer
 
 bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vobj)
 {
-    if (!HybridWorldController::instance().isActive())
+    const bool visibility_active = HybridWorldController::instance().isActive() ||
+                                   inrealm::ParcelVisibilityPolicy::isEnabled();
+    if (!visibility_active)
     {
         return true;
     }
@@ -151,12 +153,15 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
         // specialized objects remain visible by default.
         return true;
     }
-    return HybridWorldController::instance().shouldRenderViewerObject(desc);
+    return HybridWorldController::instance().isActive()
+               ? HybridWorldController::instance().shouldRenderViewerObject(desc)
+               : true;
 }
 
 bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 {
-    if (!HybridWorldController::instance().isActive() || !group)
+    if ((!HybridWorldController::instance().isActive() &&
+         !inrealm::ParcelVisibilityPolicy::isEnabled()) || !group)
     {
         return true;
     }
@@ -221,7 +226,8 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
 
 bool HybridWorldViewerBridge::shouldRenderDrawInfo(LLSpatialGroup* group, const LLDrawInfo* info)
 {
-    if (!HybridWorldController::instance().isActive())
+    if (!HybridWorldController::instance().isActive() &&
+        !inrealm::ParcelVisibilityPolicy::isEnabled())
     {
         return true;
     }
