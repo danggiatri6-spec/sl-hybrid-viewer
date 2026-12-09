@@ -475,6 +475,11 @@ void HybridWorldController::exitHybridWorld()
 
 void HybridWorldController::onTeleportOrRegionChange()
 {
+    // Presentation is bound to the current SL region/parcel; never carry it
+    // across a teleport or region transition.
+    mSettings.inrealm_presentation_enabled = false;
+    mSettings.environment_panorama_path.clear();
+
     if (mState.getMode() != HybridModeState::Disabled)
     {
         exitHybridWorld();
@@ -483,6 +488,8 @@ void HybridWorldController::onTeleportOrRegionChange()
 
 void HybridWorldController::onSLDisconnect()
 {
+    mSettings.inrealm_presentation_enabled = false;
+    mSettings.environment_panorama_path.clear();
     mInputRouter.setHybridModeActive(false);
     requestWorldLeave();
     mSyncProvider->disconnect();
