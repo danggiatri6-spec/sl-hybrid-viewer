@@ -53,6 +53,7 @@
 #include "llvolumemgr.h"
 #include "llviewershadermgr.h"
 #include "llcontrolavatar.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 extern bool gShiftFrame;
 
@@ -3740,6 +3741,11 @@ public:
             if (vobj &&
                 (!vobj->isReflectionProbe() || mPickReflectionProbe))
             {
+                if (!hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(vobj))
+                {
+                    return false;
+                }
+
                 if (vobj->getClickAction() == CLICK_ACTION_IGNORE && !LLFloater::isVisible(gFloaterTools))
                 {
                     return false;
