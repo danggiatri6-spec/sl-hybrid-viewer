@@ -84,6 +84,7 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
     inrealm/inrealm_parcel_identity.cpp
+    inrealm/inrealm_parcel_visibility.cpp
     inrealm/inrealm_panorama_lifecycle.cpp
     gltfscenemanager.cpp
     hybridworld/hybridworld_object.cpp
