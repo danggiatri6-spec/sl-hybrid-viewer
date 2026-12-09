@@ -1784,6 +1784,7 @@ list(APPEND viewer_SOURCE_FILES ${viewer_SHADER_FILES})
 # note that the scripts which publish these files are sensitive to the file 
 # extensions. Be cautious about adding new file types here.
 set(viewer_APPSETTINGS_FILES
+    app_settings/inrealm/test_colored_cubes.gltf
     app_settings/anim.ini
     app_settings/autoreplace.xml
     app_settings/cmd_line.xml

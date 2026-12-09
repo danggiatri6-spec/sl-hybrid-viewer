@@ -2596,6 +2596,32 @@ function="World.EnvPreset"
      visible="false">
         <menu
          create_jump_keys="true"
+         label="InRealm Scene Tools"
+         name="InRealmSceneTools"
+         tear_off="true">
+            <menu_item_call
+             label="Load Local Scene..."
+             name="InRealmLoadLocalScene">
+                <menu_item_call.on_click
+                 function="InRealm.LoadLocalScene" />
+            </menu_item_call>
+            <menu_item_call
+             label="Load Test Scene (Colored Cubes)"
+             name="InRealmLoadTestCubes">
+                <menu_item_call.on_click
+                 function="InRealm.LoadTestCubes" />
+            </menu_item_call>
+            <menu_item_separator />
+            <menu_item_call
+             label="Exit Local Scene"
+             name="InRealmExitLocalScene">
+                <menu_item_call.on_click
+                 function="InRealm.ExitLocalScene" />
+            </menu_item_call>
+        </menu>
+        <menu_item_separator />
+        <menu
+         create_jump_keys="true"
          label="Consoles"
          name="Consoles"
          tear_off="true">
