@@ -456,13 +456,8 @@ struct HybridWorldSLAnchor
             return false;
         }
 
-        const bool strict_parcel =
-            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
-            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
         const LLVector3& parcel_min = parcelp->getAABBMin();
         const LLVector3& parcel_max = parcelp->getAABBMax();
-        const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
-        const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
         // Parcel AABBs are region-local. Reject uninitialized or out-of-region
         // bounds before converting the center to global coordinates.
         const bool valid_bounds =
@@ -476,32 +471,9 @@ struct HybridWorldSLAnchor
             error = "HybridWorld requires valid SL parcel bounds";
             return false;
         }
-        LLVector3d anchor_center_global = gAgent.getPositionGlobal();
-        if (strict_parcel)
-        {
-            if (parcelp->getArea() != 16 ||
-                fabsf(width - 4.f) > 0.05f ||
-                fabsf(height - 4.f) > 0.05f)
-            {
-                error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
-                return false;
-            }
-
-            const LLVector3 parcel_center(
-                (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
-                (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
-                (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
-            const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
-            const LLVector3d current = gAgent.getPositionGlobal();
-            const F64 dx = current.mdV[VX] - center.mdV[VX];
-            const F64 dy = current.mdV[VY] - center.mdV[VY];
-            if (dx * dx + dy * dy > 0.25)
-            {
-                error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
-                return false;
-            }
-            anchor_center_global = center;
-        }
+        // InRealm supplies only the 3D scene. Keep the SL parcel as context,
+        // but do not require a dedicated parcel size or a centered entry point.
+        const LLVector3d anchor_center_global = gAgent.getPositionGlobal();
 
         region_id = regionp->getRegionID();
         region_handle = regionp->getHandle();
