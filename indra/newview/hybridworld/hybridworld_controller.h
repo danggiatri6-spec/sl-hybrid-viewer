@@ -54,6 +54,10 @@ public:
     void exitHybridWorld();
     void onTeleportOrRegionChange();
     void onSLDisconnect();
+    bool activatePresentation(const std::string& panorama_texture_path,
+                              float rotation_degrees,
+                              std::string& out_error);
+    void deactivatePresentation();
 
     void stepFrame(float dt_sec, const std::string& self_avatar_id);
 
