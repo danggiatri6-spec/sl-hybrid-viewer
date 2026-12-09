@@ -83,6 +83,7 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    inrealm/inrealm_parcel_identity.cpp
     gltfscenemanager.cpp
     hybridworld/hybridworld_object.cpp
     hybridworld/hybridworld_state.cpp
