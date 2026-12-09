@@ -72,6 +72,31 @@ std::string formEncode(const std::string& value)
     return encoded;
 }
 
+bool isSafeTextureRelativePath(std::string path)
+{
+    if (path.empty() || path.size() > 1024)
+    {
+        return false;
+    }
+
+    std::replace(path.begin(), path.end(), '\\', '/');
+    if (path.front() == '/' || path.find(':') != std::string::npos)
+    {
+        return false;
+    }
+
+    std::istringstream parts(path);
+    std::string part;
+    while (std::getline(parts, part, '/'))
+    {
+        if (part.empty() || part == "." || part == "..")
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool finiteVector(const HWVec3& value)
 {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -477,8 +502,7 @@ void HybridWorldController::onTeleportOrRegionChange()
 {
     // Presentation is bound to the current SL region/parcel; never carry it
     // across a teleport or region transition.
-    mSettings.inrealm_presentation_enabled = false;
-    mSettings.environment_panorama_path.clear();
+    deactivatePresentation();
 
     if (mState.getMode() != HybridModeState::Disabled)
     {
@@ -486,10 +510,37 @@ void HybridWorldController::onTeleportOrRegionChange()
     }
 }
 
-void HybridWorldController::onSLDisconnect()
+bool HybridWorldController::activatePresentation(const std::string& panorama_texture_path,
+                                                             float rotation_degrees,
+                                                             std::string& out_error)
+{
+    if (!isSafeTextureRelativePath(panorama_texture_path))
+    {
+        out_error = "Panorama path must be a safe relative path inside the Viewer texture directory";
+        return false;
+    }
+    if (!std::isfinite(rotation_degrees))
+    {
+        out_error = "Panorama rotation must be finite";
+        return false;
+    }
+
+    mSettings.environment_panorama_path = panorama_texture_path;
+    mSettings.environment_panorama_rotation_degrees = std::fmod(rotation_degrees, 360.f);
+    mSettings.inrealm_presentation_enabled = true;
+    out_error.clear();
+    return true;
+}
+
+void HybridWorldController::deactivatePresentation()
 {
     mSettings.inrealm_presentation_enabled = false;
     mSettings.environment_panorama_path.clear();
+}
+
+void HybridWorldController::onSLDisconnect()
+{
+    deactivatePresentation();
     mInputRouter.setHybridModeActive(false);
     requestWorldLeave();
     mSyncProvider->disconnect();
