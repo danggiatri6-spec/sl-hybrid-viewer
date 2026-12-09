@@ -434,18 +434,18 @@ struct HybridWorldSLAnchor
         LLViewerRegion* regionp = gAgent.getRegion();
         if (!regionp)
         {
-            error = "SL region is unavailable for the optional Agent bridge anchor";
-            return false;
+            error = "SL region unavailable; entering without an SL presentation anchor";
+            return true;
         }
         if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
         {
-            error = "Leave any seat or vehicle before entering an SL-anchored HybridWorld session";
-            return false;
+            error = "SL avatar is seated, parented, or unavailable; entering without an SL presentation anchor";
+            return true;
         }
         if (!gAgentAvatarp->mRoot)
         {
-            error = "SL Avatar root transform is unavailable";
-            return false;
+            error = "SL Avatar root transform unavailable; entering without an SL presentation anchor";
+            return true;
         }
 
         // The Agent's current pose is the optional SL bridge anchor. Parcel
@@ -5819,17 +5819,21 @@ void LLAppViewer::idle()
                                 hw_err = "HybridWorld entry requires a verified scene_manifest.json package path";
                             }
                             hybridworld::HybridWorldController::EntryContext entry;
-                            entry.sl_anchor.position = {
-                                sHybridWorldSLAnchor.anchor_position.mV[VX],
-                                sHybridWorldSLAnchor.anchor_position.mV[VY],
-                                sHybridWorldSLAnchor.anchor_position.mV[VZ]
-                            };
-                            entry.sl_anchor.rotation = {
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VX],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VY],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VZ],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VW]
-                            };
+                            entry.has_sl_anchor = sHybridWorldSLAnchor.valid;
+                            if (entry.has_sl_anchor)
+                            {
+                                entry.sl_anchor.position = {
+                                    sHybridWorldSLAnchor.anchor_position.mV[VX],
+                                    sHybridWorldSLAnchor.anchor_position.mV[VY],
+                                    sHybridWorldSLAnchor.anchor_position.mV[VZ]
+                                };
+                                entry.sl_anchor.rotation = {
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VX],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VY],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VZ],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VW]
+                                };
+                            }
                             // The package manifest replaces this placeholder with its
                             // validated scene-local spawn position and spawn_yaw.
                             entry.realm_spawn.position = {0.f, 0.f, 0.f};
@@ -5920,7 +5924,7 @@ void LLAppViewer::idle()
                 }
                 sPrevHybridEnabled = hybrid_enabled && hw.isActive();
             }
-            if (hybridworld::HybridWorldController::instance().isActive())
+            if (hybridworld::HybridWorldController::instance().isActive() && sHybridWorldSLAnchor.valid)
             {
                 std::string anchor_error;
                 if (!sHybridWorldSLAnchor.validate(anchor_error))
