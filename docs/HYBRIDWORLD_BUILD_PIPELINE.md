@@ -241,21 +241,20 @@ The explicit HybridWorld enter and exit paths now drain keyboard down-state thro
 The outgoing AgentUpdate mask remains a final defensive layer while HybridWorld is active; the new lifecycle cleanup also clears the underlying local Agent state rather than merely masking the packet copy. Source inspection only: Windows compile, AgentUpdate packet capture, teleport transition, and live SL/HybridWorld movement tests remain outstanding.
 
 
-## SL Agent Anchor — connection parcel validation
+## SL Agent Anchor — optional connection parcel context
 
-The Viewer now captures a native SL anchor before entering HybridWorld and validates it while the mode is active.
+The Viewer may capture the resident's current SL parcel as optional connection and identity context. Parcel dimensions and area do not determine whether HybridWorld can be enabled or entered.
 
-- Entry requires a live current parcel and region, a parcel area of exactly 16 m², and parcel AABB dimensions of 4 m × 4 m (±0.05 m).
-- The anchor is derived from the parcel AABB center converted from region-local coordinates to global coordinates. The current Agent must already be within 0.5 m horizontally of that center; the Viewer does not teleport or reposition the Agent to manufacture a valid anchor.
-- The captured identity includes Region UUID and handle, parcel local ID, owner UUID, group UUID, and group-owned state.
-- The captured parcel AABB is also checked for initialized region-local bounds within the Region and revalidated continuously. Area, 4 m × 4 m dimensions, and the captured XY bounds must remain unchanged (±0.05 m), so a same-ID parcel reshape cannot silently move the anchor.
-- While HybridWorld is active, the Viewer checks the captured identity and horizontal displacement from the parcel center. A displacement greater than 1.5 m or any identity change releases HybridWorld, drains held keyboard state, clears transient SL locomotion, stops sync, and resets the anchor.
-- Small simulator position corrections are tolerated. The Viewer deliberately does not force-write the Agent position or fight server reconciliation.
+- No fixed parcel area, width, height, or aspect ratio is required. A parcel is not an InRealm land unit.
+- When an SL connection anchor is used, it is derived from the resident's current avatar/Agent transform; the Viewer does not require the resident to stand at the parcel center or reposition the Agent.
+- The captured context may include Region UUID and handle, parcel local ID, owner UUID, group UUID, and group-owned state.
+- Parcel bounds must be initialized and lie within the Region before they are used as optional context. Changes to captured parcel identity/bounds can invalidate that context, but must not impose a parcel-size gate on InRealm entry.
+- While an SL-anchored session is active, the Viewer may validate the captured SL context and release the SL bridge if the context becomes invalid. This must not disable realm-local InRealm operation.
 - The anchor is cleared on normal HybridWorld exit, failed entry, anchor-validation fail-safe, and the main-loop recovery path after a teleport/Region lifecycle has already stopped the controller. The recovery path also disables automatic re-entry after teleport.
 
-This is a client-side guard and lifecycle boundary, not a server-enforced land lock or a guarantee against all simulator-side movement. Region/teleport lifecycle cleanup remains independently active.
+An SL parcel is optional context, not an access-control boundary for InRealm. Standalone or realm-local entry must not depend on SL parcel data.
 
-**Verification still required:** Windows ReleaseOS compile; live test on a verified 4 m × 4 m parcel; confirm center tolerance, ordinary small server corrections, >1.5 m displacement fail-safe, parcel identity change, same-region teleport, cross-region teleport, and normal exit. No compile or live runtime verification is claimed by this source change.
+**Verification still required:** Windows ReleaseOS compile; live tests with different parcel footprints, parcel identity changes, teleport/Region changes, and normal exit. No compile or live runtime verification is claimed by this documentation update.
 
 ### AgentUpdate network-path audit — autopilot state fail-closed
 
@@ -295,7 +294,7 @@ Compile and live simulator validation are still required. In particular, verify 
 
 Source audit of `LLAgent::setPositionAgent()` confirms that a parented self-avatar position is derived from the parent object's rotation and position. `LLAgent::getPositionGlobal()` also reads the avatar render position when its drawable is valid. A moving seat or vehicle can therefore move the SL anchor without keyboard input; relying only on the 1.5m drift threshold would detect this late.
 
-The anchor now fails closed if the self avatar is already parented when entering HybridWorld, and the active validator exits if the avatar becomes parented later. This intentionally requires the resident to stand on the 4m x 4m connection parcel before entry. It avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
+The SL bridge anchor now fails closed if the self avatar is already parented when entering an SL-anchored HybridWorld session, and the active validator exits that anchored bridge if the avatar becomes parented later. This avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. It is not a parcel-size or InRealm access requirement. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
 
 This guard is source-implemented but not compiled or live-tested. Verify the relevant avatar-parent lifecycle on the target viewer build, including sit/stand transitions and vehicle boarding, before treating it as runtime-proven.
 

@@ -1,7 +1,30 @@
+/**
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, SL Hybrid Viewer contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #pragma once
 
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <cmath>
 
 namespace hybridworld
@@ -64,27 +87,6 @@ struct HybridWorldRayHit
     int gltf_primitive_index = -1;
 };
 
-struct AvatarWorldState
-{
-    std::string avatar_id;
-    HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
-    HybridTransform world_transform;        // InRealm local controller or sync server pose
-    HybridTransform presentation_transform; // Final render pose applied by adapter
-    bool use_world_transform = false;
-    bool sl_presence_valid = false;
-    uint64_t last_sync_sequence = 0;
-    uint64_t last_update_ms = 0;
-};
-
-enum class HybridModeState : uint8_t
-{
-    Disabled = 0,
-    Entering,
-    Active,
-    Exiting,
-    Failed
-};
-
 enum class MotionState : uint8_t
 {
     Idle = 0,
@@ -94,6 +96,53 @@ enum class MotionState : uint8_t
     Fall,
     Land,
     Fly
+};
+
+// Provider-neutral, versioned identity/appearance descriptor. It deliberately
+// contains no transient pose; pose remains in AvatarWorldState and runtime sync.
+struct AvatarAppearanceAssetRef
+{
+    std::string provider;             // e.g. inrealm or an authorized local cache provider
+    std::string asset_ref;            // opaque provider reference, never a raw SL inventory UUID
+    std::string version;
+    std::string content_sha256;
+    std::string media_type;
+    std::string authorization_scope;  // server-verifiable grant/scope identifier
+};
+
+struct HybridWorldAvatarDescriptor
+{
+    uint32_t schema_version = 1;
+    std::string avatar_id;             // InRealm runtime identity
+    std::string identity_provider;     // inrealm, secondlife-link, or another provider
+    std::string identity_subject;      // provider-scoped opaque subject
+    std::string display_name;
+    std::vector<AvatarAppearanceAssetRef> appearance_assets;
+};
+
+struct AvatarWorldState
+{
+    std::string avatar_id;
+    HybridTransform sl_transform;           // Read-only snapshot from SL authoritative updates
+    HybridTransform world_transform;        // InRealm local controller or sync server pose
+    HybridTransform presentation_transform; // Final render pose applied by adapter
+    bool use_world_transform = false;
+    bool sl_presence_valid = false;
+    HybridTransform previous_world_transform;
+    uint64_t previous_sync_timestamp_ms = 0;
+    uint64_t last_sync_sequence = 0;
+    uint64_t last_update_ms = 0;
+    MotionState remote_motion_state = MotionState::Idle;
+    bool remote_grounded = true;
+};
+
+enum class HybridModeState : uint8_t
+{
+    Disabled = 0,
+    Entering,
+    Active,
+    Exiting,
+    Failed
 };
 
 inline const char* motionStateToString(MotionState state)

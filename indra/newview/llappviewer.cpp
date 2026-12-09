@@ -412,12 +412,6 @@ struct HybridWorldSLAnchor
     bool valid = false;
     LLUUID region_id;
     U64 region_handle = 0;
-    S32 parcel_local_id = -1;
-    LLUUID owner_id;
-    LLUUID group_id;
-    bool group_owned = false;
-    LLVector3 parcel_min;
-    LLVector3 parcel_max;
     LLVector3d center_global;
     LLVector3 anchor_position;
     LLQuaternion anchor_rotation = LLQuaternion::DEFAULT;
@@ -428,12 +422,6 @@ struct HybridWorldSLAnchor
         valid = false;
         region_id.setNull();
         region_handle = 0;
-        parcel_local_id = -1;
-        owner_id.setNull();
-        group_id.setNull();
-        group_owned = false;
-        parcel_min.setVec(0.f, 0.f, 0.f);
-        parcel_max.setVec(0.f, 0.f, 0.f);
         center_global = LLVector3d(0.0, 0.0, 0.0);
         anchor_position.setVec(0.f, 0.f, 0.f);
         anchor_rotation = LLQuaternion::DEFAULT;
@@ -444,79 +432,28 @@ struct HybridWorldSLAnchor
     {
         reset();
         LLViewerRegion* regionp = gAgent.getRegion();
-        LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (!regionp)
+        {
+            error = "SL region unavailable; entering without an SL presentation anchor";
+            return true;
+        }
         if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
         {
-            error = "Stand on the SL connection parcel and leave any seat or vehicle before entering HybridWorld";
-            return false;
+            error = "SL avatar is seated, parented, or unavailable; entering without an SL presentation anchor";
+            return true;
         }
-        if (!regionp || !parcelp)
+        if (!gAgentAvatarp->mRoot)
         {
-            error = "SL anchor unavailable: region or current parcel data is missing";
-            return false;
+            error = "SL Avatar root transform unavailable; entering without an SL presentation anchor";
+            return true;
         }
 
-        const bool strict_parcel =
-            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
-            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
-        const LLVector3& parcel_min = parcelp->getAABBMin();
-        const LLVector3& parcel_max = parcelp->getAABBMax();
-        const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
-        const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
-        // Parcel AABBs are region-local. Reject uninitialized or out-of-region
-        // bounds before converting the center to global coordinates.
-        const bool valid_bounds =
-            parcel_min.mV[VX] >= 0.f && parcel_min.mV[VY] >= 0.f &&
-            parcel_max.mV[VX] <= REGION_WIDTH_METERS &&
-            parcel_max.mV[VY] <= REGION_WIDTH_METERS &&
-            parcel_min.mV[VX] <= parcel_max.mV[VX] &&
-            parcel_min.mV[VY] <= parcel_max.mV[VY];
-        if (!valid_bounds)
-        {
-            error = "HybridWorld requires valid SL parcel bounds";
-            return false;
-        }
-        LLVector3d anchor_center_global = gAgent.getPositionGlobal();
-        if (strict_parcel)
-        {
-            if (parcelp->getArea() != 16 ||
-                fabsf(width - 4.f) > 0.05f ||
-                fabsf(height - 4.f) > 0.05f)
-            {
-                error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
-                return false;
-            }
-
-            const LLVector3 parcel_center(
-                (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
-                (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
-                (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
-            const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
-            const LLVector3d current = gAgent.getPositionGlobal();
-            const F64 dx = current.mdV[VX] - center.mdV[VX];
-            const F64 dy = current.mdV[VY] - center.mdV[VY];
-            if (dx * dx + dy * dy > 0.25)
-            {
-                error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
-                return false;
-            }
-            anchor_center_global = center;
-        }
-
+        // The Agent's current pose is the optional SL bridge anchor. Parcel
+        // lookup, dimensions, ownership and bounds are deliberately irrelevant
+        // to HybridWorld entry.
         region_id = regionp->getRegionID();
         region_handle = regionp->getHandle();
-        parcel_local_id = parcelp->getLocalID();
-        owner_id = parcelp->getOwnerID();
-        group_id = parcelp->getGroupID();
-        group_owned = parcelp->getIsGroupOwned();
-        this->parcel_min = parcel_min;
-        this->parcel_max = parcel_max;
-        center_global = anchor_center_global;
-        if (!gAgentAvatarp || !gAgentAvatarp->mRoot)
-        {
-            error = "SL Avatar root transform is unavailable";
-            return false;
-        }
+        center_global = gAgent.getPositionGlobal();
         anchor_position = gAgentAvatarp->mRoot->getWorldPosition();
         anchor_rotation = gAgentAvatarp->mRoot->getWorldRotation();
         anchor_rotation.normalize();
@@ -531,63 +468,32 @@ struct HybridWorldSLAnchor
     {
         if (!valid)
         {
-            error = "SL anchor was not captured";
+            error = "SL Agent bridge anchor was not captured";
             return false;
         }
 
         LLViewerRegion* regionp = gAgent.getRegion();
-        LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
         if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
         {
-            error = "SL Agent became seated or parented to an object while HybridWorld was active";
+            error = "SL Agent became seated or parented to an object while the SL bridge anchor was active";
             return false;
         }
-        if (!regionp || !parcelp ||
+        if (!regionp ||
             regionp->getRegionID() != region_id ||
-            regionp->getHandle() != region_handle ||
-            parcelp->getLocalID() != parcel_local_id ||
-            parcelp->getOwnerID() != owner_id ||
-            parcelp->getGroupID() != group_id ||
-            parcelp->getIsGroupOwned() != group_owned)
+            regionp->getHandle() != region_handle)
         {
-            error = "SL anchor region or parcel identity changed";
+            error = "SL region changed while the SL bridge anchor was active";
             return false;
         }
 
-        const bool strict_parcel =
-            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
-            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
-        const LLVector3& current_min = parcelp->getAABBMin();
-        const LLVector3& current_max = parcelp->getAABBMax();
-        const F32 width = current_max.mV[VX] - current_min.mV[VX];
-        const F32 height = current_max.mV[VY] - current_min.mV[VY];
-        if ((strict_parcel &&
-             (parcelp->getArea() != 16 ||
-              fabsf(width - 4.f) > 0.05f ||
-              fabsf(height - 4.f) > 0.05f)) ||
-            fabsf(current_min.mV[VX] - parcel_min.mV[VX]) > 0.05f ||
-            fabsf(current_min.mV[VY] - parcel_min.mV[VY]) > 0.05f ||
-            fabsf(current_max.mV[VX] - parcel_max.mV[VX]) > 0.05f ||
-            fabsf(current_max.mV[VY] - parcel_max.mV[VY]) > 0.05f)
-        {
-            error = "SL connection parcel geometry changed after anchor capture";
-            return false;
-        }
-
-        // HybridWorld locomotion owns the presented avatar heading while active.
-        // The SL Agent remains a transport anchor and must not constrain local
-        // turning; enforcing anchor_yaw here made normal free-look/turning abort
-        // the HybridWorld session. Keep validating the SL anchor's identity and
-        // position below, but deliberately do not validate its heading.
-
+        // HybridWorld owns local locomotion. The SL Agent remains a transport
+        // anchor; tolerate small simulator corrections without snapping it back.
         const LLVector3d current = gAgent.getPositionGlobal();
         const F64 dx = current.mdV[VX] - center_global.mdV[VX];
         const F64 dy = current.mdV[VY] - center_global.mdV[VY];
-        // Allow small simulator corrections; a larger displacement means the
-        // native SL anchor is no longer trustworthy. Never snap the Agent back.
         if (dx * dx + dy * dy > 2.25)
         {
-            error = "SL Agent drifted more than 1.5m from its connection-parcel anchor";
+            error = "SL Agent drifted more than 1.5m from its bridge anchor";
             return false;
         }
         return true;
@@ -5859,6 +5765,45 @@ void LLAppViewer::idle()
                 static bool sPrevHybridEnabled = false;
                 const bool hybrid_enabled = gSavedSettings.getBOOL("HybridWorldEnabled");
                 auto& hw = hybridworld::HybridWorldController::instance();
+                // Configure the authenticated InRealm Runtime independently of
+                // the SL scene-entry path. This must run in native SL mode too,
+                // so the device-code flow and token refresh can make progress.
+                static std::string sInRealmConfiguredApiOrigin;
+                static std::string sInRealmConfiguredSceneOrigin;
+                static std::string sInRealmConfiguredSceneCacheRoot;
+                const std::string inrealm_api_origin = gSavedSettings.getString("InRealmApiBaseUrl");
+                const std::string scene_origin = gSavedSettings.getString("InRealmSceneOriginUrl");
+                // Keep verified scene packages in a dedicated subdirectory of the
+                // Viewer-managed per-user cache. Never use a shared/system path.
+                const std::string scene_cache_root =
+                    gDirUtilp->getExpandedFilename(LL_PATH_CACHE, "inrealm_scene_packages");
+                hw.settings().world_id = gSavedSettings.getString("InRealmWorldId");
+                hw.settings().scene_package_id = gSavedSettings.getString("InRealmScenePackageId");
+                hw.settings().room_key = gSavedSettings.getString("InRealmRoomKey");
+                hw.settings().device_client_id = gSavedSettings.getString("InRealmDeviceClientId");
+                hw.settings().scene_origin_url = scene_origin;
+                hw.settings().scene_cache_root = scene_cache_root;
+                if (inrealm_api_origin != sInRealmConfiguredApiOrigin ||
+                    scene_origin != sInRealmConfiguredSceneOrigin ||
+                    scene_cache_root != sInRealmConfiguredSceneCacheRoot)
+                {
+                    sInRealmConfiguredApiOrigin = inrealm_api_origin;
+                    sInRealmConfiguredSceneOrigin = scene_origin;
+                    sInRealmConfiguredSceneCacheRoot = scene_cache_root;
+                    if (!inrealm_api_origin.empty())
+                    {
+                        if (!hw.configureRuntimeApi(inrealm_api_origin))
+                        {
+                            LL_WARNS("HybridWorld") << "Could not configure InRealm Runtime API at "
+                                                    << inrealm_api_origin << LL_ENDL;
+                        }
+                    }
+                    else
+                    {
+                        hw.configureRuntimeApi(std::string());
+                    }
+                }
+
                 if (hybrid_enabled && !hw.isActive())
                 {
                     if (!sPrevHybridEnabled)
@@ -5867,23 +5812,34 @@ void LLAppViewer::idle()
                         std::string hw_err;
                         if (sHybridWorldSLAnchor.capture(hw_err))
                         {
+                            const bool is_scene_manifest =
+                                scene_path.size() >= 5 && scene_path.compare(scene_path.size() - 5, 5, ".json") == 0;
+                            if (!is_scene_manifest)
+                            {
+                                hw_err = "HybridWorld entry requires a verified scene_manifest.json package path";
+                            }
                             hybridworld::HybridWorldController::EntryContext entry;
-                            entry.sl_anchor.position = {
-                                sHybridWorldSLAnchor.anchor_position.mV[VX],
-                                sHybridWorldSLAnchor.anchor_position.mV[VY],
-                                sHybridWorldSLAnchor.anchor_position.mV[VZ]
-                            };
-                            entry.sl_anchor.rotation = {
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VX],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VY],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VZ],
-                                sHybridWorldSLAnchor.anchor_rotation.mQ[VW]
-                            };
+                            entry.has_sl_anchor = sHybridWorldSLAnchor.valid;
+                            if (entry.has_sl_anchor)
+                            {
+                                entry.sl_anchor.position = {
+                                    sHybridWorldSLAnchor.anchor_position.mV[VX],
+                                    sHybridWorldSLAnchor.anchor_position.mV[VY],
+                                    sHybridWorldSLAnchor.anchor_position.mV[VZ]
+                                };
+                                entry.sl_anchor.rotation = {
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VX],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VY],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VZ],
+                                    sHybridWorldSLAnchor.anchor_rotation.mQ[VW]
+                                };
+                            }
                             // The package manifest replaces this placeholder with its
                             // validated scene-local spawn position and spawn_yaw.
                             entry.realm_spawn.position = {0.f, 0.f, 0.f};
                             entry.realm_spawn.rotation = {0.f, 0.f, 0.f, 1.f};
-                            if (hw.enterHybridWorld(scene_path, gAgent.getID().asString(), entry, hw_err))
+                            if (is_scene_manifest &&
+                                hw.enterHybridWorld(scene_path, gAgent.getID().asString(), entry, hw_err))
                             {
                                 // Release any keys held across the mode transition while
                                 // HybridWorld is active, so their later key-level events cannot
@@ -5893,7 +5849,7 @@ void LLAppViewer::idle()
                                     gKeyboard->resetKeyDownAndHandle();
                                     gKeyboard->resetKeys();
                                 }
-    
+
                                 // Cancel native autopilot first (user-cancel avoids restoring
                                 // its previous fly state), then clear all transient Agent
                                 // locomotion state while preserving user preferences such as
@@ -5901,7 +5857,7 @@ void LLAppViewer::idle()
                                 gAgent.stopAutoPilot(true);
                                 gAgent.clearHybridWorldLocomotionState();
                                 gAgent.setControlFlags(AGENT_CONTROL_STOP);
-    
+
                                 // Clear any latched game-controller output and send
                                 // a neutral GameControlData state to capable regions.
                                 LLGameControl::clearAllStates();
@@ -5911,7 +5867,7 @@ void LLAppViewer::idle()
                                 {
                                     sendGameControlData();
                                 }
-    
+
                                 LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                                 if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
                                 {
@@ -5968,7 +5924,7 @@ void LLAppViewer::idle()
                 }
                 sPrevHybridEnabled = hybrid_enabled && hw.isActive();
             }
-            if (hybridworld::HybridWorldController::instance().isActive())
+            if (hybridworld::HybridWorldController::instance().isActive() && sHybridWorldSLAnchor.valid)
             {
                 std::string anchor_error;
                 if (!sHybridWorldSLAnchor.validate(anchor_error))
@@ -5988,13 +5944,13 @@ void LLAppViewer::idle()
                                              << anchor_error << LL_ENDL;
                 }
             }
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                static LLFrameTimer sHybridFrameTimer;
-                F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
-                if (dt > 0.1f) dt = 0.016f;
-                hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
-            }
+            // Tick the controller in both native SL and InRealm modes. Device
+            // authorization, token refresh, and pending Runtime requests must not
+            // depend on HybridWorld being active.
+            static LLFrameTimer sHybridFrameTimer;
+            F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
+            if (dt > 0.1f) dt = 0.016f;
+            hybridworld::HybridWorldController::instance().stepFrame(dt, gAgent.getID().asString());
         }
     }
 

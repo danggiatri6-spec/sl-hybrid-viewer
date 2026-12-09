@@ -1,6 +1,36 @@
+/**
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, SL Hybrid Viewer contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #include "hybridworld_controller.h"
+
+#include <filesystem>
+
+#ifndef HYBRIDWORLD_STANDALONE
 #include "../llselectmgr.h"
 #include "lldate.h"
+#include "../llweb.h"
+#include "llnotificationsutil.h"
+#include "llsd.h"
+#endif
 
 #include <boost/json.hpp>
 #include <algorithm>
@@ -224,6 +254,12 @@ bool jsonDateTime(const boost::json::object& object,
                   const char* key,
                   std::chrono::system_clock::time_point& out)
 {
+#ifdef HYBRIDWORLD_STANDALONE
+    (void)object;
+    (void)key;
+    (void)out;
+    return false;
+#else
     std::string value;
     if (!jsonString(object, key, value))
     {
@@ -238,6 +274,7 @@ bool jsonDateTime(const boost::json::object& object,
     out = std::chrono::system_clock::time_point(
         std::chrono::duration_cast<std::chrono::system_clock::duration>(duration));
     return true;
+#endif
 }
 
 bool parseCheckpoint(const boost::json::object& object, HybridWorldRuntimeCheckpoint& checkpoint)
@@ -261,6 +298,154 @@ bool parseCheckpoint(const boost::json::object& object, HybridWorldRuntimeCheckp
     jsonDateTime(object, "checkpointed_at", checkpoint.checkpointed_at);
     checkpoint.available = true;
     return true;
+}
+
+bool parseRuntimeEntity(const boost::json::object& source, HybridWorldObject& out)
+{
+    std::string id;
+    std::string entity_type;
+    std::int64_t revision = 0;
+    if (!jsonString(source, "id", id) || !isUuid(id) ||
+        !jsonString(source, "entity_type", entity_type) ||
+        !jsonInteger(source, "revision", revision) || revision < 1)
+    {
+        return false;
+    }
+
+    const auto transform_it = source.find("transform");
+    if (transform_it == source.end() || !transform_it->value().is_object())
+    {
+        return false;
+    }
+    const auto& transform = transform_it->value().as_object();
+    float position[3]{};
+    float rotation[4]{};
+    float scale[3]{};
+    if (!jsonArray(transform, "position", position, 3) ||
+        !jsonArray(transform, "rotation", rotation, 4) ||
+        !jsonArray(transform, "scale", scale, 3))
+    {
+        return false;
+    }
+
+    out = {};
+    out.id = std::move(id);
+    out.revision = static_cast<std::uint64_t>(revision);
+    out.transform.position = {position[0], position[1], position[2]};
+    out.transform.rotation = {rotation[0], rotation[1], rotation[2], rotation[3]};
+    out.transform.scale = {scale[0], scale[1], scale[2]};
+
+    const float norm_sq = out.transform.rotation.x * out.transform.rotation.x +
+                          out.transform.rotation.y * out.transform.rotation.y +
+                          out.transform.rotation.z * out.transform.rotation.z +
+                          out.transform.rotation.w * out.transform.rotation.w;
+    if (!std::isfinite(norm_sq) || norm_sq < 0.000001f)
+    {
+        return false;
+    }
+    const float inverse_norm = 1.0f / std::sqrt(norm_sq);
+    out.transform.rotation.x *= inverse_norm;
+    out.transform.rotation.y *= inverse_norm;
+    out.transform.rotation.z *= inverse_norm;
+    out.transform.rotation.w *= inverse_norm;
+
+    const auto components_it = source.find("components");
+    const boost::json::object* components = nullptr;
+    if (components_it != source.end() && components_it->value().is_object())
+    {
+        components = &components_it->value().as_object();
+    }
+
+    if (entity_type == "primitive")
+    {
+        out.kind = HybridWorldObjectKind::Primitive;
+        std::string shape = "box";
+        if (components)
+        {
+            jsonString(*components, "primitive_shape", shape);
+            jsonString(*components, "shape", shape);
+        }
+        if (shape == "sphere") out.primitive_shape = HybridWorldPrimitiveShape::Sphere;
+        else if (shape == "cylinder") out.primitive_shape = HybridWorldPrimitiveShape::Cylinder;
+        else if (shape == "cone") out.primitive_shape = HybridWorldPrimitiveShape::Cone;
+        else if (shape == "torus") out.primitive_shape = HybridWorldPrimitiveShape::Torus;
+        else if (shape == "box") out.primitive_shape = HybridWorldPrimitiveShape::Box;
+        else return false;
+    }
+    else if (entity_type == "gltf_instance")
+    {
+        out.kind = HybridWorldObjectKind::GltfInstance;
+        if (!components || !jsonString(*components, "asset_uri", out.asset_uri) ||
+            !isApprovedHybridWorldAssetUri(out.asset_uri))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        return false;
+    }
+
+    if (components)
+    {
+        const auto material_it = components->find("material");
+        if (material_it != components->end() && material_it->value().is_object())
+        {
+            const auto& material_json = material_it->value().as_object();
+            float base_color[4]{};
+            float metallic = 0.0f;
+            float roughness = 1.0f;
+            float alpha_cutoff = 0.5f;
+            std::string alpha_mode = "opaque";
+            const auto metallic_it = material_json.find("metallic_factor");
+            const auto roughness_it = material_json.find("roughness_factor");
+            const auto alpha_cutoff_it = material_json.find("alpha_cutoff");
+            if (!jsonArray(material_json, "base_color", base_color, 4) ||
+                metallic_it == material_json.end() || !jsonNumber(metallic_it->value(), metallic) ||
+                roughness_it == material_json.end() || !jsonNumber(roughness_it->value(), roughness) ||
+                alpha_cutoff_it == material_json.end() || !jsonNumber(alpha_cutoff_it->value(), alpha_cutoff))
+                return false;
+            jsonString(material_json, "alpha_mode", alpha_mode);
+            for (int i = 0; i < 4; ++i) out.material.base_color[i] = base_color[i];
+            out.material.metallic_factor = metallic;
+            out.material.roughness_factor = roughness;
+            out.material.alpha_cutoff = alpha_cutoff;
+            if (alpha_mode == "opaque") out.material.alpha_mode = HybridWorldAlphaMode::Opaque;
+            else if (alpha_mode == "mask") out.material.alpha_mode = HybridWorldAlphaMode::Mask;
+            else if (alpha_mode == "blend") out.material.alpha_mode = HybridWorldAlphaMode::Blend;
+            else return false;
+            const auto texture_it = material_json.find("base_color_texture_uri");
+            if (texture_it != material_json.end() && texture_it->value().is_string())
+                out.material.base_color_texture_uri = texture_it->value().as_string().c_str();
+            if (!isValidHybridWorldMaterial(out.material)) return false;
+        }
+    }
+
+    return isValidHybridWorldObjectTransform(out.transform);
+}
+
+std::string primitiveShapeName(HybridWorldPrimitiveShape shape)
+{
+    switch (shape)
+    {
+        case HybridWorldPrimitiveShape::Sphere: return "sphere";
+        case HybridWorldPrimitiveShape::Cylinder: return "cylinder";
+        case HybridWorldPrimitiveShape::Cone: return "cone";
+        case HybridWorldPrimitiveShape::Torus: return "torus";
+        case HybridWorldPrimitiveShape::Box:
+        default: return "box";
+    }
+}
+
+std::string entityTransformJson(const HybridWorldObjectTransform& transform)
+{
+    std::ostringstream body;
+    body << std::setprecision(9)
+         << "{\"position\":[" << transform.position.x << "," << transform.position.y << "," << transform.position.z << "],"
+         << "\"rotation\":[" << transform.rotation.x << "," << transform.rotation.y << ","
+         << transform.rotation.z << "," << transform.rotation.w << "],"
+         << "\"scale\":[" << transform.scale.x << "," << transform.scale.y << "," << transform.scale.z << "]}";
+    return body.str();
 }
 
 } // namespace
@@ -315,11 +500,15 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                                              const EntryContext& entry,
                                              std::string& out_error)
 {
-    HybridWorldSpaceTransform candidate_space(entry.sl_anchor, entry.world_to_sl_scale);
-    if (!candidate_space.isValid())
+    HybridWorldSpaceTransform candidate_space;
+    if (entry.has_sl_anchor)
     {
-        out_error = "Invalid SL anchor transform or world scale";
-        return false;
+        candidate_space = HybridWorldSpaceTransform(entry.sl_anchor, entry.world_to_sl_scale);
+        if (!candidate_space.isValid())
+        {
+            out_error = "Invalid optional SL anchor transform or world scale";
+            return false;
+        }
     }
 
     if (!mState.beginEnter())
@@ -346,17 +535,8 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         resolved_spawn.rotation = {0.0f, 0.0f, std::sin(yaw * 0.5f), std::cos(yaw * 0.5f)};
         ground_z = package_scene->getPackageGroundZ();
     }
-    HybridTransform spawn_in_sl;
-    if (!candidate_space.realmToSL(resolved_spawn, spawn_in_sl))
-    {
-        mSceneProvider->unloadScene();
-        mState.fail("Invalid InRealm spawn transform from scene package");
-        out_error = "Invalid InRealm spawn transform from scene package";
-        return false;
-    }
-
     mSpaceTransform = candidate_space;
-    mHasSpaceTransform = true;
+    mHasSpaceTransform = entry.has_sl_anchor;
     const HWQuat& q = resolved_spawn.rotation;
     const float spawn_yaw = std::atan2(2.0f * (q.w * q.z + q.x * q.y),
                                        1.0f - 2.0f * (q.y * q.y + q.z * q.z));
@@ -373,8 +553,11 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
     const HybridTransform local_spawn_pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, local_spawn_pose, true);
-    HybridTransform presentation_spawn_pose;
-    if (!mSpaceTransform.realmToSL(local_spawn_pose, presentation_spawn_pose))
+    // Without an SL anchor, presentation remains in realm-local coordinates.
+    // No SL Agent pose or coordinate conversion is required for standalone entry.
+    HybridTransform presentation_spawn_pose = local_spawn_pose;
+    if (mHasSpaceTransform &&
+        !mSpaceTransform.realmToSL(local_spawn_pose, presentation_spawn_pose))
     {
         mSceneProvider->unloadScene();
         mSpaceTransform = HybridWorldSpaceTransform();
@@ -400,9 +583,16 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
     // The native SL selection is not a HybridWorld selection. Clear it locally on entry.
     LLSelectMgr::getInstance()->clearSelections();
+#endif
 
+    if (isRuntimeApiConfigured() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeSession.hasRuntimeBinding())
+    {
+        requestWorldEnter();
+    }
     return true;
 }
 
@@ -447,7 +637,14 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         return false;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
     LLSelectMgr::getInstance()->clearSelections();
+#endif
+    if (isRuntimeApiConfigured() && mRuntimeAuthTokens.hasAccessToken() &&
+        !mRuntimeSession.hasRuntimeBinding())
+    {
+        requestWorldEnter();
+    }
     return true;
 }
 
@@ -459,9 +656,20 @@ void HybridWorldController::exitHybridWorld()
     }
 
     mInputRouter.setHybridModeActive(false);
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken())
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+            velocity = character->getVelocity();
+        const HybridTransform pose = mLocomotionProvider->getTransform();
+        requestRuntimeCheckpoint(pose.position, pose.rotation, velocity, mLocomotionProvider->isGrounded());
+    }
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
+    mRuntimeEntitiesLoading = false;
+    mRuntimeEntitySnapshotRetryAt = {};
+    mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mState.clearAvatars();
@@ -484,9 +692,20 @@ void HybridWorldController::onTeleportOrRegionChange()
 void HybridWorldController::onSLDisconnect()
 {
     mInputRouter.setHybridModeActive(false);
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken())
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+            velocity = character->getVelocity();
+        const HybridTransform pose = mLocomotionProvider->getTransform();
+        requestRuntimeCheckpoint(pose.position, pose.rotation, velocity, mLocomotionProvider->isGrounded());
+    }
     requestWorldLeave();
     mSyncProvider->disconnect();
     disconnectRuntimeRealtime();
+    mRuntimeEntitiesLoading = false;
+    mRuntimeEntitySnapshotRetryAt = {};
+    mPendingEntityEvents.clear();
     mOutgoingSeq = 0;
     mSceneProvider->unloadScene();
     mSpaceTransform = HybridWorldSpaceTransform();
@@ -497,13 +716,225 @@ void HybridWorldController::onSLDisconnect()
     mState.resetToDisabled();
 }
 
+bool HybridWorldController::startSync(const std::string& host, uint16_t port)
+{
+    mOutgoingSeq = 0;
+    return mSyncProvider->connectAsync(host, port);
+}
+
+void HybridWorldController::stopSync()
+{
+    mSyncProvider->disconnect();
+}
+
+void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_id)
+{
+    auto packets = mSyncProvider->pollIncoming();
+    for (const auto& pkt : packets)
+    {
+        if (pkt.avatar_instance_id == self_avatar_id || pkt.avatar_instance_id.empty())
+        {
+            continue;
+        }
+        if (pkt.type == "peer_remove")
+        {
+            mState.removeAvatar(pkt.avatar_instance_id);
+            if (auto* scene = getHybridWorldScene()) scene->removeRemoteAvatarProxy(pkt.avatar_instance_id);
+            continue;
+        }
+        AvatarWorldState existing;
+        uint64_t last_seq = mState.getAvatarState(pkt.avatar_instance_id, existing) ? existing.last_sync_sequence : 0;
+        std::string err;
+        if (HybridWorldSyncProtocol::validatePacket(pkt, last_seq, err))
+        {
+            HybridTransform pose{pkt.position, pkt.rotation};
+            mState.updateRemoteSyncPose(pkt.avatar_instance_id, pose, pkt.sequence, pkt.timestamp_ms);
+            HybridTransform presentation_pose;
+            if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
+                mState.setPresentationPose(pkt.avatar_instance_id, presentation_pose);
+        }
+    }
+}
+
+void HybridWorldController::orbitCamera(float yaw_delta, float pitch_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.orbit(yaw_delta, pitch_delta);
+}
+
+void HybridWorldController::zoomCamera(float distance_delta)
+{
+    if (!isActive()) return;
+    mCameraRig.zoom(distance_delta);
+}
+
+void HybridWorldController::setCameraMode(HybridWorldCameraMode mode)
+{
+    if (!isActive()) return;
+    mCameraRig.setMode(mode);
+}
+
+void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
+{
+    // Authentication and session requests continue while the user is in native SL.
+    pollRuntimeApiResults();
+    pollScenePackageDownload();
+    pollDeviceAuthorizationIfDue();
+
+    const bool refresh_pending = std::any_of(
+        mRuntimeRequestKinds.begin(), mRuntimeRequestKinds.end(),
+        [](const auto& request) { return request.second == RuntimeRequestKind::RefreshToken; });
+    if (!mRuntimeAuthTokens.hasAccessToken() && mRuntimeAuthTokens.hasRefreshToken() &&
+        !refresh_pending && std::chrono::system_clock::now() >= mRuntimeTokenRefreshRetryAt)
+    {
+        refreshRuntimeAccessToken();
+    }
+
+    if (!isActive())
+        return;
+
+    if (mRuntimeRealtimeEverConnected && mRuntimeSession.hasRuntimeBinding() &&
+        mRuntimeWebSocket && !mRuntimeWebSocket->isRunning() &&
+        !mRuntimeWebSocket->isConnected() && !mRuntimeResumePending &&
+        std::chrono::system_clock::now() >= mRuntimeResumeRetryAt)
+    {
+        if (requestWorldResume() == 0)
+            mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
+    }
+
+    const HybridTransform pre_step_pose = mLocomotionProvider->getTransform();
+    if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+        character->setMovementHeading(mCameraRig.getViewYaw(pre_step_pose));
+    mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
+    HybridTransform pose = mLocomotionProvider->getTransform();
+
+    mCameraRig.setCollisionDistance(mCameraRig.getDesiredDistance());
+    mCameraPose = mCameraRig.buildPose(pose);
+    if (mCameraRig.getMode() == HybridWorldCameraMode::ThirdPerson)
+    {
+        const HWVec3 boom = mCameraPose.position - mCameraPose.focus;
+        const float desired_distance = boom.length();
+        HybridWorldScene* scene = getHybridWorldScene();
+        if (scene && desired_distance > 0.001f)
+        {
+            HybridWorldRay ray;
+            ray.origin = mCameraPose.focus;
+            ray.direction = boom * (1.0f / desired_distance);
+            HybridWorldRayHit hit;
+            const float safe_distance = scene->raycast(ray, hit, desired_distance)
+                ? std::max(0.0f, hit.distance - 0.20f)
+                : desired_distance;
+            mCameraRig.setCollisionDistance(safe_distance);
+        }
+        else
+        {
+            mCameraRig.setCollisionDistance(desired_distance);
+        }
+        mCameraPose = mCameraRig.buildPose(pose);
+    }
+    mHasCameraPose = true;
+    mState.setWorldPose(self_avatar_id, pose, true);
+    HybridTransform self_presentation_pose = pose;
+    if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, self_presentation_pose))
+        mState.setPresentationPose(self_avatar_id, self_presentation_pose);
+
+    const std::uint64_t now_ms = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+
+    if (mRuntimeSession.hasRuntimeBinding() && mRuntimeAuthTokens.hasAccessToken() &&
+        (mRuntimeLastCheckpointMs == 0 || now_ms - mRuntimeLastCheckpointMs >= 5000))
+    {
+        HWVec3 velocity{};
+        if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+            velocity = character->getVelocity();
+        if (requestRuntimeCheckpoint(pose.position, pose.rotation, velocity,
+                                     mLocomotionProvider->isGrounded()) != 0)
+            mRuntimeLastCheckpointMs = now_ms;
+    }
+
+    pollRuntimeRealtime(self_avatar_id);
+
+    if (!mRuntimeSession.hasRuntimeBinding() &&
+        (!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) &&
+        mSyncProvider->isConnected())
+    {
+        pollRemoteSyncStates(self_avatar_id);
+        SyncStatePacket pkt;
+        pkt.protocol_version = 1;
+        pkt.type = (mOutgoingSeq == 0) ? "join" : "state_update";
+        pkt.world_id = mSettings.world_id;
+        pkt.session_id = "sl_hybrid_sess";
+        pkt.otherlife_user_id = self_avatar_id;
+        pkt.avatar_instance_id = self_avatar_id;
+        pkt.sequence = ++mOutgoingSeq;
+        pkt.timestamp_ms = now_ms;
+        pkt.position = pose.position;
+        pkt.rotation = pose.rotation;
+        pkt.motion_state = mLocomotionProvider->getMotionState();
+        pkt.grounded = mLocomotionProvider->isGrounded();
+        mSyncProvider->sendState(pkt);
+    }
+
+    // Remote poses are stored in InRealm coordinates; only the presentation
+    // layer maps them back into the SL composite scene.
+    mState.interpolateRemotePoses(now_ms, 100);
+    for (const auto& avatar : mState.getAllAvatarStates())
+    {
+        if (avatar.avatar_id == self_avatar_id || !avatar.use_world_transform)
+            continue;
+        // Sessions without SL presence need a local, transient scene proxy.
+        // It is rendered from InRealm coordinates and is not an editable object.
+        if (!avatar.sl_presence_valid)
+        {
+            if (auto* scene = getHybridWorldScene())
+                scene->updateRemoteAvatarProxy(avatar.avatar_id, avatar.presentation_transform,
+                                               avatar.remote_motion_state, avatar.remote_grounded);
+            continue;
+        }
+        HybridTransform presentation_pose = avatar.presentation_transform;
+        if (mHasSpaceTransform &&
+            mSpaceTransform.realmToSL(avatar.presentation_transform, presentation_pose))
+            mState.setPresentationPose(avatar.avatar_id, presentation_pose);
+    }
+}
+
+bool HybridWorldController::shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const
+{
+    return HybridWorldRenderAdapter::shouldRenderObject(isActive(), mSettings, desc);
+}
+
 bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 {
+    if (mSettings.api_base_url == https_origin && mRuntimeApi && mRuntimeApi->isConfigured())
+    {
+        if (mSettings.scene_origin_url.empty() && mSettings.scene_cache_root.empty())
+            return true;
+        return !mSettings.scene_origin_url.empty() && !mSettings.scene_cache_root.empty() &&
+               configureSceneDelivery(mSettings.scene_origin_url,
+                                      std::filesystem::path(mSettings.scene_cache_root));
+    }
+
     if (mSettings.api_base_url != https_origin)
     {
+        // Do not discard a live server session when changing Runtime origins.
+        // Release it against the old API first; the caller can retry configuration.
+        if (mRuntimeSession.hasRuntimeBinding())
+        {
+            requestWorldLeave();
+            return false;
+        }
+        disconnectRuntimeRealtime();
         mRuntimeAuthTokens.clear();
         mRuntimeSession.clear();
         mRuntimeRequestKinds.clear();
+        mRuntimeEntityRequestInstances.clear();
+        mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt = {};
+        mPendingEntityEvents.clear();
+        mRuntimeLeavePending = false;
+        mRuntimeLeaveRequestPending = false;
+        mRuntimeLeaveRetryAt = {};
     }
     if (mRuntimeApi)
     {
@@ -520,12 +951,151 @@ bool HybridWorldController::configureRuntimeApi(const std::string& https_origin)
 
     mSettings.api_base_url = https_origin;
     mRuntimeApi = std::move(api);
-    return true;
+    if (mSettings.scene_origin_url.empty() && mSettings.scene_cache_root.empty())
+        return true;
+    return !mSettings.scene_origin_url.empty() && !mSettings.scene_cache_root.empty() &&
+           configureSceneDelivery(mSettings.scene_origin_url,
+                                  std::filesystem::path(mSettings.scene_cache_root));
 }
 
 bool HybridWorldController::isRuntimeApiConfigured() const
 {
     return mRuntimeApi && mRuntimeApi->isConfigured();
+}
+
+bool HybridWorldController::configureSceneDelivery(
+    const std::string& trusted_https_origin,
+    const std::filesystem::path& cache_root)
+{
+    // Keep the origin deployment-controlled: no package field or grant response can set it.
+    if (trusted_https_origin.compare(0, 8, "https://") != 0 ||
+        trusted_https_origin.size() <= 8 ||
+        trusted_https_origin.find_first_of("/?#@\\ \t\r\n", 8) != std::string::npos ||
+        !cache_root.is_absolute() ||
+        (mScenePackageDownloader &&
+         mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Complete &&
+         mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Failed))
+    {
+        return false;
+    }
+    mTrustedSceneOrigin = trusted_https_origin;
+    while (!mTrustedSceneOrigin.empty() && mTrustedSceneOrigin.back() == '/')
+        mTrustedSceneOrigin.pop_back();
+    mScenePackageCacheRoot = cache_root;
+    return true;
+}
+
+std::uint64_t HybridWorldController::requestScenePackageDownload(bool pre_entry)
+{
+    const bool download_context_ready = pre_entry
+        ? (!isActive() && !mRuntimeLeavePending)
+        : isRuntimeEntityEditingReady();
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !download_context_ready || !isUuid(mSettings.world_id) ||
+        !isUuid(mSettings.scene_package_id) || mTrustedSceneOrigin.empty() ||
+        mScenePackageCacheRoot.empty() || mSceneGrantRequestId != 0)
+    {
+        return 0;
+    }
+    if (mScenePackageDownloader &&
+        mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Complete &&
+        mScenePackageDownloader->state() != HybridWorldScenePackageDownloader::State::Failed)
+    {
+        return 0;
+    }
+    const std::string path = "/api/v1/worlds/" + mSettings.world_id +
+        "/scenes/" + mSettings.scene_package_id + "/download-grants";
+    const std::uint64_t request_id = mRuntimeApi->postJson(
+        path, "{}", mRuntimeAuthTokens.access_token);
+    if (request_id == 0) return 0;
+    mSceneGrantRequestId = request_id;
+    mSceneDownloadPreEntry = pre_entry;
+    if (pre_entry) mPreEntryScenePackageReady = false;
+    mPendingSceneGrantWorldId = mSettings.world_id;
+    mPendingSceneGrantPackageId = mSettings.scene_package_id;
+    return trackRuntimeRequest(request_id, RuntimeRequestKind::SceneDownloadGrant);
+}
+
+void HybridWorldController::pollScenePackageDownload()
+{
+    if (!mScenePackageDownloader) return;
+    // Manual downloads remain bound to an active Runtime session. A pre-entry
+    // download is deliberately allowed only while no session is active.
+    const bool download_context_ready = mSceneDownloadPreEntry
+        ? (!isActive() && !mRuntimeLeavePending)
+        : isRuntimeEntityEditingReady();
+    if (!download_context_ready ||
+        mDownloadingSceneWorldId != mSettings.world_id ||
+        mDownloadingScenePackageId != mSettings.scene_package_id)
+    {
+        mScenePackageDownloader->cancel();
+        mScenePackageDownloader.reset();
+        mDownloadingSceneWorldId.clear();
+        mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
+        return;
+    }
+    std::string error;
+    mScenePackageDownloader->poll(error);
+    if (mScenePackageDownloader->state() == HybridWorldScenePackageDownloader::State::Failed)
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "InRealm scene package download failed: " << error << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        mDownloadingSceneWorldId.clear();
+        mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
+        return;
+    }
+    if (!mScenePackageDownloader->isComplete()) return;
+
+    HybridWorldScene* scene = getHybridWorldScene();
+    if (!scene)
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "Cannot load downloaded package: no HybridWorldScene provider" << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        mDownloadingSceneWorldId.clear();
+        mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
+        return;
+    }
+    const std::filesystem::path manifest_path =
+        mScenePackageDownloader->packagePath() / "scene_manifest.json";
+    if (!scene->loadScenePackage(manifest_path.string(), error))
+    {
+#ifndef HYBRIDWORLD_STANDALONE
+        LL_WARNS("HybridWorld") << "Verified InRealm package could not be loaded: " << error << LL_ENDL;
+#endif
+        mScenePackageDownloader.reset();
+        mDownloadingSceneWorldId.clear();
+        mDownloadingScenePackageId.clear();
+        mSceneDownloadPreEntry = false;
+        return;
+    }
+    mScenePackageDownloader.reset();
+    mDownloadingSceneWorldId.clear();
+    mDownloadingScenePackageId.clear();
+    const bool was_pre_entry_download = mSceneDownloadPreEntry;
+    mSceneDownloadPreEntry = false;
+    if (was_pre_entry_download)
+    {
+        mPreEntryScenePackageReady = true;
+        return;
+    }
+    // loadScenePackage() replaces the scene's base asset and clears transient entity
+    // state; restore the authoritative Runtime entity snapshot after package loading.
+    requestRuntimeEntityList();
+}
+
+bool HybridWorldController::isRuntimeEntityEditingReady() const
+{
+    return isActive() && !mRuntimeLeavePending &&
+           mRuntimeSession.hasRuntimeBinding() &&
+           mRuntimeSession.world_id == mSettings.world_id &&
+           mRuntimeSession.scene_package_id == mSettings.scene_package_id;
 }
 
 std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApiResults()
@@ -539,29 +1109,113 @@ std::vector<HybridWorldRuntimeApi::Result> HybridWorldController::pollRuntimeApi
     for (const auto& result : results)
     {
         const auto it = mRuntimeRequestKinds.find(result.request_id);
-        if (it != mRuntimeRequestKinds.end())
+        if (it == mRuntimeRequestKinds.end())
+            continue;
+
+        // applyRuntimeApiResult() and recovery paths may enqueue new requests,
+        // which can rehash this unordered_map. Copy the kind and erase by key.
+        const RuntimeRequestKind kind = it->second;
+        const bool entity_request = kind == RuntimeRequestKind::ListEntities ||
+                                    kind == RuntimeRequestKind::CreateEntity ||
+                                    kind == RuntimeRequestKind::UpdateEntity ||
+                                    kind == RuntimeRequestKind::DeleteEntity;
+        if (entity_request)
         {
-            if (it->second == RuntimeRequestKind::ResumeWorld)
+            const auto context_it = mRuntimeEntityRequestInstances.find(result.request_id);
+            const bool same_instance =
+                context_it != mRuntimeEntityRequestInstances.end() &&
+                context_it->second == mRuntimeSession.world_instance_id;
+            if (!same_instance || !isRuntimeEntityEditingReady())
             {
-                mRuntimeResumePending = false;
-                if (!result.succeeded())
-                {
-                    mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
-                }
+                if (kind == RuntimeRequestKind::ListEntities && same_instance)
+                    mRuntimeEntitiesLoading = false;
+                mRuntimeEntityRequestInstances.erase(result.request_id);
+                mRuntimeRequestKinds.erase(result.request_id);
+                continue;
             }
-            if (result.succeeded() || it->second == RuntimeRequestKind::DeviceToken ||
-                it->second == RuntimeRequestKind::DeviceCode)
-            {
-                applyRuntimeApiResult(result, it->second);
-            }
-            else if (it->second == RuntimeRequestKind::ResumeWorld)
-            {
-                mRuntimeResumePending = false;
-                mRuntimeResumeRetryAt =
-                    std::chrono::system_clock::now() + std::chrono::seconds(5);
-            }
-            mRuntimeRequestKinds.erase(it);
+            mRuntimeEntityRequestInstances.erase(context_it);
         }
+        if (result.succeeded() || kind == RuntimeRequestKind::DeviceToken ||
+            kind == RuntimeRequestKind::DeviceCode)
+        {
+            applyRuntimeApiResult(result, kind);
+        }
+        else if (kind == RuntimeRequestKind::ResumeWorld)
+        {
+            mRuntimeResumePending = false;
+            mRuntimeResumeRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::LeaveWorld)
+        {
+            mRuntimeLeaveRequestPending = false;
+            mRuntimeLeaveRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        else if (kind == RuntimeRequestKind::ListEntities)
+        {
+            mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+            // The next successful full snapshot supersedes every event buffered
+            // against this failed request. Replaying them could resurrect stale data.
+            mPendingEntityEvents.clear();
+        }
+        else if (kind == RuntimeRequestKind::CreateEntity ||
+                 kind == RuntimeRequestKind::UpdateEntity ||
+                 kind == RuntimeRequestKind::DeleteEntity)
+        {
+            // The local transform/material preview may be optimistic. On any
+            // rejection or transport failure, reconcile from the authoritative
+            // snapshot rather than retaining divergent state.
+            requestRuntimeEntityList();
+        }
+        else if (kind == RuntimeRequestKind::SceneDownloadGrant)
+        {
+            if (mSceneGrantRequestId == result.request_id) mSceneGrantRequestId = 0;
+            mPendingSceneGrantWorldId.clear();
+            mPendingSceneGrantPackageId.clear();
+            mSceneDownloadPreEntry = false;
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "InRealm scene download grant request failed (HTTP "
+                                    << result.http_status << ")" << LL_ENDL;
+#endif
+        }
+        else if (kind == RuntimeRequestKind::RefreshToken)
+        {
+            if (result.http_status == 400 || result.http_status == 401)
+            {
+                mRuntimeAuthTokens.clear();
+                mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Expired;
+                mDeviceAuthorization.error = "refresh_token_expired";
+            }
+            else
+            {
+                mRuntimeTokenRefreshRetryAt =
+                    std::chrono::system_clock::now() + std::chrono::seconds(30);
+            }
+        }
+
+        mRuntimeRequestKinds.erase(result.request_id);
+    }
+
+    // Leave is idempotent on the Runtime API. Retry it until the server confirms
+    // release; a failed response must not strand a stale local session binding.
+    if (mRuntimeLeavePending && !mRuntimeLeaveRequestPending &&
+        mRuntimeApi && mRuntimeAuthTokens.hasAccessToken() &&
+        isUuid(mRuntimeSession.session_id) &&
+        std::chrono::system_clock::now() >= mRuntimeLeaveRetryAt)
+    {
+        requestWorldLeave();
+    }
+
+    // A failed/malformed snapshot must not leave optimistic local edits or stale
+    // entities indefinitely. Retry with backoff while this Runtime session is active.
+    if (mRuntimeEntitySnapshotRetryAt != std::chrono::system_clock::time_point{} &&
+        std::chrono::system_clock::now() >= mRuntimeEntitySnapshotRetryAt &&
+        !mRuntimeEntitiesLoading && isRuntimeEntityEditingReady())
+    {
+        requestRuntimeEntityList();
     }
     return results;
 }
@@ -576,9 +1230,99 @@ std::uint64_t HybridWorldController::trackRuntimeRequest(std::uint64_t request_i
     return request_id;
 }
 
+std::uint64_t HybridWorldController::trackRuntimeEntityRequest(
+    std::uint64_t request_id, RuntimeRequestKind kind)
+{
+    if (request_id != 0)
+    {
+        trackRuntimeRequest(request_id, kind);
+        mRuntimeEntityRequestInstances.emplace(request_id, mRuntimeSession.world_instance_id);
+    }
+    return request_id;
+}
+
 void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result,
                                                    RuntimeRequestKind kind)
 {
+    if (kind == RuntimeRequestKind::SceneDownloadGrant)
+    {
+        if (mSceneGrantRequestId == result.request_id) mSceneGrantRequestId = 0;
+        const std::string requested_world_id = mPendingSceneGrantWorldId;
+        const std::string requested_package_id = mPendingSceneGrantPackageId;
+        mPendingSceneGrantWorldId.clear();
+        mPendingSceneGrantPackageId.clear();
+        const bool download_context_ready = mSceneDownloadPreEntry
+            ? (!isActive() && !mRuntimeLeavePending)
+            : isRuntimeEntityEditingReady();
+        if (!download_context_ready || mTrustedSceneOrigin.empty() ||
+            mScenePackageCacheRoot.empty() ||
+            requested_world_id != mSettings.world_id ||
+            requested_package_id != mSettings.scene_package_id)
+        {
+            mSceneDownloadPreEntry = false;
+            return;
+        }
+
+        boost::json::value response;
+        try { response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Malformed InRealm scene download grant response" << LL_ENDL;
+#endif
+            mSceneDownloadPreEntry = false;
+            return;
+        }
+        if (!response.is_object())
+        {
+            mSceneDownloadPreEntry = false;
+            return;
+        }
+        const auto& object = response.as_object();
+        std::string grant;
+        std::string package_id;
+        std::string version;
+        std::string manifest_sha256;
+        if (!jsonString(object, "token", grant))
+            jsonString(object, "grant", grant);
+        if (!jsonString(object, "package_id", package_id) ||
+            !jsonString(object, "version", version) ||
+            !jsonString(object, "manifest_sha256", manifest_sha256) ||
+            grant.empty() || package_id != mSettings.scene_package_id)
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Scene download grant response does not match the selected package" << LL_ENDL;
+#endif
+            mSceneDownloadPreEntry = false;
+            return;
+        }
+
+        mDownloadingSceneWorldId = requested_world_id;
+        mDownloadingScenePackageId = package_id;
+        mScenePackageDownloader = std::make_unique<HybridWorldScenePackageDownloader>(
+            mTrustedSceneOrigin, mScenePackageCacheRoot);
+        std::string error;
+        if (!mScenePackageDownloader->begin(mSettings.world_id, package_id, version,
+                                             manifest_sha256, grant, error))
+        {
+#ifndef HYBRIDWORLD_STANDALONE
+            LL_WARNS("HybridWorld") << "Could not start verified scene package download: "
+                                    << error << LL_ENDL;
+#endif
+            mScenePackageDownloader.reset();
+            mDownloadingSceneWorldId.clear();
+            mDownloadingScenePackageId.clear();
+            mSceneDownloadPreEntry = false;
+        }
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::RefreshToken)
+    {
+        mRuntimeTokenRefreshRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(30);
+    }
+
     if (kind == RuntimeRequestKind::ResumeWorld)
     {
         mRuntimeResumePending = false;
@@ -588,10 +1332,144 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
 
     if (kind == RuntimeRequestKind::LeaveWorld)
     {
+        mRuntimeLeaveRequestPending = false;
         if (result.succeeded())
         {
             disconnectRuntimeRealtime();
             mRuntimeSession.clear();
+            mRuntimeLeavePending = false;
+            mRuntimeLeaveRetryAt = {};
+            // If the user re-entered while the previous Leave was in flight,
+            // create a fresh server session only after the old one is released.
+            if (isActive() && mRuntimeAuthTokens.hasAccessToken())
+            {
+                requestWorldEnter();
+            }
+        }
+        else
+        {
+            mRuntimeLeaveRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::ListEntities)
+    {
+        boost::json::value list_response;
+        try { list_response = boost::json::parse(result.body); }
+        catch (const std::exception&)
+        {
+            mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
+            return;
+        }
+        if (!list_response.is_object())
+        {
+            mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
+            return;
+        }
+        const auto items_it = list_response.as_object().find("items");
+        if (items_it == list_response.as_object().end() || !items_it->value().is_array())
+        {
+            mRuntimeEntitiesLoading = false;
+            mRuntimeEntitySnapshotRetryAt =
+                std::chrono::system_clock::now() + std::chrono::seconds(5);
+            mPendingEntityEvents.clear();
+            return;
+        }
+        std::vector<HybridWorldObject> snapshot;
+        snapshot.reserve(items_it->value().as_array().size());
+        bool valid_snapshot = true;
+        for (const auto& item : items_it->value().as_array())
+        {
+            HybridWorldObject entity;
+            if (!item.is_object() || !parseRuntimeEntity(item.as_object(), entity))
+            {
+                valid_snapshot = false;
+                break;
+            }
+            snapshot.push_back(std::move(entity));
+        }
+        bool snapshot_applied = false;
+        if (valid_snapshot)
+        {
+            if (auto* scene = getHybridWorldScene())
+                snapshot_applied = scene->replaceEntitySnapshot(snapshot);
+        }
+#ifndef HYBRIDWORLD_STANDALONE
+        else
+        {
+            LL_WARNS("HybridWorld") << "Rejected malformed InRealm entity snapshot; "
+                                      "retaining the previous scene registry" << LL_ENDL;
+        }
+#endif
+        mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt = snapshot_applied
+            ? std::chrono::system_clock::time_point{}
+            : std::chrono::system_clock::now() + std::chrono::seconds(5);
+        std::vector<std::string> pending;
+        pending.swap(mPendingEntityEvents);
+        for (const auto& event_message : pending)
+            applyRuntimeEntityEvent(event_message);
+        return;
+    }
+
+    if (kind == RuntimeRequestKind::CreateEntity ||
+        kind == RuntimeRequestKind::UpdateEntity ||
+        kind == RuntimeRequestKind::DeleteEntity)
+    {
+        boost::json::value mutation_response;
+        try { mutation_response = boost::json::parse(result.body); }
+        catch (const std::exception&) { requestRuntimeEntityList(); return; }
+        if (!mutation_response.is_object())
+        {
+            requestRuntimeEntityList();
+            return;
+        }
+        const auto entity_it = mutation_response.as_object().find("entity");
+        if (entity_it == mutation_response.as_object().end() || !entity_it->value().is_object())
+        {
+            requestRuntimeEntityList();
+            return;
+        }
+        const auto& entity_json = entity_it->value().as_object();
+        std::string entity_id;
+        std::int64_t revision = 0;
+        if (kind == RuntimeRequestKind::DeleteEntity)
+        {
+            if (jsonString(entity_json, "id", entity_id) &&
+                jsonInteger(entity_json, "revision", revision) && revision > 0)
+            {
+                if (auto* scene = getHybridWorldScene())
+                    scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
+            }
+            else
+            {
+                requestRuntimeEntityList();
+            }
+        }
+        else
+        {
+            HybridWorldObject entity;
+            if (parseRuntimeEntity(entity_json, entity))
+            {
+                if (auto* scene = getHybridWorldScene())
+                {
+                    scene->upsertEntity(entity);
+                    if (kind == RuntimeRequestKind::CreateEntity)
+                        scene->selectObject(entity.id);
+                }
+            }
+            else
+            {
+                requestRuntimeEntityList();
+            }
         }
         return;
     }
@@ -618,10 +1496,17 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         std::string verification_uri;
         std::int64_t expires_in = 0;
         std::int64_t interval = 0;
+        std::string expected_verification_prefix = mSettings.api_base_url;
+        while (!expected_verification_prefix.empty() && expected_verification_prefix.back() == '/')
+        {
+            expected_verification_prefix.pop_back();
+        }
+        expected_verification_prefix += "/api/v1/auth/device/verify/";
         if (!jsonString(object, "device_code", device_code) ||
             !jsonString(object, "user_code", user_code) ||
             !jsonString(object, "verification_uri", verification_uri) ||
-            verification_uri.compare(0, 8, "https://") != 0 ||
+            verification_uri.compare(0, expected_verification_prefix.size(), expected_verification_prefix) != 0 ||
+            verification_uri.find_first_of("?#") != std::string::npos ||
             !jsonInteger(object, "expires_in", expires_in) || expires_in <= 0 ||
             !jsonInteger(object, "interval", interval) || interval < 5 || interval > 1800)
         {
@@ -640,6 +1525,16 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mDeviceAuthorization.next_poll_at =
             std::chrono::system_clock::now() + std::chrono::seconds(interval);
         mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Pending;
+
+#ifndef HYBRIDWORLD_STANDALONE
+        LLSD notification;
+        notification["MESSAGE"] =
+            "To sign in to InRealm, complete the authorization in your browser. "
+            "Enter this one-time code: " + mDeviceAuthorization.user_code +
+            "\\nThe code expires in " + std::to_string(expires_in / 60) + " minutes.";
+        LLNotificationsUtil::add("GenericAlert", notification);
+        LLWeb::loadURLExternal(mDeviceAuthorization.verification_uri);
+#endif
         return;
     }
 
@@ -679,6 +1574,14 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Failed;
         }
+#ifndef HYBRIDWORLD_STANDALONE
+        if (mDeviceAuthorization.status != HybridWorldDeviceAuthorizationStatus::Pending)
+        {
+            LLSD notification;
+            notification["MESSAGE"] = "InRealm device authorization ended: " + oauth_error;
+            LLNotificationsUtil::add("GenericAlert", notification);
+        }
+#endif
         return;
     }
 
@@ -716,11 +1619,25 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         mRuntimeAuthTokens.refresh_token = std::move(refresh_token);
         mRuntimeAuthTokens.access_expires_at = access_expiry;
         mRuntimeAuthTokens.refresh_expires_at = refresh_expiry;
+        if (kind == RuntimeRequestKind::RefreshToken)
+        {
+            mRuntimeTokenRefreshRetryAt = {};
+            mRuntimeResumeRetryAt = {};
+        }
         if (kind == RuntimeRequestKind::DeviceToken)
         {
             mDeviceAuthorization.device_code.clear();
             mDeviceAuthorization.status = HybridWorldDeviceAuthorizationStatus::Authorized;
             mDeviceAuthorization.error.clear();
+#ifndef HYBRIDWORLD_STANDALONE
+            LLSD notification;
+            notification["MESSAGE"] = "InRealm sign-in completed successfully.";
+            LLNotificationsUtil::add("GenericAlert", notification);
+#endif
+            if (isActive() && !mRuntimeSession.hasRuntimeBinding())
+            {
+                requestWorldEnter();
+            }
         }
         return;
     }
@@ -762,6 +1679,32 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             parseCheckpoint(checkpoint->value().as_object(), mRuntimeSession.checkpoint);
         }
+        // The user may leave while the asynchronous Enter/Resume request is in
+        // flight. Never establish a realtime session after the local scene has
+        // already exited; explicitly release the server-side session instead.
+        if (!isActive())
+        {
+            requestWorldLeave();
+            return;
+        }
+
+        if (kind == RuntimeRequestKind::ResumeWorld && mRuntimeSession.checkpoint.available)
+        {
+            const auto& saved = mRuntimeSession.checkpoint;
+            if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
+            {
+                character->restoreCheckpoint(
+                    HybridTransform{saved.position, saved.rotation}, saved.velocity, saved.grounded);
+            }
+            else
+            {
+                const HWQuat& q = saved.rotation;
+                const float yaw = std::atan2(
+                    2.0f * (q.w * q.z + q.x * q.y),
+                    1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+                mLocomotionProvider->reset(saved.position, yaw);
+            }
+        }
         if (connectRuntimeRealtime())
         {
             mRuntimeResumeRetryAt = {};
@@ -770,6 +1713,17 @@ void HybridWorldController::applyRuntimeApiResult(const HybridWorldRuntimeApi::R
         {
             mRuntimeResumeRetryAt =
                 std::chrono::system_clock::now() + std::chrono::seconds(5);
+        }
+        // Fetch the authoritative object set after every enter/resume. Realtime
+        // entity events are buffered until this snapshot has been applied.
+        requestRuntimeEntityList();
+
+        // Scene delivery is optional until the deployment supplies its trusted
+        // Scene Origin and cache root. When configured, load the selected package
+        // automatically on initial entry and reconnect/resume.
+        if (!mTrustedSceneOrigin.empty() && !mScenePackageCacheRoot.empty())
+        {
+            requestScenePackageDownload();
         }
     }
 }
@@ -900,72 +1854,156 @@ std::uint64_t HybridWorldController::requestWorldResume()
 std::uint64_t HybridWorldController::requestWorldLeave()
 {
     disconnectRuntimeRealtime();
-    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() || mRuntimeSession.session_id.empty())
+    if (mRuntimeLeaveRequestPending)
+    {
+        return 0;
+    }
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isUuid(mRuntimeSession.session_id))
     {
         return 0;
     }
 
-    return trackRuntimeRequest(mRuntimeApi->postJson(
+    mRuntimeLeavePending = true;
+    const std::uint64_t request_id = trackRuntimeRequest(mRuntimeApi->postJson(
         "/api/v1/sessions/" + mRuntimeSession.session_id + "/leave",
         "{}",
         mRuntimeAuthTokens.access_token), RuntimeRequestKind::LeaveWorld);
-}
-
-bool HybridWorldController::startSync(const std::string& host, uint16_t port)
-{
-    mOutgoingSeq = 0;
-    return mSyncProvider->connectAsync(host, port);
-}
-
-void HybridWorldController::stopSync()
-{
-    mSyncProvider->disconnect();
-}
-
-void HybridWorldController::pollRemoteSyncStates(const std::string& self_avatar_id)
-{
-    auto packets = mSyncProvider->pollIncoming();
-    for (const auto& pkt : packets)
+    if (request_id != 0)
     {
-        if (pkt.avatar_instance_id == self_avatar_id || pkt.avatar_instance_id.empty())
-        {
-            continue;
-        }
-        if (pkt.type == "peer_remove")
-        {
-            mState.removeAvatar(pkt.avatar_instance_id);
-            continue;
-        }
-        AvatarWorldState existing;
-        uint64_t last_seq = mState.getAvatarState(pkt.avatar_instance_id, existing) ? existing.last_sync_sequence : 0;
-        std::string err;
-        if (HybridWorldSyncProtocol::validatePacket(pkt, last_seq, err))
-        {
-            HybridTransform pose{pkt.position, pkt.rotation};
-            mState.updateRemoteSyncPose(pkt.avatar_instance_id, pose, pkt.sequence, pkt.timestamp_ms);
-            HybridTransform presentation_pose;
-            if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
-                mState.setPresentationPose(pkt.avatar_instance_id, presentation_pose);
-        }
+        mRuntimeLeaveRequestPending = true;
     }
+    else
+    {
+        mRuntimeLeaveRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(5);
+    }
+    return request_id;
 }
 
-void HybridWorldController::orbitCamera(float yaw_delta, float pitch_delta)
+std::uint64_t HybridWorldController::requestRuntimeEntityList()
 {
-    if (!isActive()) return;
-    mCameraRig.orbit(yaw_delta, pitch_delta);
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id))
+    {
+        return 0;
+    }
+    mRuntimeEntitiesLoading = true;
+    const std::uint64_t request_id = mRuntimeApi->getJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities",
+        mRuntimeAuthTokens.access_token);
+    if (request_id == 0)
+    {
+        mRuntimeEntitiesLoading = false;
+        mRuntimeEntitySnapshotRetryAt =
+            std::chrono::system_clock::now() + std::chrono::seconds(5);
+        return 0;
+    }
+    mRuntimeEntitySnapshotRetryAt = {};
+    return trackRuntimeEntityRequest(request_id, RuntimeRequestKind::ListEntities);
 }
 
-void HybridWorldController::zoomCamera(float distance_delta)
+std::uint64_t HybridWorldController::requestCreateEntity(const HybridWorldObject& object)
 {
-    if (!isActive()) return;
-    mCameraRig.zoom(distance_delta);
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) ||
+        !isValidHybridWorldObjectTransform(object.transform))
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << "{\"entity_type\":\""
+         << (object.kind == HybridWorldObjectKind::GltfInstance ? "gltf_instance" : "primitive")
+         << "\",\"transform\":" << entityTransformJson(object.transform)
+         << ",\"components\":{";
+    if (object.kind == HybridWorldObjectKind::GltfInstance)
+    {
+        if (!isApprovedHybridWorldAssetUri(object.asset_uri)) return 0;
+        body << "\"asset_uri\":\"" << jsonEscape(object.asset_uri) << "\"";
+    }
+    else
+    {
+        body << "\"primitive_shape\":\"" << primitiveShapeName(object.primitive_shape) << "\"";
+    }
+    body << "}}";
+    return trackRuntimeEntityRequest(mRuntimeApi->postJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities",
+        body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::CreateEntity);
 }
 
-void HybridWorldController::setCameraMode(HybridWorldCameraMode mode)
+std::uint64_t HybridWorldController::requestUpdateEntityTransform(
+    const std::string& entity_id, std::uint64_t base_revision,
+    const HybridWorldObjectTransform& transform)
 {
-    if (!isActive()) return;
-    mCameraRig.setMode(mode);
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        base_revision == 0 || !isValidHybridWorldObjectTransform(transform))
+    {
+        return 0;
+    }
+    std::ostringstream body;
+    body << "{\"base_revision\":" << base_revision
+         << ",\"transform\":" << entityTransformJson(transform) << "}";
+    return trackRuntimeEntityRequest(mRuntimeApi->patchJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id + "/entities/" + entity_id,
+        body.str(), mRuntimeAuthTokens.access_token), RuntimeRequestKind::UpdateEntity);
+}
+
+std::uint64_t HybridWorldController::requestUpdateEntityMaterial(
+    const HybridWorldObject& object, std::uint64_t base_revision,
+    const HybridWorldMaterial& material)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(object.id) ||
+        base_revision == 0 || !isValidHybridWorldMaterial(material))
+    {
+        return 0;
+    }
+
+    std::ostringstream body;
+    body << std::setprecision(9)
+         << "{\"base_revision\":" << base_revision << ",\"components\":{";
+    if (object.kind == HybridWorldObjectKind::GltfInstance)
+    {
+        if (!isApprovedHybridWorldAssetUri(object.asset_uri)) return 0;
+        body << "\"asset_uri\":\"" << jsonEscape(object.asset_uri) << "\",";
+    }
+    else
+    {
+        body << "\"primitive_shape\":\"" << primitiveShapeName(object.primitive_shape) << "\",";
+    }
+    const char* alpha_mode = material.alpha_mode == HybridWorldAlphaMode::Mask ? "mask" :
+                             material.alpha_mode == HybridWorldAlphaMode::Blend ? "blend" : "opaque";
+    body << "\"material\":{\"base_color\":["
+         << material.base_color[0] << "," << material.base_color[1] << ","
+         << material.base_color[2] << "," << material.base_color[3] << "],"
+         << "\"metallic_factor\":" << material.metallic_factor << ","
+         << "\"roughness_factor\":" << material.roughness_factor << ","
+         << "\"alpha_mode\":\"" << alpha_mode << "\","
+         << "\"alpha_cutoff\":" << material.alpha_cutoff << ","
+         << "\"base_color_texture_uri\":\""
+         << jsonEscape(material.base_color_texture_uri) << "\"}}";
+    return trackRuntimeEntityRequest(mRuntimeApi->patchJson(
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id +
+        "/entities/" + object.id, body.str(), mRuntimeAuthTokens.access_token),
+        RuntimeRequestKind::UpdateEntity);
+}
+
+std::uint64_t HybridWorldController::requestDeleteEntity(
+    const std::string& entity_id, std::uint64_t base_revision)
+{
+    if (!mRuntimeApi || !mRuntimeAuthTokens.hasAccessToken() ||
+        !isRuntimeEntityEditingReady() || !isUuid(mRuntimeSession.world_instance_id) || !isUuid(entity_id) ||
+        base_revision == 0)
+    {
+        return 0;
+    }
+    const std::string path =
+        "/api/v1/instances/" + mRuntimeSession.world_instance_id +
+        "/entities/" + entity_id + "?base_revision=" + std::to_string(base_revision);
+    return trackRuntimeEntityRequest(mRuntimeApi->deleteResource(
+        path, mRuntimeAuthTokens.access_token), RuntimeRequestKind::DeleteEntity);
 }
 
 bool HybridWorldController::connectRuntimeRealtime()
@@ -992,6 +2030,7 @@ bool HybridWorldController::connectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeLastCheckpointMs = 0;
     mRuntimeRealtimeEverConnected = true;
     return true;
 }
@@ -1005,6 +2044,7 @@ void HybridWorldController::disconnectRuntimeRealtime()
     mRuntimeRealtimeSequence = 0;
     mRuntimeLastAvatarSendMs = 0;
     mRuntimeLastHeartbeatMs = 0;
+    mRuntimeLastCheckpointMs = 0;
     mRuntimeRealtimeEverConnected = false;
     mRuntimeResumePending = false;
 }
@@ -1078,17 +2118,35 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         if (!jsonInteger(envelope, "protocol_version", protocol_version) || protocol_version != 1 ||
             !jsonString(envelope, "type", type) ||
             !jsonString(envelope, "world_instance_id", instance_id) ||
-            instance_id != mRuntimeSession.world_instance_id ||
-            !jsonString(envelope, "session_id", session_id))
+            instance_id != mRuntimeSession.world_instance_id)
         {
             continue;
         }
+
+        if (type == "entity.created" || type == "entity.updated" || type == "entity.deleted")
+        {
+            if (mRuntimeEntitiesLoading)
+            {
+                if (mPendingEntityEvents.size() >= 2048)
+                    mPendingEntityEvents.erase(mPendingEntityEvents.begin());
+                mPendingEntityEvents.push_back(message);
+            }
+            else
+            {
+                applyRuntimeEntityEvent(message);
+            }
+            continue;
+        }
+
+        if (!jsonString(envelope, "session_id", session_id))
+            continue;
 
         if (type == "presence.left")
         {
             if (session_id != mRuntimeSession.session_id)
             {
                 mState.removeAvatar(session_id);
+                if (auto* scene = getHybridWorldScene()) scene->removeRemoteAvatarProxy(session_id);
             }
             continue;
         }
@@ -1107,12 +2165,18 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
         float position[3]{};
         float rotation[4]{};
         std::int64_t sequence = 0;
+        std::string motion_state_text;
+        const auto grounded_it = payload.find("grounded");
         if (!jsonArray(payload, "position", position, 3) ||
             !jsonArray(payload, "rotation", rotation, 4) ||
-            !jsonInteger(envelope, "sequence", sequence) || sequence <= 0)
+            !jsonInteger(envelope, "sequence", sequence) || sequence <= 0 ||
+            !jsonString(payload, "motion_state", motion_state_text) ||
+            grounded_it == payload.end() || !grounded_it->value().is_bool())
         {
             continue;
         }
+        const MotionState remote_motion_state = motionStateFromString(motion_state_text);
+        const bool remote_grounded = grounded_it->value().as_bool();
 
         const float norm_sq = rotation[0] * rotation[0] + rotation[1] * rotation[1] +
                               rotation[2] * rotation[2] + rotation[3] * rotation[3];
@@ -1146,103 +2210,57 @@ void HybridWorldController::pollRuntimeRealtime(const std::string& self_avatar_i
             session_id,
             HybridTransform{{position[0], position[1], position[2]}, orientation},
             static_cast<std::uint64_t>(sequence),
-            timestamp_ms);
+            timestamp_ms,
+            remote_motion_state,
+            remote_grounded);
     }
+
+    mState.interpolateRemotePoses(now_ms, 100);
 }
 
-void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avatar_id)
+void HybridWorldController::applyRuntimeEntityEvent(const std::string& message)
 {
-    // Authentication, token refresh, and world-session requests must progress
-    // while the Viewer is still in native SL mode.
-    pollRuntimeApiResults();
-    pollDeviceAuthorizationIfDue();
+    boost::json::value parsed;
+    try { parsed = boost::json::parse(message); }
+    catch (const std::exception&) { return; }
+    if (!parsed.is_object()) return;
 
-    if (!isActive())
+    const auto& envelope = parsed.as_object();
+    std::string type;
+    std::string instance_id;
+    if (!jsonString(envelope, "type", type) ||
+        !jsonString(envelope, "world_instance_id", instance_id) ||
+        instance_id != mRuntimeSession.world_instance_id)
+        return;
+
+    const auto payload_it = envelope.find("payload");
+    if (payload_it == envelope.end() || !payload_it->value().is_object())
+        return;
+    const auto& payload = payload_it->value().as_object();
+
+    if (type == "entity.deleted")
     {
+        std::string entity_id;
+        std::int64_t revision = 0;
+        if (!jsonString(envelope, "entity_id", entity_id))
+            jsonString(payload, "id", entity_id);
+        if (!jsonInteger(envelope, "revision", revision))
+            jsonInteger(payload, "revision", revision);
+        if (!isUuid(entity_id) || revision < 1)
+            return;
+        if (auto* scene = getHybridWorldScene())
+            scene->applyEntityDeletion(entity_id, static_cast<std::uint64_t>(revision));
         return;
     }
 
-    if (mRuntimeRealtimeEverConnected && mRuntimeSession.hasRuntimeBinding() &&
-        mRuntimeWebSocket && !mRuntimeWebSocket->isRunning() &&
-        !mRuntimeWebSocket->isConnected() && !mRuntimeResumePending &&
-        std::chrono::system_clock::now() >= mRuntimeResumeRetryAt)
+    if (type == "entity.created" || type == "entity.updated")
     {
-        if (requestWorldResume() == 0)
-        {
-            mRuntimeResumeRetryAt = std::chrono::system_clock::now() + std::chrono::seconds(5);
-        }
+        HybridWorldObject entity;
+        if (!parseRuntimeEntity(payload, entity))
+            return;
+        if (auto* scene = getHybridWorldScene())
+            scene->upsertEntity(entity);
     }
-
-    const HybridTransform pre_step_pose = mLocomotionProvider->getTransform();
-    if (auto* character = dynamic_cast<HybridWorldCharacterController*>(mLocomotionProvider.get()))
-        character->setMovementHeading(mCameraRig.getViewYaw(pre_step_pose));
-    mLocomotionProvider->step(dt_sec, mInputRouter.getMovementInput());
-    HybridTransform pose = mLocomotionProvider->getTransform();
-    // Start each sweep at the desired boom length; otherwise a previous
-    // obstruction would permanently clamp the camera after the wall clears.
-    mCameraRig.setCollisionDistance(mCameraRig.getDesiredDistance());
-    mCameraPose = mCameraRig.buildPose(pose);
-    if (mCameraRig.getMode() == HybridWorldCameraMode::ThirdPerson)
-    {
-        // Sweep from the avatar focus toward the desired camera position.
-        // Use scene-local units and leave a small skin to avoid clipping into
-        // the intersected surface. Recompute every frame so the camera can
-        // smoothly recover when the obstruction disappears.
-        const HWVec3 boom = mCameraPose.position - mCameraPose.focus;
-        const float desired_distance = boom.length();
-        HybridWorldScene* scene = getHybridWorldScene();
-        if (scene && desired_distance > 0.001f)
-        {
-            HybridWorldRay ray;
-            ray.origin = mCameraPose.focus;
-            ray.direction = boom * (1.0f / desired_distance);
-            HybridWorldRayHit hit;
-            const float safe_distance = scene->raycast(ray, hit, desired_distance)
-                ? std::max(0.0f, hit.distance - 0.20f)
-                : desired_distance;
-            mCameraRig.setCollisionDistance(safe_distance);
-        }
-        else
-        {
-            mCameraRig.setCollisionDistance(desired_distance);
-        }
-        mCameraPose = mCameraRig.buildPose(pose);
-    }
-    mHasCameraPose = true;
-    mState.setWorldPose(self_avatar_id, pose, true);
-    HybridTransform presentation_pose = pose;
-    if (mHasSpaceTransform && mSpaceTransform.realmToSL(pose, presentation_pose))
-        mState.setPresentationPose(self_avatar_id, presentation_pose);
-
-    pollRuntimeRealtime(self_avatar_id);
-
-    if (!mRuntimeSession.hasRuntimeBinding() &&
-        (!mRuntimeWebSocket || !mRuntimeWebSocket->isConnected()) && mSyncProvider->isConnected())
-    {
-        pollRemoteSyncStates(self_avatar_id);
-
-        SyncStatePacket pkt;
-        pkt.protocol_version = 1;
-        pkt.type = (mOutgoingSeq == 0) ? "join" : "state_update";
-        pkt.world_id = mSettings.world_id;
-        pkt.session_id = "sl_hybrid_sess";
-        pkt.otherlife_user_id = self_avatar_id;
-        pkt.avatar_instance_id = self_avatar_id;
-        pkt.sequence = ++mOutgoingSeq;
-        pkt.timestamp_ms = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::system_clock::now().time_since_epoch()).count());
-        pkt.position = pose.position;
-        pkt.rotation = pose.rotation;
-        pkt.motion_state = mLocomotionProvider->getMotionState();
-        pkt.grounded = mLocomotionProvider->isGrounded();
-        mSyncProvider->sendState(pkt);
-    }
-}
-
-bool HybridWorldController::shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const
-{
-    return HybridWorldRenderAdapter::shouldRenderObject(isActive(), mSettings, desc);
 }
 
 } // namespace hybridworld

@@ -1,6 +1,29 @@
+/**
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, SL Hybrid Viewer contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #include "../llviewerprecompiledheaders.h"
 
 #include "hybridworld_runtime_websocket.h"
+#include "lldir.h"
 
 #include <boost/asio/post.hpp>
 #include <boost/asio/ssl.hpp>
@@ -231,7 +254,12 @@ void HybridWorldRuntimeWebSocketClient::workerLoop()
                 boost::asio::ssl::context::no_sslv2 |
                 boost::asio::ssl::context::no_sslv3 |
                 boost::asio::ssl::context::single_dh_use);
-            context->set_default_verify_paths();
+            const std::string ca_file = gDirUtilp ? gDirUtilp->getCAFile() : std::string();
+            if (ca_file.empty() ||
+                SSL_CTX_load_verify_locations(context->native_handle(), ca_file.c_str(), nullptr) != 1)
+            {
+                throw std::runtime_error("failed to load the Viewer CA certificate bundle");
+            }
             context->set_verify_mode(boost::asio::ssl::verify_peer);
             if (SSL_CTX_set_min_proto_version(context->native_handle(), TLS1_2_VERSION) != 1)
             {

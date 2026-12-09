@@ -161,8 +161,9 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 {
     if (hybridworld::HybridWorldController::instance().isActive())
     {
-        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
-        if (!scene) return false;
+        auto& controller = hybridworld::HybridWorldController::instance();
+        auto* scene = controller.getHybridWorldScene();
+        if (!scene || !controller.hasSpaceTransform()) return false;
 
         hybridworld::HybridWorldPrimitiveShape shape = hybridworld::HybridWorldPrimitiveShape::Box;
         switch (pcode)
@@ -192,23 +193,35 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
         LLVector3 screen_point;
         LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
         const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
-        const LLVector3 anchor_origin = gAgent.getPositionAgent();
+        const auto& sl_anchor = controller.spaceTransform().getAnchor();
+        const LLVector3 anchor_origin(sl_anchor.position.x, sl_anchor.position.y, sl_anchor.position.z);
         LLVector3 direction = screen_point - camera_origin;
         if (direction.normalize() < 0.0001f) return false;
         const F32 dir_z = direction.mV[VZ];
         F32 distance = 5.0f;
+        bool intersects_anchor_plane = false;
         if (llabs(dir_z) > 0.0001f)
         {
             const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
-            if (t > 0.0f) distance = llclamp(t, 2.0f, 64.0f);
+            if (t > 0.0f && t <= 64.0f)
+            {
+                distance = t;
+                intersects_anchor_plane = true;
+            }
         }
 
-        const LLVector3 placement = camera_origin + direction * distance;
+        LLVector3 placement = camera_origin + direction * distance;
+        if (!intersects_anchor_plane)
+            placement.mV[VZ] = anchor_origin.mV[VZ];
         hybridworld::HybridWorldObjectTransform transform;
-        transform.position = hybridworld::HWVec3(
-            placement.mV[VX] - anchor_origin.mV[VX],
-            placement.mV[VY] - anchor_origin.mV[VY],
-            placement.mV[VZ] - anchor_origin.mV[VZ]);
+        hybridworld::HybridTransform sl_placement;
+        sl_placement.position = hybridworld::HWVec3(
+            placement.mV[VX], placement.mV[VY], placement.mV[VZ]);
+        hybridworld::HybridTransform realm_placement;
+        if (!controller.spaceTransform().slToRealm(sl_placement, realm_placement))
+            return false;
+        transform.position = realm_placement.position;
+        // Primitive orientation is world-aligned in InRealm coordinates.
         transform.rotation = hybridworld::HWQuat();
         transform.scale = hybridworld::HWVec3(0.5f, 0.5f, 0.5f);
 
@@ -221,7 +234,7 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
             LL_WARNS("HybridWorld") << "Could not create local primitive: " << error << LL_ENDL;
             return false;
         }
-        scene->selectObject(pending_id);
+        // The server assigns the authoritative UUID; the create response selects it.
         return true;
     }
 

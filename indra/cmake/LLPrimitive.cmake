@@ -24,6 +24,13 @@ use_prebuilt_binary(colladadom)
 use_prebuilt_binary(minizip-ng) # needed for colladadom
 use_prebuilt_binary(libxml2)
 
+# Report the exact ColladaDOM package contents before CMake searches for the library.
+file(GLOB COLLADADOM_RELEASE_CANDIDATES
+    "${ARCH_PREBUILT_DIRS_RELEASE}/*collada*"
+    "${ARCH_PREBUILT_DIRS_RELEASE}/*Collada*")
+message(STATUS "ColladaDOM release library directory: ${ARCH_PREBUILT_DIRS_RELEASE}")
+message(STATUS "ColladaDOM release candidates: ${COLLADADOM_RELEASE_CANDIDATES}")
+
 find_library(MINIZIPNG_LIBRARY
     NAMES
     minizip.lib
