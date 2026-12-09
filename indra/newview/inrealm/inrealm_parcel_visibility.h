@@ -17,6 +17,7 @@ public:
     static void clear();
 
     static bool isEnabled();
+    static void refresh();
     static bool isOrdinaryWorldObject(const LLViewerObject* object);
     static bool shouldApplyTo(const LLViewerObject* object);
     static bool shouldRender(const LLViewerObject* object);
