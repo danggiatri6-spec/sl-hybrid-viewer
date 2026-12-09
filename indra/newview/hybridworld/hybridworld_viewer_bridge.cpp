@@ -230,21 +230,10 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
         return false;
     }
 
-    if (ptype == LLViewerRegion::PARTITION_VOLUME ||
-        ptype == LLViewerRegion::PARTITION_GRASS ||
-        ptype == LLViewerRegion::PARTITION_TREE)
-    {
-        // Alpha objects are filtered individually by shouldRenderDrawInfo().
-        return true;
-    }
-
-    if (ptype == LLViewerRegion::PARTITION_TERRAIN ||
-        ptype == LLViewerRegion::PARTITION_WATER ||
-        ptype == LLViewerRegion::PARTITION_VOIDWATER)
-    {
-        return false;
-    }
-
+    // Non-avatar spatial groups remain eligible. Individual draw infos are
+    // filtered only when their owner is a known ordinary SL world object.
+    // Terrain geometry is clipped in LLVOSurfacePatch; water and other
+    // environment layers remain visible.
     return true;
 }
 
