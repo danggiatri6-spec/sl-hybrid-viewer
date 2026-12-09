@@ -128,6 +128,12 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     {
         return true;
     }
+    if (vobj && vobj->getPCode() == LLViewerObject::LL_VO_SURFACE_PATCH)
+    {
+        // Terrain triangles are clipped against the configured parcel in the
+        // terrain geometry path; do not suppress the entire patch draw-info.
+        return true;
+    }
     if (inrealm::ParcelVisibilityPolicy::shouldApplyTo(vobj))
     {
         return inrealm::ParcelVisibilityPolicy::shouldRender(vobj);
