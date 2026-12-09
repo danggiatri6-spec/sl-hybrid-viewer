@@ -5602,25 +5602,11 @@ void LLAppViewer::idle()
         // Update simulator agent state
         //
 
-        const bool hybrid_world_active = hybridworld::HybridWorldController::instance().isActive();
-
-        // Cancel in-flight click-to-walk, sit and attach approach autopilots
-        // through their normal failure callback before they can add movement.
-        if (hybrid_world_active && gAgent.getAutoPilot())
-        {
-            gAgent.stopAutoPilot(true);
-        }
-
-        if (!hybrid_world_active && gSavedSettings.getBOOL("RotateRight"))
+        if (gSavedSettings.getBOOL("RotateRight"))
         {
             gAgent.moveYaw(-1.f);
         }
 
-        // SL autopilot and game-controller actions are separate from keyboard
-        // routing. Suppress these native movement producers while HybridWorld
-        // owns locomotion; AgentUpdate/heartbeat continues below.
-        if (!hybrid_world_active)
-        {
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
                 // Handle automatic walking towards points
@@ -5690,7 +5676,6 @@ void LLAppViewer::idle()
                     gAgent.applyExternalActions(game_control_actions);
                 }
             }
-        }
 
         send_agent_update(false);
 
@@ -5970,26 +5955,6 @@ void LLAppViewer::idle()
             }
             if (hybridworld::HybridWorldController::instance().isActive())
             {
-                std::string anchor_error;
-                if (!sHybridWorldSLAnchor.validate(anchor_error))
-                {
-                    if (gKeyboard)
-                    {
-                        gKeyboard->resetKeyDownAndHandle();
-                        gKeyboard->resetKeys();
-                    }
-                    gAgent.clearHybridWorldLocomotionState();
-                    auto& hw = hybridworld::HybridWorldController::instance();
-                    hw.stopSync();
-                    hw.exitHybridWorld();
-                    sHybridWorldSLAnchor.reset();
-                    gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
-                    LL_WARNS("HybridWorld") << "Released HybridWorld after SL anchor validation failed: "
-                                             << anchor_error << LL_ENDL;
-                }
-            }
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
                 static LLFrameTimer sHybridFrameTimer;
                 F32 dt = sHybridFrameTimer.getElapsedTimeAndResetF32();
                 if (dt > 0.1f) dt = 0.016f;
@@ -6117,13 +6082,6 @@ void LLAppViewer::idle()
         }
 
         gAgentCamera.updateCamera();
-    }
-
-    // HybridWorld owns the presentation camera in either native camera path,
-    // including while the SL flycam is active. This runs after native updates.
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        hybridworld::HybridWorldViewerBridge::updateCamera();
     }
 
     // update media focus
