@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <cmath>
 
 namespace hybridworld
@@ -95,6 +96,28 @@ enum class MotionState : uint8_t
     Fall,
     Land,
     Fly
+};
+
+// Provider-neutral, versioned identity/appearance descriptor. It deliberately
+// contains no transient pose; pose remains in AvatarWorldState and runtime sync.
+struct AvatarAppearanceAssetRef
+{
+    std::string provider;             // e.g. inrealm or an authorized local cache provider
+    std::string asset_ref;            // opaque provider reference, never a raw SL inventory UUID
+    std::string version;
+    std::string content_sha256;
+    std::string media_type;
+    std::string authorization_scope;  // server-verifiable grant/scope identifier
+};
+
+struct HybridWorldAvatarDescriptor
+{
+    uint32_t schema_version = 1;
+    std::string avatar_id;             // InRealm runtime identity
+    std::string identity_provider;     // inrealm, secondlife-link, or another provider
+    std::string identity_subject;      // provider-scoped opaque subject
+    std::string display_name;
+    std::vector<AvatarAppearanceAssetRef> appearance_assets;
 };
 
 struct AvatarWorldState
