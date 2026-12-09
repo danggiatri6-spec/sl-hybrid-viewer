@@ -140,6 +140,10 @@ bool HybridWorldViewerBridge::shouldRenderViewerObject(const LLViewerObject* vob
     }
 
     const ObjectOwnershipDescriptor desc = classifyObject(vobj);
+    if (desc.is_hud || desc.is_avatar || desc.is_attachment || desc.has_avatar_ancestor)
+    {
+        return true;
+    }
     if (desc.category == RenderObjectCategory::UnknownWorldObject ||
         desc.category == RenderObjectCategory::AnimeshWorld)
     {
