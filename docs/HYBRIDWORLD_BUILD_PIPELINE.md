@@ -294,7 +294,7 @@ Compile and live simulator validation are still required. In particular, verify 
 
 Source audit of `LLAgent::setPositionAgent()` confirms that a parented self-avatar position is derived from the parent object's rotation and position. `LLAgent::getPositionGlobal()` also reads the avatar render position when its drawable is valid. A moving seat or vehicle can therefore move the SL anchor without keyboard input; relying only on the 1.5m drift threshold would detect this late.
 
-The anchor now fails closed if the self avatar is already parented when entering HybridWorld, and the active validator exits if the avatar becomes parented later. This intentionally requires the resident to stand on the 4m x 4m connection parcel before entry. It avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
+The SL bridge anchor now fails closed if the self avatar is already parented when entering an SL-anchored HybridWorld session, and the active validator exits that anchored bridge if the avatar becomes parented later. This avoids trying to freeze a seat/vehicle transform or forcibly detach the avatar. It is not a parcel-size or InRealm access requirement. Ordinary skeletal idle animations remain allowed because they do not by themselves parent or translate the avatar root.
 
 This guard is source-implemented but not compiled or live-tested. Verify the relevant avatar-parent lifecycle on the target viewer build, including sit/stand transitions and vehicle boarding, before treating it as runtime-proven.
 
