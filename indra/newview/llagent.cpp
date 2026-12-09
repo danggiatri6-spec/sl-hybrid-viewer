@@ -1566,6 +1566,26 @@ U32 LLAgent::getControlFlags()
 //-----------------------------------------------------------------------------
 void LLAgent::setControlFlags(U32 mask)
 {
+    // Central safety interlock: while HybridWorld owns locomotion, no caller
+    // (keyboard, remapped binding, controller, autopilot, or UI floater) may
+    // add SL movement/fly/sit control bits to the Agent packet.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        constexpr U32 SL_LOCOMOTION_FLAGS =
+            AGENT_CONTROL_AT_POS | AGENT_CONTROL_AT_NEG |
+            AGENT_CONTROL_LEFT_POS | AGENT_CONTROL_LEFT_NEG |
+            AGENT_CONTROL_UP_POS | AGENT_CONTROL_UP_NEG |
+            AGENT_CONTROL_PITCH_POS | AGENT_CONTROL_PITCH_NEG |
+            AGENT_CONTROL_YAW_POS | AGENT_CONTROL_YAW_NEG |
+            AGENT_CONTROL_FAST_AT | AGENT_CONTROL_FAST_LEFT |
+            AGENT_CONTROL_FAST_UP | AGENT_CONTROL_STAND_UP |
+            AGENT_CONTROL_SIT_ON_GROUND | AGENT_CONTROL_NUDGE_AT_POS |
+            AGENT_CONTROL_NUDGE_AT_NEG | AGENT_CONTROL_NUDGE_LEFT_POS |
+            AGENT_CONTROL_NUDGE_LEFT_NEG | AGENT_CONTROL_NUDGE_UP_POS |
+            AGENT_CONTROL_NUDGE_UP_NEG | AGENT_CONTROL_TURN_LEFT |
+            AGENT_CONTROL_TURN_RIGHT | AGENT_CONTROL_FLY;
+        mask &= ~SL_LOCOMOTION_FLAGS;
+    }
     mControlFlags |= mask;
 }
 
