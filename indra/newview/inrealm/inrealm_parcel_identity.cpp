@@ -62,7 +62,7 @@ bool ParcelIdentityAdapter::captureCurrent(ParcelIdentity& out)
 {
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
-    const std::string grid_id = LLGridManager::getInstance()->getGridId();
+    const std::string grid_id = LLGridManager::instance().getGridId();
     return capture(region, parcel, grid_id, out);
 }
 
