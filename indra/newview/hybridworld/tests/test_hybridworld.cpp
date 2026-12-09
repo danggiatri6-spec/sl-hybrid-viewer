@@ -148,7 +148,7 @@ static void testInRealmPresentationModeIsIndependentAndRegionBound()
     assert(!ctrl.isPresentationActive());
 
     ctrl.settings().inrealm_presentation_enabled = true;
-    ctrl.settings().environment_panorama_path = "C:/InRealm/test-panorama.jpg";
+    ctrl.settings().environment_panorama_path = "inrealm/test-panorama.jpg";
     assert(!ctrl.isActive()); // Presentation must not start HybridWorld locomotion.
     assert(ctrl.isPresentationActive());
 
