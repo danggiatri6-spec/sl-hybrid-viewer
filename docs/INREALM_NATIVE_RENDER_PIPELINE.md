@@ -36,7 +36,7 @@ The repository already has native render integration; it is not starting from a 
 | Existing hook | Current role |
 |---|---|
 | `indra/newview/llviewerdisplay.cpp::display` | Main Viewer frame and camera lifecycle |
-| `indra/newview/pipeline.cpp::LLPipeline::updateCull` | Skips selected SL spatial partitions when HybridWorld is active |
+| `indra/newview/pipeline.cpp::LLPipeline::updateCull` | Skips selected SL spatial partitions when HybridWorld or InRealm presentation mode is active |
 | `indra/newview/pipeline.cpp::LLPipeline::postSort` | Filters individual draw infos and alpha groups |
 | `indra/newview/pipeline.cpp::LLPipeline::renderGeomDeferred` | Calls `HybridWorldScene::renderOpaque()` in the deferred geometry path |
 | `indra/newview/pipeline.cpp::LLPipeline::renderGeomPostDeferred` | Calls `HybridWorldScene::renderAlpha()` in the post-deferred path |
@@ -50,16 +50,15 @@ This is genuine in-process rendering through the Viewer graphics context. It is 
 
 ### Stage A — InRealm environment background
 
-Add a dedicated environment pass in the world render sequence, after frame/depth target setup and before opaque world geometry.
+Use the existing WindLight sky render stage as the dedicated InRealm environment pass, in the Viewer’s native world render sequence before ordinary world geometry.
 
 - Reuse the existing native WindLight sky dome and `gEnvironmentMapProgram` shader (`HAS_HDRI` branch in `app_settings/shaders/class1/deferred/skyV.glsl` and `skyF.glsl`), which already samples a 2D equirectangular environment map.
 - Load the initial local test image through `LLViewerTextureList::getImageFromFile` using a path relative to the Viewer texture search directory; bind its Viewer-managed GL texture only on the render thread.
 - The sky dome uses the active Viewer modelview/projection, and the existing shader computes camera-relative direction, so camera translation does not create parallax while yaw/pitch and FOV remain native.
 - Exclude reflection/probe cameras from the initial presentation override; regular SL sky remains the fallback until the panorama texture is ready.
-- Set depth test/write and culling explicitly; restore every changed GL state.
-- Do not clear the Viewer depth buffer in this pass.
+- Reuse `LLGLSPipelineDepthTestSkyBox` for explicit depth/culling state management. The panorama method does not clear depth; the existing sky-pool end pass retains the Viewer’s established depth reset behavior before later geometry.
 - Use the same HDR/tonemap/color-space conventions as the Viewer pipeline.
-- Ensure reflection probes, snapshots, HUD cameras and minimap/auxiliary cameras do not accidentally render the environment unless explicitly intended.
+- Reflection/probe cameras are excluded and non-world camera IDs are excluded. Ordinary screenshot/snapshot behavior still needs explicit validation; HUD and minimap paths must not accidentally invoke the world sky override.
 
 The background pass must be scheduled before scene geometry. The existing `renderOpaque()` call is not a substitute for this pass because it is currently executed after deferred SL geometry batches.
 
