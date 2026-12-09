@@ -504,11 +504,15 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
                                              const EntryContext& entry,
                                              std::string& out_error)
 {
-    HybridWorldSpaceTransform candidate_space(entry.sl_anchor, entry.world_to_sl_scale);
-    if (!candidate_space.isValid())
+    HybridWorldSpaceTransform candidate_space;
+    if (entry.has_sl_anchor)
     {
-        out_error = "Invalid SL anchor transform or world scale";
-        return false;
+        candidate_space = HybridWorldSpaceTransform(entry.sl_anchor, entry.world_to_sl_scale);
+        if (!candidate_space.isValid())
+        {
+            out_error = "Invalid optional SL anchor transform or world scale";
+            return false;
+        }
     }
 
     if (!mState.beginEnter())
@@ -535,17 +539,8 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
         resolved_spawn.rotation = {0.0f, 0.0f, std::sin(yaw * 0.5f), std::cos(yaw * 0.5f)};
         ground_z = package_scene->getPackageGroundZ();
     }
-    HybridTransform spawn_in_sl;
-    if (!candidate_space.realmToSL(resolved_spawn, spawn_in_sl))
-    {
-        mSceneProvider->unloadScene();
-        mState.fail("Invalid InRealm spawn transform from scene package");
-        out_error = "Invalid InRealm spawn transform from scene package";
-        return false;
-    }
-
     mSpaceTransform = candidate_space;
-    mHasSpaceTransform = true;
+    mHasSpaceTransform = entry.has_sl_anchor;
     const HWQuat& q = resolved_spawn.rotation;
     const float spawn_yaw = std::atan2(2.0f * (q.w * q.z + q.x * q.y),
                                        1.0f - 2.0f * (q.y * q.y + q.z * q.z));
@@ -562,8 +557,11 @@ bool HybridWorldController::enterHybridWorld(const std::string& scene_path,
     }
     const HybridTransform local_spawn_pose = mLocomotionProvider->getTransform();
     mState.setWorldPose(self_avatar_id, local_spawn_pose, true);
-    HybridTransform presentation_spawn_pose;
-    if (!mSpaceTransform.realmToSL(local_spawn_pose, presentation_spawn_pose))
+    // Without an SL anchor, presentation remains in realm-local coordinates.
+    // No SL Agent pose or coordinate conversion is required for standalone entry.
+    HybridTransform presentation_spawn_pose = local_spawn_pose;
+    if (mHasSpaceTransform &&
+        !mSpaceTransform.realmToSL(local_spawn_pose, presentation_spawn_pose))
     {
         mSceneProvider->unloadScene();
         mSpaceTransform = HybridWorldSpaceTransform();
