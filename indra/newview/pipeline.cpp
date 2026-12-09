@@ -2545,12 +2545,6 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
                 if (hybridworld::HybridWorldController::instance().isActive())
                 {
                     const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                    if (hw_settings.hide_sl_water &&
-                        (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER ||
-                         part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER))
-                    {
-                        continue;
-                    }
                 }
                 if (hasRenderType(part->mDrawableType))
                 {
@@ -2567,11 +2561,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         }
     }
 
-    const bool hide_hw_sky = hybridworld::HybridWorldController::instance().isActive() &&
-                             hybridworld::HybridWorldController::instance().settings().hide_sl_sky_geometry;
-
-    if (!hide_hw_sky &&
-        hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
+    if (hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
         gSky.mVOSkyp.notNull() &&
         gSky.mVOSkyp->mDrawable.notNull())
     {
@@ -2581,8 +2571,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         stop_glerror();
     }
 
-    if (!hide_hw_sky &&
-        hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
+    if (hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
         gPipeline.canUseWindLightShaders() &&
         gSky.mVOWLSkyp.notNull() &&
         gSky.mVOWLSkyp->mDrawable.notNull())
