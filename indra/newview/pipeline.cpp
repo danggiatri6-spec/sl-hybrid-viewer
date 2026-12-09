@@ -2545,8 +2545,9 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
                 if (hybridworld::HybridWorldController::instance().isActive())
                 {
                     const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                    if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
-                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)))
+                    if (hw_settings.hide_sl_water &&
+                        (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER ||
+                         part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER))
                     {
                         continue;
                     }
@@ -6663,14 +6664,6 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
 
         for (U32 j = 0; j < LLViewerRegion::NUM_PARTITIONS; j++)
         {
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
-                if (hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN)
-                {
-                    continue;
-                }
-            }
             if ((j == LLViewerRegion::PARTITION_VOLUME) ||
                 (j == LLViewerRegion::PARTITION_BRIDGE) ||
                 (j == LLViewerRegion::PARTITION_AVATAR) || // for attachments
