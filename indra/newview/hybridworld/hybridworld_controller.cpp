@@ -1242,7 +1242,7 @@ void HybridWorldController::stepFrame(float dt_sec, const std::string& self_avat
 
 bool HybridWorldController::shouldRenderViewerObject(const ObjectOwnershipDescriptor& desc) const
 {
-    return HybridWorldRenderAdapter::shouldRenderObject(isActive(), mSettings, desc);
+    return HybridWorldRenderAdapter::shouldRenderObject(isPresentationActive(), mSettings, desc);
 }
 
 } // namespace hybridworld
