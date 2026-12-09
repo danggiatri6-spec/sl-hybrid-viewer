@@ -49,7 +49,6 @@
 #include "llinitparam.h"
 #include "llselectmgr.h"
 #include "llviewercamera.h"
-#include "hybridworld/hybridworld_controller.h"
 
 //
 // Constants
@@ -1307,33 +1306,11 @@ bool LLViewerInput::handleKey(KEY translated_key, MASK translated_mask, bool rep
         // not whether a UI shortcut is merely bound to it.
     }
 
-    // Keep HybridWorld movement routing outside the mKeysSkippedByUI branch:
-    // skipped keys must not fall through to native SL movement bindings.
-    auto& hw = hybridworld::HybridWorldController::instance();
-    if (hw.isActive())
-    {
-        hw.inputRouter().setUIFocusActive(gFocusMgr.getKeyboardFocus() != nullptr);
-        if (!mKeyHandledByUI[translated_key] &&
-            hw.inputRouter().handleMovementKey(translated_key, true) == hybridworld::InputRouteResult::HandledByHybridWorld)
-        {
-            // Mark the key as consumed so scanKey() cannot dispatch the SL binding.
-            mKeyHandledByUI[translated_key] = true;
-            return true;
-        }
-    }
     return mKeyHandledByUI[translated_key];
 }
 
 bool LLViewerInput::handleKeyUp(KEY translated_key, MASK translated_mask)
 {
-    auto& hw = hybridworld::HybridWorldController::instance();
-    if (hw.isActive())
-    {
-        // Refresh focus before releasing: a focus transition must clear held
-        // HybridWorld movement instead of leaving a stale direction active.
-        hw.inputRouter().setUIFocusActive(gFocusMgr.getKeyboardFocus() != nullptr);
-        hw.inputRouter().handleMovementKey(translated_key, false);
-    }
     return gViewerWindow->handleKeyUp(translated_key, translated_mask);
 }
 
@@ -1898,45 +1875,6 @@ EKeyboardMode LLViewerInput::getMode() const
     }
 }
 
-static bool isHybridWorldBlockedAgentBinding(const std::string& name)
-{
-    // These actions can directly mutate SL Agent locomotion/control state.
-    // Standard movement keys are routed to HybridWorld in handleKey(); this
-    // guard also covers custom key assignments that bypass the key-based map.
-    return name == "jump"
-        || name == "push_down"
-        || name == "push_forward"
-        || name == "push_backward"
-        || name == "look_up"
-        || name == "look_down"
-        || name == "toggle_fly"
-        || name == "turn_left"
-        || name == "turn_right"
-        || name == "slide_left"
-        || name == "slide_right"
-        || name == "run_forward"
-        || name == "run_backward"
-        || name == "run_left"
-        || name == "run_right"
-        || name == "toggle_run"
-        || name == "toggle_down"
-        || name == "pitch_forward"
-        || name == "pitch_backward"
-        || name == "spin_over_agent"
-        || name == "spin_under_agent"
-        || name == "toggle_sit"
-        || name == "teleport_to"
-        || name == "walk_to"
-        || name == "stop_moving"
-        || name.rfind("game_control_button_", 0) == 0
-        || name == "spin_around_ccw_sitting"
-        || name == "spin_around_cw_sitting"
-        || name == "spin_over_sitting"
-        || name == "spin_under_sitting"
-        || name == "move_forward_sitting"
-        || name == "move_backward_sitting";
-}
-
 bool LLViewerInput::scanKey(const std::vector<LLKeyboardBinding> &binding,
                                S32 binding_count,
                                KEY key,
@@ -1956,16 +1894,6 @@ bool LLViewerInput::scanKey(const std::vector<LLKeyboardBinding> &binding,
         {
             if ((binding[i].mMask & mask) == binding[i].mMask)
             {
-                // Fail closed for Agent-mutating bindings while HybridWorld is
-                // active. This catches user-remapped movement actions whose
-                // physical key is not one of the default WASD/arrow keys.
-                if (hybridworld::HybridWorldController::instance().isActive() &&
-                    !key_up &&
-                    isHybridWorldBlockedAgentBinding(binding[i].mFunctionName))
-                {
-                    return true;
-                }
-
                 state.mElapsedTime = gKeyboard->getCurKeyElapsedTime();
                 state.mElapsedFrames = gKeyboard->getCurKeyElapsedFrameCount();
                 bool res = false;
@@ -2031,14 +1959,6 @@ bool LLViewerInput::scanControllerInput(const LLGameControl::ActionType actionTy
         if (binding.mActionType != actionType || binding.mAction != action)
         {
             continue;
-        }
-
-        // Controller bindings can call the same Agent movement callbacks as
-        // keyboard bindings. Keep that path under the same HybridWorld interlock.
-        if (hybridworld::HybridWorldController::instance().isActive() &&
-            isHybridWorldBlockedAgentBinding(binding.mFunctionName))
-        {
-            return true;
         }
 
         LL_DEBUGS("UserInput") << "Controller Val " << LLGameControl::stringFromAction(actionType, action) << state.mValue << LL_ENDL;
