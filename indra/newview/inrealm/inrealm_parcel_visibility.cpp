@@ -7,6 +7,7 @@
 #include "llpipeline.h"
 #include "llviewerobject.h"
 #include "llviewerparcelmgr.h"
+#include "llworld.h"
 #include "llviewerregion.h"
 
 namespace inrealm
@@ -37,12 +38,20 @@ void ParcelVisibilityPolicy::setConfiguredParcel(const ParcelIdentity& identity)
 
     sConfiguredParcel = identity;
     sEnabled = true;
+    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
+    {
+        if (region) region->dirtyAllPatches();
+    }
 }
 
 void ParcelVisibilityPolicy::clear()
 {
     sConfiguredParcel = ParcelIdentity{};
     sEnabled = false;
+    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
+    {
+        if (region) region->dirtyAllPatches();
+    }
 }
 
 bool ParcelVisibilityPolicy::isEnabled()
@@ -82,6 +91,30 @@ bool ParcelVisibilityPolicy::isConfiguredParcelCurrent()
     ParcelIdentity current;
     return ParcelIdentityAdapter::captureCurrent(current) &&
            sameParcel(sConfiguredParcel, current);
+}
+
+bool ParcelVisibilityPolicy::isTerrainFilteringActive()
+{
+    return sEnabled && isConfiguredParcelCurrent();
+}
+
+bool ParcelVisibilityPolicy::isPositionInsideConfiguredParcel(
+    const LLViewerRegion* region, const LLVector3& region_position)
+{
+    if (!isTerrainFilteringActive() || !region || region != gAgent.getRegion())
+    {
+        return false;
+    }
+
+    const F32 width = region->getWidth();
+    if (region_position.mV[VX] < 0.f || region_position.mV[VY] < 0.f ||
+        region_position.mV[VX] >= width || region_position.mV[VY] >= width)
+    {
+        return false;
+    }
+
+    const LLVector3d global_position = region->getPosGlobalFromRegion(region_position);
+    return LLViewerParcelMgr::instance().inAgentParcel(global_position);
 }
 
 bool ParcelVisibilityPolicy::shouldRender(const LLViewerObject* object)
