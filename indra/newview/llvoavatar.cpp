@@ -3017,6 +3017,54 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
         lazyAttach();
     }
 
+    // InRealm owns local locomotion while the SL Agent remains fixed at its
+    // connection anchor. Drive the self avatar's existing SL animation motions
+    // from the independent controller instead of relying on simulator movement
+    // packets (which are intentionally suppressed in HybridWorld).
+    if (isSelf())
+    {
+        auto& hw = hybridworld::HybridWorldController::instance();
+        LLUUID desired_locomotion_animation = LLUUID::null;
+        if (hw.isActive())
+        {
+            switch (hw.locomotion().getMotionState())
+            {
+                case hybridworld::MotionState::Walk:
+                    desired_locomotion_animation = ANIM_AGENT_WALK;
+                    break;
+                case hybridworld::MotionState::Run:
+                    desired_locomotion_animation = ANIM_AGENT_RUN;
+                    break;
+                case hybridworld::MotionState::Jump:
+                    desired_locomotion_animation = ANIM_AGENT_JUMP;
+                    break;
+                case hybridworld::MotionState::Fall:
+                    desired_locomotion_animation = ANIM_AGENT_FALLDOWN;
+                    break;
+                case hybridworld::MotionState::Fly:
+                    desired_locomotion_animation = ANIM_AGENT_FLY;
+                    break;
+                case hybridworld::MotionState::Idle:
+                case hybridworld::MotionState::Land:
+                default:
+                    break;
+            }
+        }
+
+        if (desired_locomotion_animation != mHybridWorldLocomotionAnimation)
+        {
+            if (mHybridWorldLocomotionAnimation.notNull())
+            {
+                stopMotion(mHybridWorldLocomotionAnimation);
+            }
+            if (desired_locomotion_animation.notNull())
+            {
+                startMotion(desired_locomotion_animation);
+            }
+            mHybridWorldLocomotionAnimation = desired_locomotion_animation;
+        }
+    }
+
     // animate the character
     // store off last frame's root position to be consistent with camera position
     mLastRootPos = mRoot->getWorldPosition();
