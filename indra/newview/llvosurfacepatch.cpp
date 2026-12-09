@@ -43,6 +43,8 @@
 #include "llvovolume.h"
 #include "pipeline.h"
 #include "llspatialpartition.h"
+#include "llparcel.h"
+#include "inrealm/inrealm_parcel_visibility.h"
 
 F32 LLVOSurfacePatch::sLODFactor = 1.f;
 
@@ -224,6 +226,15 @@ void LLVOSurfacePatch::updateFaceSize(S32 idx)
     LLFace* facep = mDrawable->getFace(idx);
     if (facep)
     {
+        if (inrealm::ParcelVisibilityPolicy::isTerrainFilteringActive() && mPatchp && mPatchp->getSurface())
+        {
+            const F32 meters_per_grid = mPatchp->getSurface()->getMetersPerGrid();
+            const S32 max_stride = llmax(1, llfloor(PARCEL_GRID_STEP_METERS / meters_per_grid));
+            mLastStride = llmin(mLastStride, max_stride);
+            mLastNorthStride = llmin(mLastNorthStride, max_stride);
+            mLastEastStride = llmin(mLastEastStride, max_stride);
+        }
+
         S32 num_vertices = 0;
         S32 num_indices = 0;
 
@@ -256,6 +267,10 @@ void LLVOSurfacePatch::getTerrainGeometry(LLStrider<LLVector3> &verticesp,
     }
 
     U32 index_offset = facep->getGeomIndex();
+    LLVector3* patch_vertices = verticesp.get();
+    U16* patch_indices = indicesp.get();
+    const bool filter_to_configured_parcel =
+        inrealm::ParcelVisibilityPolicy::isTerrainFilteringActive();
 
     updateMainGeometry(facep,
                     verticesp,
@@ -278,6 +293,39 @@ void LLVOSurfacePatch::getTerrainGeometry(LLStrider<LLVector3> &verticesp,
                         texCoords1p,
                         indicesp,
                         index_offset);
+
+    if (filter_to_configured_parcel)
+    {
+        const U32 index_count = facep->getIndicesCount();
+        const U32 vertex_count = facep->getGeomCount();
+        const U32 base_index = facep->getGeomIndex();
+
+        for (U32 i = 0; i + 2 < index_count; i += 3)
+        {
+            const U32 a = static_cast<U32>(patch_indices[i]) - base_index;
+            const U32 b = static_cast<U32>(patch_indices[i + 1]) - base_index;
+            const U32 c = static_cast<U32>(patch_indices[i + 2]) - base_index;
+            if (a >= vertex_count || b >= vertex_count || c >= vertex_count)
+            {
+                patch_indices[i] = patch_indices[i + 1] = patch_indices[i + 2] =
+                    static_cast<U16>(base_index);
+                continue;
+            }
+
+            // LOD stride is capped at one SL parcel grid step above. Since SL
+            // parcel boundaries align to that grid, each triangle centroid
+            // belongs wholly to one parcel cell.
+            const LLVector3 centroid =
+                (patch_vertices[a] + patch_vertices[b] + patch_vertices[c]) / 3.f;
+            if (!inrealm::ParcelVisibilityPolicy::isPositionInsideConfiguredParcel(
+                    getRegion(), centroid))
+            {
+                // Keep the fixed index count while emitting a zero-area triangle.
+                patch_indices[i] = patch_indices[i + 1] = patch_indices[i + 2] =
+                    static_cast<U16>(base_index);
+            }
+        }
+    }
 }
 
 void LLVOSurfacePatch::updateMainGeometry(LLFace *facep,
@@ -909,6 +957,13 @@ bool LLVOSurfacePatch::lineSegmentIntersect(const LLVector4a& start, const LLVec
             F32 height = mRegionp->getLandHeightRegion(sample);
             if (height > sample.mV[2])
             { //ray went below ground, positive intersection
+                if (inrealm::ParcelVisibilityPolicy::isTerrainFilteringActive() &&
+                    !inrealm::ParcelVisibilityPolicy::isPositionInsideConfiguredParcel(
+                        mRegionp, sample))
+                {
+                    return false;
+                }
+
                 //quick and dirty binary search to get impact point
                 tdelta = -tdelta*0.5f;
                 F32 err_dist = 0.001f;
