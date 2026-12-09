@@ -31,6 +31,7 @@
 #endif
 
 #include "llviewermenu.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -10023,6 +10024,73 @@ void initialize_spellcheck_menu()
     enable.add("SpellCheck.EnableAddToIgnore", boost::bind(&enable_spellcheck_add_to_ignore, _1));
 }
 
+
+namespace
+{
+bool loadInRealmLocalScene(const std::string& scene_path)
+{
+    if (scene_path.empty())
+        return false;
+
+    auto& controller = hybridworld::HybridWorldController::instance();
+    if (controller.isActive())
+        controller.exitHybridWorld();
+
+    hybridworld::HybridWorldController::EntryContext entry;
+    const LLVector3 position = gAgent.getPositionAgent();
+    const LLQuaternion rotation = gAgent.getQuat();
+    entry.sl_anchor.position = {position.mV[VX], position.mV[VY], position.mV[VZ]};
+    entry.sl_anchor.rotation = {rotation.mQ[0], rotation.mQ[1], rotation.mQ[2], rotation.mQ[3]};
+    entry.realm_spawn.position = {0.0f, 0.0f, 0.0f};
+    entry.realm_spawn.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+    entry.world_to_sl_scale = 1.0f;
+
+    std::string error;
+    if (!controller.enterHybridWorld(scene_path, gAgent.getID().asString(), entry, error))
+    {
+        LLNotificationsUtil::add("GenericAlert", LLSD().with("MESSAGE", error));
+        LL_WARNS("InRealm") << "Failed to load local scene '" << scene_path << "': " << error << LL_ENDL;
+        return false;
+    }
+
+    LL_INFOS("InRealm") << "Loaded local InRealm scene: " << scene_path << LL_ENDL;
+    return true;
+}
+
+void handle_inrealm_load_local_scene()
+{
+    if (!gAgent.getRegion())
+    {
+        LLNotificationsUtil::add("GenericAlert", LLSD().with("MESSAGE", "Log in to Second Life before loading a local InRealm scene."));
+        return;
+    }
+
+    LLFilePicker& picker = LLFilePicker::instance();
+    if (!picker.getOpenFile(LLFilePicker::FFLOAD_GLTF))
+        return;
+
+    loadInRealmLocalScene(picker.getFirstFile());
+}
+
+void handle_inrealm_load_test_cubes()
+{
+    if (!gAgent.getRegion())
+    {
+        LLNotificationsUtil::add("GenericAlert", LLSD().with("MESSAGE", "Log in to Second Life before loading the InRealm test scene."));
+        return;
+    }
+
+    const std::string scene_path = gDirUtilp->getExpandedFilename(
+        LL_PATH_APP_SETTINGS, "inrealm/test_colored_cubes.gltf");
+    loadInRealmLocalScene(scene_path);
+}
+
+void handle_inrealm_exit_local_scene()
+{
+    hybridworld::HybridWorldController::instance().exitHybridWorld();
+}
+} // namespace
+
 void initialize_menus()
 {
     LL_PROFILE_ZONE_SCOPED;
@@ -10052,6 +10120,10 @@ void initialize_menus()
 
     // Generic enable and visible
     // Don't prepend MenuName.Foo because these can be used in any menu.
+    commit.add("InRealm.LoadLocalScene", boost::bind(&handle_inrealm_load_local_scene));
+    commit.add("InRealm.LoadTestCubes", boost::bind(&handle_inrealm_load_test_cubes));
+    commit.add("InRealm.ExitLocalScene", boost::bind(&handle_inrealm_exit_local_scene));
+
     enable.add("IsGodCustomerService", boost::bind(&is_god_customer_service));
 
     enable.add("displayViewerEventRecorderMenuItems",boost::bind(&LLViewerEventRecorder::displayViewerEventRecorderMenuItems,&LLViewerEventRecorder::instance()));
