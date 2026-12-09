@@ -59,6 +59,16 @@ bool ParcelVisibilityPolicy::isEnabled()
     return sEnabled;
 }
 
+void ParcelVisibilityPolicy::refresh()
+{
+    if (sEnabled && !isConfiguredParcelCurrent())
+    {
+        // Parcel/region changed while InRealm was active. Fail open and rebuild
+        // every terrain patch so the ordinary SL world is restored immediately.
+        clear();
+    }
+}
+
 bool ParcelVisibilityPolicy::isOrdinaryWorldObject(const LLViewerObject* object)
 {
     if (!object || object->isAvatar() || object->isAttachment() ||
@@ -95,13 +105,13 @@ bool ParcelVisibilityPolicy::isConfiguredParcelCurrent()
 
 bool ParcelVisibilityPolicy::isTerrainFilteringActive()
 {
-    return sEnabled && isConfiguredParcelCurrent();
+    return sEnabled;
 }
 
 bool ParcelVisibilityPolicy::isPositionInsideConfiguredParcel(
     const LLViewerRegion* region, const LLVector3& region_position)
 {
-    if (!isTerrainFilteringActive() || !region || region != gAgent.getRegion())
+    if (!sEnabled || !region || region != gAgent.getRegion())
     {
         return false;
     }
@@ -119,7 +129,7 @@ bool ParcelVisibilityPolicy::isPositionInsideConfiguredParcel(
 
 bool ParcelVisibilityPolicy::shouldRender(const LLViewerObject* object)
 {
-    if (!shouldApplyTo(object) || !isConfiguredParcelCurrent())
+    if (!shouldApplyTo(object))
     {
         // Fail open if the current SL parcel cannot be verified. Never hide objects
         // based on stale or incomplete parcel identity.
