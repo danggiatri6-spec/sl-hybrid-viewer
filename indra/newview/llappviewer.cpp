@@ -445,9 +445,9 @@ struct HybridWorldSLAnchor
         reset();
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
-        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        if (!isAgentAvatarValid())
         {
-            error = "Stand on the SL connection parcel and leave any seat or vehicle before entering HybridWorld";
+            error = "SL Avatar is unavailable; cannot capture the HybridWorld connection anchor";
             return false;
         }
         if (!regionp || !parcelp)
@@ -537,9 +537,9 @@ struct HybridWorldSLAnchor
 
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
-        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        if (!isAgentAvatarValid())
         {
-            error = "SL Agent became seated or parented to an object while HybridWorld was active";
+            error = "SL Avatar became unavailable while HybridWorld was active";
             return false;
         }
         if (!regionp || !parcelp ||
