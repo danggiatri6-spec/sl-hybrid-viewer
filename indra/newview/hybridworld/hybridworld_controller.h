@@ -58,6 +58,7 @@ public:
     void stepFrame(float dt_sec, const std::string& self_avatar_id);
 
     bool isActive() const { return mState.isActive(); }
+    bool isPresentationActive() const { return mState.isActive() || mSettings.inrealm_presentation_enabled; }
     HybridModeState getMode() const { return mState.getMode(); }
 
     bool hasSpaceTransform() const { return mHasSpaceTransform; }
