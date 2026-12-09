@@ -788,6 +788,7 @@ set(viewer_HEADER_FILES
     ViewerInstall.cmake
     gltfscenemanager.h
     hybridworld/hybridworld_types.h
+    hybridworld/sl_avatar_appearance_snapshot.h
     hybridworld/hybridworld_runtime_api.h
     hybridworld/hybridworld_runtime_websocket.h
     hybridworld/hybridworld_runtime_session.h
