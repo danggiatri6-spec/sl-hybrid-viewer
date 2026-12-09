@@ -1193,6 +1193,8 @@ private:
     LLVector3       mHybridWorldPresentationOffset;
     LLQuaternion    mHybridWorldPresentationRotationDelta;
     bool            mHybridWorldPresentationTransformApplied;
+    // Locomotion animation driven locally by the InRealm character controller.
+    LLUUID          mHybridWorldLocomotionAnimation = LLUUID::null;
 
 /**                    Hierarchy
  **                                                                            **
