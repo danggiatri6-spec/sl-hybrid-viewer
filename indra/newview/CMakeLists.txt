@@ -84,6 +84,7 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
     gltfscenemanager.cpp
+    hybridworld/sl_avatar_appearance_snapshot.cpp
     hybridworld/hybridworld_object.cpp
     hybridworld/hybridworld_state.cpp
     hybridworld/hybridworld_render_adapter.cpp
