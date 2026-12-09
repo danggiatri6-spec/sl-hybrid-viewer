@@ -41,7 +41,7 @@ void ensureWsaInitialized()
 }
 #endif
 
-// The raw Winsock transport helpers are used only by the Windows socket path.
+// Keep Winsock-only helpers out of POSIX builds (SOCKET is not a POSIX type).
 #ifdef _WIN32
 bool sendAll(uintptr_t sock, const uint8_t* data, size_t len)
 {
