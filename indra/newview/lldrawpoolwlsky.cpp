@@ -140,7 +140,23 @@ bool LLDrawPoolWLSky::renderInRealmPanorama(const LLVector3& camPosLocal, F32 ca
 {
     const auto& controller = hybridworld::HybridWorldController::instance();
     const auto& settings = controller.settings();
-    if (!controller.isPresentationActive() || settings.environment_panorama_path.empty())
+
+    if (sInRealmPanoramaPath != settings.environment_panorama_path)
+    {
+        sInRealmPanorama = nullptr;
+        sInRealmPanoramaPath = settings.environment_panorama_path;
+        if (!sInRealmPanoramaPath.empty())
+        {
+            sInRealmPanorama = gTextureList.getImageFromFile(
+                sInRealmPanoramaPath,
+                FTT_LOCAL_FILE,
+                true,
+                LLGLTexture::BOOST_SUPER_HIGH);
+        }
+    }
+
+    if (!controller.isPresentationActive() || settings.environment_panorama_path.empty() ||
+        gSky.mVOWLSkyp.isNull())
     {
         return false;
     }
@@ -150,16 +166,6 @@ bool LLDrawPoolWLSky::renderInRealmPanorama(const LLVector3& camPosLocal, F32 ca
         LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
     {
         return false;
-    }
-
-    if (sInRealmPanoramaPath != settings.environment_panorama_path)
-    {
-        sInRealmPanorama = gTextureList.getImageFromFile(
-            settings.environment_panorama_path,
-            FTT_LOCAL_FILE,
-            true,
-            LLGLTexture::BOOST_SUPER_HIGH);
-        sInRealmPanoramaPath = settings.environment_panorama_path;
     }
 
     if (sInRealmPanorama.isNull())
