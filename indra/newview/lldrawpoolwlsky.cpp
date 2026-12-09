@@ -168,8 +168,10 @@ bool LLDrawPoolWLSky::renderInRealmPanorama(const LLVector3& camPosLocal, F32 ca
         return false;
     }
 
-    if (sInRealmPanorama.isNull())
+    if (sInRealmPanorama.isNull() || sInRealmPanorama->getUrl().empty())
     {
+        // getImageFromFile() returns the default texture when the file is not found.
+        // Do not replace the SL sky with that fallback image.
         return false;
     }
 
