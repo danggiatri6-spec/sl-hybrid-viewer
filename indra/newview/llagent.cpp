@@ -2151,17 +2151,8 @@ void LLAgent::updateAgentPosition(const F32 dt, const F32 yaw_radians, const S32
         LLFirstUse::notMoving();
     }
 
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        // Keep the SL Agent frame fixed. Camera look-at updates below remain
-        // enabled, but keyboard/game-control locomotion and body yaw are not.
-        gAgentCamera.clearGeneralKeys();
-    }
-    else
-    {
-        propagate(dt);
-        rotate(yaw_radians, 0, 0, 1);
-    }
+    propagate(dt);
+    rotate(yaw_radians, 0, 0, 1);
 
     // static S32 cameraUpdateCount = 0;
 

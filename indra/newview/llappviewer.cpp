@@ -445,9 +445,9 @@ struct HybridWorldSLAnchor
         reset();
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
-        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        if (!isAgentAvatarValid())
         {
-            error = "Stand on the SL connection parcel and leave any seat or vehicle before entering HybridWorld";
+            error = "SL Avatar is unavailable; cannot capture the HybridWorld connection anchor";
             return false;
         }
         if (!regionp || !parcelp)
@@ -456,13 +456,8 @@ struct HybridWorldSLAnchor
             return false;
         }
 
-        const bool strict_parcel =
-            gSavedSettings.controlExists("HybridWorldRequireStrictParcel") &&
-            gSavedSettings.getBOOL("HybridWorldRequireStrictParcel");
         const LLVector3& parcel_min = parcelp->getAABBMin();
         const LLVector3& parcel_max = parcelp->getAABBMax();
-        const F32 width = parcel_max.mV[VX] - parcel_min.mV[VX];
-        const F32 height = parcel_max.mV[VY] - parcel_min.mV[VY];
         // Parcel AABBs are region-local. Reject uninitialized or out-of-region
         // bounds before converting the center to global coordinates.
         const bool valid_bounds =
@@ -476,32 +471,9 @@ struct HybridWorldSLAnchor
             error = "HybridWorld requires valid SL parcel bounds";
             return false;
         }
-        LLVector3d anchor_center_global = gAgent.getPositionGlobal();
-        if (strict_parcel)
-        {
-            if (parcelp->getArea() != 16 ||
-                fabsf(width - 4.f) > 0.05f ||
-                fabsf(height - 4.f) > 0.05f)
-            {
-                error = "HybridWorld requires a verified 4m x 4m SL connection parcel";
-                return false;
-            }
-
-            const LLVector3 parcel_center(
-                (parcel_min.mV[VX] + parcel_max.mV[VX]) * 0.5f,
-                (parcel_min.mV[VY] + parcel_max.mV[VY]) * 0.5f,
-                (parcel_min.mV[VZ] + parcel_max.mV[VZ]) * 0.5f);
-            const LLVector3d center = regionp->getPosGlobalFromRegion(parcel_center);
-            const LLVector3d current = gAgent.getPositionGlobal();
-            const F64 dx = current.mdV[VX] - center.mdV[VX];
-            const F64 dy = current.mdV[VY] - center.mdV[VY];
-            if (dx * dx + dy * dy > 0.25)
-            {
-                error = "Move to the center of the 4m x 4m SL connection parcel before entering HybridWorld";
-                return false;
-            }
-            anchor_center_global = center;
-        }
+        // InRealm supplies only the 3D scene. Keep the SL parcel as context,
+        // but do not require a dedicated parcel size or a centered entry point.
+        const LLVector3d anchor_center_global = gAgent.getPositionGlobal();
 
         region_id = regionp->getRegionID();
         region_handle = regionp->getHandle();
@@ -537,9 +509,9 @@ struct HybridWorldSLAnchor
 
         LLViewerRegion* regionp = gAgent.getRegion();
         LLParcel* parcelp = LLViewerParcelMgr::getInstance()->getAgentParcel();
-        if (!isAgentAvatarValid() || gAgentAvatarp->getParent())
+        if (!isAgentAvatarValid())
         {
-            error = "SL Agent became seated or parented to an object while HybridWorld was active";
+            error = "SL Avatar became unavailable while HybridWorld was active";
             return false;
         }
         if (!regionp || !parcelp ||
@@ -5602,93 +5574,78 @@ void LLAppViewer::idle()
         // Update simulator agent state
         //
 
-        const bool hybrid_world_active = hybridworld::HybridWorldController::instance().isActive();
-
-        // Cancel in-flight click-to-walk, sit and attach approach autopilots
-        // through their normal failure callback before they can add movement.
-        if (hybrid_world_active && gAgent.getAutoPilot())
-        {
-            gAgent.stopAutoPilot(true);
-        }
-
-        if (!hybrid_world_active && gSavedSettings.getBOOL("RotateRight"))
+        if (gSavedSettings.getBOOL("RotateRight"))
         {
             gAgent.moveYaw(-1.f);
         }
 
-        // SL autopilot and game-controller actions are separate from keyboard
-        // routing. Suppress these native movement producers while HybridWorld
-        // owns locomotion; AgentUpdate/heartbeat continues below.
-        if (!hybrid_world_active)
         {
+            LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
+            // Handle automatic walking towards points
+            gAgentPilot.updateTarget();
+            gAgent.autoPilot(&yaw);
+        }
+
+        // Auto-derive the active game-control mode (Avatar/Captive/FlyCam) from
+        // current avatar state so the runtime mappings and gating track it.
+        gAgent.updateGameControlMode();
+
+        // Read the agent's control flags now, before applyExternalActions() below
+        // (which drives the avatar from a real game controller) has a chance to
+        // fold any controller-driven movement into them this frame -- so the
+        // keyboard-derived GameControl state computed here can never be sourced
+        // from the controller's own output.  See LLGameControllerManager::
+        // setExternalInput()/accumulateFinalState() for where the two are
+        // combined (only as fully-independent final ServerStates).
+        U32 control_flags = gAgent.getControlFlags();
+
+        // apply to GameControl
+        LLGameControl::setExternalInput(control_flags, gAgent.getGameControlButtonsFromKeys(), gAgent.getRunning());
+
+        // Feed the actual on-screen cursor position to GameControl
+        // Matches the same whole-window clamp LLViewerWindow::moveCursorTo()
+        // uses to keep a gamepad-driven cursor on-screen.
+        if (LLGameControl::getAgentControlMode() == LLGameControl::CONTROL_MODE_CURSOR)
+        {
+            LLCoordGL cursor_pos = gViewerWindow->getCurrentMouse();
+            S32 rect_width = gViewerWindow->getWindowWidthScaled();
+            S32 rect_height = gViewerWindow->getWindowHeightScaled();
+            S32 pixel_x = llclamp(cursor_pos.mX, 0, rect_width);
+            S32 pixel_y = llclamp(rect_height - cursor_pos.mY, 0, rect_height);
+            LLGameControl::setMouseCursorPosition(pixel_x, pixel_y, rect_width, rect_height);
+            LLGameControl::setMouseCursorButtons(gViewerWindow->getLeftMouseDown(), gViewerWindow->getRightMouseDown());
+        }
+
+        if (LLPanelPreferenceGameControl::isWaitingForInputChannel())
+        {
+            LLPanelPreferenceGameControl::applyGameControlInput();
+        }
+        else
+        {
+            // Recompute canonical controller state (also populates the internal
+            // state consumed below) and send it to the server when it changed,
+            // but only if the agent's region advertises support for it (the
+            // "GameControlEnabled" simulator feature).  While unsupported the
+            // resend deadline is left untouched, so the first frame after the
+            // feature appears sends immediately.
+            if (LLGameControl::computeFinalStateAndCheckForChanges())
             {
-                LL_PROFILE_ZONE_NAMED_CATEGORY_APP("Autopilot");
-                // Handle automatic walking towards points
-                gAgentPilot.updateTarget();
-                gAgent.autoPilot(&yaw);
-            }
-
-            // Auto-derive the active game-control mode (Avatar/Captive/FlyCam) from
-            // current avatar state so the runtime mappings and gating track it.
-            gAgent.updateGameControlMode();
-
-            // Read the agent's control flags now, before applyExternalActions() below
-            // (which drives the avatar from a real game controller) has a chance to
-            // fold any controller-driven movement into them this frame -- so the
-            // keyboard-derived GameControl state computed here can never be sourced
-            // from the controller's own output.  See LLGameControllerManager::
-            // setExternalInput()/accumulateFinalState() for where the two are
-            // combined (only as fully-independent final ServerStates).
-            U32 control_flags = gAgent.getControlFlags();
-
-            // apply to GameControl
-            LLGameControl::setExternalInput(control_flags, gAgent.getGameControlButtonsFromKeys(), gAgent.getRunning());
-
-            // Feed the actual on-screen cursor position to GameControl
-            // Matches the same whole-window clamp LLViewerWindow::moveCursorTo()
-            // uses to keep a gamepad-driven cursor on-screen.
-            if (LLGameControl::getAgentControlMode() == LLGameControl::CONTROL_MODE_CURSOR)
-            {
-                LLCoordGL cursor_pos = gViewerWindow->getCurrentMouse();
-                S32 rect_width = gViewerWindow->getWindowWidthScaled();
-                S32 rect_height = gViewerWindow->getWindowHeightScaled();
-                S32 pixel_x = llclamp(cursor_pos.mX, 0, rect_width);
-                S32 pixel_y = llclamp(rect_height - cursor_pos.mY, 0, rect_height);
-                LLGameControl::setMouseCursorPosition(pixel_x, pixel_y, rect_width, rect_height);
-                LLGameControl::setMouseCursorButtons(gViewerWindow->getLeftMouseDown(), gViewerWindow->getRightMouseDown());
-            }
-
-            if (LLPanelPreferenceGameControl::isWaitingForInputChannel())
-            {
-                LLPanelPreferenceGameControl::applyGameControlInput();
-            }
-            else
-            {
-                // Recompute canonical controller state (also populates the internal
-                // state consumed below) and send it to the server when it changed,
-                // but only if the agent's region advertises support for it (the
-                // "GameControlEnabled" simulator feature).  While unsupported the
-                // resend deadline is left untouched, so the first frame after the
-                // feature appears sends immediately.
-                if (LLGameControl::computeFinalStateAndCheckForChanges())
+                LLViewerRegion* regionp = gAgent.getRegion();
+                if (regionp && regionp->gameControlEnabled())
                 {
-                    LLViewerRegion* regionp = gAgent.getRegion();
-                    if (regionp && regionp->gameControlEnabled())
-                    {
-                        sendGameControlData();
-                    }
+                    sendGameControlData();
                 }
+            }
 
-                // Drive the local avatar from the controller.  In Avatar/Captive
-                // modes this moves the avatar; in FlyCam mode applyExternalActions
-                // ignores movement bits (it early-returns while flycam is active) but
-                // still services the flycam on/off toggle, so we run it either way.
-                // Flycam *motion* is driven separately below via gAgent.updateFlycam().
-                if (LLGameControl::willControlAvatar() || LLGameControl::willControlFlycam())
-                {
-                    LLGameControl::AgentActions game_control_actions = LLGameControl::computeAgentActions();
-                    gAgent.applyExternalActions(game_control_actions);
-                }
+            // Drive the local avatar from the controller.  In Avatar/Captive
+            // modes this moves the avatar; in FlyCam mode applyExternalActions
+            // ignores movement bits (it early-returns while flycam is active) but
+            // still services the flycam on/off toggle, so we run it either way.
+            // Flycam *motion* is driven separately below via gAgent.updateFlycam().
+            if (LLGameControl::willControlAvatar() || LLGameControl::willControlFlycam())
+            {
+                LLGameControl::AgentActions game_control_actions = LLGameControl::computeAgentActions();
+                gAgent.applyExternalActions(game_control_actions);
             }
         }
 
@@ -5893,7 +5850,7 @@ void LLAppViewer::idle()
                                     gKeyboard->resetKeyDownAndHandle();
                                     gKeyboard->resetKeys();
                                 }
-    
+
                                 // Cancel native autopilot first (user-cancel avoids restoring
                                 // its previous fly state), then clear all transient Agent
                                 // locomotion state while preserving user preferences such as
@@ -5901,7 +5858,7 @@ void LLAppViewer::idle()
                                 gAgent.stopAutoPilot(true);
                                 gAgent.clearHybridWorldLocomotionState();
                                 gAgent.setControlFlags(AGENT_CONTROL_STOP);
-    
+
                                 // Clear any latched game-controller output and send
                                 // a neutral GameControlData state to capable regions.
                                 LLGameControl::clearAllStates();
@@ -5911,7 +5868,7 @@ void LLAppViewer::idle()
                                 {
                                     sendGameControlData();
                                 }
-    
+
                                 LL_INFOS("HybridWorld") << "Entered HybridWorld mode, scene=" << scene_path << LL_ENDL;
                                 if (gSavedSettings.getBOOL("HybridWorldSyncEnabled"))
                                 {
@@ -5967,26 +5924,6 @@ void LLAppViewer::idle()
                     LL_INFOS("HybridWorld") << "Exited HybridWorld mode" << LL_ENDL;
                 }
                 sPrevHybridEnabled = hybrid_enabled && hw.isActive();
-            }
-            if (hybridworld::HybridWorldController::instance().isActive())
-            {
-                std::string anchor_error;
-                if (!sHybridWorldSLAnchor.validate(anchor_error))
-                {
-                    if (gKeyboard)
-                    {
-                        gKeyboard->resetKeyDownAndHandle();
-                        gKeyboard->resetKeys();
-                    }
-                    gAgent.clearHybridWorldLocomotionState();
-                    auto& hw = hybridworld::HybridWorldController::instance();
-                    hw.stopSync();
-                    hw.exitHybridWorld();
-                    sHybridWorldSLAnchor.reset();
-                    gSavedSettings.setBOOL("HybridWorldEnabled", FALSE);
-                    LL_WARNS("HybridWorld") << "Released HybridWorld after SL anchor validation failed: "
-                                             << anchor_error << LL_ENDL;
-                }
             }
             if (hybridworld::HybridWorldController::instance().isActive())
             {
@@ -6117,13 +6054,6 @@ void LLAppViewer::idle()
         }
 
         gAgentCamera.updateCamera();
-    }
-
-    // HybridWorld owns the presentation camera in either native camera path,
-    // including while the SL flycam is active. This runs after native updates.
-    if (hybridworld::HybridWorldController::instance().isActive())
-    {
-        hybridworld::HybridWorldViewerBridge::updateCamera();
     }
 
     // update media focus
