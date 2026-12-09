@@ -41,6 +41,7 @@ void ensureWsaInitialized()
 }
 #endif
 
+// The raw Winsock transport helpers are used only by the Windows socket path.
 #ifdef _WIN32
 bool sendAll(uintptr_t sock, const uint8_t* data, size_t len)
 {
