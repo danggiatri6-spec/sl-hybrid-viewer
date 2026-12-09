@@ -54,10 +54,15 @@ public:
     void exitHybridWorld();
     void onTeleportOrRegionChange();
     void onSLDisconnect();
+    bool activatePresentation(const std::string& panorama_texture_path,
+                              float rotation_degrees,
+                              std::string& out_error);
+    void deactivatePresentation();
 
     void stepFrame(float dt_sec, const std::string& self_avatar_id);
 
     bool isActive() const { return mState.isActive(); }
+    bool isPresentationActive() const { return mState.isActive() || mSettings.inrealm_presentation_enabled; }
     HybridModeState getMode() const { return mState.getMode(); }
 
     bool hasSpaceTransform() const { return mHasSpaceTransform; }

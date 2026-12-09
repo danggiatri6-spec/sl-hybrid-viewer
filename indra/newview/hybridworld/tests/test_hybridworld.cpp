@@ -139,6 +139,31 @@ static void testM1ObjectOwnershipFilterAndCoordinateConversion()
     assert(approxEqual(back.x, gltf_pt.x) && approxEqual(back.y, gltf_pt.y) && approxEqual(back.z, gltf_pt.z));
 }
 
+static void testInRealmPresentationModeIsIndependentAndRegionBound()
+{
+    auto& ctrl = HybridWorldController::instance();
+    ctrl.onSLDisconnect();
+
+    assert(!ctrl.isActive());
+    assert(!ctrl.isPresentationActive());
+
+    std::string error;
+    assert(!ctrl.activatePresentation("../outside/panorama.jpg", 0.f, error));
+    assert(!ctrl.isPresentationActive());
+
+    assert(ctrl.activatePresentation("inrealm/test-panorama.jpg", 45.f, error));
+    assert(!ctrl.isActive()); // Presentation must not start HybridWorld locomotion.
+    assert(ctrl.isPresentationActive());
+    assert(approxEqual(ctrl.settings().environment_panorama_rotation_degrees, 45.f));
+
+    ObjectOwnershipDescriptor neighboring_object{RenderObjectCategory::UnknownWorldObject};
+    assert(!ctrl.shouldRenderViewerObject(neighboring_object));
+
+    ctrl.onTeleportOrRegionChange();
+    assert(!ctrl.isPresentationActive());
+    assert(ctrl.settings().environment_panorama_path.empty());
+}
+
 static void testExplicitEntryCoordinateContract()
 {
     auto& ctrl = HybridWorldController::instance();
@@ -1086,6 +1111,7 @@ int main()
     testM1StateMachineAndSceneLifecycle();
     testAuthenticatedRuntimeSessionState();
     testM1ObjectOwnershipFilterAndCoordinateConversion();
+    testInRealmPresentationModeIsIndependentAndRegionBound();
     testM2DualCoordinateIsolation();
     testExplicitEntryCoordinateContract();
     testM3InputRoutingAndCharacterController();

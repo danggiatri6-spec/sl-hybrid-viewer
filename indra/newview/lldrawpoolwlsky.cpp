@@ -44,6 +44,9 @@
 #include "llvowlsky.h"
 #include "llsettingsvo.h"
 #include "llviewercontrol.h"
+#include "llviewertexture.h"
+#include "llviewertexturelist.h"
+#include "hybridworld/hybridworld_controller.h"
 
 extern bool gCubeSnapshot;
 
@@ -56,6 +59,12 @@ static LLGLSLShader* sun_shader   = NULL;
 static LLGLSLShader* moon_shader  = NULL;
 
 static float sStarTime;
+
+// Viewer-managed local panorama texture. Decode/fetch is delegated to the texture
+// manager; GL binding occurs only in the Viewer render callback below.
+static LLPointer<LLViewerFetchedTexture> sInRealmPanorama;
+static std::string sInRealmPanoramaPath;
+static LLStaticHashedString sHdriSplitScreen("hdri_split_screen");
 
 LLDrawPoolWLSky::LLDrawPoolWLSky(void) :
     LLDrawPool(POOL_WL_SKY)
@@ -125,6 +134,88 @@ void LLDrawPoolWLSky::renderDome(const LLVector3& camPosLocal, F32 camHeightLoca
 
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.popMatrix();
+}
+
+bool LLDrawPoolWLSky::renderInRealmPanorama(const LLVector3& camPosLocal, F32 camHeightLocal) const
+{
+    const auto& controller = hybridworld::HybridWorldController::instance();
+    const auto& settings = controller.settings();
+
+    if (sInRealmPanoramaPath != settings.environment_panorama_path)
+    {
+        sInRealmPanorama = nullptr;
+        sInRealmPanoramaPath = settings.environment_panorama_path;
+        if (!sInRealmPanoramaPath.empty())
+        {
+            sInRealmPanorama = gTextureList.getImageFromFile(
+                sInRealmPanoramaPath,
+                FTT_LOCAL_FILE,
+                true,
+                LLGLTexture::BOOST_SUPER_HIGH);
+        }
+    }
+
+    if (!controller.isPresentationActive() || settings.environment_panorama_path.empty() ||
+        gSky.mVOWLSkyp.isNull())
+    {
+        return false;
+    }
+
+    // This environment belongs to the user's world camera, not reflection/probe cameras.
+    if (gCubeSnapshot || LLPipeline::sReflectionRender ||
+        LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
+    {
+        return false;
+    }
+
+    if (sInRealmPanorama.isNull() || sInRealmPanorama->getUrl().empty())
+    {
+        // getImageFromFile() returns the default texture when the file is not found.
+        // Do not replace the SL sky with that fallback image.
+        return false;
+    }
+
+    sInRealmPanorama->setBoostLevel(LLGLTexture::BOOST_SUPER_HIGH);
+    if (!sInRealmPanorama->hasGLTexture())
+    {
+        return false;
+    }
+
+    LLImageGL* panorama_image = sInRealmPanorama->getGLTexture();
+    if (!panorama_image)
+    {
+        return false;
+    }
+
+    // Reuse the Viewer's HDRI sky shader. Its HAS_HDRI branch already implements
+    // equirectangular sampling, camera-relative direction and the native sky dome.
+    LLGLSLShader& shader = gEnvironmentMapProgram;
+    shader.bind();
+    const S32 texture_index = shader.enableTexture(LLShaderMgr::ENVIRONMENT_MAP);
+    if (texture_index < 0)
+    {
+        shader.unbind();
+        return false;
+    }
+
+    gGL.getTexUnit(texture_index)->bind(panorama_image);
+
+    LLMatrix3 environment_rotation;
+    environment_rotation.setRot(0.f, settings.environment_panorama_rotation_degrees * DEG_TO_RAD, 0.f);
+    shader.uniform1f(LLShaderMgr::SKY_HDR_SCALE, 1.f);
+    shader.uniformMatrix3fv(LLShaderMgr::DEFERRED_ENV_MAT, 1, GL_FALSE,
+                            (F32*)environment_rotation.mMatrix);
+    shader.uniform1f(sHdriSplitScreen, 1.f);
+    shader.uniform1i(LLShaderMgr::CUBE_SNAPSHOT, 0);
+
+    {
+        LLGLSPipelineDepthTestSkyBox sky(true, true);
+        renderDome(camPosLocal, camHeightLocal, &shader);
+    }
+
+    gGL.getTexUnit(texture_index)->unbind(LLTexUnit::TT_TEXTURE);
+    shader.unbind();
+    return true;
 }
 
 extern LLPointer<LLImageGL> gEXRImage;
@@ -482,6 +573,11 @@ void LLDrawPoolWLSky::renderDeferred(S32 pass)
     const F32 camHeightLocal = LLEnvironment::instance().getCamHeight();
 
     LLVector3 const & origin = LLViewerCamera::getInstance()->getOrigin();
+
+    if (renderInRealmPanorama(origin, camHeightLocal))
+    {
+        return; // Replace SL sky, stars, sun/moon and clouds with the InRealm environment.
+    }
 
     if (gPipeline.canUseWindLightShaders())
     {
