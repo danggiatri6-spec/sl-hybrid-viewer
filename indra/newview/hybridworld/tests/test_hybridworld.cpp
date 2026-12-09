@@ -147,10 +147,14 @@ static void testInRealmPresentationModeIsIndependentAndRegionBound()
     assert(!ctrl.isActive());
     assert(!ctrl.isPresentationActive());
 
-    ctrl.settings().inrealm_presentation_enabled = true;
-    ctrl.settings().environment_panorama_path = "inrealm/test-panorama.jpg";
+    std::string error;
+    assert(!ctrl.activatePresentation("../outside/panorama.jpg", 0.f, error));
+    assert(!ctrl.isPresentationActive());
+
+    assert(ctrl.activatePresentation("inrealm/test-panorama.jpg", 45.f, error));
     assert(!ctrl.isActive()); // Presentation must not start HybridWorld locomotion.
     assert(ctrl.isPresentationActive());
+    assert(approxEqual(ctrl.settings().environment_panorama_rotation_degrees, 45.f));
 
     ObjectOwnershipDescriptor neighboring_object{RenderObjectCategory::UnknownWorldObject};
     assert(!ctrl.shouldRenderViewerObject(neighboring_object));
@@ -158,9 +162,6 @@ static void testInRealmPresentationModeIsIndependentAndRegionBound()
     ctrl.onTeleportOrRegionChange();
     assert(!ctrl.isPresentationActive());
     assert(ctrl.settings().environment_panorama_path.empty());
-
-    ctrl.settings().inrealm_presentation_enabled = false;
-    ctrl.settings().environment_panorama_path.clear();
 }
 
 static void testExplicitEntryCoordinateContract()
