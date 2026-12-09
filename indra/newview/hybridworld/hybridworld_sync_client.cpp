@@ -24,6 +24,7 @@ namespace hybridworld
 namespace
 {
 
+// Winsock initialization and raw socket helpers are Windows-only.
 #ifdef _WIN32
 struct WsaGuard
 {
@@ -39,10 +40,7 @@ void ensureWsaInitialized()
 {
     static WsaGuard sGuard;
 }
-#endif
 
-// Keep Winsock-only helpers out of POSIX builds (SOCKET is not a POSIX type).
-#ifdef _WIN32
 bool sendAll(uintptr_t sock, const uint8_t* data, size_t len)
 {
     size_t sent = 0;
