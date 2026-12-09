@@ -5,7 +5,10 @@
 #include <iomanip>
 #include <sstream>
 
+#include "llagent.h"
 #include "llparcel.h"
+#include "llviewerparcelmgr.h"
+#include "llviewernetwork.h"
 #include "llviewerregion.h"
 
 namespace inrealm
@@ -29,6 +32,14 @@ LLSD ParcelIdentity::toLLSD() const
     value["parcel_id"] = parcel_id.asString();
     value["parcel_local_id"] = parcel_local_id;
     return value;
+}
+
+bool ParcelIdentityAdapter::captureCurrent(ParcelIdentity& out)
+{
+    LLViewerRegion* region = gAgent.getRegion();
+    LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
+    const std::string grid_id = LLGridManager::getInstance()->getGridId();
+    return capture(region, parcel, grid_id, out);
 }
 
 bool ParcelIdentityAdapter::capture(const LLViewerRegion* region,
