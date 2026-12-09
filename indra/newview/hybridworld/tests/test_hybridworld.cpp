@@ -279,6 +279,23 @@ static void testExplicitEntryCoordinateContract()
     assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "legacy-entry-av", {12.f, 8.f, 3.f}, err));
     assert(!ctrl.hasSpaceTransform());
     ctrl.exitHybridWorld();
+
+    // Explicit standalone entry must not require or fabricate an SL coordinate
+    // frame. Its initial presentation pose remains in realm-local coordinates.
+    HybridWorldController::EntryContext standalone_entry;
+    standalone_entry.has_sl_anchor = false;
+    standalone_entry.realm_spawn = {{31.f, -12.f, 4.f}, HWQuat::fromYaw(0.75f)};
+    assert(ctrl.enterHybridWorld(HYBRIDWORLD_TEST_GLTF_PATH, "standalone-entry-av", standalone_entry, err));
+    assert(ctrl.isActive());
+    assert(!ctrl.hasSpaceTransform());
+    AvatarWorldState standalone_state;
+    assert(ctrl.state().getAvatarState("standalone-entry-av", standalone_state));
+    assert(approxEqual(standalone_state.world_transform.position.x, 31.f));
+    assert(approxEqual(standalone_state.world_transform.position.y, -12.f));
+    assert(approxEqual(standalone_state.presentation_transform.position.x, 31.f));
+    assert(approxEqual(standalone_state.presentation_transform.position.y, -12.f));
+    assert(approxEqual(standalone_state.presentation_transform.position.z, 4.f));
+    ctrl.exitHybridWorld();
 }
 
 static void testM2DualCoordinateIsolation()
