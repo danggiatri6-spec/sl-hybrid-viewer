@@ -1712,6 +1712,18 @@ void LLAgent::startAutoPilotGlobal(
     F32 rot_threshold,
     bool allow_flying)
 {
+    // HybridWorld owns locomotion while active. Do not start SL click-to-walk,
+    // sit, follow, or other autopilot movement in either anchored or standalone
+    // sessions; report failure to callers that supplied a completion callback.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (finish_callback)
+        {
+            finish_callback(false, callback_data);
+        }
+        return;
+    }
+
     if (!isAgentAvatarValid())
     {
         return;
@@ -1904,6 +1916,17 @@ void LLAgent::stopAutoPilot(bool user_cancel)
 //-----------------------------------------------------------------------------
 void LLAgent::autoPilot(F32 *delta_yaw)
 {
+    // Also terminate any autopilot that was already active when HybridWorld
+    // became active; no SL Agent movement may continue in the local realm.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (mAutoPilot)
+        {
+            stopAutoPilot(true);
+        }
+        return;
+    }
+
     if (mAutoPilot)
     {
         if (!mLeaderID.isNull())
