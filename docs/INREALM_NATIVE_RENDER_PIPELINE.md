@@ -53,7 +53,7 @@ This is genuine in-process rendering through the Viewer graphics context. It is 
 Add a dedicated environment pass in the world render sequence, after frame/depth target setup and before opaque world geometry.
 
 - Reuse the existing native WindLight sky dome and `gEnvironmentMapProgram` shader (`HAS_HDRI` branch in `app_settings/shaders/class1/deferred/skyV.glsl` and `skyF.glsl`), which already samples a 2D equirectangular environment map.
-- Load the initial local test image through `LLViewerTextureList::getImageFromFile`; bind its Viewer-managed GL texture only on the render thread.
+- Load the initial local test image through `LLViewerTextureList::getImageFromFile` using a path relative to the Viewer texture search directory; bind its Viewer-managed GL texture only on the render thread.
 - The sky dome uses the active Viewer modelview/projection, and the existing shader computes camera-relative direction, so camera translation does not create parallax while yaw/pitch and FOV remain native.
 - Exclude reflection/probe cameras from the initial presentation override; regular SL sky remains the fallback until the panorama texture is ready.
 - Set depth test/write and culling explicitly; restore every changed GL state.
@@ -103,7 +103,7 @@ The Viewer camera is the only camera authority in this mode.
 ## 7. Implementation order
 
 1. **R0 — Render-path audit:** trace all world, VO cache, bridge, avatar, shadow, reflection, snapshot and picking paths; add tests or debug counters proving which SL categories are visible.
-2. **R1 — Native panorama pass (implementation started):** the WindLight sky pool now has an InRealm override using the existing HDRI/equirectangular shader. Presentation mode is separate from walkable HybridWorld locomotion, and a local panorama path is supplied through `HybridWorldSettings`. Build and in-viewer validation are still required.
+2. **R1 — Native panorama pass (implementation started):** the WindLight sky pool now has an InRealm override using the existing HDRI/equirectangular shader. Presentation mode is separate from walkable HybridWorld locomotion, and a local panorama path (relative to the Viewer texture search directory) is supplied through `HybridWorldSettings`. Teleport and disconnect clear the region-bound presentation. Build and in-viewer validation are still required.
 3. **R2 — Parcel/world exclusion:** hide neighboring SL geometry consistently across all render passes while preserving configured avatar/attachments and HUD.
 4. **R3 — InRealm asset delivery:** bind authenticated scene metadata from the InRealm service and resolve a panorama asset without exposing reusable secrets in the Viewer.
 5. **R4 — Lifecycle and regression:** verify entry/exit, teleport, disconnect, resize, camera modes, snapshots, reflections, and normal SL rendering restoration.
