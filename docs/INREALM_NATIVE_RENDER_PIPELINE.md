@@ -1,0 +1,131 @@
+# InRealm Native Viewer Render Pipeline
+
+**Status:** Architecture and implementation contract  
+**Target branch:** `hybridworld-dev`  
+**Implementation branch:** `feature/inrealm-native-render-pipeline`  
+**Product scope:** SL-connected InRealm panoramic environment; not a walkable world in this phase.
+
+## 1. Decision
+
+InRealm rendering is a native pass inside the Second Life Viewer render loop. The external Electron/Three.js Companion is not the product renderer and must not be treated as the integration path.
+
+The Viewer owns:
+- the active world camera and projection;
+- viewport, frame timing, graphics context and GPU resources;
+- depth/stencil and scene compositing;
+- visibility/picking policy for SL world objects;
+- rendering the InRealm environment and optional local scene geometry.
+
+The InRealm service owns scene-pack metadata, panorama/glTF assets, authorization, scene binding and delivery. LSL is presence/parcel binding only; it does not provide camera matrices or render controls.
+
+## 2. Product scope for this phase
+
+The SL-connected scene is an environmental presentation layer:
+- 360-degree equirectangular panorama / sky environment is the primary visual.
+- Optional distant static glTF geometry may be rendered as part of the environment.
+- No walking into the scene, collision, physics, locomotion or InRealm avatar simulation in this phase.
+- SL Viewer camera movement remains authoritative. The panorama follows the Viewer camera orientation and field of view.
+- SL parcel and neighboring parcel geometry must not leak into the InRealm presentation.
+- SL avatar body and worn attachments may remain visible if the scene contract enables avatar preservation; this is an explicit policy, not an accidental side effect.
+- HUD and name tags follow explicit settings.
+
+## 3. Existing native integration discovered in `hybridworld-dev`
+
+The repository already has native render integration; it is not starting from a blank slate.
+
+| Existing hook | Current role |
+|---|---|
+| `indra/newview/llviewerdisplay.cpp::display` | Main Viewer frame and camera lifecycle |
+| `indra/newview/pipeline.cpp::LLPipeline::updateCull` | Skips selected SL spatial partitions when HybridWorld is active |
+| `indra/newview/pipeline.cpp::LLPipeline::postSort` | Filters individual draw infos and alpha groups |
+| `indra/newview/pipeline.cpp::LLPipeline::renderGeomDeferred` | Calls `HybridWorldScene::renderOpaque()` in the deferred geometry path |
+| `indra/newview/pipeline.cpp::LLPipeline::renderGeomPostDeferred` | Calls `HybridWorldScene::renderAlpha()` in the post-deferred path |
+| `indra/newview/hybridworld/hybridworld_viewer_bridge.cpp` | Viewer camera bridge, object classification and render visibility policy |
+| `indra/newview/hybridworld/hybridworld_scene.cpp` | Viewer GPU mesh and glTF scene rendering |
+
+This is genuine in-process rendering through the Viewer graphics context. It is materially different from a desktop overlay.
+
+## 4. Required native render stages
+
+### Stage A — InRealm environment background
+
+Add a dedicated environment pass in the world render sequence, after frame/depth target setup and before opaque world geometry.
+
+- Render a camera-centered inside-facing sphere/cube or fullscreen environment primitive.
+- Sample the equirectangular panorama with correct seam, pole and orientation handling.
+- Use the exact active Viewer view orientation and projection/FOV; remove camera translation so the panorama remains infinitely distant.
+- Set depth test/write and culling explicitly; restore every changed GL state.
+- Do not clear the Viewer depth buffer in this pass.
+- Use the same HDR/tonemap/color-space conventions as the Viewer pipeline.
+- Ensure reflection probes, snapshots, HUD cameras and minimap/auxiliary cameras do not accidentally render the environment unless explicitly intended.
+
+The background pass must be scheduled before scene geometry. The existing `renderOpaque()` call is not a substitute for this pass because it is currently executed after deferred SL geometry batches.
+
+### Stage B — SL world geometry exclusion
+
+Use a HybridWorld presentation policy to suppress neighboring SL geometry while preserving required user presentation elements.
+
+- Filter at cull/render-map construction, not by deleting objects or mutating simulator state.
+- Apply consistently to Simple, Alpha, Fullbright, Bump, PBR/glTF, grass, tree, terrain and water paths.
+- Audit VO cache partition and bridge/child-object paths; skipping one spatial partition is not proof that all neighboring geometry is excluded.
+- Apply the same policy to shadow, reflection, probe, snapshot and auxiliary render passes, or explicitly disable those passes while this presentation mode is active.
+- Keep picking consistent: hidden SL geometry must not remain clickable or block InRealm-related UI selection.
+- Preserve SL avatar body and worn attachments only according to the explicit avatar-visibility setting.
+- Restore native SL rendering immediately on exit, teleport, region change, disconnect and failed scene load.
+
+Do not use global render-type toggles as the sole mechanism if they also hide avatar attachments or required Viewer UI.
+
+### Stage C — Optional static InRealm geometry
+
+Render optional static glTF geometry in the native opaque/alpha passes using Viewer GPU resources and the same camera/depth target. This geometry is visual set dressing only in this phase; it is not walkable and does not introduce collision or locomotion.
+
+## 5. Camera contract
+
+The Viewer camera is the only camera authority in this mode.
+
+- Read view/projection state from the active Viewer camera at render time.
+- Do not maintain an independent orbit camera for the panorama.
+- Camera translation is ignored by the infinitely distant panorama; yaw/pitch/roll and projection remain aligned.
+- Handle camera zoom, mouselook, camera presets, aspect ratio changes, window resize and display scale.
+- Do not derive camera data from LSL or the InRealm backend.
+
+## 6. Lifecycle and resource ownership
+
+- Load and decode panorama/scene assets asynchronously; create or upload GPU resources on the render thread.
+- Use explicit states: Disabled, Loading, Active, Exiting, Failed.
+- Keep the prior SL render policy intact until the new environment resource is ready.
+- On any failure, restore normal SL rendering and release the InRealm render resources.
+- Avoid blocking network or disk I/O inside render callbacks.
+- Keep the feature behind an explicit user/scene opt-in until the validation matrix passes.
+
+## 7. Implementation order
+
+1. **R0 — Render-path audit:** trace all world, VO cache, bridge, avatar, shadow, reflection, snapshot and picking paths; add tests or debug counters proving which SL categories are visible.
+2. **R1 — Native panorama pass:** load one local test equirectangular image and render it as the world background using the live Viewer camera.
+3. **R2 — Parcel/world exclusion:** hide neighboring SL geometry consistently across all render passes while preserving configured avatar/attachments and HUD.
+4. **R3 — InRealm asset delivery:** bind authenticated scene metadata from the InRealm service and resolve a panorama asset without exposing reusable secrets in the Viewer.
+5. **R4 — Lifecycle and regression:** verify entry/exit, teleport, disconnect, resize, camera modes, snapshots, reflections, and normal SL rendering restoration.
+
+## 8. Acceptance criteria
+
+The phase is accepted only when, in the actual Windows SL Hybrid Viewer:
+
+- a user logs in normally to SL and enters a bound InRealm environment;
+- the panorama is drawn by the Viewer render loop, not a separate window or web surface;
+- camera yaw/pitch/roll and FOV changes stay aligned with the SL Viewer camera;
+- neighboring SL terrain/buildings/objects do not show through the environment;
+- hidden objects do not block picking;
+- avatar/attachment/HUD visibility follows explicit settings;
+- no depth-buffer corruption, GL state leakage, flicker or major frame-time regression occurs;
+- leaving InRealm restores ordinary SL rendering and picking.
+
+A successful build or a rendered test cube alone does not prove these criteria.
+
+## 9. Explicit non-goals
+
+- Electron/transparent desktop overlay as final rendering.
+- MOAP or browser-page texture as the 3D environment.
+- Viewer camera extraction through external process hooks.
+- Independent locomotion, collision, physics or multiplayer avatar simulation in this phase.
+- Uploading SL cache/assets to InRealm.
+- LSL control of the local Viewer render pipeline.
