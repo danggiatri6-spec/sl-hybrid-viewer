@@ -1353,6 +1353,28 @@ static void testRemoteAvatarProxyLifecycle()
     assert(!scene.removeRemoteAvatarProxy(remote_session));
 }
 
+static void testStandaloneAvatarPresentationDoesNotRequireSLPresence()
+{
+    AvatarWorldState avatar;
+    avatar.avatar_id = "standalone-user";
+    avatar.use_world_transform = true;
+    avatar.sl_presence_valid = false;
+    avatar.sl_transform.position = {-100.f, -100.f, -100.f};
+    avatar.presentation_transform.position = {12.f, 7.f, 2.f};
+
+    const HybridTransform effective = HybridWorldPresentationAdapter::resolveEffectivePose(avatar);
+    assert(approxEqual(effective.position.x, 12.f));
+    assert(approxEqual(effective.position.y, 7.f));
+    assert(approxEqual(effective.position.z, 2.f));
+
+    HybridWorldState state;
+    assert(state.beginEnter());
+    assert(state.completeEnter());
+    state.setWorldPose(avatar.avatar_id, avatar.presentation_transform, true);
+    assert(HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(true, state, avatar.avatar_id));
+    assert(!HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(false, state, avatar.avatar_id));
+}
+
 static void testAvatarDescriptorSeparatesIdentityAppearanceAndPose()
 {
     HybridWorldAvatarDescriptor descriptor;
@@ -1381,6 +1403,7 @@ static void testAvatarDescriptorSeparatesIdentityAppearanceAndPose()
 
 int main()
 {
+    testStandaloneAvatarPresentationDoesNotRequireSLPresence();
     testAvatarDescriptorSeparatesIdentityAppearanceAndPose();
     testCompleteEntityPayloadValidation();
     testGltfEntityIsNotPickedAsPrimitiveProxy();
