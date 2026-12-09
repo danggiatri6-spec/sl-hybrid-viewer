@@ -2542,7 +2542,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             LLSpatialPartition* part = region->getSpatialPartition(i);
             if (part)
             {
-                if (hybridworld::HybridWorldController::instance().isActive())
+                if (hybridworld::HybridWorldController::instance().isPresentationActive())
                 {
                     const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
                     if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
@@ -2567,9 +2567,14 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         }
     }
 
-    const bool hide_hw_sky = hybridworld::HybridWorldController::instance().isActive() &&
-                             hybridworld::HybridWorldController::instance().settings().hide_sl_sky_geometry;
+    const auto& hw_controller = hybridworld::HybridWorldController::instance();
+    const bool hide_hw_sky = hw_controller.isPresentationActive() &&
+                             hw_controller.settings().hide_sl_sky_geometry;
+    const bool use_inrealm_panorama = hw_controller.isPresentationActive() &&
+                                      !hw_controller.settings().environment_panorama_path.empty();
 
+    // Keep the WindLight sky draw pool alive as the native panorama render hook,
+    // while suppressing the legacy SL sky drawable itself.
     if (!hide_hw_sky &&
         hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
         gSky.mVOSkyp.notNull() &&
@@ -2581,7 +2586,7 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         stop_glerror();
     }
 
-    if (!hide_hw_sky &&
+    if ((!hide_hw_sky || use_inrealm_panorama) &&
         hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
         gPipeline.canUseWindLightShaders() &&
         gSky.mVOWLSkyp.notNull() &&
@@ -6664,7 +6669,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
 
         for (U32 j = 0; j < LLViewerRegion::NUM_PARTITIONS; j++)
         {
-            if (hybridworld::HybridWorldController::instance().isActive())
+            if (hybridworld::HybridWorldController::instance().isPresentationActive())
             {
                 const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
                 if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
@@ -6688,7 +6693,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 if (part && hasRenderType(part->mDrawableType))
                 {
                     LLDrawable* hit = part->lineSegmentIntersect(start, local_end, pick_transparent, pick_rigged, pick_unselectable, pick_reflection_probe, face_hit, &position, tex_coord, normal, tangent);
-                    if (hit && hybridworld::HybridWorldController::instance().isActive() &&
+                    if (hit && hybridworld::HybridWorldController::instance().isPresentationActive() &&
                         !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hit->getVObj()))
                     {
                         hit = NULL;
