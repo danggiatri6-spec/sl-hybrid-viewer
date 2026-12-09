@@ -29,7 +29,7 @@ class ParcelIdentityAdapter
 {
 public:
     // Captures identity from existing SL Viewer objects. It never mutates them.
-    static bool capture(const LLViewerRegion* region,
+    static bool captureCurrent(ParcelIdentity& out);\n\n    static bool capture(const LLViewerRegion* region,
                         const LLParcel* parcel,
                         const std::string& grid_id,
                         ParcelIdentity& out);
