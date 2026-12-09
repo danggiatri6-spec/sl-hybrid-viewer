@@ -158,7 +158,10 @@ bool HybridWorldViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
         {
             return shouldRenderViewerObject(bridge->mDrawable->getVObj());
         }
-        return true; // Safe default: preserve if bridge owner cannot be classified
+        // In presentation mode, fail closed for an unclassifiable bridge.
+        // Otherwise child prims can bypass the ordinary draw-info visibility
+        // filter and neighboring SL structures may leak into the panorama.
+        return !HybridWorldController::instance().settings().hide_sl_world_objects;
     }
 
     if (ptype == LLViewerRegion::PARTITION_CONTROL_AV)
