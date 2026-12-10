@@ -49,14 +49,14 @@ namespace
 
     InRealm::Bounds3 getLinksetBounds(const LLViewerObject* object)
     {
-        const LLViewerObject* root = object->getRootEdit();
+        LLViewerObject* root = object->getRootEdit();
         if (!root)
         {
             return getObjectBounds(object);
         }
 
         std::vector<LLViewerObject*> linkset_objects;
-        const_cast<LLViewerObject*>(root)->addThisAndAllChildren(linkset_objects);
+        root->addThisAndAllChildren(linkset_objects);
         InRealm::Bounds3 combined = getObjectBounds(root);
 
         for (LLViewerObject* member : linkset_objects)
@@ -100,7 +100,7 @@ namespace InRealm
         {
             // Animated-object attachments may expose a control avatar through
             // getAvatar(); getAvatarAncestor() identifies the actual resident.
-            const LLVOAvatar* owner = object->getAvatarAncestor();
+            const LLVOAvatar* owner = const_cast<LLViewerObject*>(object)->getAvatarAncestor();
             if (!owner)
             {
                 return true;
