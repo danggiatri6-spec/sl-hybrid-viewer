@@ -33,6 +33,7 @@
 #define LL_LLINREALMVISIBILITY_H
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 class LLDrawable;
@@ -99,6 +100,8 @@ namespace InRealm
     // are accepted as fail-open policies and never hide SL content.
     void setActiveVisibilityConfig(const VisibilityConfig& config);
     void clearActiveVisibilityConfig();
+    // Monotonic presentation-policy revision used by cached render channels.
+    std::uint64_t getVisibilityRevision();
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds);
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self);
 
