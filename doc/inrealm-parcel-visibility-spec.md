@@ -41,8 +41,8 @@ The visibility volume is the intersection of the XY footprint and this vertical 
 - Use world-space drawable/object bounds, not only the root prim origin.
 - An object is visible if its bounds intersect both the parcel footprint prism and vertical interval.
 - An object wholly outside either boundary is hidden.
-- A linkset should be classified consistently as a unit unless the SL renderer already exposes reliable per-link drawable bounds; avoid partial linkset disappearance that breaks normal editing.
-- Attachments are governed by the owning avatar, not independently by the parcel polygon.
+- A linkset is classified consistently as a unit using the union of its root and descendant prim bounds; a boundary-crossing member keeps the whole linkset visible to avoid partial disappearance during editing.
+- Every object directly or indirectly attached to an avatar is governed by the owning resident avatar, including animated-object attachments; do not classify it by the attachment/control-avatar origin independently.
 
 ### 3.2 Avatars
 
@@ -114,7 +114,7 @@ The Viewer continues to use the SL simulator as the authority for movement, coll
 The first Viewer-side render integration slice is now present:
 
 - `indra/newview/inrealm/llinrealmvisibility.h/.cpp`: validated polygon/height policy plus atomic active-policy replacement/clear API.
-- `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs.
+- `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs. It uses the owning avatar ancestor for direct/indirect attachments and unions root/descendant prim bounds so linksets are classified as a unit.
 - `indra/newview/inrealm/llinrealmvisibilitydescriptor.cpp`: parses and validates the `visibility` map in a Scene LLSD descriptor; malformed or missing values clear the policy and fail open.
 - `doc/inrealm-viewer-scene-visibility-descriptor-v1.md`: defines the Viewer-side descriptor field names, units and coordinate frame.
 - `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
