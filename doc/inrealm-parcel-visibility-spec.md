@@ -175,3 +175,10 @@ Source-level audit only. Full build and in-world tests for select, face edit, mo
 Selected-object silhouettes and mesh wireframes are emitted by `LLSelectMgr::renderSilhouettes()`, not by the ordinary Drawable material-pool path. The selected and highlighted object loops now call the active InRealm Drawable predicate in the world-selection pass, preventing a previously selected or hovered out-of-Scene object from leaving a visible outline after its world geometry is filtered. HUD selection rendering is unchanged. The selection nodes and native pick/edit paths remain intact; visually hidden objects may still be picked according to native SL behavior.
 
 Separate selected-light radius and manipulator-handle overlays in `LLViewerWindow::renderSelections()` remain outside this correction. They are intentionally left unchanged pending a dedicated mixed-selection review. This patch is source-level only and requires a full build plus in-world verification.
+
+
+### 8.4 Light-radius and manipulator overlays (2026-12-10)
+
+Selected-light radius spheres are now filtered per Drawable by the active InRealm presentation policy in `LLViewerWindow::renderSelections()`. This affects only the visualization and leaves native selection and light editing untouched.
+
+Translate/rotate/scale handles are aggregate-selection controls. They remain governed by the native selection and permission checks, rather than filtering individual members or mutating the selection. Consequently, a handle may remain visible for a mixed selection that includes an out-of-Scene object; this is deliberate to avoid breaking native multi-object edit semantics. No selection member is removed or made uneditable by this presentation feature.
