@@ -67,8 +67,8 @@ The policy is dormant until the Scene lifecycle supplies validated metadata. The
 ## 5. Failure and lifecycle behavior
 
 - InRealm is opt-in and disabled by default.
-- Connection, parsing, asset, or rendering failures transition to Failed without blocking SL login or native Viewer operation.
-- Exiting or failing InRealm releases only InRealm-owned resources and restores the normal SL presentation path, including all previously visible SL content.
+- Connection, parsing, asset, transport-loss, or rendering failures transition to Failed without blocking SL login or native Viewer operation. The state machine accepts both CONNECTING -> FAILED and ACTIVE -> FAILED.
+- Exiting or failing InRealm releases only InRealm-owned resources and restores the normal SL presentation path, including all previously visible SL content. Session loss after activation (not only initial connection failure) must transition ACTIVE -> FAILED and clear visibility immediately.
 - Missing or invalid parcel geometry / vertical bounds must fail open: do not filter SL content.
 - No InRealm dependency may become mandatory for startup, login, movement, or simulator connectivity.
 
