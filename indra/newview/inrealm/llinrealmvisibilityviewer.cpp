@@ -32,6 +32,8 @@
 #include "llbbox.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 namespace
@@ -47,6 +49,25 @@ namespace
         };
     }
 
+    bool isFiniteBounds(const InRealm::Bounds3& bounds)
+    {
+        return std::isfinite(bounds.min_x) &&
+               std::isfinite(bounds.min_y) &&
+               std::isfinite(bounds.min_z) &&
+               std::isfinite(bounds.max_x) &&
+               std::isfinite(bounds.max_y) &&
+               std::isfinite(bounds.max_z) &&
+               bounds.min_x <= bounds.max_x &&
+               bounds.min_y <= bounds.max_y &&
+               bounds.min_z <= bounds.max_z;
+    }
+
+    InRealm::Bounds3 invalidBounds()
+    {
+        const double invalid = std::numeric_limits<double>::quiet_NaN();
+        return { invalid, invalid, invalid, invalid, invalid, invalid };
+    }
+
     InRealm::Bounds3 getLinksetBounds(const LLViewerObject* object)
     {
         LLViewerObject* root = object->getRootEdit();
@@ -55,9 +76,18 @@ namespace
             return getObjectBounds(object);
         }
 
+        if (root->isDead())
+        {
+            return invalidBounds();
+        }
+
         std::vector<LLViewerObject*> linkset_objects;
         root->addThisAndAllChildren(linkset_objects);
         InRealm::Bounds3 combined = getObjectBounds(root);
+        if (!isFiniteBounds(combined))
+        {
+            return invalidBounds();
+        }
 
         for (LLViewerObject* member : linkset_objects)
         {
@@ -67,6 +97,14 @@ namespace
             }
 
             const InRealm::Bounds3 bounds = getObjectBounds(member);
+            // A malformed member makes the aggregate unknowable. Fail open for
+            // the complete linkset instead of letting std::min/max silently
+            // ignore NaN coordinates and potentially hide visible geometry.
+            if (!isFiniteBounds(bounds))
+            {
+                return invalidBounds();
+            }
+
             combined.min_x = std::min(combined.min_x, bounds.min_x);
             combined.min_y = std::min(combined.min_y, bounds.min_y);
             combined.min_z = std::min(combined.min_z, bounds.min_z);
