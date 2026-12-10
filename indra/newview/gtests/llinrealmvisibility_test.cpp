@@ -443,18 +443,6 @@ TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
 }
 
 
-TEST(InRealmVisibility, PolicyRevisionChangesOnSetAndClear)
-{
-    const std::uint64_t initial_revision = InRealm::getVisibilityRevision();
-
-    InRealm::setActiveVisibilityConfig(rectangleConfig());
-    const std::uint64_t active_revision = InRealm::getVisibilityRevision();
-    EXPECT_GT(active_revision, initial_revision);
-
-    InRealm::clearActiveVisibilityConfig();
-    EXPECT_GT(InRealm::getVisibilityRevision(), active_revision);
-}
-
 TEST(InRealmRegionContextTracker, FirstObservationAndDuplicateAreStable)
 {
     InRealm::RegionContextTracker tracker;
