@@ -66,9 +66,7 @@ void LLInRealmSessionOwner::stop()
     gAgent.removeRegionChangedCallback(mRegionChangedConnection);
     mRegionChangedConnection.disconnect();
     mStarted = false;
-    mHasRegionContext = false;
-    mRegionID = LLUUID::null;
-    mRegionHandle = 0;
+    mRegionContext.clear();
 }
 
 void LLInRealmSessionOwner::observeCurrentRegion()
@@ -76,15 +74,11 @@ void LLInRealmSessionOwner::observeCurrentRegion()
     LLViewerRegion* regionp = gAgent.getRegion();
     if (!regionp)
     {
-        mHasRegionContext = false;
-        mRegionID = LLUUID::null;
-        mRegionHandle = 0;
+        mRegionContext.clear();
         return;
     }
 
-    mRegionID = regionp->getRegionID();
-    mRegionHandle = regionp->getHandle();
-    mHasRegionContext = true;
+    mRegionContext.observe(regionp->getRegionID(), regionp->getHandle());
 }
 
 void LLInRealmSessionOwner::onRegionChanged()
@@ -92,32 +86,18 @@ void LLInRealmSessionOwner::onRegionChanged()
     LLViewerRegion* regionp = gAgent.getRegion();
     if (!regionp)
     {
-        if (mHasRegionContext)
+        if (mRegionContext.clear())
         {
             mState.invalidateSceneContext();
         }
-        mHasRegionContext = false;
-        mRegionID = LLUUID::null;
-        mRegionHandle = 0;
         return;
     }
-
-    const LLUUID region_id = regionp->getRegionID();
-    const std::uint64_t region_handle = regionp->getHandle();
 
     // LLAgent emits this signal even when setRegion() receives the same
     // region pointer. Compare both stable identity and coordinate context;
     // duplicate notifications must not discard a valid Scene descriptor.
-    const bool context_changed =
-        mHasRegionContext &&
-        (region_id != mRegionID || region_handle != mRegionHandle);
-
-    if (context_changed)
+    if (mRegionContext.observe(regionp->getRegionID(), regionp->getHandle()))
     {
         mState.invalidateSceneContext();
     }
-
-    mRegionID = region_id;
-    mRegionHandle = region_handle;
-    mHasRegionContext = true;
 }
