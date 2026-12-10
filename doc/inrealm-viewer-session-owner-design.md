@@ -63,14 +63,14 @@ The existing descriptor v1 geometry fields remain unchanged by this design. Regi
 
 ## 5. Viewer integration points
 
-The owner should be a Viewer-only object with explicit lifecycle calls. Candidate integration points require source-level review and tests before implementation:
+The minimal owner is a Viewer-only object with explicit lifecycle calls:
 
-- create the owner after core Viewer services are initialized, without starting a network connection at startup;
-- invoke explicit enter/exit methods only from a future InRealm UI action;
-- invalidate region-bound visibility before SL region coordinate context changes;
-- clear all InRealm presentation and visibility during Viewer shutdown, before world/render resources are destroyed;
-- treat SL logout/disconnect as invalidating the current region-bound descriptor and clear visibility, without pretending that the InRealm transport necessarily failed;
-- if the SL region becomes available again, require a fresh matching descriptor before re-enabling filtering.
+- start region observation from `LLAppViewer::handleLoginComplete()`, after the Agent/region context is established;
+- stop and disconnect the Region Changed subscription before `gAgent.cleanup()`;
+- invalidate region-bound visibility when the observed Region UUID/handle context changes;
+- clear region-local visibility on SL logout/disconnect without pretending that the independent InRealm transport necessarily failed;
+- re-subscribe after a later successful login in the same Viewer process;
+- keep explicit enter/exit UI and all network operations separate from this observer.
 
 Do not put network I/O in `LLAppViewer::init()`, the per-frame idle loop, or native SL movement/input callbacks. Do not make startup or SL login depend on InRealm availability.
 
@@ -110,17 +110,17 @@ Before coding the owner:
 3. Obtain the documented backend session and Scene descriptor contract. Until then, transport methods remain interfaces/design only.
 4. Add unit tests for explicit entry, retry, active transport loss, idempotent shutdown, region-context invalidation, stale descriptor rejection, and fail-open restoration.
 5. Add integration tests proving SL region changes and logout do not interfere with native SL movement, camera, UI, selection, or simulator behavior.
-6. Only then add the minimal owner and UI entry point in separate reviewable commits.
+6. Only then add the authenticated transport adapter and UI entry point in separate reviewable commits.
 
 ## 9. Current status
 
 Implemented: isolated lifecycle state machine, validated parcel/height visibility policy, descriptor parser, drawable adapter, render-only filter, and `LLInRealmState::invalidateSceneContext()`. The invalidation API clears the region-local visibility policy without changing an ACTIVE InRealm session state; a fresh descriptor can then be applied.
 
-Source review confirmed that `LLAgent::addRegionChangedCallback()` emits after the Agent region context is updated. A future Session Owner should subscribe to this signal and call `invalidateSceneContext()`. The current patch intentionally does not add InRealm dependencies to `LLAgent` and does not yet register this callback.
+Source review confirmed that `LLAgent::addRegionChangedCallback()` emits after the Agent region context is updated, including duplicate notifications when the region pointer is unchanged. The implemented owner subscribes to this signal, compares Region UUID and handle, and calls `invalidateSceneContext()` only for a real context change. No InRealm dependency is added to `LLAgent`.
 
 Implemented: a 64-bit Scene-context revision token in `LLInRealmState`, captured before asynchronous descriptor requests and required by `applySceneDescriptor(descriptor, expected_revision)`. Stale responses are rejected without clearing a newer valid policy.
 
-Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, explicit SL Region UUID binding, user-facing enter/exit UI, callback subscription, main-thread dispatch, or runtime acceptance tests.
+Not implemented: authenticated transport, backend descriptor retrieval, backend-defined Scene/SL Region binding, user-facing enter/exit UI, asynchronous main-thread response dispatch, owner-specific unit tests, or runtime acceptance tests.
 
 The visibility policy is therefore dormant unless a caller explicitly supplies a valid descriptor while the state is ACTIVE. This is not an end-to-end InRealm session integration.
 
@@ -132,7 +132,7 @@ Every asynchronous descriptor request must capture the state revision before it 
 
 ## Region callback nuance
 
-`LLAgent::setRegion()` emits the Region Changed signal after updating `mRegionp`, but the signal emission is outside the `mRegionp != regionp` conditional. A future owner must therefore compare the current Region UUID/context with the last observed value and call `invalidateSceneContext()` only when the actual region context changes. It must not invalidate the Scene on every callback unconditionally. The revision token prevents stale asynchronous responses, while the owner-side Region identity check prevents needless invalidation on repeated notifications.
+`LLAgent::setRegion()` emits the Region Changed signal after updating `mRegionp`, but the signal emission is outside the `mRegionp != regionp` conditional. The implemented owner therefore compares the current Region UUID/context with the last observed value and calls `invalidateSceneContext()` only when the actual region context changes. It does not invalidate the Scene on every callback unconditionally. The revision token prevents stale asynchronous responses, while the owner-side Region identity check prevents needless invalidation on repeated notifications.
 
 
 ## 10. Partial owner implementation (2026-12-10)
@@ -148,7 +148,7 @@ A minimal `LLInRealmSessionOwner` now exists in `indra/newview/inrealm/` and is 
 
 This is deliberately only the lifecycle/region-observation slice. There is still no backend transport, no descriptor retrieval, no UI entry action, and no asynchronous response dispatch. A future transport must capture the state revision before dispatch, marshal the response to the Viewer mainloop, and call `applySceneDescriptor(descriptor, captured_revision)` there. No Scene descriptor is fabricated and no session is activated by SL login.
 
-The current owner has source-level integration only. Build, unit-test, and in-world runtime validation are pending on the new PR head.
+The owner has source-level integration only. Build, unit-test, and in-world runtime validation are pending on the latest PR head.
 
 
 ### Login/logout lifecycle clarification
