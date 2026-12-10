@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace
 {
@@ -48,8 +49,38 @@ namespace
     }
 }
 
+namespace
+{
+    std::shared_ptr<const InRealm::VisibilityPolicy> sActiveVisibilityPolicy;
+}
+
 namespace InRealm
 {
+    void setActiveVisibilityConfig(const VisibilityConfig& config)
+    {
+        std::shared_ptr<const VisibilityPolicy> policy =
+            std::make_shared<VisibilityPolicy>(config);
+        std::atomic_store(&sActiveVisibilityPolicy, policy);
+    }
+
+    void clearActiveVisibilityConfig()
+    {
+        std::shared_ptr<const VisibilityPolicy> empty;
+        std::atomic_store(&sActiveVisibilityPolicy, empty);
+    }
+
+    bool isObjectVisibleForActivePolicy(const Bounds3& bounds)
+    {
+        const auto policy = std::atomic_load(&sActiveVisibilityPolicy);
+        return !policy || policy->isObjectVisible(bounds);
+    }
+
+    bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self)
+    {
+        const auto policy = std::atomic_load(&sActiveVisibilityPolicy);
+        return !policy || policy->isAvatarVisible(position, z, is_self);
+    }
+
     VisibilityPolicy::VisibilityPolicy(const VisibilityConfig& config)
         : mConfig(config)
     {
