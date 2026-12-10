@@ -446,7 +446,7 @@ TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
 TEST(InRealmRegionContextTracker, FirstObservationAndDuplicateAreStable)
 {
     InRealm::RegionContextTracker tracker;
-    const LLUUID region_id("00000000-0000-0000-0000-000000000001");
+    const std::string region_id("00000000-0000-0000-0000-000000000001");
 
     EXPECT_FALSE(tracker.hasContext());
     EXPECT_FALSE(tracker.observe(region_id, 0x1000));
@@ -459,8 +459,8 @@ TEST(InRealmRegionContextTracker, FirstObservationAndDuplicateAreStable)
 TEST(InRealmRegionContextTracker, DetectsRegionIdentityAndHandleChanges)
 {
     InRealm::RegionContextTracker tracker;
-    const LLUUID first_region("00000000-0000-0000-0000-000000000001");
-    const LLUUID second_region("00000000-0000-0000-0000-000000000002");
+    const std::string first_region("00000000-0000-0000-0000-000000000001");
+    const std::string second_region("00000000-0000-0000-0000-000000000002");
 
     EXPECT_FALSE(tracker.observe(first_region, 0x1000));
     EXPECT_TRUE(tracker.observe(second_region, 0x2000));
