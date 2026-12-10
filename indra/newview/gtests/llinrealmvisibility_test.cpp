@@ -264,6 +264,34 @@ TEST(InRealmVisibility, SceneDescriptorRequiresActiveSession)
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
 
+TEST(InRealmVisibility, HandlesConcaveParcelNotchWithoutFalseVisibility)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    // U-shaped parcel. The upper middle notch is outside the parcel.
+    config.parcel_footprint = {
+        { 0.0, 0.0 }, { 10.0, 0.0 }, { 10.0, 10.0 },
+        { 7.0, 10.0 }, { 7.0, 3.0 }, { 3.0, 3.0 },
+        { 3.0, 10.0 }, { 0.0, 10.0 }
+    };
+    InRealm::VisibilityPolicy policy(config);
+    ASSERT_TRUE(policy.isValid());
+
+    // Entirely inside the empty notch: no rectangle corner, parcel vertex,
+    // or polygon edge intersects the object bounds.
+    EXPECT_FALSE(policy.isObjectVisible({ 4.0, 5.0, 90.0, 6.0, 7.0, 110.0 }));
+
+    // The left arm remains visible.
+    EXPECT_TRUE(policy.isObjectVisible({ 1.0, 5.0, 90.0, 2.0, 7.0, 110.0 }));
+}
+
+TEST(InRealmVisibility, KeepsParcelWhollyEnclosedByObjectBoundsVisible)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    // No object AABB corner lies inside the parcel, but the parcel polygon
+    // itself is enclosed by the object's bounds.
+    EXPECT_TRUE(policy.isObjectVisible({ 5.0, 5.0, 90.0, 25.0, 25.0, 110.0 }));
+}
+
 TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
