@@ -110,6 +110,22 @@ TEST(InRealmVisibility, BoundaryToleranceIsIndependentOfEdgeLength)
     EXPECT_FALSE(policy.isAvatarVisible({ 500.0, -0.02 }, 100.0, false));
 }
 
+TEST(InRealmVisibility, ObjectBoundsApplyBoundaryToleranceOnlyOnce)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.tolerance = 0.01;
+    InRealm::VisibilityPolicy policy(config);
+
+    // The nearest AABB edge is 15 mm outside the parcel. A 10 mm
+    // tolerance must not become 20 mm through double expansion.
+    EXPECT_FALSE(policy.isObjectVisible(
+        { 9.975, 12.0, 90.0, 9.985, 14.0, 110.0 }));
+
+    // At 5 mm outside, the same AABB remains within the configured tolerance.
+    EXPECT_TRUE(policy.isObjectVisible(
+        { 9.985, 12.0, 90.0, 9.995, 14.0, 110.0 }));
+}
+
 TEST(InRealmVisibility, InvalidConfigurationFailsOpen)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
