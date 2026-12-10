@@ -38,7 +38,7 @@ The intended transitions are:
 
 1. Explicit user request to enter InRealm: `DISABLED -> CONNECTING`.
 2. A documented InRealm transport authenticates and returns a valid active Scene identity: `CONNECTING -> ACTIVE`.
-3. A validated Scene descriptor for the current SL region context is accepted only while ACTIVE.
+3. Before requesting a descriptor, the owner captures `LLInRealmState::getSceneContextRevision()`. A validated Scene descriptor is accepted only when the owner supplies that same revision to `applySceneDescriptor(descriptor, expected_revision)` and the revision remains current. while ACTIVE.
 4. Explicit user exit: `ACTIVE/CONNECTING -> EXITING -> DISABLED`.
 5. InRealm transport loss, authentication expiry, invalid session response, or unrecoverable Scene failure: `CONNECTING/ACTIVE -> FAILED`; immediately clear visibility and InRealm-owned presentation.
 6. User retry after failure: `FAILED -> DISABLED -> CONNECTING`.
@@ -121,3 +121,8 @@ Source review confirmed that `LLAgent::addRegionChangedCallback()` emits after t
 Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, region identity/revision binding, user-facing enter/exit UI, callback subscription, or runtime acceptance tests.
 
 The visibility policy is therefore dormant unless a caller explicitly supplies a valid descriptor while the state is ACTIVE. This is not an end-to-end InRealm session integration.
+
+
+## Descriptor request freshness requirement
+
+Every asynchronous descriptor request must capture the state revision before it is dispatched. On completion, the owner must apply the descriptor using that captured revision. Region invalidation and session lifecycle boundaries advance the revision. A stale response is rejected without clearing a newer valid descriptor. Descriptor application must be serialized onto the Viewer/main thread; the revision check does not make the state machine itself thread-safe.
