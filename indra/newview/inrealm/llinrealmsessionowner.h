@@ -31,7 +31,7 @@
 
 #include <boost/signals2/connection.hpp>
 
-#include "lluuid.h"
+#include <string>
 
 namespace InRealm
 {
@@ -40,7 +40,7 @@ namespace InRealm
     class RegionContextTracker
     {
     public:
-        bool observe(const LLUUID& region_id, std::uint64_t region_handle)
+        bool observe(const std::string& region_id, std::uint64_t region_handle)
         {
             const bool changed = mHasContext &&
                 (region_id != mRegionID || region_handle != mRegionHandle);
@@ -54,7 +54,7 @@ namespace InRealm
         {
             const bool had_context = mHasContext;
             mHasContext = false;
-            mRegionID = LLUUID::null;
+            mRegionID.clear();
             mRegionHandle = 0;
             return had_context;
         }
@@ -63,7 +63,7 @@ namespace InRealm
 
     private:
         bool mHasContext{ false };
-        LLUUID mRegionID;
+        std::string mRegionID;
         std::uint64_t mRegionHandle{ 0 };
     };
 }
