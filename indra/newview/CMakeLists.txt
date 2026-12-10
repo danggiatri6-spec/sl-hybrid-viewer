@@ -84,6 +84,7 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
     inrealm/llinrealmvisibility.cpp
+    inrealm/llinrealmvisibilityviewer.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
