@@ -211,6 +211,33 @@ TEST(InRealmVisibility, InvalidSceneDescriptorClearsPolicyFailOpen)
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
 
+
+TEST(InRealmVisibility, SceneDescriptorRequiresActiveSession)
+{
+    LLInRealmState state;
+    const LLSD descriptor = makeVisibilityDescriptor();
+
+    InRealm::clearActiveVisibilityConfig();
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    ASSERT_TRUE(state.beginConnect());
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    ASSERT_TRUE(state.connectionSucceeded());
+    ASSERT_TRUE(state.applySceneDescriptor(descriptor));
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    ASSERT_TRUE(state.beginExit());
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
 TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
