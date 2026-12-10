@@ -144,8 +144,13 @@ A minimal `LLInRealmSessionOwner` now exists in `indra/newview/inrealm/` and is 
 - It snapshots the current region identity and handle, then compares both on each callback. Duplicate notifications for the same region context do not invalidate a valid descriptor.
 - A real context change invalidates the region-local visibility policy while keeping a healthy InRealm state ACTIVE.
 - `stop()` clears the region-local policy and disconnects the Boost.Signals2 connection before `gAgent.cleanup()`.
-- The owner is lazily constructed by the Viewer and started after core threads initialize; it does not start a network request or enter ACTIVE automatically.
+- The owner is lazily constructed by the Viewer and started from the existing login-complete hook after the Agent/region context is established; it does not start a network request or enter ACTIVE automatically.
 
 This is deliberately only the lifecycle/region-observation slice. There is still no backend transport, no descriptor retrieval, no UI entry action, and no asynchronous response dispatch. A future transport must capture the state revision before dispatch, marshal the response to the Viewer mainloop, and call `applySceneDescriptor(descriptor, captured_revision)` there. No Scene descriptor is fabricated and no session is activated by SL login.
 
 The current owner has source-level integration only. Build, unit-test, and in-world runtime validation are pending on the new PR head.
+
+
+### Login/logout lifecycle clarification
+
+The owner now starts from `LLAppViewer::handleLoginComplete()`, immediately before the existing login-completed signal, rather than during application initialization. This matters because Viewer logout can call `disconnectViewer()` and later return to the login screen without restarting the process. The owner stops before `gAgent.cleanup()`; a subsequent successful login starts the observer again and snapshots that login's current Region context. This observer start is not InRealm activation and performs no network request.
