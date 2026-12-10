@@ -119,7 +119,7 @@ The first Viewer-side render integration slice is now present:
 - `doc/inrealm-viewer-scene-visibility-descriptor-v1.md`: defines the Viewer-side descriptor field names, units and coordinate frame.
 - `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
 - `indra/newview/inrealm/llinrealmstate.cpp`: clears the active policy on connect start, failure, exit start, exit completion and failure reset.
-- `indra/newview/gtests/llinrealmvisibility_test.cpp`: geometry, policy lifecycle, descriptor activation/rejection and exit/failure restoration tests.
+- `indra/newview/gtests/llinrealmvisibility_test.cpp`: geometry, policy lifecycle, descriptor activation/rejection, oversized-polygon rejection and exit/failure restoration tests.
 - Viewer and test source registration is present in `indra/newview/CMakeLists.txt`.
 
 The adapter uses region-local SL Agent coordinates. Object bounds are converted from the SL oriented `LLBBox` to an axis-aligned envelope. Attachments inherit their owning avatar's visibility, and the local avatar is exempt.
