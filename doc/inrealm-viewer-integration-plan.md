@@ -88,10 +88,10 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 2. Resolve the macOS job failures from available runner metadata; if logs remain unavailable, record the limitation rather than guessing.
 3. Record the native SL regression checklist and baseline results.
 4. Obtain the documented InRealm2 session and Scene descriptor contract, including region-context binding.
-5. Add the isolated Viewer-side session owner and state lifecycle, with no native input/avatar hooks.
-6. Add the UI entry point and documented backend adapter behind the disabled-by-default feature gate.
-7. Implement parcel and height visibility as a reversible render-only policy, with region-context invalidation and fail-open behavior.
-8. Add scene metadata and terrain/water rendering in small, independently testable changes.
+5. Complete source/build validation of the isolated Viewer-side session owner and region-context lifecycle; retain the no-native-input/avatar-hook boundary.
+6. Obtain the documented InRealm2 transport/session contract before implementing authenticated descriptor retrieval or UI entry/exit controls.
+7. Marshal descriptor responses onto the Viewer main thread and apply them only with the captured Scene-context revision; keep missing/invalid metadata fail-open.
+8. Add Scene metadata and terrain/water rendering in small, independently testable changes, without replacing native SL sky/environment behavior.
 9. Run the native SL regression checklist after every integration step.
 
 ## 7. Acceptance checklist
@@ -135,3 +135,8 @@ Region observation is started in `LLAppViewer::handleLoginComplete()`, not at pr
 ### Region context tracker tests
 
 The pure `InRealm::RegionContextTracker` helper is covered by the InRealm visibility gtest target. The tests verify first observation, duplicate Region Changed notifications, UUID changes, handle-only changes, region loss/clear idempotence, and a fresh baseline after reconnect. This exercises the comparison logic independently of the global `gAgent`; it does not replace runtime testing of Boost.Signals2 subscription/unsubscription or the full Viewer lifecycle.
+
+
+## Current owner implementation status correction (2026-12-10)
+
+The minimal region-observer owner is implemented and wired to `handleLoginComplete()` / `disconnectViewer()`. It owns `LLInRealmState`, tracks Region UUID and handle, suppresses duplicate Region Changed notifications, and disconnects before Agent cleanup. It remains a local lifecycle/region-context owner only: no InRealm backend transport, Scene descriptor fetch, UI entry/exit, or ACTIVE transition is connected. The source implementation and runtime behavior still require a successful Viewer build and in-world regression validation.
