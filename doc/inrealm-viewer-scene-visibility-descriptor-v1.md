@@ -37,12 +37,17 @@ The resulting vertical interval is `z_min = reference_plane_z - min_height_below
 
 ## Viewer behavior
 
-- The Scene owner should call `InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor)` only after the InRealm session has successfully entered ACTIVE.
+- The Scene owner must call `LLInRealmState::applySceneDescriptor(descriptor)`, not the low-level parser directly. This method rejects calls unless the session is ACTIVE, clears the policy on rejection, and delegates descriptor validation to `InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor)`.
 - Replacing the descriptor atomically replaces the previous policy.
 - A missing field, wrong type, non-finite value, invalid polygon or invalid height range clears the active policy and returns false. The Viewer therefore fails open and displays the complete SL scene.
 - `enabled: false` clears the policy and returns true.
 - Starting connection, starting exit, finishing exit, connection failure and resetting failure all clear the active policy.
-- The policy only filters world-camera Drawable submission. It does not change Agent coordinates, simulator state, object ownership, permissions, collision, physics, picking or selection.
+- The policy filters live scene render-camera Drawable submission, including world, shadow-map and water-reflection passes. Cube/reflection-probe captures and avatar-impostor generation remain unfiltered. It does not change Agent coordinates, simulator state, object ownership, permissions, collision, physics, picking or selection.
+
+## Current integration status
+
+- The ACTIVE-state gate and lifecycle tests are implemented in `LLInRealmState`.
+- The repository does not yet contain a live InRealm Scene/session owner that receives a descriptor and invokes this method. The Viewer runtime therefore does not yet automatically activate parcel visibility from a backend Scene response. The future owner must call this API when its Scene enters ACTIVE and when a descriptor is refreshed.
 
 ## Compatibility boundary
 
