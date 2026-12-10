@@ -76,8 +76,8 @@ namespace InRealm
         }
 
         double twice_area = 0.0;
-        const size_t count = config.parcel_footprint.size();
-        for (size_t i = 0; i < count; ++i)
+        const std::size_t count = config.parcel_footprint.size();
+        for (std::size_t i = 0; i < count; ++i)
         {
             const Vec2& a = config.parcel_footprint[i];
             const Vec2& b = config.parcel_footprint[(i + 1) % count];
@@ -87,12 +87,12 @@ namespace InRealm
             return;
 
         // Reject self-intersecting polygons. Adjacent edges may share endpoints.
-        for (size_t i = 0; i < count; ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
-            const size_t i_next = (i + 1) % count;
-            for (size_t j = i + 1; j < count; ++j)
+            const std::size_t i_next = (i + 1) % count;
+            for (std::size_t j = i + 1; j < count; ++j)
             {
-                const size_t j_next = (j + 1) % count;
+                const std::size_t j_next = (j + 1) % count;
                 if (i == j || i_next == j || j_next == i)
                     continue;
                 if (segmentsIntersect(config.parcel_footprint[i],
@@ -116,9 +116,9 @@ namespace InRealm
     {
         const double epsilon = mConfig.tolerance;
         bool inside = false;
-        const size_t count = mConfig.parcel_footprint.size();
+        const std::size_t count = mConfig.parcel_footprint.size();
 
-        for (size_t i = 0, j = count - 1; i < count; j = i++)
+        for (std::size_t i = 0, j = count - 1; i < count; j = i++)
         {
             const Vec2& a = mConfig.parcel_footprint[j];
             const Vec2& b = mConfig.parcel_footprint[i];
@@ -161,12 +161,12 @@ namespace InRealm
             { min_x, min_y }, { max_x, min_y },
             { max_x, max_y }, { min_x, max_y }
         };
-        const size_t count = mConfig.parcel_footprint.size();
-        for (size_t i = 0; i < count; ++i)
+        const std::size_t count = mConfig.parcel_footprint.size();
+        for (std::size_t i = 0; i < count; ++i)
         {
             const Vec2& a = mConfig.parcel_footprint[i];
             const Vec2& b = mConfig.parcel_footprint[(i + 1) % count];
-            for (size_t j = 0; j < 4; ++j)
+            for (std::size_t j = 0; j < 4; ++j)
                 if (segmentsIntersect(a, b, rect[j], rect[(j + 1) % 4], e))
                     return true;
         }
