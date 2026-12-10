@@ -50,8 +50,10 @@ are migrated and regression-tested; remove it only in a separate cleanup.
 or isolated call sites. `llappviewer.cpp` still includes and invokes
 `HybridWorldController` during idle processing; while it is active, it calls
 `HybridWorldViewerBridge::updateCamera()`. `pipeline.cpp` and the legacy render
-adapter still contain the filtering and separate-scene render path. Therefore
-the old path remains executable through the legacy settings/controller flow.
+adapter still contain the filtering and separate-scene render path. The
+`HybridWorldEnabled` setting currently defaults to false in
+`indra/newview/app_settings/settings.xml`, but the activation path remains
+available when that setting is enabled; this does not make the old hooks inert.
 
 **Disposition:** the new InRealm Mode must not call these filters or local
 scene render passes. SL object partitions remain visible and pickable. Before
