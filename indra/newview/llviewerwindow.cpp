@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
+#include "llinrealmvisibilityviewer.h"
 
 
 // system library includes
@@ -4441,7 +4442,11 @@ void LLViewerWindow::renderSelections( bool for_gl_pick, bool pick_parcel_walls,
                 virtual bool apply(LLViewerObject* object)
                 {
                     LLDrawable* drawable = object->mDrawable;
-                    if (drawable && drawable->isLight())
+                    // Light-radius spheres are a separate selection overlay,
+                    // outside the normal Drawable render-pool filter.
+                    // Apply the same presentation policy per selected object;
+                    // do not alter selection or light editing state.
+                    if (drawable && InRealm::shouldRenderDrawable(drawable) && drawable->isLight())
                     {
                         LLVOVolume* vovolume = drawable->getVOVolume();
                         gGL.pushMatrix();
