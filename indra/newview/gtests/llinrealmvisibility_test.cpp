@@ -83,3 +83,21 @@ TEST(InRealmVisibility, InvalidBoundsFailOpen)
     InRealm::VisibilityPolicy policy(rectangleConfig());
     EXPECT_TRUE(policy.isObjectVisible({ 5.0, 5.0, 0.0, 1.0, 1.0, 1.0 }));
 }
+
+
+TEST(InRealmVisibility, ActivePolicyCanBeReplacedAndCleared)
+{
+    InRealm::clearActiveVisibilityConfig();
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    InRealm::setActiveVisibilityConfig(rectangleConfig());
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 12.0, 12.0, 90.0, 14.0, 14.0, 110.0 }));
+
+    InRealm::clearActiveVisibilityConfig();
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
