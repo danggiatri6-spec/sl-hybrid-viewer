@@ -66,6 +66,14 @@ bool LLInRealmState::applySceneDescriptor(const LLSD& descriptor)
     return InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor);
 }
 
+void LLInRealmState::invalidateSceneContext()
+{
+    // Region-local parcel coordinates are not portable across SL regions.
+    // Keep the InRealm transport/session state unchanged, but fail open until
+    // a fresh descriptor for the new region context is supplied.
+    InRealm::clearActiveVisibilityConfig();
+}
+
 bool LLInRealmState::sessionFailed(const std::string& reason)
 {
     if (mState != EInRealmState::CONNECTING &&
