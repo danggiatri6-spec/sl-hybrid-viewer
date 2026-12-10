@@ -33,6 +33,7 @@
 #ifndef LL_LLINREALMSTATE_H
 #define LL_LLINREALMSTATE_H
 
+#include <cstdint>
 #include <string>
 
 class LLSD;
@@ -74,9 +75,13 @@ public:
     // CONNECTING -> ACTIVE
     bool connectionSucceeded();
 
-    // Apply the current Scene descriptor only after the InRealm session is ACTIVE.
-    // Calling this in any other state clears visibility and fails open.
-    bool applySceneDescriptor(const LLSD& descriptor);
+    // Capture this token before starting an asynchronous region-scoped
+    // descriptor request. The response must present the same token when applied.
+    std::uint64_t getSceneContextRevision() const { return mSceneContextRevision; }
+
+    // Apply only while ACTIVE and only for the context revision captured by
+    // the request. A stale response is rejected without clearing a newer policy.
+    bool applySceneDescriptor(const LLSD& descriptor, std::uint64_t expected_revision);
 
     // Invalidate the region-scoped descriptor while keeping the InRealm
     // session ACTIVE. A fresh descriptor is required for the new SL region.
@@ -98,8 +103,11 @@ public:
     bool resetFailure();
 
 private:
+    void advanceSceneContextRevision();
+
     EInRealmState mState{ EInRealmState::DISABLED };
     std::string mFailureReason;
+    std::uint64_t mSceneContextRevision{ 0 };
 };
 
 #endif // LL_LLINREALMSTATE_H
