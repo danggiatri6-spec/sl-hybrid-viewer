@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llhudtext.h"
+#include "inrealm/llinrealmvisibility.h"
 
 #include "llrender.h"
 
@@ -357,6 +358,16 @@ void LLHUDText::updateVisibility()
         mVisible = true;
         sVisibleHUDTextObjects.push_back(LLPointer<LLHUDText> (this));
         mLastDistance = mPositionAgent.mV[VX];
+        return;
+    }
+
+    // Hover/debug text is rendered in a separate HUD pass, outside the
+    // Drawable render-pool filter. Apply the same presentation-only policy
+    // here so hidden world objects cannot leave floating text behind.
+    if (mSourceObject->mDrawable.notNull() &&
+        !InRealm::shouldRenderDrawable(mSourceObject->mDrawable))
+    {
+        mVisible = false;
         return;
     }
 
