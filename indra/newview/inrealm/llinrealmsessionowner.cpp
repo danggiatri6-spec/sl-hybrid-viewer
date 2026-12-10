@@ -96,7 +96,7 @@ void LLInRealmSessionOwner::onRegionChanged()
     // LLAgent emits this signal even when setRegion() receives the same
     // region pointer. Compare both stable identity and coordinate context;
     // duplicate notifications must not discard a valid Scene descriptor.
-    if (mRegionContext.observe(regionp->getRegionID(), regionp->getHandle()))
+    if (mRegionContext.observe(regionp->getRegionID().asString(), regionp->getHandle()))
     {
         mState.invalidateSceneContext();
     }
