@@ -474,7 +474,7 @@ TEST(InRealmRegionContextTracker, DetectsRegionIdentityAndHandleChanges)
 TEST(InRealmRegionContextTracker, LosingRegionClearsContextExactlyOnce)
 {
     InRealm::RegionContextTracker tracker;
-    const LLUUID region_id("00000000-0000-0000-0000-000000000001");
+    const std::string region_id("00000000-0000-0000-0000-000000000001");
 
     EXPECT_FALSE(tracker.clear());
     EXPECT_FALSE(tracker.observe(region_id, 0x1000));
