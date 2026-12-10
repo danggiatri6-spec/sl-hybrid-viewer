@@ -1,6 +1,6 @@
 /**
- * @file llinrealmvisibilityviewer.cpp
- * @brief InRealm Viewer integration.
+ * @file llinrealmvisibilitydescriptor.cpp
+ * @brief Validates visibility metadata from an InRealm Scene descriptor.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * InRealm Viewer integration for the Second Life Viewer.
