@@ -85,6 +85,7 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 set(viewer_SOURCE_FILES
     inrealm/llinrealmstate.cpp
     inrealm/llinrealmvisibility.cpp
+    inrealm/llinrealmvisibilitydescriptor.cpp
     inrealm/llinrealmvisibilityviewer.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
@@ -2715,6 +2716,7 @@ if (LL_TESTS)
     SOURCES
       inrealm/llinrealmstate.cpp
       inrealm/llinrealmvisibility.cpp
+      inrealm/llinrealmvisibilitydescriptor.cpp
       gtests/llinrealmvisibility_test.cpp
     INCLUDE_DIRS
       ${CMAKE_CURRENT_SOURCE_DIR}
