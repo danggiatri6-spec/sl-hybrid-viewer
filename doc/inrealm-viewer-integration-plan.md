@@ -181,3 +181,6 @@ The selected-light radius sphere and selection manipulator handles are separate 
 The selected-light radius sphere is drawn in `LLViewerWindow::renderSelections()`, separately from Drawable material rendering. Its per-object visitor now checks `InRealm::shouldRenderDrawable()` before drawing a selected light's radius. This hides only the out-of-Scene light visualization; selection records, light parameters and native edit operations remain unchanged.
 
 Translate/rotate/scale handles are selection-wide tools rendered from the aggregate `LLObjectSelection` in `LLViewerWindow::renderSelections()`. They are intentionally not filtered per member: doing so by hiding or rewriting the selection would break native mixed-selection editing and SL permission behavior. In a mixed selection containing both visible and hidden members, the manipulator may remain visible as the native aggregate-selection control. This is accepted to preserve SL editing semantics; no member is silently removed from the selection.
+
+
+HUD selection overlay exception: the light-radius visitor explicitly bypasses the InRealm Drawable predicate when rendering the HUD selection pass (`for_hud`). This preserves native HUD attachment editing/display even if the wearing avatar is outside the active Scene envelope. The InRealm predicate applies only to world-space light-radius overlays.
