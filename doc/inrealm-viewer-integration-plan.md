@@ -167,3 +167,10 @@ A source-level audit checked the native selection and interaction paths against 
 - The inspected selection, pie, face and grab files contain no InRealm visibility-policy calls. The only world-geometry gate remains the per-Drawable render submission check in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`.
 
 Conclusion: source inspection supports that objects inside the Scene retain the existing SL selection, face-edit, drag and context-menu code paths; this change does not rewrite or intercept those paths. It also intentionally does not make visually hidden outside objects unpickable. This is not runtime acceptance: build/edit, drag, right-click, land tools and attachment editing still require an in-world regression pass.
+
+
+### Selection-overlay consistency correction (2026-12-10)
+
+A follow-up audit found that selected-object silhouettes and mesh wireframes are drawn by `LLSelectMgr::renderSilhouettes()` in a separate UI pass, outside the Drawable state-sort filter. The selected-object and highlighted-object overlay loops now consult the same InRealm Drawable predicate for the live world pass. This suppresses stale outlines for selected/hovered out-of-Scene objects while preserving the selection records, native ray picking, edit permissions, drag handling and HUD selection pass. This is a presentation-only correction; it does not make hidden objects unpickable.
+
+The selected-light radius sphere and selection manipulator handles are separate overlays in `LLViewerWindow::renderSelections()`. They have not been altered in this change because their selection-wide rendering semantics need separate review, particularly for mixed multi-selection. Runtime verification is still required.
