@@ -81,7 +81,7 @@ public:
     // CONNECTING or ACTIVE -> FAILED (connection/session loss).
     bool sessionFailed(const std::string& reason);
 
-    // Compatibility name for failures during initial connection.
+    // Legacy API name; accepts connection or active-session failure.
     bool connectionFailed(const std::string& reason);
 
     // ACTIVE or CONNECTING -> EXITING
