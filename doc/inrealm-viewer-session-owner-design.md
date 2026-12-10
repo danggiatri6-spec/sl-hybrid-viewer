@@ -1,0 +1,121 @@
+# InRealm Viewer Session Owner Design
+
+Status: design contract; implementation not yet connected
+Target branch: `inrealm2-clean-sl-baseline`
+Scope: Viewer client only
+
+## 1. Purpose
+
+The current `LLInRealmState` is a deterministic lifecycle state machine. It is not a session owner: it does not own a transport, authenticated session, active Scene identity, descriptor freshness, UI status, or shutdown integration.
+
+Introduce a narrow Viewer-side `LLInRealmSessionOwner` only after the clean-baseline ReleaseOS build and test jobs complete. The owner coordinates the optional InRealm client feature while leaving Second Life as the sole authority for Agent movement, simulator state, permissions, object interaction, and avatar transforms.
+
+This design does not define or invent an InRealm2 backend endpoint, authentication protocol, websocket message, or persistence model. Those contracts must come from the backend project before a transport adapter is implemented.
+
+## 2. Ownership boundary
+
+The owner may own:
+
+- the `LLInRealmState` lifecycle instance;
+- the current authenticated InRealm session handle, once a documented transport exists;
+- the current Scene identity and validated descriptor revision;
+- InRealm-owned terrain/water presentation resources;
+- the reason and status exposed to Viewer UI;
+- cleanup of the visibility policy and InRealm presentation resources.
+
+The owner must not own or modify:
+
+- `LLAgent`, Agent region coordinates, movement/flying flags, camera state, or input dispatch;
+- simulator object state, permissions, collision, physics, selection, or picking;
+- avatar transforms, animation, attachments, HUD, inventory, or SL asset ownership;
+- native SL login, region connection, logout, or simulator protocol.
+
+No InRealm session state may be inferred from successful SL login.
+
+## 3. Lifecycle contract
+
+The intended transitions are:
+
+1. Explicit user request to enter InRealm: `DISABLED -> CONNECTING`.
+2. A documented InRealm transport authenticates and returns a valid active Scene identity: `CONNECTING -> ACTIVE`.
+3. A validated Scene descriptor for the current SL region context is accepted only while ACTIVE.
+4. Explicit user exit: `ACTIVE/CONNECTING -> EXITING -> DISABLED`.
+5. InRealm transport loss, authentication expiry, invalid session response, or unrecoverable Scene failure: `CONNECTING/ACTIVE -> FAILED`; immediately clear visibility and InRealm-owned presentation.
+6. User retry after failure: `FAILED -> DISABLED -> CONNECTING`.
+
+The current state machine already supports the core lifecycle and fail-open clearing. The owner must not bypass it or directly mutate the global visibility policy.
+
+## 4. Region-scoped descriptor safety
+
+The parcel polygon uses SL region-local XY coordinates. Those coordinates are meaningful only in the region coordinate frame for which the descriptor was issued.
+
+Therefore:
+
+- bind each accepted descriptor to the current SL region identity/context and a descriptor revision;
+- clear the active visibility policy before the Viewer changes to a different region coordinate frame (teleport, region crossing, reconnect, or region reset);
+- do not reuse a previous region's polygon in a new region;
+- keep the InRealm session ACTIVE if its transport remains healthy, but leave visibility filtering fail-open until a fresh descriptor is validated for the new region;
+- if the backend descriptor contract cannot identify or safely bind the Scene to a region context, do not activate parcel visibility.
+
+This is a presentation safety rule only. It must not delay, reject, or alter SL teleport, region crossing, login, or simulator reconnection.
+
+The existing descriptor v1 geometry fields remain unchanged by this design. Region identity/revision binding is an integration requirement to resolve with the backend contract, not a fabricated field added to the wire format.
+
+## 5. Viewer integration points
+
+The owner should be a Viewer-only object with explicit lifecycle calls. Candidate integration points require source-level review and tests before implementation:
+
+- create the owner after core Viewer services are initialized, without starting a network connection at startup;
+- invoke explicit enter/exit methods only from a future InRealm UI action;
+- invalidate region-bound visibility before SL region coordinate context changes;
+- clear all InRealm presentation and visibility during Viewer shutdown, before world/render resources are destroyed;
+- treat SL logout/disconnect as invalidating the current region-bound descriptor and clear visibility, without pretending that the InRealm transport necessarily failed;
+- if the SL region becomes available again, require a fresh matching descriptor before re-enabling filtering.
+
+Do not put network I/O in `LLAppViewer::init()`, the per-frame idle loop, or native SL movement/input callbacks. Do not make startup or SL login depend on InRealm availability.
+
+## 6. Visibility activation gate
+
+Visibility filtering is permitted only when all conditions hold:
+
+- the user explicitly entered InRealm;
+- the InRealm session state is ACTIVE;
+- the transport/session has not been reported failed;
+- a descriptor has passed schema and geometry validation;
+- the descriptor is bound to the current SL region context;
+- the descriptor revision is current.
+
+Any missing, stale, invalid, or mismatched condition clears the active policy (fail-open). Local avatar visibility remains unconditional as already specified by the visibility policy.
+
+The descriptor must never be synthesized from local defaults, guessed parcel coordinates, or a successful SL login response.
+
+## 7. Error and cleanup semantics
+
+Cleanup must be idempotent. It must:
+
+- clear the active parcel/height visibility policy first;
+- stop and release only InRealm-owned transport/session resources, if present;
+- release only InRealm-owned scene/terrain/water resources;
+- preserve all native SL state and resources;
+- leave all SL world content visible when InRealm is disabled, connecting, exiting, failed, disconnected, or awaiting a region-matched descriptor.
+
+A failure in InRealm must not call `forceDisconnect()`, alter SL connection state, or block normal Viewer shutdown.
+
+## 8. Implementation gates
+
+Before coding the owner:
+
+1. Complete the current Windows and Ubuntu ReleaseOS Viewer/Tests matrix and inspect actual compiler/test output.
+2. Resolve the macOS job failures from available runner metadata; if logs remain unavailable, record the limitation rather than guessing.
+3. Obtain the documented backend session and Scene descriptor contract. Until then, transport methods remain interfaces/design only.
+4. Add unit tests for explicit entry, retry, active transport loss, idempotent shutdown, region-context invalidation, stale descriptor rejection, and fail-open restoration.
+5. Add integration tests proving SL region changes and logout do not interfere with native SL movement, camera, UI, selection, or simulator behavior.
+6. Only then add the minimal owner and UI entry point in separate reviewable commits.
+
+## 9. Current status
+
+Implemented: isolated lifecycle state machine, validated parcel/height visibility policy, descriptor parser, drawable adapter, and render-only filter.
+
+Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, region identity/revision binding, user-facing enter/exit UI, or runtime acceptance tests.
+
+The visibility policy is therefore dormant unless a caller explicitly supplies a valid descriptor while the state is ACTIVE. This is not an end-to-end InRealm session integration.
