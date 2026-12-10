@@ -27,7 +27,7 @@ The Scene descriptor contains a `visibility` map:
 ## Field semantics
 
 - `enabled`: required boolean. False clears the active policy and restores normal SL visibility.
-- `parcel_footprint`: required polygon with at least three `{x,y}` points. Coordinates are region-local SL Agent metres, in polygon order. The polygon must be finite, non-degenerate and non-self-intersecting.
+- `parcel_footprint`: required polygon with at least three `{x,y}` points. Coordinates are region-local SL Agent metres, in polygon order. The polygon must be finite, non-degenerate and non-self-intersecting, with no more than 256 vertices.
 - `reference_plane_z`: required finite number in region-local SL Agent metres.
 - `min_height_below`: required finite non-negative distance below the reference plane.
 - `max_height_above`: required finite non-negative distance above the reference plane.
