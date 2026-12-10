@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerpartsim.h"
+#include "inrealm/llinrealmvisibility.h"
 
 #include "llviewercontrol.h"
 
@@ -164,7 +165,8 @@ void LLViewerPart::init(LLPointer<LLViewerPartSource> sourcep, LLViewerTexture *
 
 
 LLViewerPartGroup::LLViewerPartGroup(const LLVector3 &center_agent, const F32 box_side, bool hud)
- : mHud(hud)
+ : mHud(hud),
+   mInRealmVisibilityRevision(InRealm::getVisibilityRevision())
 {
     mVOPartGroupp = NULL;
     mUniformParticles = true;
@@ -449,6 +451,20 @@ void LLViewerPartGroup::updateParticles(const F32 lastdt)
             {
                 i++ ;
             }
+        }
+    }
+
+    // Particle faces cache their geometry between simulation updates. When
+    // the InRealm policy changes (enter, exit, failure, or Region switch),
+    // rebuild once so hidden particles disappear and previously hidden
+    // particles are restored without waiting for unrelated particle removal.
+    const std::uint64_t visibility_revision = InRealm::getVisibilityRevision();
+    if (visibility_revision != mInRealmVisibilityRevision)
+    {
+        mInRealmVisibilityRevision = visibility_revision;
+        if (mVOPartGroupp.notNull() && mVOPartGroupp->mDrawable.notNull())
+        {
+            gPipeline.markRebuild(mVOPartGroupp->mDrawable, LLDrawable::REBUILD_ALL);
         }
     }
 
