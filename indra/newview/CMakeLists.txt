@@ -2712,7 +2712,7 @@ if (LL_TESTS)
     )
   target_precompile_headers(UNIT_TEST_llimview PRIVATE llviewerprecompiledheaders.h)
 
-  # Pure geometry tests for the InRealm render-only visibility policy.
+  # InRealm visibility policy and region-context regression tests.
   ll_add_gtest(llinrealmvisibility
     SOURCES
       inrealm/llinrealmstate.cpp
