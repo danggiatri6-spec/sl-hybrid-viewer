@@ -49,7 +49,8 @@ The resulting vertical interval is `z_min = reference_plane_z - min_height_below
 ## Current integration status
 
 - The ACTIVE-state gate and lifecycle tests are implemented in `LLInRealmState`.
-- The repository does not yet contain a live InRealm Scene/session owner that receives a descriptor and invokes this method. The Viewer runtime therefore does not yet automatically activate parcel visibility from a backend Scene response. The future owner must call this API when its Scene enters ACTIVE and when a descriptor is refreshed.
+- A minimal `LLInRealmSessionOwner` now owns the isolated `LLInRealmState` and observes SL Region Changed notifications. It tracks Region UUID plus handle, invalidates region-local visibility only when that context actually changes, and disconnects before `gAgent.cleanup()`. It starts after SL login completes and stops during Viewer disconnect; it does not infer InRealm activation from SL login.
+- The owner is not yet connected to an InRealm2 transport and does not retrieve descriptors. No backend endpoint, authentication contract, or default Scene configuration is fabricated. Consequently, the Viewer does not yet automatically activate parcel visibility from a backend Scene response.
 
 ## Compatibility boundary
 
