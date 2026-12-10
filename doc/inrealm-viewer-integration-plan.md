@@ -67,7 +67,6 @@ A first isolated render-only visibility slice has been added:
 - attached Animesh Control Avatars inherit visibility from `LLControlAvatar::getAttachedAvatar()` (the actual wearer), rather than their independently maintained Control Avatar position.
 - source-object HUD icons use the same predicate for both overlay rendering and icon ray-picking, while HUD-attachment icons remain exempt;
 - world particles are filtered per particle during particle-group geometry generation using both source-object visibility and current particle bounds; native HUD particles remain exempt;
-- particle-group geometry is explicitly rebuilt when the visibility-policy revision changes, so entering, exiting, failing, or changing Region restores/reapplies cached particle faces without waiting for particle death or unrelated geometry updates;
 - object-attached sound sources apply the same drawable visibility predicate in `LLAudioSourceVO::updateMute()`, while ambient/parcel streams and non-object audio sources remain unchanged.
 
 The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
@@ -120,7 +119,6 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Out-of-Scene remote avatars do not leave a floating voice/speaking indicator; native voice state and SL voice processing remain unchanged.
 - HUD icons attached to out-of-Scene world objects are hidden and not icon-pickable; icons on native HUD attachments remain available.
 - Particles emitted by out-of-Scene objects are hidden; particles that drift outside the Scene footprint/height envelope are hidden; native HUD particles are unaffected.
-- After policy activation, replacement, clearing, failure, or Region-context invalidation, existing particle groups rebuild their cached faces once and converge to the new policy; native HUD particles remain unchanged.
 - Object-attached sounds from hidden world objects/remote avatars are muted and can resume when the object becomes visible or InRealm mode exits; ambient/parcel streams are unaffected.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
