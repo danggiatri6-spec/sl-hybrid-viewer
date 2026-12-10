@@ -64,7 +64,8 @@ A first isolated render-only visibility slice has been added:
 - matching visibility checks for avatar name tags/chat bubbles, which use a separate HUD render and ray-pick path rather than world Drawable submission;
 - matching visibility checks for object hover/debug text, which is collected and rendered by the separate `LLHUDText` pass; HUD-attachment text remains on the native HUD path;
 - remote-avatar speaking indicators are suppressed through the existing `LLVOAvatar::idleUpdateVoiceVisualizer()` render-enable flag, without disabling voice state processing or avatar voice/gesture behavior;
-- source-object HUD icons use the same predicate for both overlay rendering and icon ray-picking, while HUD-attachment icons remain exempt.
+- source-object HUD icons use the same predicate for both overlay rendering and icon ray-picking, while HUD-attachment icons remain exempt;
+- world particles are filtered per particle during particle-group geometry generation using both source-object visibility and current particle bounds; native HUD particles remain exempt.
 
 The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
 
@@ -114,6 +115,7 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Hover/debug text belonging to out-of-Scene world objects is hidden with its source object; HUD-attachment text remains visible.
 - Out-of-Scene remote avatars do not leave a floating voice/speaking indicator; native voice state and SL voice processing remain unchanged.
 - HUD icons attached to out-of-Scene world objects are hidden and not icon-pickable; icons on native HUD attachments remain available.
+- Particles emitted by out-of-Scene objects are hidden; particles that drift outside the Scene footprint/height envelope are hidden; native HUD particles are unaffected.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
 - Region crossing, teleport, reconnect and logout clear stale region-bound visibility without affecting SL behavior.
