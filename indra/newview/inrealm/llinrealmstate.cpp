@@ -38,6 +38,7 @@ bool LLInRealmState::beginConnect()
     }
 
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
     mFailureReason.clear();
     mState = EInRealmState::CONNECTING;
     return true;
@@ -55,7 +56,9 @@ bool LLInRealmState::connectionSucceeded()
     return true;
 }
 
-bool LLInRealmState::applySceneDescriptor(const LLSD& descriptor)
+bool LLInRealmState::applySceneDescriptor(
+    const LLSD& descriptor,
+    std::uint64_t expected_revision)
 {
     if (mState != EInRealmState::ACTIVE)
     {
@@ -63,7 +66,23 @@ bool LLInRealmState::applySceneDescriptor(const LLSD& descriptor)
         return false;
     }
 
+    // A late response for an earlier region/session must never replace the
+    // current Scene policy. In particular, do not clear a newer valid policy.
+    if (expected_revision != mSceneContextRevision)
+    {
+        return false;
+    }
+
     return InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor);
+}
+
+void LLInRealmState::advanceSceneContextRevision()
+{
+    ++mSceneContextRevision;
+    if (mSceneContextRevision == 0)
+    {
+        ++mSceneContextRevision;
+    }
 }
 
 void LLInRealmState::invalidateSceneContext()
@@ -72,6 +91,7 @@ void LLInRealmState::invalidateSceneContext()
     // Keep the InRealm transport/session state unchanged, but fail open until
     // a fresh descriptor for the new region context is supplied.
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
 }
 
 bool LLInRealmState::sessionFailed(const std::string& reason)
@@ -85,6 +105,7 @@ bool LLInRealmState::sessionFailed(const std::string& reason)
     // A transport loss or Scene failure must restore the full SL world
     // immediately, even if a visibility policy was already active.
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
     mFailureReason = reason;
     mState = EInRealmState::FAILED;
     return true;
@@ -104,6 +125,7 @@ bool LLInRealmState::beginExit()
     }
 
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
     mState = EInRealmState::EXITING;
     return true;
 }
@@ -116,6 +138,7 @@ bool LLInRealmState::finishExit()
     }
 
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
     mFailureReason.clear();
     mState = EInRealmState::DISABLED;
     return true;
@@ -129,6 +152,7 @@ bool LLInRealmState::resetFailure()
     }
 
     InRealm::clearActiveVisibilityConfig();
+    advanceSceneContextRevision();
     mFailureReason.clear();
     mState = EInRealmState::DISABLED;
     return true;
