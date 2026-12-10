@@ -46,10 +46,19 @@ are migrated and regression-tested; remove it only in a separate cleanup.
 - `pipeline.cpp` also calls the separate HybridWorld scene's
   `renderOpaque()` and `renderAlpha()`.
 
+**Current activation status (verified 2026-12-10):** these are not merely dead
+or isolated call sites. `llappviewer.cpp` still includes and invokes
+`HybridWorldController` during idle processing; while it is active, it calls
+`HybridWorldViewerBridge::updateCamera()`. `pipeline.cpp` and the legacy render
+adapter still contain the filtering and separate-scene render path. Therefore
+the old path remains executable through the legacy settings/controller flow.
+
 **Disposition:** the new InRealm Mode must not call these filters or local
-scene render passes. SL object partitions remain visible and pickable. The
-legacy filtering call sites need to be guarded by a legacy-mode predicate or
-removed only after verifying there is no supported legacy entry path.
+scene render passes. SL object partitions remain visible and pickable. Before
+enabling the new switch, explicitly disable the old HybridWorld entry setting
+by default and sever its activation from the new InRealm state. Do not remove
+legacy code in this patch; first prove that normal SL startup, movement,
+camera, picking, and rendering no longer depend on it.
 
 ### 3. Existing input path changes SL locomotion
 
@@ -61,9 +70,16 @@ removed only after verifying there is no supported legacy entry path.
 - `llagent.cpp` clears transient SL locomotion state and suppresses normal
   Agent body movement while the old mode is active.
 
+**Current activation status (verified 2026-12-10):** the movement suppression
+and Agent interlocks are still wired into `llviewerinput.cpp`, `llappviewer.cpp`,
+and `llagent.cpp` whenever the legacy controller reports active. This is an
+active risk to the requirement that SL controls remain native.
+
 **Disposition:** InRealm Mode must not activate these input/Agent interlocks.
 SL movement remains unchanged in this phase. The new mode switch must be
-separate from `HybridWorldController::isActive()`.
+separate from `HybridWorldController::isActive()`. A follow-up patch must
+remove the old controller from normal mode activation and add regression
+tests for keyboard, fly, autopilot, camera, and controller input.
 
 ### 4. Entry path is tied to the old 4 m connection parcel model
 
