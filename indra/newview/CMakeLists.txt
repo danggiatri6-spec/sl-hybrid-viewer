@@ -2713,6 +2713,7 @@ if (LL_TESTS)
   # Pure geometry tests for the InRealm render-only visibility policy.
   ll_add_gtest(llinrealmvisibility
     SOURCES
+      inrealm/llinrealmstate.cpp
       inrealm/llinrealmvisibility.cpp
       gtests/llinrealmvisibility_test.cpp
     INCLUDE_DIRS
