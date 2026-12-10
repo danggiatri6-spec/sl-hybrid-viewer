@@ -60,7 +60,8 @@ A first isolated render-only visibility slice has been added:
 - atomic activation/replacement/clear API;
 - drawable adapter using region-local SL bounds;
 - avatar and attachment owner classification;
-- per-drawable policy check in the Viewer render state-sort path.
+- per-drawable policy check in the Viewer render state-sort path;
+- matching visibility checks for avatar name tags/chat bubbles, which use a separate HUD render and ray-pick path rather than world Drawable submission.
 
 The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
 
