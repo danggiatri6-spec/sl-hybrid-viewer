@@ -31,6 +31,7 @@
 namespace
 {
     constexpr double MIN_AREA = 1.0e-8;
+    constexpr std::size_t MAX_PARCEL_VERTICES = 256;
 
     double cross(const InRealm::Vec2& a, const InRealm::Vec2& b, const InRealm::Vec2& c)
     {
@@ -115,6 +116,7 @@ namespace InRealm
         }
 
         if (config.parcel_footprint.size() < 3 ||
+            config.parcel_footprint.size() > MAX_PARCEL_VERTICES ||
             !std::isfinite(config.reference_plane_z) ||
             !std::isfinite(config.min_height_below) ||
             !std::isfinite(config.max_height_above) ||
@@ -138,7 +140,7 @@ namespace InRealm
             const Vec2& b = config.parcel_footprint[(i + 1) % count];
             twice_area += a.x * b.y - b.x * a.y;
         }
-        if (std::abs(twice_area) <= MIN_AREA)
+        if (!std::isfinite(twice_area) || std::abs(twice_area) <= MIN_AREA)
             return;
 
         // Reject self-intersecting polygons. Adjacent edges may share endpoints.
