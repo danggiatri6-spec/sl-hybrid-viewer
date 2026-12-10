@@ -53,6 +53,17 @@ The backend adapter must consume documented InRealm2 APIs; it must not own backe
 
 See `doc/inrealm-parcel-visibility-spec.md` for the detailed filtering contract and regression cases.
 
+## 4A. Implemented parcel visibility slice
+
+A first isolated render-only visibility slice has been added:
+- immutable-by-convention polygon/height policy with fail-open validation;
+- atomic activation/replacement/clear API;
+- drawable adapter using region-local SL bounds;
+- avatar and attachment owner classification;
+- per-drawable policy check in the Viewer render state-sort path.
+
+The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
+
 ## 5. Failure and lifecycle behavior
 
 - InRealm is opt-in and disabled by default.
