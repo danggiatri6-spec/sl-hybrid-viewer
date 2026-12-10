@@ -61,7 +61,8 @@ A first isolated render-only visibility slice has been added:
 - drawable adapter using region-local SL bounds;
 - avatar and attachment owner classification;
 - per-drawable policy check in the Viewer render state-sort path;
-- matching visibility checks for avatar name tags/chat bubbles, which use a separate HUD render and ray-pick path rather than world Drawable submission.
+- matching visibility checks for avatar name tags/chat bubbles, which use a separate HUD render and ray-pick path rather than world Drawable submission;
+- matching visibility checks for object hover/debug text, which is collected and rendered by the separate `LLHUDText` pass. HUD-attachment text remains on the native HUD path.
 
 The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
 
@@ -108,6 +109,7 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Objects straddling the parcel or height boundary are handled by spatial-bounds intersection.
 - The resident's own avatar and its attachments remain visible.
 - The resident's own avatar name tag/chat bubble and HUD attachments remain visible; out-of-Scene remote avatar name tags/chat bubbles are hidden and not nametag-pickable.
+- Hover/debug text belonging to out-of-Scene world objects is hidden with its source object; HUD-attachment text remains visible.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
 - Region crossing, teleport, reconnect and logout clear stale region-bound visibility without affecting SL behavior.
