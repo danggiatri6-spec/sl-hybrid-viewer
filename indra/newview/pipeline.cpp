@@ -6744,9 +6744,7 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
     for (LLCharacter* character : LLCharacter::sInstances)
     {
         LLVOAvatar* avatar = (LLVOAvatar*)character;
-        if (avatar->mDrawable &&
-            InRealm::shouldRenderDrawable(avatar->mDrawable) &&
-            avatar->mNameText.notNull() &&
+        if (avatar->mNameText.notNull() &&
             avatar->mNameText->lineSegmentIntersect(start, local_end, position))
         {
             drawable = avatar->mDrawable;
