@@ -89,6 +89,7 @@ bool LLInRealmState::finishExit()
     }
 
     clearActiveVisibilityConfig();
+    clearActiveVisibilityConfig();
     mFailureReason.clear();
     mState = EInRealmState::DISABLED;
     return true;
