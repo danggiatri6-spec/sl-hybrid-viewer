@@ -83,6 +83,7 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    inrealm/llinrealmstate.cpp
     inrealm/llinrealmvisibility.cpp
     inrealm/llinrealmvisibilityviewer.cpp
     gltfscenemanager.cpp
