@@ -29,6 +29,8 @@
 
 #include "llhudnametag.h"
 
+#include "inrealm/llinrealmvisibility.h"
+
 #include "llrender.h"
 #include "lltracerecording.h"
 
@@ -119,6 +121,15 @@ LLHUDNameTag::~LLHUDNameTag()
 bool LLHUDNameTag::lineSegmentIntersect(const LLVector4a& start, const LLVector4a& end, LLVector4a& intersection, bool debug_render)
 {
     if (!mVisible || mHidden)
+    {
+        return false;
+    }
+
+    // Avatar name tags/chat bubbles are rendered and picked outside the world
+    // Drawable pool. Apply the parcel policy here so hidden remote avatars do
+    // not leave floating names or clickable nametag targets behind.
+    if (mSourceObject && mSourceObject->mDrawable.notNull() &&
+        !InRealm::shouldRenderDrawable(mSourceObject->mDrawable))
     {
         return false;
     }
@@ -236,6 +247,13 @@ void LLHUDNameTag::render()
 void LLHUDNameTag::renderText()
 {
     if (!mVisible || mHidden)
+    {
+        return;
+    }
+
+    // Name tags are a separate HUD pass, not Drawable scene geometry.
+    if (mSourceObject && mSourceObject->mDrawable.notNull() &&
+        !InRealm::shouldRenderDrawable(mSourceObject->mDrawable))
     {
         return;
     }
