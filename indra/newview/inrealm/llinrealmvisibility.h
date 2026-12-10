@@ -8,6 +8,7 @@
 #ifndef LL_LLINREALMVISIBILITY_H
 #define LL_LLINREALMVISIBILITY_H
 
+#include <cstddef>
 #include <vector>
 
 namespace InRealm
