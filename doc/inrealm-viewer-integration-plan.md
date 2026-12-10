@@ -125,3 +125,8 @@ The Viewer lifecycle API now exposes a 64-bit Scene-context revision. A Scene ow
 A minimal `LLInRealmSessionOwner` is now compiled into the Viewer and wired to application lifecycle. It owns the isolated state machine, subscribes to the native Agent Region Changed signal, compares region UUID plus region handle to suppress duplicate notifications, and invalidates the region-local visibility policy only when the coordinate context actually changes. It disconnects before `gAgent.cleanup()` and clears visibility during shutdown.
 
 This owner does not connect to an InRealm2 backend, request Scene descriptors, expose a UI entry point, or transition to ACTIVE automatically. Those steps remain blocked on the documented backend transport/session contract and the corresponding main-thread response dispatch. The revision guard remains mandatory for any future asynchronous descriptor response. Build and runtime validation for this addition are pending.
+
+
+### Login/logout lifecycle correction
+
+Region observation is started in `LLAppViewer::handleLoginComplete()`, not at process startup, and is stopped before `gAgent.cleanup()` in `disconnectViewer()`. This allows a Viewer process that logs out and then logs in again to re-subscribe for the new Agent/region context. Starting the observer does not connect to InRealm or transition its state to ACTIVE.
