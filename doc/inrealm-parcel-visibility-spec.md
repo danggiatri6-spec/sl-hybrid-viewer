@@ -182,3 +182,6 @@ Separate selected-light radius and manipulator-handle overlays in `LLViewerWindo
 Selected-light radius spheres are now filtered per Drawable by the active InRealm presentation policy in `LLViewerWindow::renderSelections()`. This affects only the visualization and leaves native selection and light editing untouched.
 
 Translate/rotate/scale handles are aggregate-selection controls. They remain governed by the native selection and permission checks, rather than filtering individual members or mutating the selection. Consequently, a handle may remain visible for a mixed selection that includes an out-of-Scene object; this is deliberate to avoid breaking native multi-object edit semantics. No selection member is removed or made uneditable by this presentation feature.
+
+
+HUD exception: InRealm visibility filtering for selected-light radius spheres applies only to world-space selection overlays. The HUD render pass bypasses this predicate, preserving native HUD attachment overlays and editing behavior.
