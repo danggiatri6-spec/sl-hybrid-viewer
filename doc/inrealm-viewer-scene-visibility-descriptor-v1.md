@@ -37,7 +37,9 @@ The resulting vertical interval is `z_min = reference_plane_z - min_height_below
 
 ## Viewer behavior
 
-- The Scene owner must call `LLInRealmState::applySceneDescriptor(descriptor)`, not the low-level parser directly. This method rejects calls unless the session is ACTIVE, clears the policy on rejection, and delegates descriptor validation to `InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor)`.
+- Before starting an asynchronous descriptor request, the Scene owner captures `state.getSceneContextRevision()`. It must pass that exact token to `LLInRealmState::applySceneDescriptor(descriptor, expected_revision)` when the response returns.
+- The state accepts a descriptor only while ACTIVE and when the captured revision still matches the current Scene context. A stale response is rejected without clearing a newer valid policy.
+- Calls made outside ACTIVE clear the policy and fail open. Invalid descriptor content for the current revision also clears the policy and fails open.
 - Replacing the descriptor atomically replaces the previous policy.
 - A missing field, wrong type, non-finite value, invalid polygon or invalid height range clears the active policy and returns false. The Viewer therefore fails open and displays the complete SL scene.
 - `enabled: false` clears the policy and returns true.
@@ -52,3 +54,7 @@ The resulting vertical interval is `z_min = reference_plane_z - min_height_below
 ## Compatibility boundary
 
 This is a Viewer contract proposal for the client-side renderer. Backend delivery must preserve the existing InRealm Scene model and supply the values in the units and coordinate frame above. The Viewer must not infer the footprint or substitute hard-coded dimensions when metadata is absent.
+
+## Asynchronous response freshness
+
+The Viewer state machine maintains a monotonically advancing 64-bit Scene-context revision. It advances when a new InRealm connection begins, when the SL region context is invalidated, and when the session exits or fails. Any asynchronous descriptor fetch must capture the revision before dispatch and supply it unchanged when applying the response. This prevents a late response from a previous region or session from restoring obsolete region-local coordinates. Revision mismatch is rejected without clearing a newer policy. The transport owner must marshal descriptor application onto the Viewer/main thread; the revision token is a freshness guard, not a substitute for thread synchronization.
