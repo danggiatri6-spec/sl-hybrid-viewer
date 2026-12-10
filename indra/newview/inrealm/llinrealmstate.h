@@ -78,7 +78,10 @@ public:
     // Calling this in any other state clears visibility and fails open.
     bool applySceneDescriptor(const LLSD& descriptor);
 
-    // CONNECTING -> FAILED
+    // CONNECTING or ACTIVE -> FAILED (connection/session loss).
+    bool sessionFailed(const std::string& reason);
+
+    // Compatibility name for failures during initial connection.
     bool connectionFailed(const std::string& reason);
 
     // ACTIVE or CONNECTING -> EXITING
