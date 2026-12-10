@@ -42,6 +42,6 @@ enable_testing()
 add_test(NAME HybridWorldCoreTests COMMAND test_hybridworld)
 add_test(NAME HybridWorldScenePackageTests COMMAND test_scene_package)
 
-add_executable(test_inrealm_mode_controller ../inrealm/tests/test_inrealm_mode_controller.cpp)
+add_executable(test_inrealm_mode_controller ../../inrealm/tests/test_inrealm_mode_controller.cpp)
 target_compile_features(test_inrealm_mode_controller PRIVATE cxx_std_17)
 add_test(NAME InRealmModeControllerTests COMMAND test_inrealm_mode_controller)
