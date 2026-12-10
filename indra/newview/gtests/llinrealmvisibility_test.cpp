@@ -210,6 +210,28 @@ TEST(InRealmVisibility, ConnectionFailureClearsActivePolicy)
     EXPECT_EQ(EInRealmState::FAILED, state.getState());
 }
 
+TEST(InRealmVisibility, ActiveSessionFailureClearsPolicyAndRestoresSLWorld)
+{
+    LLInRealmState state;
+    ASSERT_TRUE(state.beginConnect());
+    ASSERT_TRUE(state.connectionSucceeded());
+    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    ASSERT_TRUE(state.sessionFailed("scene transport lost"));
+    EXPECT_EQ(EInRealmState::FAILED, state.getState());
+    EXPECT_EQ("scene transport lost", state.getFailureReason());
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    EXPECT_FALSE(state.sessionFailed("duplicate failure"));
+    EXPECT_FALSE(state.beginExit());
+    ASSERT_TRUE(state.resetFailure());
+    EXPECT_EQ(EInRealmState::DISABLED, state.getState());
+}
+
 
 namespace
 {
