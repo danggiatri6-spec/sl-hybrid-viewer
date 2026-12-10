@@ -27,6 +27,8 @@
 #ifndef LL_LLVIEWERPARTSIM_H
 #define LL_LLVIEWERPARTSIM_H
 
+#include <cstdint>
+
 #include "llframetimer.h"
 #include "llpointer.h"
 #include "llpartdata.h"
@@ -124,6 +126,7 @@ public:
 
     F32 mSkippedTime;
     bool mHud;
+    std::uint64_t mInRealmVisibilityRevision = 0;
 
 protected:
     LLVector3 mCenterAgent;
