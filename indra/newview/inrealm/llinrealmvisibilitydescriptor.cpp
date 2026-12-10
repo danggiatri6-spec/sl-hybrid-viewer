@@ -65,7 +65,7 @@ namespace InRealm
         config.enabled = true;
 
         const LLSD footprint = visibility.get("parcel_footprint");
-        if (!footprint.isArray() || footprint.size() < 3 ||
+        if (!footprint.isArray() || footprint.size() < 3 || footprint.size() > 256 ||
             !visibility.has("reference_plane_z") ||
             !visibility.has("min_height_below") ||
             !visibility.has("max_height_above"))
