@@ -24,6 +24,7 @@
 
 #include "llinrealmvisibility.h"
 #include "llinrealmstate.h"
+#include "llsd.h"
 
 #include <gtest/gtest.h>
 
@@ -153,4 +154,59 @@ TEST(InRealmVisibility, ConnectionFailureClearsActivePolicy)
     EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
     EXPECT_EQ(EInRealmState::FAILED, state.getState());
+}
+
+
+namespace
+{
+    LLSD makeVisibilityDescriptor()
+    {
+        LLSD descriptor = LLSD::emptyMap();
+        LLSD visibility = LLSD::emptyMap();
+        visibility["enabled"] = true;
+        visibility["reference_plane_z"] = 100.0;
+        visibility["min_height_below"] = 30.0;
+        visibility["max_height_above"] = 80.0;
+
+        LLSD footprint = LLSD::emptyArray();
+        const double coordinates[][2] = {
+            { 10.0, 10.0 }, { 20.0, 10.0 },
+            { 20.0, 20.0 }, { 10.0, 20.0 }
+        };
+        for (const auto& coordinate : coordinates)
+        {
+            LLSD point = LLSD::emptyMap();
+            point["x"] = coordinate[0];
+            point["y"] = coordinate[1];
+            footprint.append(point);
+        }
+        visibility["parcel_footprint"] = footprint;
+        descriptor["visibility"] = visibility;
+        return descriptor;
+    }
+}
+
+TEST(InRealmVisibility, SceneDescriptorActivatesValidatedPolicy)
+{
+    InRealm::clearActiveVisibilityConfig();
+    EXPECT_TRUE(InRealm::applyVisibilityConfigFromSceneDescriptor(makeVisibilityDescriptor()));
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 12.0, 12.0, 90.0, 14.0, 14.0, 110.0 }));
+}
+
+TEST(InRealmVisibility, InvalidSceneDescriptorClearsPolicyFailOpen)
+{
+    EXPECT_TRUE(InRealm::applyVisibilityConfigFromSceneDescriptor(makeVisibilityDescriptor()));
+
+    LLSD invalid = LLSD::emptyMap();
+    LLSD visibility = LLSD::emptyMap();
+    visibility["enabled"] = true;
+    visibility["reference_plane_z"] = "not-a-number";
+    invalid["visibility"] = visibility;
+
+    EXPECT_FALSE(InRealm::applyVisibilityConfigFromSceneDescriptor(invalid));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
