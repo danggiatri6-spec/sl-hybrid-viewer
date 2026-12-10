@@ -294,22 +294,22 @@ TEST(InRealmVisibility, SceneDescriptorRequiresActiveSession)
     const LLSD descriptor = makeVisibilityDescriptor();
 
     InRealm::clearActiveVisibilityConfig();
-    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor, state.getSceneContextRevision()));
     EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 
     ASSERT_TRUE(state.beginConnect());
-    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor, state.getSceneContextRevision()));
     EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 
     ASSERT_TRUE(state.connectionSucceeded());
-    ASSERT_TRUE(state.applySceneDescriptor(descriptor));
+    ASSERT_TRUE(state.applySceneDescriptor(descriptor, state.getSceneContextRevision()));
     EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 
     ASSERT_TRUE(state.beginExit());
-    EXPECT_FALSE(state.applySceneDescriptor(descriptor));
+    EXPECT_FALSE(state.applySceneDescriptor(descriptor, state.getSceneContextRevision()));
     EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
@@ -319,7 +319,7 @@ TEST(InRealmVisibility, RegionContextInvalidationKeepsSessionActiveAndFailsOpen)
     LLInRealmState state;
     ASSERT_TRUE(state.beginConnect());
     ASSERT_TRUE(state.connectionSucceeded());
-    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor(), state.getSceneContextRevision()));
 
     EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
@@ -332,7 +332,37 @@ TEST(InRealmVisibility, RegionContextInvalidationKeepsSessionActiveAndFailsOpen)
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 
     // A fresh descriptor for the new region can safely reactivate filtering.
-    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor(), state.getSceneContextRevision()));
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+TEST(InRealmVisibility, RejectsStaleSceneDescriptorWithoutReplacingCurrentPolicy)
+{
+    LLInRealmState state;
+    ASSERT_TRUE(state.beginConnect());
+    ASSERT_TRUE(state.connectionSucceeded());
+
+    const std::uint64_t old_revision = state.getSceneContextRevision();
+    state.invalidateSceneContext();
+    const std::uint64_t current_revision = state.getSceneContextRevision();
+    ASSERT_NE(old_revision, current_revision);
+
+    // A late response from the previous region must be rejected.
+    EXPECT_FALSE(state.applySceneDescriptor(
+        makeVisibilityDescriptor(), old_revision));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    // The current region's response activates the new policy.
+    ASSERT_TRUE(state.applySceneDescriptor(
+        makeVisibilityDescriptor(), current_revision));
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    // An even later stale response must not clear or replace that valid policy.
+    EXPECT_FALSE(state.applySceneDescriptor(
+        makeVisibilityDescriptor(), old_revision));
     EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
