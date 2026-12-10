@@ -66,17 +66,25 @@ bool LLInRealmState::applySceneDescriptor(const LLSD& descriptor)
     return InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor);
 }
 
-bool LLInRealmState::connectionFailed(const std::string& reason)
+bool LLInRealmState::sessionFailed(const std::string& reason)
 {
-    if (mState != EInRealmState::CONNECTING)
+    if (mState != EInRealmState::CONNECTING &&
+        mState != EInRealmState::ACTIVE)
     {
         return false;
     }
 
+    // A transport loss or Scene failure must restore the full SL world
+    // immediately, even if a visibility policy was already active.
     InRealm::clearActiveVisibilityConfig();
     mFailureReason = reason;
     mState = EInRealmState::FAILED;
     return true;
+}
+
+bool LLInRealmState::connectionFailed(const std::string& reason)
+{
+    return sessionFailed(reason);
 }
 
 bool LLInRealmState::beginExit()
