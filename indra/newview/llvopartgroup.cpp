@@ -40,6 +40,7 @@
 #include "llsky.h"
 #include "llviewercamera.h"
 #include "llviewerpartsim.h"
+#include "inrealm/llinrealmvisibility.h"
 #include "llviewerregion.h"
 #include "pipeline.h"
 #include "llspatialpartition.h"
@@ -285,6 +286,66 @@ bool LLVOPartGroup::updateGeometry(LLDrawable *drawable)
     {
         const LLViewerPart *part = mViewerPartGroupp->mParticles[i];
 
+        // Particle groups are spatially batched and can contain particles
+        // emitted by different objects. Filter each world particle by both
+        // its source object and its current bounds; the particle-group
+        // Drawable bounds alone cannot represent source visibility.
+        if (!(part->mFlags & LLPartData::LL_PART_HUD))
+        {
+            bool visible = true;
+            if (part->mPartSourcep.notNull() &&
+                part->mPartSourcep->mSourceObjectp.notNull() &&
+                part->mPartSourcep->mSourceObjectp->mDrawable.notNull())
+            {
+                visible = InRealm::shouldRenderDrawable(
+                    part->mPartSourcep->mSourceObjectp->mDrawable);
+            }
+
+            const F32 extent = 0.5f * llmax(
+                llfabs(part->mScale.mV[0]), llfabs(part->mScale.mV[1]));
+            InRealm::Bounds3 particle_bounds;
+            particle_bounds.min_x = part->mPosAgent.mV[VX] - extent;
+            particle_bounds.max_x = part->mPosAgent.mV[VX] + extent;
+            particle_bounds.min_y = part->mPosAgent.mV[VY] - extent;
+            particle_bounds.max_y = part->mPosAgent.mV[VY] + extent;
+            particle_bounds.min_z = part->mPosAgent.mV[VZ] - extent;
+            particle_bounds.max_z = part->mPosAgent.mV[VZ] + extent;
+
+            if (part->mFlags & LLPartData::LL_PART_RIBBON_MASK)
+            {
+                if (part->mParent)
+                {
+                    particle_bounds.min_x = llmin(particle_bounds.min_x, part->mParent->mPosAgent.mV[VX]);
+                    particle_bounds.max_x = llmax(particle_bounds.max_x, part->mParent->mPosAgent.mV[VX]);
+                    particle_bounds.min_y = llmin(particle_bounds.min_y, part->mParent->mPosAgent.mV[VY]);
+                    particle_bounds.max_y = llmax(particle_bounds.max_y, part->mParent->mPosAgent.mV[VY]);
+                    particle_bounds.min_z = llmin(particle_bounds.min_z, part->mParent->mPosAgent.mV[VZ]);
+                    particle_bounds.max_z = llmax(particle_bounds.max_z, part->mParent->mPosAgent.mV[VZ]);
+                }
+                else if (part->mPartSourcep.notNull())
+                {
+                    const LLVector3& source_pos = part->mPartSourcep->mPosAgent;
+                    particle_bounds.min_x = llmin(particle_bounds.min_x, source_pos.mV[VX]);
+                    particle_bounds.max_x = llmax(particle_bounds.max_x, source_pos.mV[VX]);
+                    particle_bounds.min_y = llmin(particle_bounds.min_y, source_pos.mV[VY]);
+                    particle_bounds.max_y = llmax(particle_bounds.max_y, source_pos.mV[VY]);
+                    particle_bounds.min_z = llmin(particle_bounds.min_z, source_pos.mV[VZ]);
+                    particle_bounds.max_z = llmax(particle_bounds.max_z, source_pos.mV[VZ]);
+                }
+            }
+
+            visible = visible && InRealm::isObjectVisibleForActivePolicy(particle_bounds);
+            if (!visible)
+            {
+                LLFace* hidden_face = drawable->getFace(i);
+                if (hidden_face)
+                {
+                    hidden_face->setSize(0, 0);
+                }
+                count = i + 1;
+                continue;
+            }
+        }
 
         //remember the largest particle
         max_scale = llmax(max_scale, part->mScale.mV[0], part->mScale.mV[1]);
