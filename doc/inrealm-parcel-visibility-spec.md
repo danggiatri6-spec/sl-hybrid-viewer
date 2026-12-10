@@ -53,7 +53,7 @@ The visibility volume is the intersection of the XY footprint and this vertical 
 
 ### 3.3 Boundary behavior
 
-- Use inclusive intersection with a small numeric tolerance (in meters) to prevent flicker at polygon edges and height thresholds. Polygon edge-distance checks must normalize cross products by edge length; do not compare a square-metre cross product directly with a metre tolerance.
+- Use inclusive intersection with a small numeric tolerance (in meters) to prevent flicker at polygon edges and height thresholds. The tolerance is a Euclidean distance to the finite polygon edge/AABB boundary and is applied exactly once. Polygon edge-distance checks must normalize cross products by edge length; do not compare a square-metre cross product directly with a metre tolerance or independently expand both axes near corners.
 - If an object straddles the boundary, keep it visible while any relevant world-space bounds intersect the allowed volume.
 - Invalid or unavailable geometry, non-finite coordinates, or invalid height values disable filtering (fail open).
 
@@ -115,7 +115,7 @@ The first Viewer-side render integration slice is now present:
 
 - `indra/newview/inrealm/llinrealmvisibility.h/.cpp`: validated polygon/height policy plus atomic active-policy replacement/clear API.
 - `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs. It uses the owning avatar ancestor for direct/indirect attachments and unions root/descendant prim bounds so linksets are classified as a unit. If any live linkset member has malformed/non-finite bounds, the aggregate is treated as invalid and filtering fails open for that linkset.
-- `indra/newview/inrealm/llinrealmvisibility.cpp`: applies polygon boundary tolerance as a perpendicular distance in meters, normalized by edge length; tests cover short and long parcel edges.
+- `indra/newview/inrealm/llinrealmvisibility.cpp`: applies polygon boundary tolerance as a Euclidean distance to finite segments and AABB edges, once only. Point-to-segment endpoint checks and point-to-AABB corner checks avoid diagonal tolerance inflation. Tests cover short/long parcel edges, 5 mm versus 15 mm object gaps under a 10 mm tolerance, and a diagonal parcel-corner gap.
 - `indra/newview/inrealm/llinrealmvisibilitydescriptor.cpp`: parses and validates the `visibility` map in a Scene LLSD descriptor; malformed or missing values clear the policy and fail open.
 - `doc/inrealm-viewer-scene-visibility-descriptor-v1.md`: defines the Viewer-side descriptor field names, units and coordinate frame.
 - `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
