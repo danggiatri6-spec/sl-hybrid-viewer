@@ -33,6 +33,41 @@
 
 #include "lluuid.h"
 
+namespace InRealm
+{
+    // Tracks the region coordinate context without depending on LLAgent.
+    // observe() returns true only after an existing context actually changes.
+    class RegionContextTracker
+    {
+    public:
+        bool observe(const LLUUID& region_id, std::uint64_t region_handle)
+        {
+            const bool changed = mHasContext &&
+                (region_id != mRegionID || region_handle != mRegionHandle);
+            mRegionID = region_id;
+            mRegionHandle = region_handle;
+            mHasContext = true;
+            return changed;
+        }
+
+        bool clear()
+        {
+            const bool had_context = mHasContext;
+            mHasContext = false;
+            mRegionID = LLUUID::null;
+            mRegionHandle = 0;
+            return had_context;
+        }
+
+        bool hasContext() const { return mHasContext; }
+
+    private:
+        bool mHasContext{ false };
+        LLUUID mRegionID;
+        std::uint64_t mRegionHandle{ 0 };
+    };
+}
+
 class LLInRealmSessionOwner
 {
 public:
@@ -56,9 +91,7 @@ private:
     void onRegionChanged();
 
     bool mStarted{ false };
-    bool mHasRegionContext{ false };
-    LLUUID mRegionID;
-    std::uint64_t mRegionHandle{ 0 };
+    InRealm::RegionContextTracker mRegionContext;
     boost::signals2::connection mRegionChangedConnection;
     LLInRealmState mState;
 };
