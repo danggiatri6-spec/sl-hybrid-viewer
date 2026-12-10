@@ -63,7 +63,7 @@ The visibility volume is the intersection of the XY footprint and this vertical 
 - Do not use `LLDrawable::FORCE_INVISIBLE` as the primary mechanism: it is persistent mutable state and risks stale hidden objects after exit, object updates, or errors.
 - Do not change SL object list membership, simulator messages, permissions, parcel ownership, collision groups, physics shapes, ray casts, picking, selection, or build/edit logic.
 - Do not suppress native input bindings, camera updates, agent updates, autopilot, fly controls, pie menus, or UI.
-- Apply the policy consistently to world rendering passes (including deferred/alpha/shadow/reflection/avatar impostor paths) so hidden content does not leak through secondary passes.
+- Apply the policy at per-Drawable world render submission before faces enter their material render pools. This covers opaque, deferred, alpha/transparent and other face-pool submissions that share this path, and must also be evaluated for each world/shadow/reflection camera. Offscreen avatar-impostor generation is exempt so its cached representation is not partially generated; the final avatar Drawable remains subject to the world visibility policy.
 - Do not apply it to avatar previews, inventory thumbnails, appearance editors, profile renderers, or other contexts that are not the live world scene.
 - When InRealm is Disabled, Connecting, Exiting or Failed, the predicate returns visible for all SL content.
 
@@ -131,6 +131,20 @@ Remaining limitations:
 - The state-sort hook applies to the Viewer camera IDs `CAMERA_WORLD` through `NUM_CAMERAS` (the main world, sun/spot shadow maps, and water-reflection cameras). UI and inventory/appearance preview cameras are outside that enum. Cube snapshots and avatar-impostor generation are explicitly exempt. This is source-level coverage only; shadow/water/reflection, avatar impostor and preview behavior still require runtime verification and are not yet accepted as fully validated.
 - Picking, selection, collision, physics, simulator messages and permissions are deliberately unchanged.
 - Full Viewer build and in-world regression tests are still required.
+
+
+### 8.1 Render-submission and attachment audit (2026-12-10)
+
+A source-level pass audit was completed against the clean branch:
+
+- `LLPipeline::stateSort(LLCamera&, LLCullResult&)` resets draw orders for the active render pass, marks visible spatial-group drawables, and then processes the visible-Drawable list. The InRealm predicate is evaluated in `stateSort(LLDrawable*, LLCamera&)` before that Drawable's faces are enqueued into their material pools. This is a per-pass/per-Drawable decision, not a one-time spatial-group visibility flag.
+- Because the filter runs before face-pool enqueue, opaque, deferred, alpha-mask, fullbright-alpha and transparent faces that use the normal Drawable submission path share the same visibility decision. The shadow and water-reflection passes call the same state-sort entry point with their respective world-render camera IDs.
+- The object-picking and selection paths are not routed through this render-only predicate. This is intentional: hidden world geometry is not submitted for display, but the feature does not add a picking, selection, collision or permission restriction.
+- `LLViewerObject::getAvatarAncestor()` walks the parent chain and returns the actual avatar parent, including indirect and animated-object attachment hierarchies. It does not return the avatar itself. Therefore the adapter's order is correct: attachments inherit their owner first; avatar Drawables themselves are then classified by the avatar branch.
+- Local-avatar attachments, including local HUD attachments represented as avatar descendants, inherit the local avatar's unconditional visible result. Attachments owned by an out-of-volume remote avatar follow that remote avatar's visibility.
+- Avatar-impostor generation remains exempt from the filter, while the final world Avatar Drawable is still classified. This avoids baking a partially clipped impostor while preventing an out-of-volume avatar from being submitted to the final world pass.
+
+This is source inspection, not runtime acceptance. Render-pool parity, shadow/reflection behavior, HUD behavior and selection/build regressions still require a full Viewer build and in-world tests.
 
 ## 9. Implementation order
 
