@@ -39,8 +39,9 @@ namespace InRealm
                 owner->isSelf());
         }
 
-        if (const LLVOAvatar* avatar = object->asAvatar())
+        if (object->isAvatar())
         {
+            const LLVOAvatar* avatar = static_cast<const LLVOAvatar*>(object);
             const LLVector3& position = avatar->getPositionAgent();
             return isAvatarVisibleForActivePolicy(
                 { position.mV[VX], position.mV[VY] },
