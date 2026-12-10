@@ -78,6 +78,10 @@ public:
     // Calling this in any other state clears visibility and fails open.
     bool applySceneDescriptor(const LLSD& descriptor);
 
+    // Invalidate the region-scoped descriptor while keeping the InRealm
+    // session ACTIVE. A fresh descriptor is required for the new SL region.
+    void invalidateSceneContext();
+
     // CONNECTING or ACTIVE -> FAILED (connection/session loss).
     bool sessionFailed(const std::string& reason);
 
