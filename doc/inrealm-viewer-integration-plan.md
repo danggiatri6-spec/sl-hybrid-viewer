@@ -74,7 +74,7 @@ The policy is dormant until the Scene lifecycle supplies validated metadata. The
 
 ## 5A. Session owner and region-context gate
 
-The current `LLInRealmState` is a lifecycle state machine, not a live session owner. A Viewer-side owner must coordinate an authenticated InRealm session, Scene identity, descriptor revision, transport failure, and InRealm-owned resources without taking ownership of SL Agent or simulator behavior.
+A minimal `LLInRealmSessionOwner` now owns the isolated `LLInRealmState` and observes SL region context. It does not yet own an authenticated transport or backend Scene session. Any transport extension must coordinate Scene identity, descriptor revision, transport failure, and InRealm-owned resources without taking ownership of SL Agent or simulator behavior.
 
 Because the visibility polygon is expressed in SL region-local XY, every accepted descriptor must be bound to the SL region coordinate context for which it was issued. Before a teleport, region crossing, reconnect, region reset, or logout invalidates that context, clear the visibility policy. Keep the InRealm session ACTIVE if its own transport remains healthy, but leave filtering fail-open until a fresh descriptor is validated for the new region context. This must never delay or alter native SL region transitions.
 
@@ -117,12 +117,12 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 
 ## Scene descriptor freshness guard
 
-The Viewer lifecycle API now exposes a 64-bit Scene-context revision. A Scene owner must capture it before asynchronous descriptor retrieval and pass it to `applySceneDescriptor(descriptor, expected_revision)`. Region invalidation and session lifecycle boundaries advance the revision, so late responses from prior contexts cannot reactivate stale parcel coordinates. No transport owner is connected yet.
+The Viewer lifecycle API now exposes a 64-bit Scene-context revision. A Scene owner must capture it before asynchronous descriptor retrieval and pass it to `applySceneDescriptor(descriptor, expected_revision)`. Region invalidation and session lifecycle boundaries advance the revision, so late responses from prior contexts cannot reactivate stale parcel coordinates. No backend transport adapter is connected yet.
 
 
 ## 5B. Implemented region-observer owner slice (2026-12-10)
 
-A minimal `LLInRealmSessionOwner` is now compiled into the Viewer and wired to application lifecycle. It owns the isolated state machine, subscribes to the native Agent Region Changed signal, compares region UUID plus region handle to suppress duplicate notifications, and invalidates the region-local visibility policy only when the coordinate context actually changes. It disconnects before `gAgent.cleanup()` and clears visibility during shutdown.
+A minimal `LLInRealmSessionOwner` has been added to the Viewer source/build lists and wired to application lifecycle. It owns the isolated state machine, subscribes to the native Agent Region Changed signal, compares region UUID plus region handle to suppress duplicate notifications, and invalidates the region-local visibility policy only when the coordinate context actually changes. It disconnects before `gAgent.cleanup()` and clears visibility during shutdown.
 
 This owner does not connect to an InRealm2 backend, request Scene descriptors, expose a UI entry point, or transition to ACTIVE automatically. Those steps remain blocked on the documented backend transport/session contract and the corresponding main-thread response dispatch. The revision guard remains mandatory for any future asynchronous descriptor response. Build and runtime validation for this addition are pending.
 
