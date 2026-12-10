@@ -149,6 +149,20 @@ namespace InRealm
         if (drawable->isAvatar())
         {
             const LLVOAvatar* avatar = static_cast<const LLVOAvatar*>(object);
+
+            // Animesh attached to an avatar has its own Control Avatar
+            // Drawable. Its visibility belongs to the wearer, not the
+            // Control Avatar's independently maintained position.
+            const LLVOAvatar* attached_avatar = avatar->getAttachedAvatar();
+            if (attached_avatar)
+            {
+                const LLVector3& owner_position = attached_avatar->getPositionAgent();
+                return isAvatarVisibleForActivePolicy(
+                    { owner_position.mV[VX], owner_position.mV[VY] },
+                    owner_position.mV[VZ],
+                    attached_avatar->isSelf());
+            }
+
             const LLVector3& position = avatar->getPositionAgent();
             return isAvatarVisibleForActivePolicy(
                 { position.mV[VX], position.mV[VY] },
