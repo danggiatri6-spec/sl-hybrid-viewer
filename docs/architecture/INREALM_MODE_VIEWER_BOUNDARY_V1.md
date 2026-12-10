@@ -19,7 +19,7 @@ Reuse the existing SL implementation for:
 - Audio and chat/social systems.
 - Sky, sun, clouds, atmosphere and environmental lighting.
 - Existing SL rendering infrastructure, shaders, texture/resource management and frame lifecycle.
-- Existing SL Terrain and object rendering when Second Life Mode is active.
+- Existing SL Terrain and object rendering in both modes, except for the InRealm Terrain/Water surfaces explicitly supplied by the InRealm Scene.
 
 Do not reimplement these systems for InRealm Mode.
 
@@ -58,7 +58,7 @@ InRealm Mode must not:
 - Create Avatar entities or Avatar replication messages in the InRealm runtime.
 - Copy SL cache, appearance or attachment assets into InRealm.
 
-Scene Terrain/Water rendering is presentation/data work only. It does not become an Avatar locomotion or collision system.
+InRealm Mode adds only mode switching plus InRealm Terrain and Water rendering. It does not introduce a separate InRealm object-rendering subsystem in this milestone. Scene Terrain/Water rendering is presentation/data work only and does not become an Avatar locomotion or collision system.
 
 ## 6. Terrain data consumption
 
@@ -81,7 +81,7 @@ Scene Terrain/Water rendering is presentation/data work only. It does not become
 
 - Use the existing SL render frame lifecycle, camera matrices, resource management and compatible render targets.
 - Do not replace SL sky/environment, camera or core rendering.
-- InRealm Terrain/Water adapters must be isolated and disabled in normal SL Mode.
+- InRealm Terrain/Water adapters must be isolated and enabled only for the selected InRealm Scene. Normal SL Terrain and object rendering must remain intact; do not hide, filter, or replace SL object partitions as a side effect of entering InRealm Mode.
 - No changes to the native SL rendering result are permitted when InRealm Mode is inactive.
 - Render ordering, depth behavior, alpha policy and water shader compatibility must be verified against the actual Viewer pipeline; do not infer correctness from source call placement alone.
 
