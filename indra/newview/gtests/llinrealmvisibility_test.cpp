@@ -24,6 +24,7 @@
 
 #include "llinrealmvisibility.h"
 #include "llinrealmstate.h"
+#include "llinrealmsessionowner.h"
 #include "llsd.h"
 
 #include <gtest/gtest.h>
@@ -439,4 +440,48 @@ TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
     InRealm::VisibilityPolicy policy(config);
     EXPECT_FALSE(policy.isValid());
     EXPECT_TRUE(policy.isObjectVisible({ 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+
+TEST(InRealmRegionContextTracker, FirstObservationAndDuplicateAreStable)
+{
+    InRealm::RegionContextTracker tracker;
+    const LLUUID region_id("00000000-0000-0000-0000-000000000001");
+
+    EXPECT_FALSE(tracker.hasContext());
+    EXPECT_FALSE(tracker.observe(region_id, 0x1000));
+    EXPECT_TRUE(tracker.hasContext());
+
+    // LLAgent may emit the same Region Changed notification repeatedly.
+    EXPECT_FALSE(tracker.observe(region_id, 0x1000));
+}
+
+TEST(InRealmRegionContextTracker, DetectsRegionIdentityAndHandleChanges)
+{
+    InRealm::RegionContextTracker tracker;
+    const LLUUID first_region("00000000-0000-0000-0000-000000000001");
+    const LLUUID second_region("00000000-0000-0000-0000-000000000002");
+
+    EXPECT_FALSE(tracker.observe(first_region, 0x1000));
+    EXPECT_TRUE(tracker.observe(second_region, 0x2000));
+    EXPECT_FALSE(tracker.observe(second_region, 0x2000));
+
+    // A handle change is also a coordinate-context change, even if a
+    // simulator reports the same region UUID.
+    EXPECT_TRUE(tracker.observe(second_region, 0x3000));
+}
+
+TEST(InRealmRegionContextTracker, LosingRegionClearsContextExactlyOnce)
+{
+    InRealm::RegionContextTracker tracker;
+    const LLUUID region_id("00000000-0000-0000-0000-000000000001");
+
+    EXPECT_FALSE(tracker.clear());
+    EXPECT_FALSE(tracker.observe(region_id, 0x1000));
+    EXPECT_TRUE(tracker.clear());
+    EXPECT_FALSE(tracker.hasContext());
+    EXPECT_FALSE(tracker.clear());
+
+    // Re-login or reconnect establishes a fresh baseline, not a false change.
+    EXPECT_FALSE(tracker.observe(region_id, 0x1000));
 }
