@@ -28,6 +28,7 @@
  */
 
 #include "llinrealmstate.h"
+#include "llinrealmvisibility.h"
 
 bool LLInRealmState::beginConnect()
 {
@@ -36,6 +37,7 @@ bool LLInRealmState::beginConnect()
         return false;
     }
 
+    clearActiveVisibilityConfig();
     mFailureReason.clear();
     mState = EInRealmState::CONNECTING;
     return true;
@@ -60,6 +62,7 @@ bool LLInRealmState::connectionFailed(const std::string& reason)
         return false;
     }
 
+    clearActiveVisibilityConfig();
     mFailureReason = reason;
     mState = EInRealmState::FAILED;
     return true;
@@ -73,6 +76,7 @@ bool LLInRealmState::beginExit()
         return false;
     }
 
+    clearActiveVisibilityConfig();
     mState = EInRealmState::EXITING;
     return true;
 }
@@ -84,6 +88,7 @@ bool LLInRealmState::finishExit()
         return false;
     }
 
+    clearActiveVisibilityConfig();
     mFailureReason.clear();
     mState = EInRealmState::DISABLED;
     return true;
