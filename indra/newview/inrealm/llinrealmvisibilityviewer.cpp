@@ -63,7 +63,7 @@ namespace InRealm
                 owner->isSelf());
         }
 
-        if (object->isAvatar())
+        if (drawable->isAvatar())
         {
             const LLVOAvatar* avatar = static_cast<const LLVOAvatar*>(object);
             const LLVector3& position = avatar->getPositionAgent();
