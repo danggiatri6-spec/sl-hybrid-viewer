@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "pipeline.h"
+#include "inrealm/llinrealmvisibility.h"
 
 // library includes
 #include "llimagepng.h"
@@ -3289,6 +3290,15 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
     if (!drawablep
         || drawablep->isDead()
         || !hasRenderType(drawablep->getRenderType()))
+    {
+        return;
+    }
+
+    // InRealm is a render-only filter. Keep non-world cameras (UI,
+    // inventory/appearance previews and snapshots) on the native SL path.
+    if (LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD &&
+        !gCubeSnapshot &&
+        !InRealm::shouldRenderDrawable(drawablep))
     {
         return;
     }
