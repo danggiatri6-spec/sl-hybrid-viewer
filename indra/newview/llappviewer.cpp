@@ -840,8 +840,6 @@ bool LLAppViewer::init()
     initThreads();
     LL_INFOS("InitInfo") << "Threads initialized." << LL_ENDL ;
 
-    // Observe region-context changes without modifying SL Agent behavior.
-    getInRealmSessionOwner().start();
 
     // Initialize settings early so that the defaults for ignorable dialogs are
     // picked up and then correctly re-saved after launching the updater (STORM-1268).
@@ -6649,6 +6647,10 @@ void LLAppViewer::handleLoginComplete()
 
     // Start only after login has established the per-account storage and region capability context.
     LLChatServiceHistory::start();
+
+    // Begin observing the current SL region only after login has established
+    // the Agent/region context. This does not activate an InRealm session.
+    getInRealmSessionOwner().start();
     mOnLoginCompleted();
 
     writeDebugInfo();
