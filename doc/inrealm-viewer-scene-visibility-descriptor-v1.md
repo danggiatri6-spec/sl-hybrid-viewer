@@ -1,0 +1,49 @@
+# InRealm Viewer Scene Visibility Descriptor v1
+
+This document defines the Viewer-side input required to activate parcel and vertical visibility filtering. It is a client contract only; it does not implement or change the InRealm backend.
+
+## Descriptor shape
+
+The Scene descriptor contains a `visibility` map:
+
+```json
+{
+  "visibility": {
+    "enabled": true,
+    "parcel_footprint": [
+      { "x": 10.0, "y": 10.0 },
+      { "x": 20.0, "y": 10.0 },
+      { "x": 20.0, "y": 20.0 },
+      { "x": 10.0, "y": 20.0 }
+    ],
+    "reference_plane_z": 200.0,
+    "min_height_below": 30.0,
+    "max_height_above": 80.0,
+    "tolerance": 0.01
+  }
+}
+```
+
+## Field semantics
+
+- `enabled`: required boolean. False clears the active policy and restores normal SL visibility.
+- `parcel_footprint`: required polygon with at least three `{x,y}` points. Coordinates are region-local SL Agent metres, in polygon order. The polygon must be finite, non-degenerate and non-self-intersecting.
+- `reference_plane_z`: required finite number in region-local SL Agent metres.
+- `min_height_below`: required finite non-negative distance below the reference plane.
+- `max_height_above`: required finite non-negative distance above the reference plane.
+- `tolerance`: optional finite non-negative metre tolerance; Viewer default is 0.01.
+
+The resulting vertical interval is `z_min = reference_plane_z - min_height_below` and `z_max = reference_plane_z + max_height_above`.
+
+## Viewer behavior
+
+- The Scene owner should call `InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor)` only after the InRealm session has successfully entered ACTIVE.
+- Replacing the descriptor atomically replaces the previous policy.
+- A missing field, wrong type, non-finite value, invalid polygon or invalid height range clears the active policy and returns false. The Viewer therefore fails open and displays the complete SL scene.
+- `enabled: false` clears the policy and returns true.
+- Starting connection, starting exit, finishing exit, connection failure and resetting failure all clear the active policy.
+- The policy only filters world-camera Drawable submission. It does not change Agent coordinates, simulator state, object ownership, permissions, collision, physics, picking or selection.
+
+## Compatibility boundary
+
+This is a Viewer contract proposal for the client-side renderer. Backend delivery must preserve the existing InRealm Scene model and supply the values in the units and coordinate frame above. The Viewer must not infer the footprint or substitute hard-coded dimensions when metadata is absent.
