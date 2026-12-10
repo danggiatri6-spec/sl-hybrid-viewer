@@ -109,7 +109,27 @@ The Viewer continues to use the SL simulator as the authority for movement, coll
 | Invalid polygon or height values | Fail open; all SL content returns |
 | Scene reconnects with changed bounds | New filter applies atomically; no stale prior bounds |
 
-## 8. Implementation order
+## 8. Implementation status (2026-12-10)
+
+The first isolated C++ geometry-policy slice is now present:
+
+- `indra/newview/inrealm/llinrealmvisibility.h`
+- `indra/newview/inrealm/llinrealmvisibility.cpp`
+- Registered in `indra/newview/CMakeLists.txt`
+- Focused GoogleTest suite: `indra/newview/gtests/llinrealmvisibility_test.cpp`
+
+Implemented behavior:
+- Validates a polygon footprint, reference plane, non-negative vertical distances and finite values.
+- Rejects degenerate/self-intersecting parcel polygons.
+- Uses XY AABB-versus-polygon intersection plus vertical AABB overlap for objects.
+- Uses point-in-polygon plus vertical range for other avatars.
+- Always exempts the local avatar.
+- Uses inclusive boundary tolerance.
+- Fails open for disabled policy, invalid configuration and invalid object bounds.
+
+Important limitation: this is the geometry policy and its test target, not yet a live render filter. It is not currently wired into `LLPipeline`, avatar render passes, or UI/backend Scene configuration. Therefore no claim is made that objects/avatars are already hidden in a running Viewer. The next implementation step is a carefully scoped render-only integration that preserves normal-world previews and does not affect selection, picking, collision, physics or native SL interaction.
+
+## 9. Implementation order
 
 1. Add immutable validated visibility configuration and pure geometry tests.
 2. Add object-bounds intersection helper with no Viewer side effects.
