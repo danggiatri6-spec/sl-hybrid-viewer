@@ -2707,6 +2707,16 @@ if (LL_TESTS)
     DEFINITIONS "LLIMVIEW_TEST_MESSAGE_TEMPLATE=\"${CMAKE_SOURCE_DIR}/../scripts/messages/message_template.msg\""
     )
   target_precompile_headers(UNIT_TEST_llimview PRIVATE llviewerprecompiledheaders.h)
+
+  # Pure geometry tests for the InRealm render-only visibility policy.
+  ll_add_gtest(llinrealmvisibility
+    SOURCES
+      inrealm/llinrealmvisibility.cpp
+      gtests/llinrealmvisibility_test.cpp
+    INCLUDE_DIRS
+      ${CMAKE_CURRENT_SOURCE_DIR}
+      ${CMAKE_CURRENT_SOURCE_DIR}/inrealm
+    )
 endif (LL_TESTS)
 
 check_message_template(${VIEWER_BINARY_NAME})
