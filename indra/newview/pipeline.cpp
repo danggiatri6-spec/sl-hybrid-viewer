@@ -3294,10 +3294,12 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
         return;
     }
 
-    // InRealm is a render-only filter. Apply it to the live world and its
-    // shadow/water render cameras. Cube snapshots remain unfiltered because
-    // they are also used by preview and reflection-capture paths.
-    if (!gCubeSnapshot && !InRealm::shouldRenderDrawable(drawablep))
+    // Apply parcel filtering only while sorting the live world camera.
+    // UI, inventory/appearance previews and cube/reflection captures must
+    // retain the complete SL scene.
+    if (LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD &&
+        !gCubeSnapshot &&
+        !InRealm::shouldRenderDrawable(drawablep))
     {
         return;
     }
