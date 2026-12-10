@@ -292,6 +292,43 @@ TEST(InRealmVisibility, KeepsParcelWhollyEnclosedByObjectBoundsVisible)
     EXPECT_TRUE(policy.isObjectVisible({ 5.0, 5.0, 90.0, 25.0, 25.0, 110.0 }));
 }
 
+TEST(InRealmVisibility, RejectsSelfIntersectingParcelPolygon)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.parcel_footprint = {
+        { 0.0, 0.0 }, { 4.0, 4.0 },
+        { 0.0, 4.0 }, { 3.0, 0.0 }
+    };
+    InRealm::VisibilityPolicy policy(config);
+    EXPECT_FALSE(policy.isValid());
+    EXPECT_TRUE(policy.isObjectVisible({ 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+TEST(InRealmVisibility, DisabledSceneDescriptorClearsExistingPolicy)
+{
+    InRealm::setActiveVisibilityConfig(rectangleConfig());
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    LLSD descriptor = LLSD::emptyMap();
+    LLSD visibility = LLSD::emptyMap();
+    visibility["enabled"] = false;
+    descriptor["visibility"] = visibility;
+
+    EXPECT_TRUE(InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+TEST(InRealmVisibility, DescriptorUsesDefaultToleranceWhenOmitted)
+{
+    LLSD descriptor = makeVisibilityDescriptor();
+    descriptor["visibility"].erase("tolerance");
+    EXPECT_TRUE(InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor));
+    EXPECT_TRUE(InRealm::isAvatarVisibleForActivePolicy({ 9.995, 15.0 }, 100.0, false));
+    EXPECT_FALSE(InRealm::isAvatarVisibleForActivePolicy({ 9.98, 15.0 }, 100.0, false));
+}
+
 TEST(InRealmVisibility, RejectsOversizedParcelPolygon)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
