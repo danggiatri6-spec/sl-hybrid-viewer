@@ -23,6 +23,7 @@
  */
 
 #include "llinrealmvisibility.h"
+#include "llinrealmstate.h"
 
 #include <gtest/gtest.h>
 
@@ -124,4 +125,32 @@ TEST(InRealmVisibility, ActivePolicyCanBeReplacedAndCleared)
     InRealm::clearActiveVisibilityConfig();
     EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+TEST(InRealmVisibility, ExitClearsActivePolicy)
+{
+    LLInRealmState state;
+    ASSERT_TRUE(state.beginConnect());
+    ASSERT_TRUE(state.connectionSucceeded());
+
+    InRealm::setActiveVisibilityConfig(rectangleConfig());
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    ASSERT_TRUE(state.beginExit());
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+    ASSERT_TRUE(state.finishExit());
+}
+
+TEST(InRealmVisibility, ConnectionFailureClearsActivePolicy)
+{
+    LLInRealmState state;
+    ASSERT_TRUE(state.beginConnect());
+    InRealm::setActiveVisibilityConfig(rectangleConfig());
+
+    ASSERT_TRUE(state.connectionFailed("test failure"));
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+    EXPECT_EQ(EInRealmState::FAILED, state.getState());
 }
