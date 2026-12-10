@@ -212,28 +212,28 @@ namespace InRealm
     bool VisibilityPolicy::intersectsParcel(const Bounds3& bounds) const
     {
         const double e = mConfig.tolerance;
-        const double min_x = bounds.min_x - e;
-        const double min_y = bounds.min_y - e;
-        const double max_x = bounds.max_x + e;
-        const double max_y = bounds.max_y + e;
-
+        // Keep the object's actual AABB. Point/segment distance checks apply
+        // the configured tolerance once; expanding the AABB as well would
+        // effectively double the permitted boundary distance.
         const Vec2 corners[] = {
-            { min_x, min_y }, { max_x, min_y },
-            { max_x, max_y }, { min_x, max_y }
+            { bounds.min_x, bounds.min_y }, { bounds.max_x, bounds.min_y },
+            { bounds.max_x, bounds.max_y }, { bounds.min_x, bounds.max_y }
         };
 
         for (const Vec2& corner : corners)
             if (containsPoint(corner))
                 return true;
 
+        // A parcel vertex can lie inside the tolerance-expanded AABB even
+        // when none of the AABB corners lies inside the parcel.
         for (const Vec2& vertex : mConfig.parcel_footprint)
-            if (vertex.x >= min_x && vertex.x <= max_x &&
-                vertex.y >= min_y && vertex.y <= max_y)
+            if (vertex.x >= bounds.min_x - e && vertex.x <= bounds.max_x + e &&
+                vertex.y >= bounds.min_y - e && vertex.y <= bounds.max_y + e)
                 return true;
 
         const Vec2 rect[4] = {
-            { min_x, min_y }, { max_x, min_y },
-            { max_x, max_y }, { min_x, max_y }
+            { bounds.min_x, bounds.min_y }, { bounds.max_x, bounds.min_y },
+            { bounds.max_x, bounds.max_y }, { bounds.min_x, bounds.max_y }
         };
         const std::size_t count = mConfig.parcel_footprint.size();
         for (std::size_t i = 0; i < count; ++i)
