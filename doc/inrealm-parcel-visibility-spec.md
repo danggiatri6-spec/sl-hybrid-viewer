@@ -153,3 +153,18 @@ This is source inspection, not runtime acceptance. Render-pool parity, shadow/re
 3. Audit attachments, impostors, shadows, reflections and deferred/alpha passes.
 4. Verify all preview contexts and every non-Active state remain unfiltered.
 5. Run full Windows build and in-world regression tests before enabling the feature by default.
+
+
+### 8.2 Native selection and manipulation audit (2026-12-10)
+
+The following native code paths were inspected on the InRealm2 branch:
+
+- `LLToolPie` uses `pickImmediate()` for left/right click, hover and context-menu selection.
+- `LLPipeline::lineSegmentIntersectInWorld()` traverses the normal SL volume, bridge, avatar, control-avatar, terrain, tree and grass partitions without consulting InRealm visibility.
+- `LLToolFace` uses `pickAsync()` and delegates face selection to `LLSelectMgr`.
+- `LLSelectMgr` retains its native selectability/permission checks, selection-node bookkeeping, and reliable `ObjectSelect` simulator message.
+- `LLToolGrabBase` uses `pickAsync()`, the native object-grab message and existing drag/capture lifecycle.
+
+No InRealm predicate was found in the inspected selection manager, pie tool, face tool, grab tool or world ray-intersection function. The presentation-only filter therefore does not prevent in-parcel objects from entering native SL selection/edit flows. Conversely, out-of-Scene objects may remain pickable even when not rendered; changing that would require a separate interaction-policy decision and is intentionally not part of this implementation.
+
+Source-level audit only. Full build and in-world tests for select, face edit, move/rotate/scale, drag, right-click pie menus, land tools and attachments remain outstanding.
