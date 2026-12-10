@@ -35,6 +35,8 @@
 
 #include <string>
 
+class LLSD;
+
 enum class EInRealmState
 {
     DISABLED,
@@ -71,6 +73,10 @@ public:
 
     // CONNECTING -> ACTIVE
     bool connectionSucceeded();
+
+    // Apply the current Scene descriptor only after the InRealm session is ACTIVE.
+    // Calling this in any other state clears visibility and fails open.
+    bool applySceneDescriptor(const LLSD& descriptor);
 
     // CONNECTING -> FAILED
     bool connectionFailed(const std::string& reason);
