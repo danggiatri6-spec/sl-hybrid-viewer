@@ -114,7 +114,7 @@ The Viewer continues to use the SL simulator as the authority for movement, coll
 The first Viewer-side render integration slice is now present:
 
 - `indra/newview/inrealm/llinrealmvisibility.h/.cpp`: validated polygon/height policy plus atomic active-policy replacement/clear API.
-- `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs. It uses the owning avatar ancestor for direct/indirect attachments and unions root/descendant prim bounds so linksets are classified as a unit.
+- `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs. It uses the owning avatar ancestor for direct/indirect attachments and unions root/descendant prim bounds so linksets are classified as a unit. If any live linkset member has malformed/non-finite bounds, the aggregate is treated as invalid and filtering fails open for that linkset.
 - `indra/newview/inrealm/llinrealmvisibilitydescriptor.cpp`: parses and validates the `visibility` map in a Scene LLSD descriptor; malformed or missing values clear the policy and fail open.
 - `doc/inrealm-viewer-scene-visibility-descriptor-v1.md`: defines the Viewer-side descriptor field names, units and coordinate frame.
 - `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
@@ -127,7 +127,7 @@ The adapter uses region-local SL Agent coordinates. Object bounds are converted 
 Remaining limitations:
 - The descriptor parser and activation API are implemented, but the actual Scene owner/UI lifecycle does not yet call `applyVisibilityConfigFromSceneDescriptor` after entering ACTIVE. The filter therefore remains dormant until the Viewer receives and applies a valid descriptor.
 - The currently published InRealm2 Viewer delivery contract (`docs/contracts/scene-asset-panorama-delivery-v1.md`) defines parcel identity and panorama delivery, but not the parcel footprint polygon or vertical visibility envelope. The Viewer must not guess or hard-code these values; the policy stays fail-open until the Viewer receives them through an agreed Scene descriptor.
-- The current state-sort hook is restricted to `CAMERA_WORLD` and excludes cube snapshots, so UI and inventory/appearance preview cameras retain normal SL visibility. Shadow/water/reflection, avatar impostor and preview behavior still require explicit runtime verification; these paths are not yet accepted as fully validated.
+- The state-sort hook applies to the Viewer camera IDs `CAMERA_WORLD` through `NUM_CAMERAS` (the main world, sun/spot shadow maps, and water-reflection cameras). UI and inventory/appearance preview cameras are outside that enum. Cube snapshots and avatar-impostor generation are explicitly exempt. This is source-level coverage only; shadow/water/reflection, avatar impostor and preview behavior still require runtime verification and are not yet accepted as fully validated.
 - Picking, selection, collision, physics, simulator messages and permissions are deliberately unchanged.
 - Full Viewer build and in-world regression tests are still required.
 
