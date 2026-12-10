@@ -4439,6 +4439,10 @@ void LLViewerWindow::renderSelections( bool for_gl_pick, bool pick_parcel_walls,
 
             struct f : public LLSelectedObjectFunctor
             {
+                explicit f(bool hud_pass) : mForHud(hud_pass) {}
+
+                bool mForHud;
+
                 virtual bool apply(LLViewerObject* object)
                 {
                     LLDrawable* drawable = object->mDrawable;
@@ -4446,7 +4450,7 @@ void LLViewerWindow::renderSelections( bool for_gl_pick, bool pick_parcel_walls,
                     // outside the normal Drawable render-pool filter.
                     // Apply the same presentation policy per selected object;
                     // do not alter selection or light editing state.
-                    if (drawable && (for_hud || InRealm::shouldRenderDrawable(drawable)) && drawable->isLight())
+                    if (drawable && (mForHud || InRealm::shouldRenderDrawable(drawable)) && drawable->isLight())
                     {
                         LLVOVolume* vovolume = drawable->getVOVolume();
                         gGL.pushMatrix();
@@ -4472,7 +4476,7 @@ void LLViewerWindow::renderSelections( bool for_gl_pick, bool pick_parcel_walls,
                     }
                     return true;
                 }
-            } func;
+            } func(for_hud);
             LLSelectMgr::getInstance()->getSelection()->applyToObjects(&func);
 
             gGL.popMatrix();
