@@ -6,9 +6,9 @@ Scope: Viewer client only
 
 ## 1. Purpose
 
-The current `LLInRealmState` is a deterministic lifecycle state machine. It is not a session owner: it does not own a transport, authenticated session, active Scene identity, descriptor freshness, UI status, or shutdown integration.
+The current `LLInRealmState` is a deterministic lifecycle state machine. A minimal `LLInRealmSessionOwner` now owns it and provides local Viewer lifecycle/Region observation; authenticated transport, active backend Scene identity, UI status, and descriptor retrieval remain unconnected.
 
-Introduce a narrow Viewer-side `LLInRealmSessionOwner` only after the clean-baseline ReleaseOS build and test jobs complete. The owner coordinates the optional InRealm client feature while leaving Second Life as the sole authority for Agent movement, simulator state, permissions, object interaction, and avatar transforms.
+The minimal Viewer-side `LLInRealmSessionOwner` is implemented. Further transport/UI expansion remains gated on clean-baseline ReleaseOS build and test validation plus a documented backend contract. The owner coordinates the optional InRealm client feature while leaving Second Life as the sole authority for Agent movement, simulator state, permissions, object interaction, and avatar transforms.
 
 This design does not define or invent an InRealm2 backend endpoint, authentication protocol, websocket message, or persistence model. Those contracts must come from the backend project before a transport adapter is implemented.
 
@@ -103,7 +103,7 @@ A failure in InRealm must not call `forceDisconnect()`, alter SL connection stat
 
 ## 8. Implementation gates
 
-Before coding the owner:
+Before extending the owner beyond local lifecycle and Region observation:
 
 1. Complete the current Windows and Ubuntu ReleaseOS Viewer/Tests matrix and inspect actual compiler/test output.
 2. Resolve the macOS job failures from available runner metadata; if logs remain unavailable, record the limitation rather than guessing.
