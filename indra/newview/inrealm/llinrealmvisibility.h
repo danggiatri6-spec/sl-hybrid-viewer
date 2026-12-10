@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <vector>
 
+class LLDrawable;
+
 namespace InRealm
 {
     struct Vec2
@@ -67,6 +69,16 @@ namespace InRealm
         bool intersectsParcel(const Bounds3& bounds) const;
         bool containsPoint(const Vec2& point) const;
     };
+
+    // Atomically replace or clear the active Scene policy. Invalid configs
+    // are accepted as fail-open policies and never hide SL content.
+    void setActiveVisibilityConfig(const VisibilityConfig& config);
+    void clearActiveVisibilityConfig();
+    bool isObjectVisibleForActivePolicy(const Bounds3& bounds);
+    bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self);
+
+    // Viewer-side adapter used only by the live world render sorting path.
+    bool shouldRenderDrawable(const LLDrawable* drawable);
 }
 
 #endif // LL_LLINREALMVISIBILITY_H
