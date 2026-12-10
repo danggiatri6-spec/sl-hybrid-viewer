@@ -124,6 +124,7 @@ The adapter uses region-local SL Agent coordinates. Object bounds are converted 
 
 Remaining limitations:
 - The Scene/backend/UI lifecycle does not yet supply the actual parcel polygon and vertical limits to `setActiveVisibilityConfig`; the filter remains dormant until valid Scene metadata is applied.
+- The currently published InRealm2 Viewer delivery contract (`docs/contracts/scene-asset-panorama-delivery-v1.md`) defines parcel identity and panorama delivery, but not the parcel footprint polygon or vertical visibility envelope. The Viewer must not guess or hard-code these values; the policy stays fail-open until the Viewer receives them through an agreed Scene descriptor.
 - The current state-sort hook covers the live drawable render path. Shadow/water/reflection/cube-snapshot, avatar impostor and preview behavior still require explicit runtime verification; these paths are not yet accepted as fully validated.
 - Picking, selection, collision, physics, simulator messages and permissions are deliberately unchanged.
 - Full Viewer build and in-world regression tests are still required.
