@@ -1,0 +1,120 @@
+# InRealm Parcel and Vertical Visibility Specification
+
+Status: approved Viewer-side behavior contract
+Scope: `sl-hybrid-viewer` client rendering only
+Related plan: `doc/inrealm-viewer-integration-plan.md`
+
+## 1. Product behavior
+
+An InRealm Scene is presented through a bounded visibility window over the existing SL region. The resident continues to inhabit and operate in SL normally. InRealm does not create a second avatar, agent, movement system, simulator session, or interaction model.
+
+When a Scene is active, the Viewer presents:
+- SL objects whose spatial bounds intersect the Scene parcel footprint and allowed vertical range;
+- SL avatars whose world positions are inside that footprint and vertical range;
+- the resident's own avatar, always;
+- InRealm-owned terrain and water presentation.
+
+Everything outside that presentation volume is visually hidden from the world view. This is not an SL parcel permission change and must not send any hide/delete/update request to the simulator.
+
+## 2. Scene visibility parameters
+
+The Scene metadata consumed by the Viewer must provide:
+
+- `parcel_footprint`: a valid polygon or equivalent bounded region in SL region-local XY coordinates, with a clearly specified coordinate origin and units (meters);
+- `reference_plane_z`: the vertical reference plane in SL region-local meters;
+- `min_height_below`: non-negative distance below the reference plane;
+- `max_height_above`: non-negative distance above the reference plane.
+
+The resulting vertical interval is inclusive:
+
+```
+z_min = reference_plane_z - min_height_below
+z_max = reference_plane_z + max_height_above
+```
+
+The visibility volume is the intersection of the XY footprint and this vertical interval. The distances are configuration values, not hard-coded constants. If the Scene uses different terrain layers with different reference planes, the visibility contract must explicitly identify which Scene-level envelope applies to SL content; terrain-layer elevation alone must not silently redefine avatar/object visibility.
+
+## 3. Classification rules
+
+### 3.1 Objects
+
+- Use world-space drawable/object bounds, not only the root prim origin.
+- An object is visible if its bounds intersect both the parcel footprint prism and vertical interval.
+- An object wholly outside either boundary is hidden.
+- A linkset should be classified consistently as a unit unless the SL renderer already exposes reliable per-link drawable bounds; avoid partial linkset disappearance that breaks normal editing.
+- Attachments are governed by the owning avatar, not independently by the parcel polygon.
+
+### 3.2 Avatars
+
+- Other avatars are visible only when their world position is inside the footprint and vertical interval.
+- The local resident avatar is always visible, including when the camera or avatar bounds touch a boundary.
+- Avatar attachments follow the owning avatar's visibility decision.
+- Do not alter avatar transforms, animation state, name tags, mute state, or simulator presence.
+
+### 3.3 Boundary behavior
+
+- Use inclusive intersection with a small numeric tolerance to prevent flicker at polygon edges and height thresholds.
+- If an object straddles the boundary, keep it visible while any relevant world-space bounds intersect the allowed volume.
+- Invalid or unavailable geometry, non-finite coordinates, or invalid height values disable filtering (fail open).
+
+## 4. Rendering-only implementation constraints
+
+- Implement as a read-only visibility predicate at render/culling time, with no persistent mutation of SL object/avatar state.
+- Do not use `LLDrawable::FORCE_INVISIBLE` as the primary mechanism: it is persistent mutable state and risks stale hidden objects after exit, object updates, or errors.
+- Do not change SL object list membership, simulator messages, permissions, parcel ownership, collision groups, physics shapes, ray casts, picking, selection, or build/edit logic.
+- Do not suppress native input bindings, camera updates, agent updates, autopilot, fly controls, pie menus, or UI.
+- Apply the policy consistently to world rendering passes (including deferred/alpha/shadow/reflection/avatar impostor paths) so hidden content does not leak through secondary passes.
+- Do not apply it to avatar previews, inventory thumbnails, appearance editors, profile renderers, or other contexts that are not the live world scene.
+- When InRealm is Disabled, Connecting, Exiting or Failed, the predicate returns visible for all SL content.
+
+## 5. Native SL behavior guarantee inside the parcel
+
+The visibility feature must not intercept or replace any SL-native behavior. In-parcel objects and avatars retain normal:
+- walking, running, flying, turning, sitting and native camera control;
+- right-click pie menus, object selection, build/edit, move/rotate/scale and land tools;
+- object touch/use and normal SL interaction;
+- avatar animation, appearance, attachments and HUD;
+- inventory, chat/IM, search, friends/groups, map/teleport, voice and media.
+
+The Viewer continues to use the SL simulator as the authority for movement, collision, object state, permissions and interactions. InRealm contributes only additional scene presentation and a render visibility filter.
+
+## 6. Exit and error recovery
+
+- Exiting or failing InRealm immediately disables the filter.
+- No per-object hidden-state bookkeeping should be required to restore the world.
+- A malformed Scene configuration must not leave the Viewer with a partially hidden SL world.
+- Re-entering with a different parcel or height range must replace the previous immutable filter configuration atomically.
+
+## 7. Regression test matrix
+
+| Case | Expected result |
+|---|---|
+| InRealm disabled | All SL objects and avatars render normally |
+| Object fully inside parcel and height range | Visible and fully editable/interactable |
+| Object fully outside parcel | Hidden from world rendering |
+| Object below minimum height | Hidden from world rendering |
+| Object above maximum height | Hidden from world rendering |
+| Object intersects parcel edge | Visible |
+| Object intersects vertical boundary | Visible |
+| Other avatar inside allowed volume | Visible and normal SL interaction remains |
+| Other avatar outside parcel | Hidden |
+| Other avatar outside vertical range | Hidden |
+| Local avatar outside configured bounds | Still visible |
+| Local avatar attachment | Still visible |
+| Object collision / physics | Unchanged |
+| Hidden outside object selected by existing SL mechanics | No new selection/picking restriction introduced by this feature |
+| Build/edit inside parcel | Native SL tools and pie menus work |
+| Inventory/appearance preview | Unfiltered |
+| Exit while objects are hidden | All SL objects and avatars return |
+| Invalid polygon or height values | Fail open; all SL content returns |
+| Scene reconnects with changed bounds | New filter applies atomically; no stale prior bounds |
+
+## 8. Implementation order
+
+1. Add immutable validated visibility configuration and pure geometry tests.
+2. Add object-bounds intersection helper with no Viewer side effects.
+3. Integrate the predicate at the narrowest common world-render culling point, after confirming all relevant render passes use it.
+4. Add avatar filtering at the live-world avatar visibility path, explicitly excluding the local avatar and preview contexts.
+5. Audit attachments, impostors, shadows, reflections and deferred/alpha passes.
+6. Verify the filter is a no-op in every non-Active state.
+7. Run full Windows build and in-world regression tests before enabling the feature by default.
