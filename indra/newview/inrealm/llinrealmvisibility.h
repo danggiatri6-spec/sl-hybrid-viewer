@@ -102,7 +102,7 @@ namespace InRealm
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds);
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self);
 
-    // Viewer-side adapter used only by the live world render sorting path.
+    // Viewer-side adapter shared by live world Drawable submission and avatar HUD overlays.
     bool shouldRenderDrawable(const LLDrawable* drawable);
 
     // Read the `visibility` object from a Scene descriptor. Invalid or
