@@ -78,7 +78,7 @@ void LLInRealmSessionOwner::observeCurrentRegion()
         return;
     }
 
-    mRegionContext.observe(regionp->getRegionID(), regionp->getHandle());
+    mRegionContext.observe(regionp->getRegionID().asString(), regionp->getHandle());
 }
 
 void LLInRealmSessionOwner::onRegionChanged()
