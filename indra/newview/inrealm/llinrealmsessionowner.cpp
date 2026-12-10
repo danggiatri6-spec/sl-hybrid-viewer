@@ -60,12 +60,14 @@ void LLInRealmSessionOwner::stop()
         return;
     }
 
-    // Disconnect synchronously before LLAgent::cleanup() destroys its signal.
+    // Clear region-local filtering before disconnect/shutdown, then release
+    // the signal subscription before LLAgent::cleanup() destroys its signal.
+    mState.invalidateSceneContext();
     gAgent.removeRegionChangedCallback(mRegionChangedConnection);
     mRegionChangedConnection.disconnect();
     mStarted = false;
     mHasRegionContext = false;
-    mRegionID.setNull();
+    mRegionID = LLUUID::null;
     mRegionHandle = 0;
 }
 
@@ -101,7 +103,7 @@ void LLInRealmSessionOwner::onRegionChanged()
     }
 
     const LLUUID region_id = regionp->getRegionID();
-    const U64 region_handle = regionp->getHandle();
+    const std::uint64_t region_handle = regionp->getHandle();
 
     // LLAgent emits this signal even when setRegion() receives the same
     // region pointer. Compare both stable identity and coordinate context;
