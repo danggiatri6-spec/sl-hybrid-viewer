@@ -314,6 +314,29 @@ TEST(InRealmVisibility, SceneDescriptorRequiresActiveSession)
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
 }
 
+TEST(InRealmVisibility, RegionContextInvalidationKeepsSessionActiveAndFailsOpen)
+{
+    LLInRealmState state;
+    ASSERT_TRUE(state.beginConnect());
+    ASSERT_TRUE(state.connectionSucceeded());
+    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    // An SL region change invalidates region-local coordinates, but does not
+    // imply that the independent InRealm session/transport has disconnected.
+    state.invalidateSceneContext();
+    EXPECT_EQ(EInRealmState::ACTIVE, state.getState());
+    EXPECT_TRUE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+
+    // A fresh descriptor for the new region can safely reactivate filtering.
+    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+    EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
+        { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
 TEST(InRealmVisibility, HandlesConcaveParcelNotchWithoutFalseVisibility)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
