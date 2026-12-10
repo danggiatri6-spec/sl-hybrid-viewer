@@ -154,3 +154,16 @@ The pure `InRealm::RegionContextTracker` helper is covered by the InRealm visibi
 ## Current owner implementation status correction (2026-12-10)
 
 The minimal region-observer owner is implemented and wired to `handleLoginComplete()` / `disconnectViewer()`. It owns `LLInRealmState`, tracks Region UUID and handle, suppresses duplicate Region Changed notifications, and disconnects before Agent cleanup. It remains a local lifecycle/region-context owner only: no InRealm backend transport, Scene descriptor fetch, UI entry/exit, or ACTIVE transition is connected. The source implementation and runtime behavior still require a successful Viewer build and in-world regression validation.
+
+
+## Native selection and object-manipulation audit (2026-12-10)
+
+A source-level audit checked the native selection and interaction paths against the InRealm render-only boundary:
+
+- `LLToolPie::handleMouseDown()`, `handleRightMouseDown()`, hover and release continue to use the existing `LLViewerWindow::pickImmediate()` flow. The right-click path still reaches native pie/context-menu handling.
+- `LLPipeline::lineSegmentIntersectInWorld()` continues to traverse the normal SL spatial partitions and does not call the InRealm visibility predicate. Hidden out-of-Scene objects can therefore still be picked; this is deliberate and no pick rejection was added.
+- `LLToolFace` continues to use asynchronous picking and native `LLSelectMgr` face selection. `LLSelectMgr::selectObjectOnly()` and `selectObjectAndFamily()` retain native permission checks, selection bookkeeping and simulator messages.
+- `LLToolGrabBase` continues to use asynchronous picking, native grab messages and the existing drag lifecycle. No InRealm policy check was added to grab, drag, camera steering or input handling.
+- The inspected selection, pie, face and grab files contain no InRealm visibility-policy calls. The only world-geometry gate remains the per-Drawable render submission check in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`.
+
+Conclusion: source inspection supports that objects inside the Scene retain the existing SL selection, face-edit, drag and context-menu code paths; this change does not rewrite or intercept those paths. It also intentionally does not make visually hidden outside objects unpickable. This is not runtime acceptance: build/edit, drag, right-click, land tools and attachment editing still require an in-world regression pass.
