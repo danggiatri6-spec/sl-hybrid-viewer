@@ -111,23 +111,22 @@ The Viewer continues to use the SL simulator as the authority for movement, coll
 
 ## 8. Implementation status (2026-12-10)
 
-The first isolated C++ geometry-policy slice is now present:
+The first Viewer-side render integration slice is now present:
 
-- `indra/newview/inrealm/llinrealmvisibility.h`
-- `indra/newview/inrealm/llinrealmvisibility.cpp`
-- Registered in `indra/newview/CMakeLists.txt`
-- Focused GoogleTest suite: `indra/newview/gtests/llinrealmvisibility_test.cpp`
+- `indra/newview/inrealm/llinrealmvisibility.h/.cpp`: validated polygon/height policy plus atomic active-policy replacement/clear API.
+- `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs.
+- `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
+- `indra/newview/inrealm/llinrealmstate.cpp`: clears the active policy on connect start, failure, exit start, exit completion and failure reset.
+- `indra/newview/gtests/llinrealmvisibility_test.cpp`: geometry, policy lifecycle and exit/failure restoration tests.
+- Viewer and test source registration is present in `indra/newview/CMakeLists.txt`.
 
-Implemented behavior:
-- Validates a polygon footprint, reference plane, non-negative vertical distances and finite values.
-- Rejects degenerate/self-intersecting parcel polygons.
-- Uses XY AABB-versus-polygon intersection plus vertical AABB overlap for objects.
-- Uses point-in-polygon plus vertical range for other avatars.
-- Always exempts the local avatar.
-- Uses inclusive boundary tolerance.
-- Fails open for disabled policy, invalid configuration and invalid object bounds.
+The adapter uses region-local SL Agent coordinates. Object bounds are converted from the SL oriented `LLBBox` to an axis-aligned envelope. Attachments inherit their owning avatar's visibility, and the local avatar is exempt.
 
-Important limitation: this is the geometry policy and its test target, not yet a live render filter. It is not currently wired into `LLPipeline`, avatar render passes, or UI/backend Scene configuration. Therefore no claim is made that objects/avatars are already hidden in a running Viewer. The next implementation step is a carefully scoped render-only integration that preserves normal-world previews and does not affect selection, picking, collision, physics or native SL interaction.
+Remaining limitations:
+- The Scene/backend/UI lifecycle does not yet supply the actual parcel polygon and vertical limits to `setActiveVisibilityConfig`; the filter remains dormant until valid Scene metadata is applied.
+- The current state-sort hook covers the live drawable render path. Shadow/water/reflection/cube-snapshot, avatar impostor and preview behavior still require explicit runtime verification; these paths are not yet accepted as fully validated.
+- Picking, selection, collision, physics, simulator messages and permissions are deliberately unchanged.
+- Full Viewer build and in-world regression tests are still required.
 
 ## 9. Implementation order
 
