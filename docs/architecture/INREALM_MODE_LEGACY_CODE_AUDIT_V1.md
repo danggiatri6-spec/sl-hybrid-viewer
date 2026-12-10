@@ -1,0 +1,112 @@
+# InRealm Mode: legacy HybridWorld code audit v1
+
+Date: 2026-12-10
+Scope: audit of the current `work/inrealm2-mode-terrain-water` Viewer branch.
+This document is an implementation gate, not a claim that the C++ migration is done.
+
+## Target behavior
+
+InRealm Mode is a reversible Viewer presentation/data mode. It must keep the
+existing SL Viewer as the owner of camera, UI, input, Avatar, inventory,
+animation, audio, sky, sun, clouds, environment lighting, and SL object
+rendering. The only new world-data adapters are InRealm Terrain and Water.
+There is no InRealm Avatar transform, locomotion, physics, animation,
+replication, independent object renderer, or parallel scene graph in this
+phase.
+
+## Findings in the current branch
+
+### 1. HybridWorldController is not a mode-only controller
+
+- `indra/newview/hybridworld/hybridworld_controller.h` owns scene, locomotion,
+  sync, runtime REST/WebSocket, device authorization, checkpoint, camera rig,
+  and a separate state/presentation model.
+- `hybridworld_controller.cpp` constructs `HybridWorldScene`,
+  `HybridWorldCharacterController`, `HybridWorldSyncClient`, and runtime
+  WebSocket providers by default.
+- The controller's entry/exit contract uses a separate scene path, spawn
+  transform, and world-to-SL scale.
+- Its `stepFrame`/runtime flow drives a local character controller and remote
+  state, not merely a render mode.
+
+**Disposition:** do not rename this class and reuse it as InRealm Mode. It must
+not be the new mode authority. Keep it isolated as legacy code until callers
+are migrated and regression-tested; remove it only in a separate cleanup.
+
+### 2. Existing render bridge actively hides SL content
+
+- `hybridworld_render_adapter.cpp` applies `hide_sl_terrain`,
+  `hide_sl_water`, `hide_sl_sky_geometry`, and
+  `hide_sl_world_objects`.
+- `hybridworld_viewer_bridge.cpp` returns false for SL volume, terrain, water,
+  void-water, grass, and tree partitions while the old controller is active.
+- `pipeline.cpp` contains additional settings-based partition suppression in
+  the region render traversal and spatial-partition traversal.
+- `pipeline.cpp` filters draw infos and ray-pick hits through the old bridge.
+- `pipeline.cpp` also calls the separate HybridWorld scene's
+  `renderOpaque()` and `renderAlpha()`.
+
+**Disposition:** the new InRealm Mode must not call these filters or local
+scene render passes. SL object partitions remain visible and pickable. The
+legacy filtering call sites need to be guarded by a legacy-mode predicate or
+removed only after verifying there is no supported legacy entry path.
+
+### 3. Existing input path changes SL locomotion
+
+- `llviewerinput.cpp` routes movement keys through
+  `HybridWorldInputRouter` when the old controller is active.
+- The same file blocks Agent-mutating keyboard and controller bindings.
+- `llappviewer.cpp` suppresses SL autopilot/game-controller movement and
+  maintains a HybridWorld entry/exit session.
+- `llagent.cpp` clears transient SL locomotion state and suppresses normal
+  Agent body movement while the old mode is active.
+
+**Disposition:** InRealm Mode must not activate these input/Agent interlocks.
+SL movement remains unchanged in this phase. The new mode switch must be
+separate from `HybridWorldController::isActive()`.
+
+### 4. Entry path is tied to the old 4 m connection parcel model
+
+- `llappviewer.cpp` captures and validates an SL parcel anchor, optionally
+  requires a strict 4 m x 4 m parcel, and passes a scene path and spawn context
+  to `enterHybridWorld()`.
+- This is the old HybridWorld free-roam launch contract, not the new
+  InRealm Terrain/Water mode contract.
+
+**Disposition:** do not use the old parcel validation, scene path, or spawn
+transform as the new InRealm Mode activation path. Any future connection-pod
+workflow is a separate product/authentication concern.
+
+## Safe migration sequence
+
+1. Introduce a distinct `InRealmModeState` with only Disabled/Active and a
+   reversible switch. It must not own avatar or locomotion transforms.
+2. Keep all old HybridWorld call sites behind the old legacy state. The new
+   InRealm state must not satisfy those predicates.
+3. Implement a versioned Terrain/Water data client for the canonical Go API.
+   It consumes layer/chunk/water versions and invalidates local terrain caches.
+4. Adapt fetched terrain samples to the Viewer-native terrain surface path;
+   adapt water surfaces and explicit river/lake/ocean body types to existing
+   SL water rendering primitives/material/shader infrastructure.
+5. Keep SL environment and SL object render/pick paths untouched.
+6. Add Windows build and in-world regression evidence for both SL Mode and
+   InRealm Mode before enabling the switch by default.
+
+## Non-regression requirements
+
+- InRealm Mode does not hide or make SL objects unclickable.
+- WASD, fly, jump, autopilot, camera controls, and normal SL movement are
+  unchanged when entering and leaving InRealm Mode.
+- SL Avatar remains at its SL-authoritative coordinates; no InRealm avatar
+  transform is created or replicated.
+- SL sky, sun, clouds, ambient lighting, audio, UI, inventory, and animations
+  remain native.
+- No local glTF object scene is rendered by the new InRealm Mode.
+- The old HybridWorld free-roam path is not silently re-enabled.
+
+## Audit conclusion
+
+The current HybridWorld implementation is a broad parallel-world runtime and
+cannot serve as the new minimal InRealm Mode by renaming alone. The safe path
+is a separate mode state and Terrain/Water-only adapter while leaving the old
+code isolated until a dedicated deprecation/removal review.
