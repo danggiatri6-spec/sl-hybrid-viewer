@@ -95,22 +95,17 @@ namespace InRealm
         }
 
         // Attachments inherit their owner's visibility, never their own
-        // attachment origin. This keeps all attachments with an in-parcel AV.
-        if (object->isAttachment())
+        // attachment origin. getAvatarAncestor() also covers indirect children
+        // and animated-object attachments whose getAvatar() may be a control AV.
+        LLVOAvatar* attachment_owner =
+            const_cast<LLViewerObject*>(object)->getAvatarAncestor();
+        if (attachment_owner)
         {
-            // Animated-object attachments may expose a control avatar through
-            // getAvatar(); getAvatarAncestor() identifies the actual resident.
-            const LLVOAvatar* owner = const_cast<LLViewerObject*>(object)->getAvatarAncestor();
-            if (!owner)
-            {
-                return true;
-            }
-
-            const LLVector3& position = owner->getPositionAgent();
+            const LLVector3& position = attachment_owner->getPositionAgent();
             return isAvatarVisibleForActivePolicy(
                 { position.mV[VX], position.mV[VY] },
                 position.mV[VZ],
-                owner->isSelf());
+                attachment_owner->isSelf());
         }
 
         if (drawable->isAvatar())
