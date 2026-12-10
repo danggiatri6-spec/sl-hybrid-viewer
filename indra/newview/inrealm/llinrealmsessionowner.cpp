@@ -77,7 +77,7 @@ void LLInRealmSessionOwner::observeCurrentRegion()
     if (!regionp)
     {
         mHasRegionContext = false;
-        mRegionID.setNull();
+        mRegionID = LLUUID::null;
         mRegionHandle = 0;
         return;
     }
@@ -97,7 +97,7 @@ void LLInRealmSessionOwner::onRegionChanged()
             mState.invalidateSceneContext();
         }
         mHasRegionContext = false;
-        mRegionID.setNull();
+        mRegionID = LLUUID::null;
         mRegionHandle = 0;
         return;
     }
