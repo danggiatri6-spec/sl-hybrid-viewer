@@ -154,3 +154,8 @@ The owner has source-level integration only. Build, unit-test, and in-world runt
 ### Login/logout lifecycle clarification
 
 The owner now starts from `LLAppViewer::handleLoginComplete()`, immediately before the existing login-completed signal, rather than during application initialization. This matters because Viewer logout can call `disconnectViewer()` and later return to the login screen without restarting the process. The owner stops before `gAgent.cleanup()`; a subsequent successful login starts the observer again and snapshots that login's current Region context. This observer start is not InRealm activation and performs no network request.
+
+
+### Region context tracker tests
+
+The pure `InRealm::RegionContextTracker` helper is covered by the InRealm visibility gtest target. The tests verify first observation, duplicate Region Changed notifications, UUID changes, handle-only changes, region loss/clear idempotence, and a fresh baseline after reconnect. This exercises the comparison logic independently of the global `gAgent`; it does not replace runtime testing of Boost.Signals2 subscription/unsubscription or the full Viewer lifecycle.
