@@ -1,0 +1,85 @@
+#include "llinrealmvisibility.h"
+
+#include <gtest/gtest.h>
+
+namespace
+{
+    InRealm::VisibilityConfig rectangleConfig()
+    {
+        InRealm::VisibilityConfig config;
+        config.enabled = true;
+        config.parcel_footprint = {
+            { 10.0, 10.0 }, { 20.0, 10.0 },
+            { 20.0, 20.0 }, { 10.0, 20.0 }
+        };
+        config.reference_plane_z = 100.0;
+        config.min_height_below = 30.0;
+        config.max_height_above = 80.0;
+        return config;
+    }
+}
+
+TEST(InRealmVisibility, KeepsBoundsInsideParcelAndHeightRange)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_TRUE(policy.isValid());
+    EXPECT_TRUE(policy.isObjectVisible({ 12.0, 12.0, 90.0, 14.0, 14.0, 110.0 }));
+}
+
+TEST(InRealmVisibility, HidesBoundsOutsideParcel)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_FALSE(policy.isObjectVisible({ 30.0, 30.0, 90.0, 32.0, 32.0, 110.0 }));
+}
+
+TEST(InRealmVisibility, HidesBoundsOutsideVerticalEnvelope)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_FALSE(policy.isObjectVisible({ 12.0, 12.0, 181.0, 14.0, 14.0, 190.0 }));
+    EXPECT_FALSE(policy.isObjectVisible({ 12.0, 12.0, 60.0, 14.0, 14.0, 69.0 }));
+}
+
+TEST(InRealmVisibility, KeepsObjectsStraddlingParcelBoundary)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_TRUE(policy.isObjectVisible({ 19.0, 12.0, 90.0, 21.0, 14.0, 110.0 }));
+}
+
+TEST(InRealmVisibility, KeepsObjectsStraddlingHeightBoundary)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_TRUE(policy.isObjectVisible({ 12.0, 12.0, 179.0, 14.0, 14.0, 183.0 }));
+}
+
+TEST(InRealmVisibility, AlwaysKeepsLocalAvatar)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_TRUE(policy.isAvatarVisible({ 100.0, 100.0 }, 500.0, true));
+    EXPECT_FALSE(policy.isAvatarVisible({ 100.0, 100.0 }, 500.0, false));
+}
+
+TEST(InRealmVisibility, InvalidConfigurationFailsOpen)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.parcel_footprint.clear();
+    InRealm::VisibilityPolicy policy(config);
+    EXPECT_FALSE(policy.isValid());
+    EXPECT_TRUE(policy.isObjectVisible({ 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+    EXPECT_TRUE(policy.isAvatarVisible({ 100.0, 100.0 }, 500.0, false));
+}
+
+TEST(InRealmVisibility, DisabledPolicyDoesNotFilter)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.enabled = false;
+    InRealm::VisibilityPolicy policy(config);
+    EXPECT_TRUE(policy.isValid());
+    EXPECT_FALSE(policy.isEnabled());
+    EXPECT_TRUE(policy.isObjectVisible({ 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
+}
+
+TEST(InRealmVisibility, InvalidBoundsFailOpen)
+{
+    InRealm::VisibilityPolicy policy(rectangleConfig());
+    EXPECT_TRUE(policy.isObjectVisible({ 5.0, 5.0, 0.0, 1.0, 1.0, 1.0 }));
+}
