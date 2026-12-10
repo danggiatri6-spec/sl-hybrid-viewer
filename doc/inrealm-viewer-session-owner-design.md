@@ -1,6 +1,6 @@
 # InRealm Viewer Session Owner Design
 
-Status: design contract; implementation not yet connected
+Status: design contract with a minimal region-observer owner implemented; transport remains unconnected
 Target branch: `inrealm2-clean-sl-baseline`
 Scope: Viewer client only
 
@@ -133,3 +133,19 @@ Every asynchronous descriptor request must capture the state revision before it 
 ## Region callback nuance
 
 `LLAgent::setRegion()` emits the Region Changed signal after updating `mRegionp`, but the signal emission is outside the `mRegionp != regionp` conditional. A future owner must therefore compare the current Region UUID/context with the last observed value and call `invalidateSceneContext()` only when the actual region context changes. It must not invalidate the Scene on every callback unconditionally. The revision token prevents stale asynchronous responses, while the owner-side Region identity check prevents needless invalidation on repeated notifications.
+
+
+## 10. Partial owner implementation (2026-12-10)
+
+A minimal `LLInRealmSessionOwner` now exists in `indra/newview/inrealm/` and is wired to the Viewer lifecycle:
+
+- It owns an `LLInRealmState` instance.
+- It subscribes to `LLAgent::addRegionChangedCallback()` without adding InRealm dependencies to `LLAgent`.
+- It snapshots the current region identity and handle, then compares both on each callback. Duplicate notifications for the same region context do not invalidate a valid descriptor.
+- A real context change invalidates the region-local visibility policy while keeping a healthy InRealm state ACTIVE.
+- `stop()` clears the region-local policy and disconnects the Boost.Signals2 connection before `gAgent.cleanup()`.
+- The owner is lazily constructed by the Viewer and started after core threads initialize; it does not start a network request or enter ACTIVE automatically.
+
+This is deliberately only the lifecycle/region-observation slice. There is still no backend transport, no descriptor retrieval, no UI entry action, and no asynchronous response dispatch. A future transport must capture the state revision before dispatch, marshal the response to the Viewer mainloop, and call `applySceneDescriptor(descriptor, captured_revision)` there. No Scene descriptor is fabricated and no session is activated by SL login.
+
+The current owner has source-level integration only. Build, unit-test, and in-world runtime validation are pending on the new PR head.
