@@ -126,6 +126,18 @@ TEST(InRealmVisibility, ObjectBoundsApplyBoundaryToleranceOnlyOnce)
         { 9.985, 12.0, 90.0, 9.995, 14.0, 110.0 }));
 }
 
+TEST(InRealmVisibility, ObjectBoundsUseEuclideanToleranceAtParcelCorners)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.tolerance = 0.01;
+    InRealm::VisibilityPolicy policy(config);
+
+    // The nearest parcel corner is about 11.3 mm away (8 mm on each axis).
+    // Axis-by-axis expansion would incorrectly accept this with a 10 mm limit.
+    EXPECT_FALSE(policy.isObjectVisible(
+        { 9.990, 9.990, 90.0, 9.992, 9.992, 110.0 }));
+}
+
 TEST(InRealmVisibility, InvalidConfigurationFailsOpen)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
