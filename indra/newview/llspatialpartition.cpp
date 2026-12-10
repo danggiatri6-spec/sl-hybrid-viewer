@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llspatialpartition.h"
+#include "inrealm/llinrealmvisibility.h"
 
 #include "llappviewer.h"
 #include "lltexturecache.h"
@@ -3720,6 +3721,15 @@ public:
         // but should still be pickable while culled
         if (!drawable || !gPipeline.hasRenderType(drawable->getRenderType())
             || (!drawable->isVisible() && drawable->getRenderType() != LLPipeline::RENDER_TYPE_TERRAIN))
+        {
+            return false;
+        }
+
+        // Keep mouse picking consistent with InRealm's render-only parcel
+        // visibility. This check runs per octree candidate (before nearest-hit
+        // selection), so a hidden foreground object cannot mask a visible
+        // in-Scene object behind it. Disabled/invalid policies fail open.
+        if (!InRealm::shouldRenderDrawable(drawable))
         {
             return false;
         }
