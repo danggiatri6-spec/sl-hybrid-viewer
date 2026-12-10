@@ -113,3 +113,8 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Disabling, exiting or failing InRealm restores all SL world content without stale hidden state.
 - With InRealm disabled, disconnected, or failed, the Viewer behaves as a normal SL Viewer.
 - Entering/exiting InRealm never changes the SL avatar's simulator coordinates or native movement authority.
+
+
+## Scene descriptor freshness guard
+
+The Viewer lifecycle API now exposes a 64-bit Scene-context revision. A Scene owner must capture it before asynchronous descriptor retrieval and pass it to `applySceneDescriptor(descriptor, expected_revision)`. Region invalidation and session lifecycle boundaries advance the revision, so late responses from prior contexts cannot reactivate stale parcel coordinates. No transport owner is connected yet.
