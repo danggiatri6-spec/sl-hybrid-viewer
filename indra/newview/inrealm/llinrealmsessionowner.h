@@ -27,6 +27,8 @@
 
 #include "llinrealmstate.h"
 
+#include <cstdint>
+
 #include <boost/signals2/connection.hpp>
 
 #include "lluuid.h"
@@ -56,7 +58,7 @@ private:
     bool mStarted{ false };
     bool mHasRegionContext{ false };
     LLUUID mRegionID;
-    U64 mRegionHandle{ 0 };
+    std::uint64_t mRegionHandle{ 0 };
     boost::signals2::connection mRegionChangedConnection;
     LLInRealmState mState;
 };
