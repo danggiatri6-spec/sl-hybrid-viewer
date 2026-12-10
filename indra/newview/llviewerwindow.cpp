@@ -4446,7 +4446,7 @@ void LLViewerWindow::renderSelections( bool for_gl_pick, bool pick_parcel_walls,
                     // outside the normal Drawable render-pool filter.
                     // Apply the same presentation policy per selected object;
                     // do not alter selection or light editing state.
-                    if (drawable && InRealm::shouldRenderDrawable(drawable) && drawable->isLight())
+                    if (drawable && (for_hud || InRealm::shouldRenderDrawable(drawable)) && drawable->isLight())
                     {
                         LLVOVolume* vovolume = drawable->getVOVolume();
                         gGL.pushMatrix();
