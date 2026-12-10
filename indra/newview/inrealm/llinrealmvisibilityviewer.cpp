@@ -32,6 +32,9 @@
 #include "llbbox.h"
 #include "llsd.h"
 
+#include <cmath>
+#include <cstddef>
+
 
 namespace
 {
@@ -95,7 +98,7 @@ namespace InRealm
         }
 
         config.parcel_footprint.reserve(footprint.size());
-        for (S32 index = 0; index < footprint.size(); ++index)
+        for (std::size_t index = 0; index < footprint.size(); ++index)
         {
             const LLSD point = footprint[index];
             Vec2 vertex;
