@@ -37,7 +37,7 @@ bool LLInRealmState::beginConnect()
         return false;
     }
 
-    clearActiveVisibilityConfig();
+    InRealm::clearActiveVisibilityConfig();
     mFailureReason.clear();
     mState = EInRealmState::CONNECTING;
     return true;
@@ -62,7 +62,7 @@ bool LLInRealmState::connectionFailed(const std::string& reason)
         return false;
     }
 
-    clearActiveVisibilityConfig();
+    InRealm::clearActiveVisibilityConfig();
     mFailureReason = reason;
     mState = EInRealmState::FAILED;
     return true;
@@ -76,7 +76,7 @@ bool LLInRealmState::beginExit()
         return false;
     }
 
-    clearActiveVisibilityConfig();
+    InRealm::clearActiveVisibilityConfig();
     mState = EInRealmState::EXITING;
     return true;
 }
@@ -88,8 +88,8 @@ bool LLInRealmState::finishExit()
         return false;
     }
 
-    clearActiveVisibilityConfig();
-    clearActiveVisibilityConfig();
+    InRealm::clearActiveVisibilityConfig();
+    InRealm::clearActiveVisibilityConfig();
     mFailureReason.clear();
     mState = EInRealmState::DISABLED;
     return true;
