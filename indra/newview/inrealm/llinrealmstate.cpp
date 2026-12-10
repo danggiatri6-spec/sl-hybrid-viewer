@@ -55,6 +55,17 @@ bool LLInRealmState::connectionSucceeded()
     return true;
 }
 
+bool LLInRealmState::applySceneDescriptor(const LLSD& descriptor)
+{
+    if (mState != EInRealmState::ACTIVE)
+    {
+        InRealm::clearActiveVisibilityConfig();
+        return false;
+    }
+
+    return InRealm::applyVisibilityConfigFromSceneDescriptor(descriptor);
+}
+
 bool LLInRealmState::connectionFailed(const std::string& reason)
 {
     if (mState != EInRealmState::CONNECTING)
