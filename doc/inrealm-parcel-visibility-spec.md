@@ -115,26 +115,26 @@ The first Viewer-side render integration slice is now present:
 
 - `indra/newview/inrealm/llinrealmvisibility.h/.cpp`: validated polygon/height policy plus atomic active-policy replacement/clear API.
 - `indra/newview/inrealm/llinrealmvisibilityviewer.cpp`: converts SL drawable bounds, avatar positions and attachment ownership into policy inputs.
+- `indra/newview/inrealm/llinrealmvisibilitydescriptor.cpp`: parses and validates the `visibility` map in a Scene LLSD descriptor; malformed or missing values clear the policy and fail open.
+- `doc/inrealm-viewer-scene-visibility-descriptor-v1.md`: defines the Viewer-side descriptor field names, units and coordinate frame.
 - `indra/newview/pipeline.cpp`: checks the policy per Drawable in `LLPipeline::stateSort(LLDrawable*, LLCamera&)`, before its faces are enqueued for rendering. A spatial group containing both inside and outside objects is therefore classified per Drawable rather than hidden as a whole.
 - `indra/newview/inrealm/llinrealmstate.cpp`: clears the active policy on connect start, failure, exit start, exit completion and failure reset.
-- `indra/newview/gtests/llinrealmvisibility_test.cpp`: geometry, policy lifecycle and exit/failure restoration tests.
+- `indra/newview/gtests/llinrealmvisibility_test.cpp`: geometry, policy lifecycle, descriptor activation/rejection and exit/failure restoration tests.
 - Viewer and test source registration is present in `indra/newview/CMakeLists.txt`.
 
 The adapter uses region-local SL Agent coordinates. Object bounds are converted from the SL oriented `LLBBox` to an axis-aligned envelope. Attachments inherit their owning avatar's visibility, and the local avatar is exempt.
 
 Remaining limitations:
-- The Scene/backend/UI lifecycle does not yet supply the actual parcel polygon and vertical limits to `setActiveVisibilityConfig`; the filter remains dormant until valid Scene metadata is applied.
+- The descriptor parser and activation API are implemented, but the actual Scene owner/UI lifecycle does not yet call `applyVisibilityConfigFromSceneDescriptor` after entering ACTIVE. The filter therefore remains dormant until the Viewer receives and applies a valid descriptor.
 - The currently published InRealm2 Viewer delivery contract (`docs/contracts/scene-asset-panorama-delivery-v1.md`) defines parcel identity and panorama delivery, but not the parcel footprint polygon or vertical visibility envelope. The Viewer must not guess or hard-code these values; the policy stays fail-open until the Viewer receives them through an agreed Scene descriptor.
-- The current state-sort hook covers the live drawable render path. Shadow/water/reflection/cube-snapshot, avatar impostor and preview behavior still require explicit runtime verification; these paths are not yet accepted as fully validated.
+- The current state-sort hook is restricted to `CAMERA_WORLD` and excludes cube snapshots, so UI and inventory/appearance preview cameras retain normal SL visibility. Shadow/water/reflection, avatar impostor and preview behavior still require explicit runtime verification; these paths are not yet accepted as fully validated.
 - Picking, selection, collision, physics, simulator messages and permissions are deliberately unchanged.
 - Full Viewer build and in-world regression tests are still required.
 
 ## 9. Implementation order
 
-1. Add immutable validated visibility configuration and pure geometry tests.
-2. Add object-bounds intersection helper with no Viewer side effects.
-3. Integrate the predicate at the narrowest common world-render culling point, after confirming all relevant render passes use it.
-4. Add avatar filtering at the live-world avatar visibility path, explicitly excluding the local avatar and preview contexts.
-5. Audit attachments, impostors, shadows, reflections and deferred/alpha passes.
-6. Verify the filter is a no-op in every non-Active state.
-7. Run full Windows build and in-world regression tests before enabling the feature by default.
+1. Complete the Scene descriptor parser and fail-open tests.
+2. Connect the Scene owner to apply the descriptor only after successful InRealm activation.
+3. Audit attachments, impostors, shadows, reflections and deferred/alpha passes.
+4. Verify all preview contexts and every non-Active state remain unfiltered.
+5. Run full Windows build and in-world regression tests before enabling the feature by default.
