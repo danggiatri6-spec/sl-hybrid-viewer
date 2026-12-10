@@ -2718,6 +2718,7 @@ if (LL_TESTS)
       inrealm/llinrealmstate.cpp
       inrealm/llinrealmvisibility.cpp
       inrealm/llinrealmvisibilitydescriptor.cpp
+      inrealm/llinrealmvisibilitydescriptor.cpp
       gtests/llinrealmvisibility_test.cpp
     INCLUDE_DIRS
       ${CMAKE_CURRENT_SOURCE_DIR}
