@@ -41,21 +41,38 @@ namespace
     bool onSegment(const InRealm::Vec2& a, const InRealm::Vec2& b,
                    const InRealm::Vec2& p, double epsilon)
     {
-        return std::abs(cross(a, b, p)) <= epsilon &&
-               p.x >= std::min(a.x, b.x) - epsilon &&
-               p.x <= std::max(a.x, b.x) + epsilon &&
-               p.y >= std::min(a.y, b.y) - epsilon &&
-               p.y <= std::max(a.y, b.y) + epsilon;
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double length = std::hypot(dx, dy);
+        if (!std::isfinite(length))
+            return false;
+
+        if (length <= epsilon)
+            return std::hypot(p.x - a.x, p.y - a.y) <= epsilon;
+
+        const double px = p.x - a.x;
+        const double py = p.y - a.y;
+        const double along = (px * dx + py * dy) / length;
+        if (along < -epsilon || along > length + epsilon)
+            return false;
+
+        // cross / segment length is the perpendicular distance in metres.
+        return std::abs(cross(a, b, p)) / length <= epsilon;
     }
 
     bool segmentsIntersect(const InRealm::Vec2& a, const InRealm::Vec2& b,
                            const InRealm::Vec2& c, const InRealm::Vec2& d,
                            double epsilon)
     {
-        const double ab_c = cross(a, b, c);
-        const double ab_d = cross(a, b, d);
-        const double cd_a = cross(c, d, a);
-        const double cd_b = cross(c, d, b);
+        const double ab_length = std::hypot(b.x - a.x, b.y - a.y);
+        const double cd_length = std::hypot(d.x - c.x, d.y - c.y);
+        if (!std::isfinite(ab_length) || !std::isfinite(cd_length))
+            return false;
+
+        const double ab_c = ab_length > 0.0 ? cross(a, b, c) / ab_length : 0.0;
+        const double ab_d = ab_length > 0.0 ? cross(a, b, d) / ab_length : 0.0;
+        const double cd_a = cd_length > 0.0 ? cross(c, d, a) / cd_length : 0.0;
+        const double cd_b = cd_length > 0.0 ? cross(c, d, b) / cd_length : 0.0;
 
         if (((ab_c > epsilon && ab_d < -epsilon) || (ab_c < -epsilon && ab_d > epsilon)) &&
             ((cd_a > epsilon && cd_b < -epsilon) || (cd_a < -epsilon && cd_b > epsilon)))
