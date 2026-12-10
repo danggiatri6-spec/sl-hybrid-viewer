@@ -118,7 +118,9 @@ Implemented: isolated lifecycle state machine, validated parcel/height visibilit
 
 Source review confirmed that `LLAgent::addRegionChangedCallback()` emits after the Agent region context is updated. A future Session Owner should subscribe to this signal and call `invalidateSceneContext()`. The current patch intentionally does not add InRealm dependencies to `LLAgent` and does not yet register this callback.
 
-Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, region identity/revision binding, user-facing enter/exit UI, callback subscription, or runtime acceptance tests.
+Implemented: a 64-bit Scene-context revision token in `LLInRealmState`, captured before asynchronous descriptor requests and required by `applySceneDescriptor(descriptor, expected_revision)`. Stale responses are rejected without clearing a newer valid policy.
+
+Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, explicit SL Region UUID binding, user-facing enter/exit UI, callback subscription, main-thread dispatch, or runtime acceptance tests.
 
 The visibility policy is therefore dormant unless a caller explicitly supplies a valid descriptor while the state is ACTIVE. This is not an end-to-end InRealm session integration.
 
@@ -126,3 +128,8 @@ The visibility policy is therefore dormant unless a caller explicitly supplies a
 ## Descriptor request freshness requirement
 
 Every asynchronous descriptor request must capture the state revision before it is dispatched. On completion, the owner must apply the descriptor using that captured revision. Region invalidation and session lifecycle boundaries advance the revision. A stale response is rejected without clearing a newer valid descriptor. Descriptor application must be serialized onto the Viewer/main thread; the revision check does not make the state machine itself thread-safe.
+
+
+## Region callback nuance
+
+`LLAgent::setRegion()` emits the Region Changed signal after updating `mRegionp`, but the signal emission is outside the `mRegionp != regionp` conditional. A future owner must therefore compare the current Region UUID/context with the last observed value and call `invalidateSceneContext()` only when the actual region context changes. It must not invalidate the Scene on every callback unconditionally. The revision token prevents stale asynchronous responses, while the owner-side Region identity check prevents needless invalidation on repeated notifications.
