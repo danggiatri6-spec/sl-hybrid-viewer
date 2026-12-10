@@ -130,3 +130,8 @@ This owner does not connect to an InRealm2 backend, request Scene descriptors, e
 ### Login/logout lifecycle correction
 
 Region observation is started in `LLAppViewer::handleLoginComplete()`, not at process startup, and is stopped before `gAgent.cleanup()` in `disconnectViewer()`. This allows a Viewer process that logs out and then logs in again to re-subscribe for the new Agent/region context. Starting the observer does not connect to InRealm or transition its state to ACTIVE.
+
+
+### Region context tracker tests
+
+The pure `InRealm::RegionContextTracker` helper is covered by the InRealm visibility gtest target. The tests verify first observation, duplicate Region Changed notifications, UUID changes, handle-only changes, region loss/clear idempotence, and a fresh baseline after reconnect. This exercises the comparison logic independently of the global `gAgent`; it does not replace runtime testing of Boost.Signals2 subscription/unsubscription or the full Viewer lifecycle.
