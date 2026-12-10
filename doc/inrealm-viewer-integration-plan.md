@@ -107,6 +107,7 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Objects and avatars outside the configured vertical envelope are not rendered while InRealm is active.
 - Objects straddling the parcel or height boundary are handled by spatial-bounds intersection.
 - The resident's own avatar and its attachments remain visible.
+- The resident's own avatar name tag/chat bubble and HUD attachments remain visible; out-of-Scene remote avatar name tags/chat bubbles are hidden and not nametag-pickable.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
 - Region crossing, teleport, reconnect and logout clear stale region-bound visibility without affecting SL behavior.
