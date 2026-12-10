@@ -30,23 +30,35 @@ Proposed logical areas (final paths depend on the existing Viewer conventions):
 - Mode/session state: Disabled, Connecting, Active, Exiting, Failed
 - Backend adapter: authenticated scene metadata and scene payload retrieval
 - Scene presentation: InRealm-owned terrain and water data/rendering
-- UI entry point: a small menu/floater to enter, inspect status, and exit InRealm
+- Visibility policy: parcel footprint and vertical visibility envelope for SL world content
+- UI entry point: a small menu/floater to enter, inspect status, configure visibility bounds, and exit InRealm
 
 The backend adapter must consume documented InRealm2 APIs; it must not own backend business logic.
 
-## 4. Coordinate and rendering rules
+## 4. Coordinate, parcel and rendering rules
 
-- SL Agent/avatar coordinates remain exclusively in the SL simulator region.
-- InRealm scene coordinates describe scene geometry only; they do not move or re-home the SL avatar.
-- Scene terrain and water are rendered as an additional presentation layer, isolated from SL land collision and simulator authority.
+- SL Agent/avatar coordinates remain exclusively in the SL simulator region. The InRealm Scene never owns or updates the avatar's activity transform.
+- The active Scene carries a parcel footprint in SL region-local XY coordinates (or a documented transform into that coordinate space). The footprint is a visibility boundary, not a movement or permission boundary.
+- While InRealm is active, SL world objects and other avatars outside the footprint are omitted from the InRealm presentation view. The resident's own avatar is always retained.
+- The Scene also carries an explicit vertical visibility envelope relative to its configured reference plane: `min_height_below` and `max_height_above`. Content below or above that envelope is omitted from presentation. These are independent of terrain mesh elevation and do not change SL altitude.
+- For objects with spatial bounds, classify visibility by intersection of the object's world-space bounds with the parcel footprint and vertical envelope; do not classify only by the root prim origin. Objects crossing a boundary remain visible when their bounds intersect the allowed volume.
+- Avatar visibility is classified by the avatar's world position and configured envelope. Attachments follow their owning avatar's visibility; do not independently hide attachments of an in-parcel avatar.
+- The visibility policy is render-only. It must not delete objects, mutate permissions, alter simulator messages, disable collision/physics, change object ownership, or modify picking/selection semantics unless a separate requirement explicitly approves that behavior.
+- Prefer a reversible render/culling predicate evaluated by the relevant SL render paths. Do not set persistent `FORCE_INVISIBLE` drawable state or destructively remove objects to implement parcel filtering.
+- Apply the same visibility decision consistently to normal, deferred, alpha, shadow, reflection, impostor and avatar render passes, while ensuring previews, inventory previews, appearance editors and other non-world UI render contexts are not filtered.
+- Objects and avatars inside the footprint and vertical envelope continue to use the complete native SL Viewer behavior: movement, camera, fly, right-click pie menus, build/edit, object interaction, avatar animation, attachments, HUD, chat, inventory, search, map, teleport, voice and media.
+- InRealm terrain and water are rendered as an additional presentation layer, isolated from SL land collision and simulator authority.
 - Preserve the native SL sky, sun, clouds, environment lighting, and existing rendering behavior unless a later approved design explicitly adds a compatible extension.
 - A scene may combine land and ocean. Each terrain layer carries its own horizontal reference plane and vertical bounds. Water is rendered as inland river/lake water when enclosed by land and as ocean water around land boundaries. If edited terrain rises above the configured water surface, water is not rendered over that terrain.
+
+See `doc/inrealm-parcel-visibility-spec.md` for the detailed filtering contract and regression cases.
 
 ## 5. Failure and lifecycle behavior
 
 - InRealm is opt-in and disabled by default.
 - Connection, parsing, asset, or rendering failures transition to Failed without blocking SL login or native Viewer operation.
-- Exiting or failing InRealm releases only InRealm-owned resources and restores the normal SL presentation path.
+- Exiting or failing InRealm releases only InRealm-owned resources and restores the normal SL presentation path, including all previously visible SL content.
+- Missing or invalid parcel geometry / vertical bounds must fail open: do not filter SL content.
 - No InRealm dependency may become mandatory for startup, login, movement, or simulator connectivity.
 
 ## 6. Implementation sequence
@@ -55,8 +67,9 @@ The backend adapter must consume documented InRealm2 APIs; it must not own backe
 2. Record the native SL regression checklist and baseline results.
 3. Add isolated module scaffolding and state lifecycle, with no native input/avatar hooks.
 4. Add the UI entry point and backend adapter behind the disabled-by-default feature gate.
-5. Add scene metadata and terrain/water rendering in small, independently testable changes.
-6. Run the native SL regression checklist after every integration step.
+5. Implement parcel and height visibility as a reversible render-only policy, first for ordinary world objects, then avatars and all render passes.
+6. Add scene metadata and terrain/water rendering in small, independently testable changes.
+7. Run the native SL regression checklist after every integration step.
 
 ## 7. Acceptance checklist
 
@@ -65,6 +78,13 @@ The backend adapter must consume documented InRealm2 APIs; it must not own backe
 - Walk/run/fly and camera controls work.
 - Search opens, accepts input, submits queries, and displays results.
 - Inventory, chat/IM, build/edit, pie menus, map and teleport work.
-- Voice/media are tested separately where the local environment supports them.
+- In-parcel objects and avatars retain native rendering, interaction and editing behavior.
+- Objects and avatars outside the parcel footprint are not rendered while InRealm is active.
+- Objects and avatars outside the configured vertical envelope are not rendered while InRealm is active.
+- Objects straddling the parcel or height boundary are handled by spatial-bounds intersection.
+- The resident's own avatar and its attachments remain visible.
+- Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
+- Inventory/appearance previews and other non-world render contexts are unaffected.
+- Disabling, exiting or failing InRealm restores all SL world content without stale hidden state.
 - With InRealm disabled, disconnected, or failed, the Viewer behaves as a normal SL Viewer.
 - Entering/exiting InRealm never changes the SL avatar's simulator coordinates or native movement authority.
