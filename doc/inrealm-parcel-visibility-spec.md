@@ -168,3 +168,10 @@ The following native code paths were inspected on the InRealm2 branch:
 No InRealm predicate was found in the inspected selection manager, pie tool, face tool, grab tool or world ray-intersection function. The presentation-only filter therefore does not prevent in-parcel objects from entering native SL selection/edit flows. Conversely, out-of-Scene objects may remain pickable even when not rendered; changing that would require a separate interaction-policy decision and is intentionally not part of this implementation.
 
 Source-level audit only. Full build and in-world tests for select, face edit, move/rotate/scale, drag, right-click pie menus, land tools and attachments remain outstanding.
+
+
+### 8.3 Selection overlay parity (2026-12-10)
+
+Selected-object silhouettes and mesh wireframes are emitted by `LLSelectMgr::renderSilhouettes()`, not by the ordinary Drawable material-pool path. The selected and highlighted object loops now call the active InRealm Drawable predicate in the world-selection pass, preventing a previously selected or hovered out-of-Scene object from leaving a visible outline after its world geometry is filtered. HUD selection rendering is unchanged. The selection nodes and native pick/edit paths remain intact; visually hidden objects may still be picked according to native SL behavior.
+
+Separate selected-light radius and manipulator-handle overlays in `LLViewerWindow::renderSelections()` remain outside this correction. They are intentionally left unchanged pending a dedicated mixed-selection review. This patch is source-level only and requires a full build plus in-world verification.
