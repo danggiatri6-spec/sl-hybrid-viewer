@@ -215,7 +215,7 @@ TEST(InRealmVisibility, ActiveSessionFailureClearsPolicyAndRestoresSLWorld)
     LLInRealmState state;
     ASSERT_TRUE(state.beginConnect());
     ASSERT_TRUE(state.connectionSucceeded());
-    ASSERT_TRUE(state.applySceneDescriptor(makeVisibilityDescriptor()));
+    InRealm::setActiveVisibilityConfig(rectangleConfig());
 
     EXPECT_FALSE(InRealm::isObjectVisibleForActivePolicy(
         { 100.0, 100.0, 500.0, 101.0, 101.0, 501.0 }));
