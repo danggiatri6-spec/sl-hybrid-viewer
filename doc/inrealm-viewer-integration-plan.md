@@ -174,3 +174,10 @@ Conclusion: source inspection supports that objects inside the Scene retain the 
 A follow-up audit found that selected-object silhouettes and mesh wireframes are drawn by `LLSelectMgr::renderSilhouettes()` in a separate UI pass, outside the Drawable state-sort filter. The selected-object and highlighted-object overlay loops now consult the same InRealm Drawable predicate for the live world pass. This suppresses stale outlines for selected/hovered out-of-Scene objects while preserving the selection records, native ray picking, edit permissions, drag handling and HUD selection pass. This is a presentation-only correction; it does not make hidden objects unpickable.
 
 The selected-light radius sphere and selection manipulator handles are separate overlays in `LLViewerWindow::renderSelections()`. They have not been altered in this change because their selection-wide rendering semantics need separate review, particularly for mixed multi-selection. Runtime verification is still required.
+
+
+### Light-radius and manipulator overlay audit (2026-12-10)
+
+The selected-light radius sphere is drawn in `LLViewerWindow::renderSelections()`, separately from Drawable material rendering. Its per-object visitor now checks `InRealm::shouldRenderDrawable()` before drawing a selected light's radius. This hides only the out-of-Scene light visualization; selection records, light parameters and native edit operations remain unchanged.
+
+Translate/rotate/scale handles are selection-wide tools rendered from the aggregate `LLObjectSelection` in `LLViewerWindow::renderSelections()`. They are intentionally not filtered per member: doing so by hiding or rewriting the selection would break native mixed-selection editing and SL permission behavior. In a mixed selection containing both visible and hidden members, the manipulator may remain visible as the native aggregate-selection control. This is accepted to preserve SL editing semantics; no member is silently removed from the selection.
