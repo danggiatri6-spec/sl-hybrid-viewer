@@ -36,6 +36,7 @@
 #include <vector>
 
 class LLDrawable;
+class LLSD;
 
 namespace InRealm
 {
@@ -103,6 +104,10 @@ namespace InRealm
 
     // Viewer-side adapter used only by the live world render sorting path.
     bool shouldRenderDrawable(const LLDrawable* drawable);
+
+    // Read the `visibility` object from a Scene descriptor. Invalid or
+    // missing metadata clears the active policy and therefore fails open.
+    bool applyVisibilityConfigFromSceneDescriptor(const LLSD& descriptor);
 }
 
 #endif // LL_LLINREALMVISIBILITY_H
