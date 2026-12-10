@@ -1,0 +1,201 @@
+#include "llviewerprecompiledheaders.h"
+#include "llinrealmvisibility.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+    constexpr double MIN_AREA = 1.0e-8;
+
+    double cross(const InRealm::Vec2& a, const InRealm::Vec2& b, const InRealm::Vec2& c)
+    {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    }
+
+    bool onSegment(const InRealm::Vec2& a, const InRealm::Vec2& b,
+                   const InRealm::Vec2& p, double epsilon)
+    {
+        return std::abs(cross(a, b, p)) <= epsilon &&
+               p.x >= std::min(a.x, b.x) - epsilon &&
+               p.x <= std::max(a.x, b.x) + epsilon &&
+               p.y >= std::min(a.y, b.y) - epsilon &&
+               p.y <= std::max(a.y, b.y) + epsilon;
+    }
+
+    bool segmentsIntersect(const InRealm::Vec2& a, const InRealm::Vec2& b,
+                           const InRealm::Vec2& c, const InRealm::Vec2& d,
+                           double epsilon)
+    {
+        const double ab_c = cross(a, b, c);
+        const double ab_d = cross(a, b, d);
+        const double cd_a = cross(c, d, a);
+        const double cd_b = cross(c, d, b);
+
+        if (((ab_c > epsilon && ab_d < -epsilon) || (ab_c < -epsilon && ab_d > epsilon)) &&
+            ((cd_a > epsilon && cd_b < -epsilon) || (cd_a < -epsilon && cd_b > epsilon)))
+            return true;
+
+        return onSegment(a, b, c, epsilon) || onSegment(a, b, d, epsilon) ||
+               onSegment(c, d, a, epsilon) || onSegment(c, d, b, epsilon);
+    }
+
+    bool validBounds(const InRealm::Bounds3& b)
+    {
+        return std::isfinite(b.min_x) && std::isfinite(b.min_y) &&
+               std::isfinite(b.min_z) && std::isfinite(b.max_x) &&
+               std::isfinite(b.max_y) && std::isfinite(b.max_z) &&
+               b.min_x <= b.max_x && b.min_y <= b.max_y && b.min_z <= b.max_z;
+    }
+}
+
+namespace InRealm
+{
+    VisibilityPolicy::VisibilityPolicy(const VisibilityConfig& config)
+        : mConfig(config)
+    {
+        if (!config.enabled)
+        {
+            mValid = true;
+            return;
+        }
+
+        if (config.parcel_footprint.size() < 3 ||
+            !std::isfinite(config.reference_plane_z) ||
+            !std::isfinite(config.min_height_below) ||
+            !std::isfinite(config.max_height_above) ||
+            !std::isfinite(config.tolerance) ||
+            config.min_height_below < 0.0 ||
+            config.max_height_above < 0.0 ||
+            config.tolerance < 0.0)
+            return;
+
+        for (const Vec2& point : config.parcel_footprint)
+        {
+            if (!std::isfinite(point.x) || !std::isfinite(point.y))
+                return;
+        }
+
+        double twice_area = 0.0;
+        const size_t count = config.parcel_footprint.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Vec2& a = config.parcel_footprint[i];
+            const Vec2& b = config.parcel_footprint[(i + 1) % count];
+            twice_area += a.x * b.y - b.x * a.y;
+        }
+        if (std::abs(twice_area) <= MIN_AREA)
+            return;
+
+        // Reject self-intersecting polygons. Adjacent edges may share endpoints.
+        for (size_t i = 0; i < count; ++i)
+        {
+            const size_t i_next = (i + 1) % count;
+            for (size_t j = i + 1; j < count; ++j)
+            {
+                const size_t j_next = (j + 1) % count;
+                if (i == j || i_next == j || j_next == i)
+                    continue;
+                if (segmentsIntersect(config.parcel_footprint[i],
+                                      config.parcel_footprint[i_next],
+                                      config.parcel_footprint[j],
+                                      config.parcel_footprint[j_next],
+                                      config.tolerance))
+                    return;
+            }
+        }
+
+        mMinZ = config.reference_plane_z - config.min_height_below;
+        mMaxZ = config.reference_plane_z + config.max_height_above;
+        if (!std::isfinite(mMinZ) || !std::isfinite(mMaxZ) || mMinZ > mMaxZ)
+            return;
+
+        mValid = true;
+    }
+
+    bool VisibilityPolicy::containsPoint(const Vec2& point) const
+    {
+        const double epsilon = mConfig.tolerance;
+        bool inside = false;
+        const size_t count = mConfig.parcel_footprint.size();
+
+        for (size_t i = 0, j = count - 1; i < count; j = i++)
+        {
+            const Vec2& a = mConfig.parcel_footprint[j];
+            const Vec2& b = mConfig.parcel_footprint[i];
+
+            if (onSegment(a, b, point, epsilon))
+                return true;
+
+            const bool crosses = ((a.y > point.y) != (b.y > point.y)) &&
+                (point.x < (b.x - a.x) * (point.y - a.y) /
+                               ((b.y - a.y) == 0.0 ? 1.0 : (b.y - a.y)) + a.x);
+            if (crosses)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    bool VisibilityPolicy::intersectsParcel(const Bounds3& bounds) const
+    {
+        const double e = mConfig.tolerance;
+        const double min_x = bounds.min_x - e;
+        const double min_y = bounds.min_y - e;
+        const double max_x = bounds.max_x + e;
+        const double max_y = bounds.max_y + e;
+
+        const Vec2 corners[] = {
+            { min_x, min_y }, { max_x, min_y },
+            { max_x, max_y }, { min_x, max_y }
+        };
+
+        for (const Vec2& corner : corners)
+            if (containsPoint(corner))
+                return true;
+
+        for (const Vec2& vertex : mConfig.parcel_footprint)
+            if (vertex.x >= min_x && vertex.x <= max_x &&
+                vertex.y >= min_y && vertex.y <= max_y)
+                return true;
+
+        const Vec2 rect[4] = {
+            { min_x, min_y }, { max_x, min_y },
+            { max_x, max_y }, { min_x, max_y }
+        };
+        const size_t count = mConfig.parcel_footprint.size();
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Vec2& a = mConfig.parcel_footprint[i];
+            const Vec2& b = mConfig.parcel_footprint[(i + 1) % count];
+            for (size_t j = 0; j < 4; ++j)
+                if (segmentsIntersect(a, b, rect[j], rect[(j + 1) % 4], e))
+                    return true;
+        }
+        return false;
+    }
+
+    bool VisibilityPolicy::isObjectVisible(const Bounds3& bounds) const
+    {
+        if (!isEnabled() || !validBounds(bounds))
+            return true;
+
+        const double e = mConfig.tolerance;
+        if (bounds.max_z < mMinZ - e || bounds.min_z > mMaxZ + e)
+            return false;
+
+        return intersectsParcel(bounds);
+    }
+
+    bool VisibilityPolicy::isAvatarVisible(const Vec2& position, double z, bool is_self) const
+    {
+        if (is_self || !isEnabled() ||
+            !std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(z))
+            return true;
+
+        const double e = mConfig.tolerance;
+        if (z < mMinZ - e || z > mMaxZ + e)
+            return false;
+
+        return containsPoint(position);
+    }
+}
