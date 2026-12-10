@@ -3294,11 +3294,15 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
         return;
     }
 
-    // Apply parcel filtering only while sorting the live world camera.
-    // UI, inventory/appearance previews and cube/reflection captures must
-    // retain the complete SL scene.
-    if (LLViewerCamera::sCurCameraID == LLViewerCamera::CAMERA_WORLD &&
-        !gCubeSnapshot &&
+    // Apply visibility only to actual scene render cameras: the main world,
+    // shadow maps, and water reflections. These passes must agree or objects
+    // outside the Scene would still leak through their shadows/reflections.
+    // Keep cube/reflection-probe captures and avatar impostor generation whole;
+    // preview and UI cameras are not filtered.
+    const bool is_scene_render_camera =
+        LLViewerCamera::sCurCameraID >= LLViewerCamera::CAMERA_WORLD &&
+        LLViewerCamera::sCurCameraID < LLViewerCamera::NUM_CAMERAS;
+    if (is_scene_render_camera && !gCubeSnapshot && !sImpostorRender &&
         !InRealm::shouldRenderDrawable(drawablep))
     {
         return;
