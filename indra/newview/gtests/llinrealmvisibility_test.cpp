@@ -84,6 +84,32 @@ TEST(InRealmVisibility, AlwaysKeepsLocalAvatar)
     EXPECT_FALSE(policy.isAvatarVisible({ 100.0, 100.0 }, 500.0, false));
 }
 
+TEST(InRealmVisibility, AppliesBoundaryToleranceInMetres)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.tolerance = 0.01;
+    InRealm::VisibilityPolicy policy(config);
+
+    // The avatar is 5 mm outside a 10 m parcel edge. The tolerance is a
+    // distance, not a raw cross-product area threshold.
+    EXPECT_TRUE(policy.isAvatarVisible({ 9.995, 15.0 }, 100.0, false));
+    EXPECT_FALSE(policy.isAvatarVisible({ 9.98, 15.0 }, 100.0, false));
+}
+
+TEST(InRealmVisibility, BoundaryToleranceIsIndependentOfEdgeLength)
+{
+    InRealm::VisibilityConfig config = rectangleConfig();
+    config.parcel_footprint = {
+        { 0.0, 0.0 }, { 1000.0, 0.0 },
+        { 1000.0, 1000.0 }, { 0.0, 1000.0 }
+    };
+    config.tolerance = 0.01;
+    InRealm::VisibilityPolicy policy(config);
+
+    EXPECT_TRUE(policy.isAvatarVisible({ 500.0, -0.005 }, 100.0, false));
+    EXPECT_FALSE(policy.isAvatarVisible({ 500.0, -0.02 }, 100.0, false));
+}
+
 TEST(InRealmVisibility, InvalidConfigurationFailsOpen)
 {
     InRealm::VisibilityConfig config = rectangleConfig();
