@@ -47,17 +47,19 @@ namespace
         if (!std::isfinite(length))
             return false;
 
-        if (length <= epsilon)
+        if (length == 0.0)
             return std::hypot(p.x - a.x, p.y - a.y) <= epsilon;
 
-        const double px = p.x - a.x;
-        const double py = p.y - a.y;
-        const double along = (px * dx + py * dy) / length;
-        if (along < -epsilon || along > length + epsilon)
-            return false;
-
-        // cross / segment length is the perpendicular distance in metres.
-        return std::abs(cross(a, b, p)) / length <= epsilon;
+        // Measure distance to the finite segment, not to its infinite line.
+        // Separate perpendicular/along tolerances would allow sqrt(2)*epsilon
+        // near an endpoint.
+        const double ux = dx / length;
+        const double uy = dy / length;
+        const double along = (p.x - a.x) * ux + (p.y - a.y) * uy;
+        const double clamped = std::max(0.0, std::min(length, along));
+        const double closest_x = a.x + ux * clamped;
+        const double closest_y = a.y + uy * clamped;
+        return std::hypot(p.x - closest_x, p.y - closest_y) <= epsilon;
     }
 
     bool segmentsIntersect(const InRealm::Vec2& a, const InRealm::Vec2& b,
@@ -227,9 +229,14 @@ namespace InRealm
         // A parcel vertex can lie inside the tolerance-expanded AABB even
         // when none of the AABB corners lies inside the parcel.
         for (const Vec2& vertex : mConfig.parcel_footprint)
-            if (vertex.x >= bounds.min_x - e && vertex.x <= bounds.max_x + e &&
-                vertex.y >= bounds.min_y - e && vertex.y <= bounds.max_y + e)
+        {
+            const double dx = std::max(
+                0.0, std::max(bounds.min_x - vertex.x, vertex.x - bounds.max_x));
+            const double dy = std::max(
+                0.0, std::max(bounds.min_y - vertex.y, vertex.y - bounds.max_y));
+            if (std::hypot(dx, dy) <= e)
                 return true;
+        }
 
         const Vec2 rect[4] = {
             { bounds.min_x, bounds.min_y }, { bounds.max_x, bounds.min_y },
