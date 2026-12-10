@@ -77,6 +77,32 @@ separate from `HybridWorldController::isActive()`.
 transform as the new InRealm Mode activation path. Any future connection-pod
 workflow is a separate product/authentication concern.
 
+### 5. Native terrain and water renderers are region-bound
+
+The native render path is reusable, but it is not a standalone global terrain
+service:
+
+- `LLSurface` is owned by an `LLViewerRegion` and manages the region height
+  grid and `LLSurfacePatch` instances.
+- `LLSurfacePatch` owns height samples/normals and dirties the corresponding
+  `LLVOSurfacePatch` geometry.
+- `LLVOSurfacePatch` feeds the existing `LLDrawPoolTerrain` / terrain
+  partition pipeline.
+- `LLVOWater` is also constructed with an `LLViewerRegion` and consumes
+  region surface/water-height state; the existing water pool and shaders remain
+  reusable for presentation.
+
+**Disposition:** the first adapter must be a local, non-authoritative data
+provider for the current SL region's native surface patch path. It must not
+create a fake simulator region, send terrain edits to SL, move the SL Agent,
+or introduce a parallel renderer. Preserve/restore the original SL surface
+samples and water state when switching modes. Before coding, define the exact
+mapping from InRealm layer XY/elevation to SL region-local coordinates and
+decide whether InRealm terrain replaces only the SL land surface while SL
+objects remain visible. River/Lake/Ocean body geometry needs an explicit
+mapping to the existing water primitive/pool; a single region-wide water plane
+is not sufficient to represent arbitrary inland water bodies.
+
 ## Safe migration sequence
 
 1. Introduce a distinct `InRealmModeState` with only Disabled/Active and a
