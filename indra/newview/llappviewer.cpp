@@ -103,6 +103,7 @@
 #include "lltextutil.h"
 #include "lllogininstance.h"
 #include "llvvmquery.h"
+#include "inrealm/llinrealmsessionowner.h"
 
 #if LL_VELOPACK
 #include "llvelopack.h"
@@ -387,6 +388,13 @@ bool gDoDisconnect = false;
 // We don't want anyone, especially threads working on the graphics pipeline,
 // to have to block due to this WorkQueue being full.
 WorkQueue gMainloopWork("mainloop", 1024*1024);
+
+// Lazily constructed after the global LLAgent; disconnected before Agent cleanup.
+static LLInRealmSessionOwner& getInRealmSessionOwner()
+{
+    static LLInRealmSessionOwner owner;
+    return owner;
+}
 
 ////////////////////////////////////////////////////////////
 // Internal globals... that should be removed.
@@ -831,6 +839,9 @@ bool LLAppViewer::init()
 
     initThreads();
     LL_INFOS("InitInfo") << "Threads initialized." << LL_ENDL ;
+
+    // Observe region-context changes without modifying SL Agent behavior.
+    getInRealmSessionOwner().start();
 
     // Initialize settings early so that the defaults for ignorable dialogs are
     // picked up and then correctly re-saved after launching the updater (STORM-1268).
@@ -6271,6 +6282,9 @@ void LLAppViewer::idleNetwork()
 
 void LLAppViewer::disconnectViewer()
 {
+    // Must release the Region Changed subscription before gAgent.cleanup().
+    getInRealmSessionOwner().stop();
+
     // This is idempotent and also covers disconnect paths that bypass the normal logout request.
     LLChatServiceHistory::stop();
 
