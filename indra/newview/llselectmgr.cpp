@@ -98,6 +98,7 @@
 #include "llglheaders.h"
 #include "llinventoryobserver.h"
 #include "llscripteditorws.h"
+#include "llinrealmvisibilityviewer.h"
 
 LLViewerObject* getSelectedParentObject(LLViewerObject *object) ;
 //
@@ -6714,6 +6715,16 @@ void LLSelectMgr::renderSilhouettes(bool for_hud)
                 if (!objectp)
                     continue;
 
+                // Selection silhouettes are rendered in a separate UI pass,
+                // outside LLPipeline::stateSort(). Keep them consistent with
+                // the Scene presentation filter without changing native picks
+                // or selection state. HUD selections remain on their native path.
+                if (!for_hud && objectp->mDrawable.notNull() &&
+                    !InRealm::shouldRenderDrawable(objectp->mDrawable))
+                {
+                    continue;
+                }
+
                 if (objectp->mDrawable
                     && objectp->mDrawable->getVOVolume()
                     && objectp->mDrawable->getVOVolume()->isMesh())
@@ -6782,6 +6793,11 @@ void LLSelectMgr::renderSilhouettes(bool for_hud)
                 LLViewerObject* objectp = node->getObject();
                 if (!objectp)
                     continue;
+                if (!for_hud && objectp->mDrawable.notNull() &&
+                    !InRealm::shouldRenderDrawable(objectp->mDrawable))
+                {
+                    continue;
+                }
                 if (objectp->isHUDAttachment() != for_hud)
                 {
                     continue;
