@@ -114,8 +114,10 @@ Before coding the owner:
 
 ## 9. Current status
 
-Implemented: isolated lifecycle state machine, validated parcel/height visibility policy, descriptor parser, drawable adapter, and render-only filter.
+Implemented: isolated lifecycle state machine, validated parcel/height visibility policy, descriptor parser, drawable adapter, render-only filter, and `LLInRealmState::invalidateSceneContext()`. The invalidation API clears the region-local visibility policy without changing an ACTIVE InRealm session state; a fresh descriptor can then be applied.
 
-Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, region identity/revision binding, user-facing enter/exit UI, or runtime acceptance tests.
+Source review confirmed that `LLAgent::addRegionChangedCallback()` emits after the Agent region context is updated. A future Session Owner should subscribe to this signal and call `invalidateSceneContext()`. The current patch intentionally does not add InRealm dependencies to `LLAgent` and does not yet register this callback.
+
+Not implemented: a live InRealm session owner, authenticated transport, backend descriptor retrieval, region identity/revision binding, user-facing enter/exit UI, callback subscription, or runtime acceptance tests.
 
 The visibility policy is therefore dormant unless a caller explicitly supplies a valid descriptor while the state is ACTIVE. This is not an end-to-end InRealm session integration.
