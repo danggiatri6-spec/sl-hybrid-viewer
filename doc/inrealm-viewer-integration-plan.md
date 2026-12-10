@@ -72,15 +72,27 @@ The policy is dormant until the Scene lifecycle supplies validated metadata. The
 - Missing or invalid parcel geometry / vertical bounds must fail open: do not filter SL content.
 - No InRealm dependency may become mandatory for startup, login, movement, or simulator connectivity.
 
+## 5A. Session owner and region-context gate
+
+The current `LLInRealmState` is a lifecycle state machine, not a live session owner. A Viewer-side owner must coordinate an authenticated InRealm session, Scene identity, descriptor revision, transport failure, and InRealm-owned resources without taking ownership of SL Agent or simulator behavior.
+
+Because the visibility polygon is expressed in SL region-local XY, every accepted descriptor must be bound to the SL region coordinate context for which it was issued. Before a teleport, region crossing, reconnect, region reset, or logout invalidates that context, clear the visibility policy. Keep the InRealm session ACTIVE if its own transport remains healthy, but leave filtering fail-open until a fresh descriptor is validated for the new region context. This must never delay or alter native SL region transitions.
+
+Do not infer InRealm activation from SL login. Do not invent backend endpoints, authentication messages, descriptor identity fields, or default parcel geometry. Region identity/revision binding must be agreed with the backend contract before wire-format changes or visibility activation.
+
+See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lifecycle contract, invalidation rules, cleanup semantics, and implementation gates.
+
 ## 6. Implementation sequence
 
-1. Build and validate the unmodified clean baseline on Windows.
-2. Record the native SL regression checklist and baseline results.
-3. Add isolated module scaffolding and state lifecycle, with no native input/avatar hooks.
-4. Add the UI entry point and backend adapter behind the disabled-by-default feature gate.
-5. Implement parcel and height visibility as a reversible render-only policy, first for ordinary world objects, then avatars and all render passes.
-6. Add scene metadata and terrain/water rendering in small, independently testable changes.
-7. Run the native SL regression checklist after every integration step.
+1. Complete the clean-baseline Windows and Ubuntu ReleaseOS Viewer/Tests build matrix; inspect actual compiler and test output.
+2. Resolve the macOS job failures from available runner metadata; if logs remain unavailable, record the limitation rather than guessing.
+3. Record the native SL regression checklist and baseline results.
+4. Obtain the documented InRealm2 session and Scene descriptor contract, including region-context binding.
+5. Add the isolated Viewer-side session owner and state lifecycle, with no native input/avatar hooks.
+6. Add the UI entry point and documented backend adapter behind the disabled-by-default feature gate.
+7. Implement parcel and height visibility as a reversible render-only policy, with region-context invalidation and fail-open behavior.
+8. Add scene metadata and terrain/water rendering in small, independently testable changes.
+9. Run the native SL regression checklist after every integration step.
 
 ## 7. Acceptance checklist
 
@@ -96,6 +108,8 @@ The policy is dormant until the Scene lifecycle supplies validated metadata. The
 - The resident's own avatar and its attachments remain visible.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
+- Region crossing, teleport, reconnect and logout clear stale region-bound visibility without affecting SL behavior.
+- A new region-bound descriptor is required before visibility filtering is re-enabled after a region-context change.
 - Disabling, exiting or failing InRealm restores all SL world content without stale hidden state.
 - With InRealm disabled, disconnected, or failed, the Viewer behaves as a normal SL Viewer.
 - Entering/exiting InRealm never changes the SL avatar's simulator coordinates or native movement authority.
