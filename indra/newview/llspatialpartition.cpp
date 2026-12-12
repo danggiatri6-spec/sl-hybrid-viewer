@@ -3724,7 +3724,6 @@ public:
             return false;
         }
 
-
         if (drawable->isSpatialBridge())
         {
             LLSpatialPartition *part = drawable->asPartition();
