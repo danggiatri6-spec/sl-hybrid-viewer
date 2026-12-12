@@ -21,10 +21,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
  */
-/**
- * @file inrealm_mode_controller.cpp
- * @brief Minimal reversible InRealm presentation-mode state machine.
- */
 #include "inrealm_mode_controller.h"
 
 namespace inrealm
