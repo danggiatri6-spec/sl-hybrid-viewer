@@ -24,8 +24,8 @@
 
 #include "llinrealmsessionowner.h"
 
-#include "llagent.h"
-#include "llviewerregion.h"
+#include "../llagent.h"
+#include "../llviewerregion.h"
 
 LLInRealmSessionOwner::~LLInRealmSessionOwner()
 {
