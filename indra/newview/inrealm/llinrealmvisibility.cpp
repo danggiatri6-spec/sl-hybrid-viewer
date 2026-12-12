@@ -25,6 +25,7 @@
 #include "llinrealmvisibility.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
 
@@ -95,7 +96,7 @@ namespace
 
 namespace
 {
-    std::shared_ptr<const InRealm::VisibilityPolicy> sActiveVisibilityPolicy;
+    std::atomic<std::shared_ptr<const InRealm::VisibilityPolicy>> sActiveVisibilityPolicy;
 }
 
 namespace InRealm
@@ -104,18 +105,17 @@ namespace InRealm
     {
         std::shared_ptr<const VisibilityPolicy> policy =
             std::make_shared<VisibilityPolicy>(config);
-        std::atomic_store_explicit(&sActiveVisibilityPolicy, policy, std::memory_order_release);
+        sActiveVisibilityPolicy.store(std::move(policy), std::memory_order_release);
     }
 
     void clearActiveVisibilityConfig()
     {
-        std::shared_ptr<const VisibilityPolicy> empty;
-        std::atomic_store_explicit(&sActiveVisibilityPolicy, empty, std::memory_order_release);
+        sActiveVisibilityPolicy.store({}, std::memory_order_release);
     }
 
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds)
     {
-        const auto policy = std::atomic_load_explicit(&sActiveVisibilityPolicy, std::memory_order_acquire);
+        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
         return !policy || policy->isObjectVisible(bounds);
     }
 
