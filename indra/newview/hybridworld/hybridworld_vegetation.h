@@ -93,6 +93,30 @@ struct GeneratedPlant
     HWVec3 bounds_max;
 };
 
+// Packed CPU mesh payload. The renderer uploads this once per generated plant
+// (or merges many plants into a species batch); wind_weight is consumed by a
+// later vertex shader and does not require per-frame CPU regeneration.
+struct PlantRenderVertex
+{
+    HWVec3 position;
+    HWVec3 normal;
+    float u = 0.0f;
+    float v = 0.0f;
+    float wind_weight = 0.0f;
+};
+
+struct PlantRenderMesh
+{
+    std::vector<PlantRenderVertex> vertices;
+    std::vector<uint32_t> indices;
+    HWVec3 bounds_min;
+    HWVec3 bounds_max;
+};
+
+bool buildPlantRenderMesh(const GeneratedPlant& plant,
+                          PlantRenderMesh& out_mesh,
+                          std::string& out_error);
+
 bool validatePlantSpeciesDefinition(const PlantSpeciesDefinition& species,
                                     std::string& out_error);
 
