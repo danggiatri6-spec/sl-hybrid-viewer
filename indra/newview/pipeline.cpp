@@ -27,7 +27,6 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "pipeline.h"
-#include "inrealm/llinrealmvisibility.h"
 
 // library includes
 #include "llimagepng.h"
@@ -3290,20 +3289,6 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
     if (!drawablep
         || drawablep->isDead()
         || !hasRenderType(drawablep->getRenderType()))
-    {
-        return;
-    }
-
-    // Apply visibility only to actual scene render cameras: the main world,
-    // shadow maps, and water reflections. These passes must agree or objects
-    // outside the Scene would still leak through their shadows/reflections.
-    // Keep cube/reflection-probe captures and avatar impostor generation whole;
-    // preview and UI cameras are not filtered.
-    const bool is_scene_render_camera =
-        LLViewerCamera::sCurCameraID >= LLViewerCamera::CAMERA_WORLD &&
-        LLViewerCamera::sCurCameraID < LLViewerCamera::NUM_CAMERAS;
-    if (is_scene_render_camera && !gCubeSnapshot && !sImpostorRender &&
-        !InRealm::shouldRenderDrawable(drawablep))
     {
         return;
     }
