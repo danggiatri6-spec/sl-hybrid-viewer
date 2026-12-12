@@ -98,7 +98,7 @@
 #include "llglheaders.h"
 #include "llinventoryobserver.h"
 #include "llscripteditorws.h"
-#include "llinrealmvisibilityviewer.h"
+#include "inrealm/llinrealmvisibility.h"
 
 LLViewerObject* getSelectedParentObject(LLViewerObject *object) ;
 //
