@@ -83,6 +83,10 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    inrealm/llinrealmsessionowner.cpp
+    inrealm/llinrealmstate.cpp
+    inrealm/llinrealmvisibility.cpp
+    inrealm/llinrealmvisibilitydescriptor.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
@@ -2706,6 +2710,18 @@ if (LL_TESTS)
     DEFINITIONS "LLIMVIEW_TEST_MESSAGE_TEMPLATE=\"${CMAKE_SOURCE_DIR}/../scripts/messages/message_template.msg\""
     )
   target_precompile_headers(UNIT_TEST_llimview PRIVATE llviewerprecompiledheaders.h)
+
+  # InRealm visibility policy and region-context regression tests.
+  ll_add_gtest(llinrealmvisibility
+    SOURCES
+      inrealm/llinrealmstate.cpp
+      inrealm/llinrealmvisibility.cpp
+      inrealm/llinrealmvisibilitydescriptor.cpp
+      gtests/llinrealmvisibility_test.cpp
+    INCLUDE_DIRS
+      ${CMAKE_CURRENT_SOURCE_DIR}
+      ${CMAKE_CURRENT_SOURCE_DIR}/inrealm
+    )
 endif (LL_TESTS)
 
 check_message_template(${VIEWER_BINARY_NAME})

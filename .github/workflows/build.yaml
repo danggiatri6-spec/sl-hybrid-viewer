@@ -31,7 +31,7 @@ jobs:
       # important to ensure it's the empty string when false. If you omit || '',
       # its value when false is "false", which is interpreted as true.
       RELEASE_RUN: ${{ (github.event.inputs.release_run || github.ref_type == 'tag' && startsWith(github.ref_name, 'Second_Life')) && 'Y' || '' }}
-      FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
+      IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Set Variables
         id: setvar
@@ -39,8 +39,10 @@ jobs:
         run: |
           echo "release_run=$RELEASE_RUN" >> "$GITHUB_OUTPUT"
 
-          if [[ "$FROM_FORK" == "true" ]]; then
-            # PR from fork; don't build with Bugsplat, proprietary libs
+          if [[ "$IS_PULL_REQUEST" == "true" ]]; then
+            # Pull requests validate the public/open-source dependency set.
+            # Release builds with proprietary libraries remain reserved for
+            # trusted push/tag workflows, where private package credentials apply.
             echo 'configurations=["ReleaseOS"]' >> $GITHUB_OUTPUT
             echo "bugsplat_db=" >> $GITHUB_OUTPUT
           else
@@ -50,6 +52,9 @@ jobs:
   build:
     needs: setup
     strategy:
+      # Keep the remaining platform jobs running if one runner fails before
+      # exposing build steps; this preserves independent validation evidence.
+      fail-fast: false
       matrix:
         runner: ${{ fromJson((github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/Second_Life')) && '["windows-large","macos-15-xlarge","linux-large"]' || '["windows-2022","macos-15-xlarge","ubuntu-22.04"]') }}
         configuration: ${{ fromJson(needs.setup.outputs.configurations) }}
