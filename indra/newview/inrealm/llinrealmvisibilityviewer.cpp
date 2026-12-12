@@ -22,8 +22,6 @@
  * $/LicenseInfo$
  */
 
-#include "llviewerprecompiledheaders.h"
-
 #include "llinrealmvisibility.h"
 
 #include "lldrawable.h"
