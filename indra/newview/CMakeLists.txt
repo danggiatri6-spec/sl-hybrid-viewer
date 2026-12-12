@@ -83,6 +83,7 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    inrealm/inrealm_mode_controller.cpp
     inrealm/llinrealmsessionowner.cpp
     inrealm/llinrealmstate.cpp
     inrealm/llinrealmvisibility.cpp
@@ -2448,6 +2449,7 @@ if (LL_TESTS)
   # This creates a separate test project per file listed.
   include(LLAddBuildTest)
   SET(viewer_TEST_SOURCE_FILES
+    tests/inrealm_mode_controller_test.cpp
     llagentaccess.cpp
     llchatservicehistorycore.cpp
     llconversationlog.cpp
