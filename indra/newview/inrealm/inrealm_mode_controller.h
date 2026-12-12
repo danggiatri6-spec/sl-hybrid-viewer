@@ -21,13 +21,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
  */
-/**
- * @file inrealm_mode_controller.h
- * @brief Minimal reversible InRealm presentation-mode state machine.
- *
- * This controller owns no Agent, Avatar, Camera, Input, locomotion, physics,
- * scene graph, renderer, or network-session state.
- */
 #pragma once
 
 #include <cstdint>
