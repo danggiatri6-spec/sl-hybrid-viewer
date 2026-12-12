@@ -26,7 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
-#include "llinrealmvisibilityviewer.h"
+#include "inrealm/llinrealmvisibility.h"
 
 
 // system library includes
