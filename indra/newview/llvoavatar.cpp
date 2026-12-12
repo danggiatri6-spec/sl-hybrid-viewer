@@ -27,7 +27,6 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llvoavatar.h"
-#include "inrealm/llinrealmvisibility.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -3079,14 +3078,6 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
 void LLVOAvatar::idleUpdateVoiceVisualizer(bool voice_enabled, const LLVector3 &position)
 {
     bool render_visualizer = voice_enabled;
-
-    // The speaking indicator is a separate HUD effect, not part of the
-    // Avatar Drawable. Keep it inside the same InRealm presentation boundary.
-    if (render_visualizer && mDrawable.notNull() &&
-        !InRealm::shouldRenderDrawable(mDrawable))
-    {
-        render_visualizer = false;
-    }
 
     // Don't render the user's own voice visualizer when in mouselook, or when opening the mic is disabled.
     if(isSelf())
