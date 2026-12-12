@@ -90,7 +90,7 @@ LLFloaterSearch::~LLFloaterSearch()
 
 void LLFloaterSearch::onClickLegacySearch()
 {
-    LLFloaterReg::showInstance("directory");
+    LLFloaterReg::showInstance("legacy_search");
 }
 
 void LLFloaterSearch::onOpen(const LLSD& tokens)
