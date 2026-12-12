@@ -21,10 +21,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
  */
-/**
- * @file inrealm_mode_controller_test.cpp
- * @brief TUT coverage for the minimal InRealm mode state machine.
- */
 #include "linden_common.h"
 #include "../test/lltut.h"
 #include "../inrealm/inrealm_mode_controller.h"
