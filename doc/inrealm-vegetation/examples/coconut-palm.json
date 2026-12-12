@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "species_id": "tropical.coconut_palm_01",
+  "generator": "palm",
+  "height": [
+    8.5,
+    11.5
+  ],
+  "trunk": {
+    "radius": 0.24,
+    "taper": 0.74,
+    "curve": 0.035
+  },
+  "branching": {
+    "count": 5,
+    "depth": 3,
+    "length": 2.5,
+    "droop": 0.18,
+    "twist": 2.39996323,
+    "scale_step": 0.68,
+    "taper": 0.72,
+    "noise": 0.12
+  },
+  "palm": {
+    "frond_count": 13,
+    "leaflet_pairs": 22,
+    "frond_length": 6,
+    "frond_drop": 0.42,
+    "frond_curl": 0.18,
+    "leaflet_width": 0.13
+  },
+  "appearance": {
+    "bark_material": "vegetation/bark/coconut_01",
+    "leaf_material": "vegetation/leaf/palm_frond_01",
+    "billboard_asset": "vegetation/impostors/coconut_01",
+    "foliage_density": 1
+  },
+  "wind": {
+    "trunk_stiffness": 0.78,
+    "branch_stiffness": 0.43,
+    "leaf_stiffness": 0.18
+  },
+  "lod": {
+    "near_distance": 28,
+    "mid_distance": 95,
+    "impostor_asset": "vegetation/impostors/coconut_01"
+  }
+}
