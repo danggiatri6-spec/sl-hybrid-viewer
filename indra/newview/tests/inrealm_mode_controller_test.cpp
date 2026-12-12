@@ -3,8 +3,8 @@
  * @brief TUT coverage for the minimal InRealm mode state machine.
  */
 #include "linden_common.h"
-#include "test/lltut.h"
-#include "inrealm/inrealm_mode_controller.h"
+#include "../test/lltut.h"
+#include "../inrealm/inrealm_mode_controller.h"
 
 namespace tut
 {
