@@ -89,14 +89,15 @@ void generateBranchLevel(const PlantSpeciesDefinition& species, PlantRng& rng,
 
     // Leaf clusters are distributed along terminal and sub-terminal branches,
     // rather than represented as a single sphere/canopy blob.
-    const int leaf_count = generation >= species.recursion_depth ? 5 : 2;
+    const int base_leaf_count = generation >= species.recursion_depth ? 5 : 2;
+    const int leaf_count = std::max(1, static_cast<int>(std::round(base_leaf_count * species.foliage_density)));
     for (int i = 0; i < leaf_count; ++i)
     {
         const float t = 0.48f + 0.48f * (static_cast<float>(i) / std::max(1, leaf_count-1));
         const HWVec3 center = lerp(start, end, t);
         const float angle = phase + static_cast<float>(i) * 2.39996323f + rng.signedUnit()*0.16f;
         HWVec3 side(std::cos(angle), std::sin(angle), 0.28f + rng.signedUnit()*0.12f);
-        addLeafCard(plant, center, side, length*0.34f, length*0.12f*species.foliage_density,
+        addLeafCard(plant, center, side, length*0.34f, length*0.12f,
                     rng.range(-0.18f, 0.18f), generation);
     }
 
@@ -171,27 +172,30 @@ void generatePalm(const PlantSpeciesDefinition& species, PlantRng& rng,
             if (s >= 2)
             {
                 const HWVec3 side = normalized(cross(initial, HWVec3(0.0f,0.0f,1.0f)));
-                const int pairs = std::max<uint8_t>(8, species.frond_leaflet_pairs);
+                const int pairs = std::max(4, std::min(96, static_cast<int>(std::round(species.frond_leaflet_pairs * species.foliage_density))));
                 for (int j = 0; j < pairs; ++j)
                 {
                     const float lt = static_cast<float>(j) / pairs;
                     const float pos = lt * frond_length;
                     if (pos < frond_length*(t-1.0f/rachis_segments) || pos > frond_length*t) continue;
                     const float leaflet_len = (0.18f + 0.42f*std::sin(lt*kPi)) * frond_length / 4.0f;
-                    const HWVec3 attachment = add(crown, scale(initial, pos));
+                    HWVec3 attachment = add(crown, scale(initial, pos));
+                    attachment.z -= frond_length * species.frond_drop * lt * lt * 0.22f;
+                    attachment = add(attachment, scale(HWVec3(-std::sin(azimuth), std::cos(azimuth), 0.0f),
+                                                       species.frond_curl * std::sin(lt*kPi) * lt));
                     for (int sign : {-1, 1})
                     {
                         HWVec3 leaf_dir = add(scale(side, static_cast<float>(sign)*0.82f),
                                               scale(initial, 0.22f));
                         leaf_dir.z -= 0.22f + species.frond_drop*lt;
                         addLeafCard(plant, attachment, leaf_dir, leaflet_len,
-                                    species.leaflet_width*species.foliage_density, azimuth, 2);
+                                    species.leaflet_width, azimuth, 2);
                     }
                 }
             }
         }
         addLeafCard(plant, add(crown, scale(initial, frond_length*0.55f)),
-                    initial, frond_length*0.75f, 0.22f*species.foliage_density, azimuth, 1);
+                    initial, frond_length*0.75f, 0.22f, azimuth, 1);
     }
 }
 } // namespace
