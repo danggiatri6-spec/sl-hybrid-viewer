@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace hybridworld
 {
@@ -212,8 +213,8 @@ bool validatePlantSpeciesDefinition(const PlantSpeciesDefinition& species, std::
     { out_error = "Invalid species height range"; return false; }
     if (!std::isfinite(species.trunk_radius) || species.trunk_radius <= 0.005f || species.trunk_radius > 10.0f)
     { out_error = "Invalid trunk_radius"; return false; }
-    if (species.branch_count < 2 || species.branch_count > 12 || species.recursion_depth > 5)
-    { out_error = "branch_count must be 2..12 and recursion_depth must be 0..5"; return false; }
+    if (species.branch_count < 2 || species.branch_count > 8 || species.recursion_depth > 4)
+    { out_error = "branch_count must be 2..8 and recursion_depth must be 0..4"; return false; }
     if (species.frond_count < 5 || species.frond_count > 32 || species.frond_leaflet_pairs < 8 || species.frond_leaflet_pairs > 48)
     { out_error = "Palm frond counts are outside supported limits"; return false; }
     if (species.branch_scale_step <= 0.2f || species.branch_scale_step >= 0.95f
