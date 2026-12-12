@@ -353,6 +353,8 @@ bool buildPlantRenderMesh(const GeneratedPlant& plant,
         }
     }
 
+    mesh.branch_index_count = static_cast<uint32_t>(mesh.indices.size());
+
     // Each foliage card is a textured quad. UVs are retained for a leaf atlas;
     // both wind weight and orientation are per-vertex attributes.
     for (const PlantFoliageCard& card : plant.foliage)
