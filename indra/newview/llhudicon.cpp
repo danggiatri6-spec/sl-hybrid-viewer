@@ -27,7 +27,6 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llhudicon.h"
-#include "inrealm/llinrealmvisibility.h"
 
 #include "llgl.h"
 #include "llrender.h"
@@ -88,16 +87,6 @@ void LLHUDIcon::render()
     if (mSourceObject.isNull() || mImagep.isNull())
     {
         markDead();
-        return;
-    }
-
-    // Object icons use a separate HUD overlay pass. Keep them within the
-    // source object's InRealm presentation boundary, while preserving
-    // icons attached to native HUD attachments.
-    if (!mSourceObject->isHUDAttachment() &&
-        mSourceObject->mDrawable.notNull() &&
-        !InRealm::shouldRenderDrawable(mSourceObject->mDrawable))
-    {
         return;
     }
 
@@ -210,13 +199,6 @@ bool LLHUDIcon::lineSegmentIntersect(const LLVector4a& start, const LLVector4a& 
     if (mSourceObject.isNull() || mImagep.isNull())
     {
         markDead();
-        return false;
-    }
-
-    if (!mSourceObject->isHUDAttachment() &&
-        mSourceObject->mDrawable.notNull() &&
-        !InRealm::shouldRenderDrawable(mSourceObject->mDrawable))
-    {
         return false;
     }
 
