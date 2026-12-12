@@ -4,6 +4,8 @@ Status: baseline-first implementation plan
 Target branch: `inrealm2-clean-sl-baseline`
 Baseline: `dafb28b207a4c0f96235a3789f289d5c843025a2`
 
+> **Architecture correction — 2026-12-12:** The initial InRealm Mode must not hide, filter, mute, or make unpickable any native SL world content. SL objects, avatars, terrain, sky, particles, HUD, attached audio, selection overlays and native interaction remain on their existing Viewer paths. The parcel/height visibility subsystem described in the historical sections below is deferred and is not connected to native rendering. This correction supersedes any earlier paragraph in this document that describes active SL-world filtering.
+
 ## 1. Scope
 
 This repository owns the Second Life Viewer client-side integration only. InRealm2 backend services, persistence, billing, scene deployment, and administration remain outside this repository.
@@ -30,7 +32,7 @@ Proposed logical areas (final paths depend on the existing Viewer conventions):
 - Mode/session state: Disabled, Connecting, Active, Exiting, Failed
 - Backend adapter: authenticated scene metadata and scene payload retrieval
 - Scene presentation: InRealm-owned terrain and water data/rendering
-- Visibility policy: parcel footprint and vertical visibility envelope for SL world content
+- Optional future visibility extension: parcel footprint and vertical envelope (deferred; not part of initial InRealm Mode)
 - UI entry point: a small menu/floater to enter, inspect status, configure visibility bounds, and exit InRealm
 
 The backend adapter must consume documented InRealm2 APIs; it must not own backend business logic.
@@ -38,45 +40,19 @@ The backend adapter must consume documented InRealm2 APIs; it must not own backe
 ## 4. Coordinate, parcel and rendering rules
 
 - SL Agent/avatar coordinates remain exclusively in the SL simulator region. The InRealm Scene never owns or updates the avatar's activity transform.
-- The active Scene carries a parcel footprint in SL region-local XY coordinates (or a documented transform into that coordinate space). The footprint is a visibility boundary, not a movement or permission boundary.
-- While InRealm is active, SL world objects and other avatars outside the footprint are omitted from the InRealm presentation view. The resident's own avatar is always retained.
-- The Scene also carries an explicit vertical visibility envelope relative to its configured reference plane: `min_height_below` and `max_height_above`. Content below or above that envelope is omitted from presentation. These are independent of terrain mesh elevation and do not change SL altitude.
-- For objects with spatial bounds, classify visibility by intersection of the object's world-space bounds with the parcel footprint and vertical envelope; do not classify only by the root prim origin. Objects crossing a boundary remain visible when their bounds intersect the allowed volume.
-- Avatar visibility is classified by the avatar's world position and configured envelope. Attachments follow their owning avatar's visibility; do not independently hide attachments of an in-parcel avatar.
-- The visibility policy is render-only. It must not delete objects, mutate permissions, alter simulator messages, disable collision/physics, change object ownership, or modify picking/selection semantics unless a separate requirement explicitly approves that behavior. As a consequence, spatial ray picking and SL right-click menus may still hit an object that is omitted from world rendering; this preserves the native SL interaction path by design.
-- Prefer a reversible render/culling predicate evaluated by the relevant SL render paths. Do not set persistent `FORCE_INVISIBLE` drawable state or destructively remove objects to implement parcel filtering.
-- Apply the same visibility decision consistently to live world Drawable submission across normal, deferred, alpha/transparent, shadow-map and water-reflection passes. Cube/reflection-probe captures and avatar-impostor generation are exempt so those auxiliary captures are not made incomplete; the final world Avatar Drawable remains filtered. UI, inventory and appearance previews are outside the world-camera filtering path.
-- Objects and avatars inside the footprint and vertical envelope continue to use the complete native SL Viewer behavior: movement, camera, fly, right-click pie menus, build/edit, object interaction, avatar animation, attachments, HUD, chat, inventory, search, map, teleport, voice and media.
-- InRealm terrain and water are rendered as an additional presentation layer, isolated from SL land collision and simulator authority.
-- Preserve the native SL sky, sun, clouds, environment lighting, and existing rendering behavior unless a later approved design explicitly adds a compatible extension.
-- A scene may combine land and ocean. Each terrain layer carries its own horizontal reference plane and vertical bounds. Water is rendered as inland river/lake water when enclosed by land and as ocean water around land boundaries. If edited terrain rises above the configured water surface, water is not rendered over that terrain.
-
-See `doc/inrealm-parcel-visibility-spec.md` for the detailed filtering contract and regression cases.
-
-## 4A. Implemented parcel visibility slice
-
-A first isolated render-only visibility slice has been added:
-- immutable-by-convention polygon/height policy with fail-open validation;
-- atomic activation/replacement/clear API;
-- drawable adapter using region-local SL bounds;
-- avatar and attachment owner classification;
-- per-drawable policy check in the Viewer render state-sort path;
-- matching visibility checks for avatar name tags/chat bubbles, which use a separate HUD render and ray-pick path rather than world Drawable submission;
-- matching visibility checks for object hover/debug text, which is collected and rendered by the separate `LLHUDText` pass; HUD-attachment text remains on the native HUD path;
-- remote-avatar speaking indicators are suppressed through the existing `LLVOAvatar::idleUpdateVoiceVisualizer()` render-enable flag, without disabling voice state processing or avatar voice/gesture behavior;
-- attached Animesh Control Avatars inherit visibility from `LLControlAvatar::getAttachedAvatar()` (the actual wearer), rather than their independently maintained Control Avatar position.
-- source-object HUD icons use the same predicate for both overlay rendering and icon ray-picking, while HUD-attachment icons remain exempt;
-- world particles are filtered per particle during particle-group geometry generation using both source-object visibility and current particle bounds; native HUD particles remain exempt;
-- object-attached sound sources apply the same drawable visibility predicate in `LLAudioSourceVO::updateMute()`, while ambient/parcel streams and non-object audio sources remain unchanged.
-
-The policy is dormant until the Scene lifecycle supplies validated metadata. The hook is intentionally not connected to input, Agent movement, picking, selection, physics or permissions. Shadow/water/reflection/impostor/preview passes remain subject to explicit runtime verification.
+- Scene-local terrain and water data use their own documented coordinate frame and are adapted only at the rendering boundary.
+- InRealm terrain/water are additive presentation layers. They do not replace SL region authority, mutate SL terrain samples, send simulator terrain edits, or change SL collision/physics.
+- Keep native SL world objects, avatars, trees, grass, particles, HUD, attached audio, selection overlays and all picking/editing paths visible and operational in both modes.
+- Do not apply a parcel-footprint or vertical-envelope predicate to SL Drawable submission, avatar/HUD rendering, particles, audio, selection, picking, collision or permissions.
+- Preserve native SL sky, sun, clouds, environment lighting and water behavior unless a separately approved adapter explicitly supplies an InRealm surface without suppressing SL content.
+- Any future visibility feature requires a separate product decision, explicit UI semantics and independent regression coverage. It must not be implicitly activated by the initial InRealm Scene descriptor.
 
 ## 5. Failure and lifecycle behavior
 
 - InRealm is opt-in and disabled by default.
 - Connection, parsing, asset, transport-loss, or rendering failures transition to Failed without blocking SL login or native Viewer operation. The state machine accepts both CONNECTING -> FAILED and ACTIVE -> FAILED.
 - Exiting or failing InRealm releases only InRealm-owned resources and restores the normal SL presentation path, including all previously visible SL content. Session loss after activation (not only initial connection failure) must transition ACTIVE -> FAILED and clear visibility immediately.
-- Missing or invalid parcel geometry / vertical bounds must fail open: do not filter SL content.
+- Missing or invalid optional visibility metadata must never affect native SL content; the initial mode does not filter SL content at all.
 - No InRealm dependency may become mandatory for startup, login, movement, or simulator connectivity.
 
 ## 5A. Session owner and region-context gate
@@ -109,17 +85,17 @@ See `doc/inrealm-viewer-session-owner-design.md` for the ownership boundary, lif
 - Search opens, accepts input, submits queries, and displays results.
 - Inventory, chat/IM, build/edit, pie menus, map and teleport work.
 - In-parcel objects and avatars retain native rendering, interaction and editing behavior.
-- Objects and avatars outside the parcel footprint are not rendered while InRealm is active.
-- Objects and avatars outside the configured vertical envelope are not rendered while InRealm is active.
-- Objects straddling the parcel or height boundary are handled by spatial-bounds intersection.
-- The resident's own avatar and its attachments remain visible.
-- The resident's own avatar name tag/chat bubble and HUD attachments remain visible; out-of-Scene remote avatar name tags/chat bubbles are hidden and not nametag-pickable.
-- Animesh attached to an avatar follows the wearer's Scene visibility; standalone world Animesh continues to follow its own world position.
-- Hover/debug text belonging to out-of-Scene world objects is hidden with its source object; HUD-attachment text remains visible.
-- Out-of-Scene remote avatars do not leave a floating voice/speaking indicator; native voice state and SL voice processing remain unchanged.
-- HUD icons attached to out-of-Scene world objects are hidden and not icon-pickable; icons on native HUD attachments remain available.
-- Particles emitted by out-of-Scene objects are hidden; particles that drift outside the Scene footprint/height envelope are hidden; native HUD particles are unaffected.
-- Object-attached sounds from hidden world objects/remote avatars are muted and can resume when the object becomes visible or InRealm mode exits; ambient/parcel streams are unaffected.
+- Native SL objects and avatars remain rendered while InRealm is active, regardless of parcel footprint.
+- Native SL objects and avatars remain rendered regardless of the optional vertical envelope.
+- Parcel/height boundary filtering is deferred and is not applied to native SL rendering.
+- All SL avatars and attachments remain visible through the native Viewer paths.
+- Native avatar name tags, chat bubbles and HUD attachments remain visible and use native picking.
+- Attached and standalone Animesh remain on the native SL rendering path.
+- Hover/debug text remains on the native SL HUD path.
+- Voice/speaking indicators and SL voice processing remain unchanged.
+- HUD icons remain visible and use native picking.
+- Native world and HUD particles remain visible.
+- Object-attached sounds, ambient streams and parcel audio remain on native SL audio rules.
 - Collision, physics, permissions, simulator coordinates and SL object state are unchanged by visibility filtering.
 - Inventory/appearance previews and other non-world render contexts are unaffected.
 - Region crossing, teleport, reconnect and logout clear stale region-bound visibility without affecting SL behavior.
