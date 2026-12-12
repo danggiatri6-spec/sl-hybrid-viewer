@@ -1,3 +1,5 @@
+> **Status update — 2026-12-12:** Deferred optional extension only. This specification does not authorize the initial InRealm Mode to hide, filter, mute, or make unpickable native SL content. The initial Viewer integration preserves native SL object/avatar/terrain/particle/HUD/audio/selection rendering and interaction. Do not connect this policy to live render paths unless a separate product decision explicitly approves it.
+
 # InRealm Parcel and Vertical Visibility Specification
 
 Status: approved Viewer-side behavior contract
