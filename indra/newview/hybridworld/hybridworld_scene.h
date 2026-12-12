@@ -4,6 +4,7 @@
 #include "hybridworld_object.h"
 #include "hybridworld_scene_package.h"
 #include "hybridworld_types.h"
+#include "hybridworld_vegetation.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -11,7 +12,7 @@
 
 #ifndef HYBRIDWORLD_STANDALONE
 class LLVertexBuffer;
-namespace hybridworld { struct HybridWorldGpuMesh; }
+namespace hybridworld { struct HybridWorldGpuMesh; struct HybridWorldGpuVegetationMesh; }
 #endif
 
 #ifndef HYBRIDWORLD_STANDALONE
@@ -20,6 +21,12 @@ namespace LL { namespace GLTF { class Asset; } }
 
 namespace hybridworld
 {
+
+struct HybridWorldPlantInstance
+{
+    HybridWorldObjectTransform transform;
+    GeneratedPlant generated;
+};
 
 class HybridWorldScene : public IWorldSceneProvider
 {
@@ -51,6 +58,14 @@ public:
     const HybridWorldObject* findObject(const std::string& id) const;
     const std::map<std::string, HybridWorldObject>& getObjects() const { return mObjects; }
 
+    // Procedural plants are scene-owned InRealm instances. A scene stores species
+    // parameters indirectly through the catalog key and a deterministic seed.
+    bool createPlant(const std::string& id, const PlantSpeciesDefinition& species,
+                     const HybridWorldObjectTransform& transform, uint64_t seed,
+                     std::string& out_error);
+    bool removePlant(const std::string& id);
+    const std::map<std::string, HybridWorldPlantInstance>& getPlants() const { return mPlants; }
+
     // Ray input, hit position, hit normal, and max_distance all use InRealm scene-local units.
     // Convert SL camera rays with HybridWorldSpaceTransform before calling this API.
     bool raycast(const HybridWorldRay& ray, HybridWorldRayHit& out_hit, float max_distance = 10000.0f) const;
@@ -73,8 +88,11 @@ private:
     bool mConvertYUpToZUp = true;
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
+    std::map<std::string, HybridWorldPlantInstance> mPlants;
 #ifndef HYBRIDWORLD_STANDALONE
     std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
+    std::shared_ptr<HybridWorldGpuVegetationMesh> mGpuVegetation;
+    bool mVegetationDirty = true;
 #endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
