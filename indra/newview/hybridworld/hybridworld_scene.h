@@ -89,10 +89,10 @@ private:
     std::string mScenePath;
     std::map<std::string, HybridWorldObject> mObjects;
     std::map<std::string, HybridWorldPlantInstance> mPlants;
+    bool mVegetationDirty = true;
 #ifndef HYBRIDWORLD_STANDALONE
     std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>> mGpuMeshes;
     std::shared_ptr<HybridWorldGpuVegetationMesh> mGpuVegetation;
-    bool mVegetationDirty = true;
 #endif
     std::string mSelectedObjectId;
     int mSelectedGltfNodeIndex = -1;
