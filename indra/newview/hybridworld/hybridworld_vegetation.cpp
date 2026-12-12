@@ -213,10 +213,27 @@ bool validatePlantSpeciesDefinition(const PlantSpeciesDefinition& species, std::
     { out_error = "Invalid species height range"; return false; }
     if (!std::isfinite(species.trunk_radius) || species.trunk_radius <= 0.005f || species.trunk_radius > 10.0f)
     { out_error = "Invalid trunk_radius"; return false; }
-    if (species.branch_count < 2 || species.branch_count > 8 || species.recursion_depth > 4)
-    { out_error = "branch_count must be 2..8 and recursion_depth must be 0..4"; return false; }
+    if (species.branch_count < 2 || species.branch_count > 8 || species.recursion_depth < 1 || species.recursion_depth > 4)
+    { out_error = "branch_count must be 2..8 and recursion_depth must be 1..4"; return false; }
+    if (!std::isfinite(species.trunk_taper) || species.trunk_taper <= 0.1f || species.trunk_taper > 1.0f
+        || !std::isfinite(species.trunk_curve) || species.trunk_curve < 0.0f || species.trunk_curve > 0.5f)
+    { out_error = "Invalid trunk taper or curve"; return false; }
+    if (!std::isfinite(species.branch_length) || species.branch_length <= 0.05f
+        || !std::isfinite(species.branch_droop) || species.branch_droop < 0.0f || species.branch_droop > 1.0f
+        || !std::isfinite(species.branch_twist)
+        || !std::isfinite(species.branch_noise) || species.branch_noise < 0.0f || species.branch_noise > 1.0f)
+    { out_error = "Invalid recursive branching parameters"; return false; }
     if (species.frond_count < 5 || species.frond_count > 32 || species.frond_leaflet_pairs < 8 || species.frond_leaflet_pairs > 48)
     { out_error = "Palm frond counts are outside supported limits"; return false; }
+    if (!std::isfinite(species.frond_length) || species.frond_length <= 0.1f
+        || !std::isfinite(species.frond_drop) || species.frond_drop < 0.0f || species.frond_drop > 1.0f
+        || !std::isfinite(species.frond_curl) || species.frond_curl < 0.0f || species.frond_curl > 1.0f
+        || !std::isfinite(species.leaflet_width) || species.leaflet_width <= 0.0f)
+    { out_error = "Invalid palm frond parameters"; return false; }
+    if (!std::isfinite(species.wind_trunk_stiffness) || species.wind_trunk_stiffness < 0.0f || species.wind_trunk_stiffness > 1.0f
+        || !std::isfinite(species.wind_branch_stiffness) || species.wind_branch_stiffness < 0.0f || species.wind_branch_stiffness > 1.0f
+        || !std::isfinite(species.wind_leaf_stiffness) || species.wind_leaf_stiffness < 0.0f || species.wind_leaf_stiffness > 1.0f)
+    { out_error = "Wind stiffness values must be within 0..1"; return false; }
     if (species.branch_scale_step <= 0.2f || species.branch_scale_step >= 0.95f
         || species.branch_taper <= 0.2f || species.branch_taper >= 1.0f)
     { out_error = "Branch scale and taper must be within safe ranges"; return false; }
