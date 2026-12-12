@@ -279,4 +279,135 @@ bool generatePlant(const PlantSpeciesDefinition& species, uint64_t seed,
     return true;
 }
 
+
+bool buildPlantRenderMesh(const GeneratedPlant& plant,
+                          PlantRenderMesh& out_mesh,
+                          std::string& out_error)
+{
+    if (plant.branches.empty())
+    {
+        out_error = "Generated plant has no branch segments";
+        return false;
+    }
+
+    PlantRenderMesh mesh;
+    mesh.bounds_min = plant.bounds_min;
+    mesh.bounds_max = plant.bounds_max;
+    constexpr uint32_t sides = 6;
+    constexpr float tau = 6.28318530717958647692f;
+    const HWVec3 world_up(0.0f, 0.0f, 1.0f);
+
+    auto push_vertex = [&mesh](const HWVec3& p, const HWVec3& n,
+                               float u, float v, float wind)
+    {
+        mesh.vertices.push_back({p, normalized(n), u, v,
+                                 std::max(0.0f, std::min(1.0f, wind))});
+    };
+
+    // Branches become tapered six-sided tubes. This is generated once and
+    // packed into one indexed mesh, not one Viewer object or draw call per twig.
+    for (const PlantBranchSegment& branch : plant.branches)
+    {
+        const HWVec3 axis_value = branch.end - branch.start;
+        const float segment_length = axis_value.length();
+        if (!std::isfinite(segment_length) || segment_length < 0.0001f ||
+            !std::isfinite(branch.start_radius) || !std::isfinite(branch.end_radius) ||
+            branch.start_radius <= 0.0f || branch.end_radius <= 0.0f)
+            continue;
+
+        const HWVec3 axis = axis_value * (1.0f / segment_length);
+        const HWVec3 reference = std::fabs(axis.z) > 0.92f
+            ? HWVec3(1.0f, 0.0f, 0.0f) : world_up;
+        const HWVec3 tangent = normalized(HWVec3(
+            axis.y*reference.z-axis.z*reference.y,
+            axis.z*reference.x-axis.x*reference.z,
+            axis.x*reference.y-axis.y*reference.x));
+        const HWVec3 bitangent = normalized(HWVec3(
+            axis.y*tangent.z-axis.z*tangent.y,
+            axis.z*tangent.x-axis.x*tangent.z,
+            axis.x*tangent.y-axis.y*tangent.x));
+
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        const float wind = 0.12f + 0.17f * static_cast<float>(branch.generation);
+        for (uint32_t end = 0; end < 2; ++end)
+        {
+            const HWVec3& center = end ? branch.end : branch.start;
+            const float radius = end ? branch.end_radius : branch.start_radius;
+            for (uint32_t side = 0; side < sides; ++side)
+            {
+                const float angle = tau * static_cast<float>(side) / sides;
+                const HWVec3 radial = tangent * std::cos(angle) + bitangent * std::sin(angle);
+                push_vertex(center + radial * radius, radial,
+                            static_cast<float>(side) / sides,
+                            static_cast<float>(end), wind);
+            }
+        }
+
+        for (uint32_t side = 0; side < sides; ++side)
+        {
+            const uint32_t next = (side + 1) % sides;
+            const uint32_t a = base + side;
+            const uint32_t b = base + next;
+            const uint32_t c = base + sides + next;
+            const uint32_t d = base + sides + side;
+            mesh.indices.insert(mesh.indices.end(), {a, b, c, a, c, d});
+        }
+    }
+
+    // Each foliage card is a textured quad. UVs are retained for a leaf atlas;
+    // both wind weight and orientation are per-vertex attributes.
+    for (const PlantFoliageCard& card : plant.foliage)
+    {
+        if (!std::isfinite(card.length) || !std::isfinite(card.width) ||
+            card.length <= 0.001f || card.width <= 0.001f)
+            continue;
+
+        const HWVec3 longitudinal = normalized(card.direction);
+        HWVec3 lateral = normalized(HWVec3(
+            longitudinal.y*world_up.z-longitudinal.z*world_up.y,
+            longitudinal.z*world_up.x-longitudinal.x*world_up.z,
+            longitudinal.x*world_up.y-longitudinal.y*world_up.x));
+        if (lateral.lengthSquared() < 0.5f)
+            lateral = HWVec3(1.0f, 0.0f, 0.0f);
+
+        const float c = std::cos(card.roll);
+        const float s = std::sin(card.roll);
+        const HWVec3 rolled_lateral = lateral * c + HWVec3(
+            longitudinal.y*lateral.z-longitudinal.z*lateral.y,
+            longitudinal.z*lateral.x-longitudinal.x*lateral.z,
+            longitudinal.x*lateral.y-longitudinal.y*lateral.x) * s;
+        const HWVec3 half_length = longitudinal * (card.length * 0.5f);
+        const HWVec3 half_width = rolled_lateral * (card.width * 0.5f);
+        const HWVec3 normal = normalized(HWVec3(
+            longitudinal.y*rolled_lateral.z-longitudinal.z*rolled_lateral.y,
+            longitudinal.z*rolled_lateral.x-longitudinal.x*rolled_lateral.z,
+            longitudinal.x*rolled_lateral.y-longitudinal.y*rolled_lateral.x));
+        const HWVec3 p0 = card.center - half_length - half_width;
+        const HWVec3 p1 = card.center + half_length - half_width;
+        const HWVec3 p2 = card.center + half_length + half_width;
+        const HWVec3 p3 = card.center - half_length + half_width;
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        const float wind = std::min(1.0f, 0.72f + 0.06f * card.generation);
+        push_vertex(p0, normal, 0.0f, 1.0f, wind);
+        push_vertex(p1, normal, 0.0f, 0.0f, wind);
+        push_vertex(p2, normal, 1.0f, 0.0f, wind);
+        push_vertex(p3, normal, 1.0f, 1.0f, wind);
+        // Double-sided triangles keep cards visible in the current forward path.
+        mesh.indices.insert(mesh.indices.end(), {
+            base, base+1, base+2, base, base+2, base+3,
+            base+2, base+1, base, base+3, base+2, base
+        });
+    }
+
+    if (mesh.vertices.empty() || mesh.indices.empty())
+    {
+        out_error = "Plant render mesh contains no drawable geometry";
+        return false;
+    }
+
+    out_mesh = std::move(mesh);
+    out_error.clear();
+    return true;
+}
+
 } // namespace hybridworld
