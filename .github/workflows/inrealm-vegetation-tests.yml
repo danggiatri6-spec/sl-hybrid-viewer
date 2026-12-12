@@ -1,0 +1,32 @@
+name: InRealm Vegetation Tests
+
+on:
+  pull_request:
+    paths:
+      - 'indra/newview/hybridworld/hybridworld_vegetation.*'
+      - 'indra/newview/hybridworld/tests/test_hybridworld_vegetation.cpp'
+      - '.github/workflows/inrealm-vegetation-tests.yml'
+  push:
+    branches: [hybridworld-dev]
+    paths:
+      - 'indra/newview/hybridworld/hybridworld_vegetation.*'
+      - 'indra/newview/hybridworld/tests/test_hybridworld_vegetation.cpp'
+      - '.github/workflows/inrealm-vegetation-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  vegetation-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Compile vegetation core and tests
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -pedantic \
+            indra/newview/hybridworld/hybridworld_vegetation.cpp \
+            indra/newview/hybridworld/tests/test_hybridworld_vegetation.cpp \
+            -o vegetation-tests
+      - name: Run vegetation tests
+        run: ./vegetation-tests
