@@ -930,6 +930,19 @@ static void testInRealmObjectMaterialValidationAndAssignment()
     assert(!scene.setObjectMaterial(object_id, invalid));
     assert(scene.findObject(object_id)->revision == 2);
 
+    PlantSpeciesDefinition palm;
+    palm.species_id = "tropical.scene_test_palm";
+    palm.generator = PlantGeneratorType::Palm;
+    palm.frond_count = 8;
+    palm.frond_leaflet_pairs = 12;
+    const std::string plant_id = "42345678-1234-4234-8234-123456789abc";
+    assert(scene.createPlant(plant_id, palm, transform, 77, error));
+    assert(scene.getPlants().size() == 1);
+    assert(scene.getPlants().at(plant_id).generated.species_id == palm.species_id);
+    assert(!scene.createPlant(plant_id, palm, transform, 78, error));
+    assert(scene.removePlant(plant_id));
+    assert(scene.getPlants().empty());
+
     invalid = material;
     invalid.base_color[3] = std::numeric_limits<float>::quiet_NaN();
     assert(!isValidHybridWorldMaterial(invalid));
