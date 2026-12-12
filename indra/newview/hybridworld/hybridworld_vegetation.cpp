@@ -103,7 +103,7 @@ void generateBranchLevel(const PlantSpeciesDefinition& species, PlantRng& rng,
         const HWVec3 center = lerp(start, end, t);
         const float angle = phase + static_cast<float>(i) * 2.39996323f + rng.signedUnit()*0.16f;
         HWVec3 side(std::cos(angle), std::sin(angle), 0.28f + rng.signedUnit()*0.12f);
-        addLeafCard(plant, center, side, length*0.34f, length*0.12f,
+        addLeafCard(plant, center, side, length*0.34f, length*0.12f*species.foliage_density,
                     rng.range(-0.18f, 0.18f), generation);
     }
 
@@ -192,13 +192,13 @@ void generatePalm(const PlantSpeciesDefinition& species, PlantRng& rng,
                                               scale(initial, 0.22f));
                         leaf_dir.z -= 0.22f + species.frond_drop*lt;
                         addLeafCard(plant, attachment, leaf_dir, leaflet_len,
-                                    species.leaflet_width, azimuth, 2);
+                                    species.leaflet_width*species.foliage_density, azimuth, 2);
                     }
                 }
             }
         }
         addLeafCard(plant, add(crown, scale(initial, frond_length*0.55f)),
-                    initial, frond_length*0.75f, 0.22f, azimuth, 1);
+                    initial, frond_length*0.75f, 0.22f*species.foliage_density, azimuth, 1);
     }
 }
 } // namespace
