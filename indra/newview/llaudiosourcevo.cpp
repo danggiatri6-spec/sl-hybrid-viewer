@@ -28,7 +28,6 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llaudiosourcevo.h"
-#include "inrealm/llinrealmvisibility.h"
 
 #include "llagent.h"
 #include "llagentcamera.h"
@@ -137,17 +136,6 @@ void LLAudioSourceVO::updateMute()
     }
 
     bool mute = false;
-
-    // Object-attached sounds are a separate presentation channel from the
-    // world Drawable. Keep sounds from hidden Scene objects/avatars inside
-    // the same InRealm visibility boundary; native SL mute/parcel rules
-    // below continue to apply unchanged.
-    if (mObjectp->mDrawable.notNull() &&
-        !InRealm::shouldRenderDrawable(mObjectp->mDrawable))
-    {
-        mute = true;
-    }
-
     LLVector3d pos_global = getPosGlobal();
 
     F32 cutoff = mObjectp->getSoundCutOffRadius();
@@ -158,7 +146,7 @@ void LLAudioSourceVO::updateMute()
         mute = true;
     }
     // check if parcel allows sounds to pass border
-    else if (!mute && !LLViewerParcelMgr::getInstance()->canHearSound(pos_global))
+    else if (!LLViewerParcelMgr::getInstance()->canHearSound(pos_global))
     {
         if (isAgentAvatarValid() && gAgentAvatarp->getParent())
         {
