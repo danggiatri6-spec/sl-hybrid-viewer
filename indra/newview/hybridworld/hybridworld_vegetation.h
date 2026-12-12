@@ -109,6 +109,7 @@ struct PlantRenderMesh
 {
     std::vector<PlantRenderVertex> vertices;
     std::vector<uint32_t> indices;
+    uint32_t branch_index_count = 0;
     HWVec3 bounds_min;
     HWVec3 bounds_max;
 };
