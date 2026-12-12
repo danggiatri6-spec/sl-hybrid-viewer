@@ -34,8 +34,6 @@
 
 #include <cstddef>
 #include <vector>
-
-class LLDrawable;
 class LLSD;
 
 namespace InRealm
@@ -101,9 +99,6 @@ namespace InRealm
     void clearActiveVisibilityConfig();
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds);
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self);
-
-    // Viewer-side adapter shared by live world Drawable submission and avatar HUD overlays.
-    bool shouldRenderDrawable(const LLDrawable* drawable);
 
     // Read the `visibility` object from a Scene descriptor. Invalid or
     // missing metadata clears the active policy and therefore fails open.
