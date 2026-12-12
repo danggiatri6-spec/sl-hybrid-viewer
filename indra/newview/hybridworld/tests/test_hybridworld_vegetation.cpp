@@ -27,6 +27,19 @@ static void testPalmGenerationIsDeterministic()
     assert(a.branches.front().end.z == b.branches.front().end.z);
     assert(a.branches.front().end.z != c.branches.front().end.z);
     assert(a.bounds_max.z > a.bounds_min.z);
+
+    PlantRenderMesh mesh;
+    assert(buildPlantRenderMesh(a, mesh, error));
+    assert(!mesh.vertices.empty());
+    assert(!mesh.indices.empty());
+    assert(mesh.indices.size() % 3 == 0);
+    for (const auto& vertex : mesh.vertices)
+    {
+        assert(std::isfinite(vertex.position.x));
+        assert(std::isfinite(vertex.position.y));
+        assert(std::isfinite(vertex.position.z));
+        assert(vertex.wind_weight >= 0.0f && vertex.wind_weight <= 1.0f);
+    }
 }
 
 static void testRecursiveBranchingGenerator()
@@ -47,6 +60,11 @@ static void testRecursiveBranchingGenerator()
     assert(std::isfinite(plant.bounds_max.x));
     assert(std::isfinite(plant.bounds_max.y));
     assert(std::isfinite(plant.bounds_max.z));
+
+    PlantRenderMesh mesh;
+    assert(buildPlantRenderMesh(plant, mesh, error));
+    assert(mesh.vertices.size() > plant.branches.size());
+    assert(mesh.indices.size() >= plant.branches.size() * 6);
 }
 
 static void testRejectsUnsafeComplexityAndDimensions()
