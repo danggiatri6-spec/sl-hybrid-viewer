@@ -2725,7 +2725,6 @@ if (LL_TESTS)
       ${CMAKE_CURRENT_SOURCE_DIR}
       ${CMAKE_CURRENT_SOURCE_DIR}/inrealm
     )
-  target_precompile_headers(UNIT_TEST_llinrealmvisibility PRIVATE llviewerprecompiledheaders.h)
 endif (LL_TESTS)
 
 check_message_template(${VIEWER_BINARY_NAME})
