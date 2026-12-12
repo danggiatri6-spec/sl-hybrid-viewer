@@ -48,13 +48,6 @@ HWVec3 lerp(const HWVec3& a, const HWVec3& b, float t)
 {
     return add(scale(a, 1.0f-t), scale(b, t));
 }
-HWVec3 rotateAroundAxis(const HWVec3& value, const HWVec3& axis_value, float radians)
-{
-    const HWVec3 axis = normalized(axis_value);
-    const float c = std::cos(radians), s = std::sin(radians);
-    return add(add(scale(value, c), scale(cross(axis, value), s)),
-               scale(axis, dot(axis, value) * (1.0f-c)));
-}
 
 void includePoint(GeneratedPlant& plant, const HWVec3& p, float padding = 0.0f)
 {
