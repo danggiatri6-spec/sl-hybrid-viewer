@@ -24,10 +24,10 @@
 
 #include "llinrealmvisibility.h"
 
-#include "lldrawable.h"
-#include "llviewerobject.h"
-#include "llvoavatar.h"
-#include "llbbox.h"
+#include "../lldrawable.h"
+#include "../llviewerobject.h"
+#include "../llvoavatar.h"
+#include "../llbbox.h"
 
 #include <algorithm>
 #include <cmath>
