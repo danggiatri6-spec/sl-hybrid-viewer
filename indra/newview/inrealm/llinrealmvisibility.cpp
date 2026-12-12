@@ -25,8 +25,10 @@
 #include "llinrealmvisibility.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -95,7 +97,7 @@ namespace
 
 namespace
 {
-    std::shared_ptr<const InRealm::VisibilityPolicy> sActiveVisibilityPolicy;
+    std::atomic<std::shared_ptr<const InRealm::VisibilityPolicy>> sActiveVisibilityPolicy;
 }
 
 namespace InRealm
@@ -104,25 +106,24 @@ namespace InRealm
     {
         std::shared_ptr<const VisibilityPolicy> policy =
             std::make_shared<VisibilityPolicy>(config);
-        std::atomic_store(&sActiveVisibilityPolicy, policy);
+        sActiveVisibilityPolicy.store(std::move(policy), std::memory_order_release);
     }
 
     void clearActiveVisibilityConfig()
     {
-        std::shared_ptr<const VisibilityPolicy> empty;
-        std::atomic_store(&sActiveVisibilityPolicy, empty);
+        sActiveVisibilityPolicy.store({}, std::memory_order_release);
         sVisibilityRevision.fetch_add(1, std::memory_order_release);
     }
 
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds)
     {
-        const auto policy = std::atomic_load(&sActiveVisibilityPolicy);
+        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
         return !policy || policy->isObjectVisible(bounds);
     }
 
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self)
     {
-        const auto policy = std::atomic_load(&sActiveVisibilityPolicy);
+        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
         return !policy || policy->isAvatarVisible(position, z, is_self);
     }
 
