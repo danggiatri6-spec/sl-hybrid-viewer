@@ -35,6 +35,13 @@ struct HybridWorldGpuMesh
     LLPointer<LLVertexBuffer> vertex_buffer;
     HybridWorldPrimitiveShape shape = HybridWorldPrimitiveShape::Box;
 };
+
+struct HybridWorldGpuVegetationMesh
+{
+    LLPointer<LLVertexBuffer> vertex_buffer;
+    U32 branch_vertex_count = 0;
+    U32 foliage_vertex_count = 0;
+};
 #endif
 
 bool HybridWorldScene::createPrimitive(const std::string& id, HybridWorldPrimitiveShape shape,
@@ -72,6 +79,37 @@ bool HybridWorldScene::createGltfInstance(const std::string& id, const std::stri
     object.asset_uri = asset_uri;
     object.transform = transform;
     mObjects.emplace(id, object);
+    return true;
+}
+
+bool HybridWorldScene::createPlant(const std::string& id,
+                                  const PlantSpeciesDefinition& species,
+                                  const HybridWorldObjectTransform& transform,
+                                  uint64_t seed,
+                                  std::string& out_error)
+{
+    if (!mLoaded) { out_error = "HybridWorld scene is not loaded"; return false; }
+    if (!isValidHybridWorldObjectId(id)) { out_error = "Plant ID must be a canonical InRealm UUID"; return false; }
+    if (!isValidHybridWorldObjectTransform(transform)) { out_error = "Invalid plant transform"; return false; }
+    if (mObjects.find(id) != mObjects.end() || mPlants.find(id) != mPlants.end())
+    { out_error = "Plant ID already exists"; return false; }
+
+    GeneratedPlant generated;
+    if (!generatePlant(species, seed, generated, out_error)) return false;
+
+    HybridWorldPlantInstance instance;
+    instance.transform = transform;
+    instance.generated = std::move(generated);
+    mPlants.emplace(id, std::move(instance));
+    mVegetationDirty = true;
+    out_error.clear();
+    return true;
+}
+
+bool HybridWorldScene::removePlant(const std::string& id)
+{
+    if (mPlants.erase(id) == 0) return false;
+    mVegetationDirty = true;
     return true;
 }
 
@@ -761,8 +799,11 @@ void HybridWorldScene::unloadScene()
 {
     clearSelection();
     mObjects.clear();
+    mPlants.clear();
 #ifndef HYBRIDWORLD_STANDALONE
     mGpuMeshes.clear();
+    mGpuVegetation.reset();
+    mVegetationDirty = true;
     mAsset.reset();
 #endif
     mScenePath.clear();
