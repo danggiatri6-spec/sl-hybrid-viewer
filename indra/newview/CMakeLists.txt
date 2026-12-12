@@ -87,7 +87,6 @@ set(viewer_SOURCE_FILES
     inrealm/llinrealmstate.cpp
     inrealm/llinrealmvisibility.cpp
     inrealm/llinrealmvisibilitydescriptor.cpp
-    inrealm/llinrealmvisibilityviewer.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
