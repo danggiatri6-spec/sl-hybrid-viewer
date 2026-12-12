@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(hybridworld_core STATIC
     ../hybridworld_state.cpp
+    ../hybridworld_vegetation.cpp
     ../hybridworld_render_adapter.cpp
     ../hybridworld_scene.cpp
     ../hybridworld_scene_package.cpp
@@ -38,6 +39,10 @@ target_link_libraries(test_scene_package PRIVATE hybridworld_core)
 add_executable(test_cpp_sync_client test_cpp_sync_client.cpp)
 target_link_libraries(test_cpp_sync_client PRIVATE hybridworld_core)
 
+add_executable(test_hybridworld_vegetation test_hybridworld_vegetation.cpp)
+target_link_libraries(test_hybridworld_vegetation PRIVATE hybridworld_core)
+
 enable_testing()
 add_test(NAME HybridWorldCoreTests COMMAND test_hybridworld)
 add_test(NAME HybridWorldScenePackageTests COMMAND test_scene_package)
+add_test(NAME HybridWorldVegetationTests COMMAND test_hybridworld_vegetation)
