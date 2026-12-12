@@ -21,14 +21,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
  */
-/**
- * @file llinrealmterrainquery.h
- * @brief Scene-local terrain samples and terrain-derived InRealm water depth.
- *
- * InRealm coordinates are independent of SL region coordinates. This small
- * value/query layer deliberately has no dependency on LLWorld or LLViewerRegion.
- */
-
 #ifndef LL_INREALM_TERRAIN_QUERY_H
 #define LL_INREALM_TERRAIN_QUERY_H
 
