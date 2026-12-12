@@ -1258,6 +1258,142 @@ void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& obj
     gGL.syncMatrices();
 }
 
+
+bool buildGpuVegetationMesh(
+    const std::map<std::string, HybridWorldPlantInstance>& plants,
+    HybridWorldGpuVegetationMesh& out_mesh)
+{
+    std::vector<PlantRenderVertex> branch_vertices;
+    std::vector<PlantRenderVertex> foliage_vertices;
+
+    for (const auto& entry : plants)
+    {
+        const HybridWorldPlantInstance& instance = entry.second;
+        PlantRenderMesh local_mesh;
+        std::string error;
+        if (!buildPlantRenderMesh(instance.generated, local_mesh, error)) continue;
+
+        const HybridWorldObjectTransform& transform = instance.transform;
+        auto transform_vertex = [&transform](PlantRenderVertex vertex)
+        {
+            const HWVec3 scaled_position(
+                vertex.position.x * transform.scale.x,
+                vertex.position.y * transform.scale.y,
+                vertex.position.z * transform.scale.z);
+            vertex.position = transform.position + rotateByQuaternion(transform.rotation, scaled_position);
+
+            const HWVec3 scaled_normal(
+                vertex.normal.x / transform.scale.x,
+                vertex.normal.y / transform.scale.y,
+                vertex.normal.z / transform.scale.z);
+            vertex.normal = rotateByQuaternion(transform.rotation, scaled_normal);
+            const float normal_length = vertex.normal.length();
+            if (normal_length > 0.000001f)
+                vertex.normal = vertex.normal * (1.0f / normal_length);
+            return vertex;
+        };
+
+        for (uint32_t i = 0; i < local_mesh.branch_index_count; ++i)
+            branch_vertices.push_back(transform_vertex(local_mesh.vertices[local_mesh.indices[i]]));
+        for (uint32_t i = local_mesh.branch_index_count; i < local_mesh.indices.size(); ++i)
+            foliage_vertices.push_back(transform_vertex(local_mesh.vertices[local_mesh.indices[i]]));
+    }
+
+    const size_t total_vertices = branch_vertices.size() + foliage_vertices.size();
+    if (total_vertices == 0 || total_vertices > 2000000 ||
+        total_vertices > static_cast<size_t>(std::numeric_limits<U32>::max()))
+        return false;
+
+    LLPointer<LLVertexBuffer> buffer = new LLVertexBuffer(
+        LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0);
+    if (!buffer->allocateBuffer(static_cast<U32>(total_vertices), 0)) return false;
+
+    LLStrider<LLVector3> positions;
+    LLStrider<LLVector3> normals;
+    LLStrider<LLVector2> texcoords;
+    if (!buffer->getVertexStrider(positions) ||
+        !buffer->getNormalStrider(normals) ||
+        !buffer->getTexCoord0Strider(texcoords))
+    {
+        buffer->unmapBuffer();
+        return false;
+    }
+
+    auto upload = [&positions, &normals, &texcoords](const std::vector<PlantRenderVertex>& vertices)
+    {
+        for (const PlantRenderVertex& vertex : vertices)
+        {
+            *positions++ = LLVector3(vertex.position.x, vertex.position.y, vertex.position.z);
+            *normals++ = LLVector3(vertex.normal.x, vertex.normal.y, vertex.normal.z);
+            *texcoords++ = LLVector2(vertex.u, vertex.v);
+        }
+    };
+    upload(branch_vertices);
+    upload(foliage_vertices);
+
+    buffer->unmapBuffer();
+    out_mesh.vertex_buffer = buffer;
+    out_mesh.branch_vertex_count = static_cast<U32>(branch_vertices.size());
+    out_mesh.foliage_vertex_count = static_cast<U32>(foliage_vertices.size());
+    return true;
+}
+
+void renderRegisteredPlants(
+    const std::map<std::string, HybridWorldPlantInstance>& plants,
+    std::shared_ptr<HybridWorldGpuVegetationMesh>& gpu_mesh,
+    bool& dirty,
+    const HybridWorldSpaceTransform* space_transform)
+{
+    if (plants.empty())
+    {
+        gpu_mesh.reset();
+        dirty = false;
+        return;
+    }
+
+    if (dirty || !gpu_mesh || gpu_mesh->vertex_buffer.isNull())
+    {
+        auto replacement = std::make_shared<HybridWorldGpuVegetationMesh>();
+        if (!buildGpuVegetationMesh(plants, *replacement))
+        {
+            gpu_mesh.reset();
+            dirty = false;
+            return;
+        }
+        gpu_mesh = std::move(replacement);
+        dirty = false;
+    }
+
+    if (!gpu_mesh || gpu_mesh->vertex_buffer.isNull()) return;
+
+    LLGLDepthTest depth_test(GL_TRUE, GL_TRUE);
+    LLGLDisable cull_face(GL_CULL_FACE);
+    gDebugProgram.bind();
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+    applySceneSpaceTransform(space_transform);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    if (gpu_mesh->branch_vertex_count > 0)
+    {
+        gGL.diffuseColor4f(0.28f, 0.16f, 0.075f, 1.0f);
+        gpu_mesh->vertex_buffer->setBuffer();
+        gpu_mesh->vertex_buffer->drawArrays(LLRender::TRIANGLES, 0, gpu_mesh->branch_vertex_count);
+        LLVertexBuffer::unbind();
+    }
+    if (gpu_mesh->foliage_vertex_count > 0)
+    {
+        gGL.diffuseColor4f(0.16f, 0.34f, 0.10f, 1.0f);
+        gpu_mesh->vertex_buffer->setBuffer();
+        gpu_mesh->vertex_buffer->drawArrays(LLRender::TRIANGLES,
+            gpu_mesh->branch_vertex_count, gpu_mesh->foliage_vertex_count);
+        LLVertexBuffer::unbind();
+    }
+
+    gGL.popMatrix();
+    gGL.syncMatrices();
+}
+
 } // namespace
 
 void HybridWorldScene::renderOpaque(bool unlit)
@@ -1273,6 +1409,7 @@ void HybridWorldScene::renderOpaque(bool unlit)
         renderAssetPrimitives(*mAsset, mConvertYUpToZUp, false, unlit, space_transform,
                               mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
     renderRegisteredObjects(mObjects, mGpuMeshes, mSelectedObjectId, space_transform);
+    renderRegisteredPlants(mPlants, mGpuVegetation, mVegetationDirty, space_transform);
 }
 
 void HybridWorldScene::renderAlpha(bool unlit)
