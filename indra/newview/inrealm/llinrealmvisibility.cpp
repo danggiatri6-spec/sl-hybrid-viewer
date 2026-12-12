@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -110,7 +111,6 @@ namespace InRealm
 
     void clearActiveVisibilityConfig()
     {
-        std::shared_ptr<const VisibilityPolicy> empty;
         sActiveVisibilityPolicy.store({}, std::memory_order_release);
         sVisibilityRevision.fetch_add(1, std::memory_order_release);
     }
@@ -123,7 +123,7 @@ namespace InRealm
 
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self)
     {
-        const auto policy = std::atomic_load(&sActiveVisibilityPolicy);
+        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
         return !policy || policy->isAvatarVisible(position, z, is_self);
     }
 
