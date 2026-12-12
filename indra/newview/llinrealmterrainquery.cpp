@@ -21,12 +21,5 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
  */
-/**
- * @file llinrealmterrainquery.cpp
- * @brief InRealm scene-local terrain query primitives.
- *
- * The implementation is intentionally header-only so the value/query contract
- * can be reused by scene adapters without linking LLWorld or SL region code.
- */
 #include "llviewerprecompiledheaders.h"
 #include "llinrealmterrainquery.h"
