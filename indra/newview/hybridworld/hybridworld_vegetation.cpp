@@ -34,7 +34,6 @@ struct PlantRng
 
 HWVec3 add(const HWVec3& a, const HWVec3& b) { return a + b; }
 HWVec3 scale(const HWVec3& v, float s) { return v * s; }
-float dot(const HWVec3& a, const HWVec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
 HWVec3 cross(const HWVec3& a, const HWVec3& b)
 {
     return HWVec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x);
