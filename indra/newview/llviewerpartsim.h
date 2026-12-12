@@ -27,7 +27,6 @@
 #ifndef LL_LLVIEWERPARTSIM_H
 #define LL_LLVIEWERPARTSIM_H
 
-
 #include "llframetimer.h"
 #include "llpointer.h"
 #include "llpartdata.h"
