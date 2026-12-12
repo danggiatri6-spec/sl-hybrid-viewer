@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <vector>
 #include <regex>
+#include <utility>
 #ifndef HYBRIDWORLD_STANDALONE
 #include "../llviewerprecompiledheaders.h"
 #include <boost/json.hpp>
