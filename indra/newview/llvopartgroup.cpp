@@ -45,6 +45,9 @@
 #include "pipeline.h"
 #include "llspatialpartition.h"
 
+#include <algorithm>
+#include <cmath>
+
 extern U64MicrosecondsImplicit gFrameTime;
 
 void LLVOPartGroup::initClass()
@@ -301,8 +304,8 @@ bool LLVOPartGroup::updateGeometry(LLDrawable *drawable)
                     part->mPartSourcep->mSourceObjectp->mDrawable);
             }
 
-            const F32 extent = 0.5f * llmax(
-                llfabs(part->mScale.mV[0]), llfabs(part->mScale.mV[1]));
+            const F32 extent = 0.5f * std::max(
+                std::fabs(part->mScale.mV[0]), std::fabs(part->mScale.mV[1]));
             InRealm::Bounds3 particle_bounds;
             particle_bounds.min_x = part->mPosAgent.mV[VX] - extent;
             particle_bounds.max_x = part->mPosAgent.mV[VX] + extent;
