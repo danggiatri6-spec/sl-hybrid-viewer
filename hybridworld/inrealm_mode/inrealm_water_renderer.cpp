@@ -47,7 +47,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
-    gGL.setColorMask(true, true);
+    // Do NOT write alpha channel into mRT->screen: in SL's HDR pipeline alpha stores glow/emissive!
+    gGL.setColorMask(true, false);
 
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.pushMatrix();
@@ -101,8 +102,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
                 for (int ch = 0; ch < 3; ++ch) {
                     const float base_srgb = water.shallow_color[ch] * (1.0f - depth_factor) + water.deep_color[ch] * depth_factor;
                     const float base_lin = std::pow(std::clamp(base_srgb, 0.0f, 1.0f), 2.2f);
-                    const float sun_term = std::clamp(sun_diffuse.mV[ch] * 0.25f, 0.12f, 0.30f);
-                    c.mV[ch] = std::clamp(base_lin * (0.28f + sun_term) * shimmer, 0.0f, 0.42f);
+                    const float sun_term = std::clamp(sun_diffuse.mV[ch] * 0.45f, 0.25f, 0.55f);
+                    c.mV[ch] = std::clamp(base_lin * (0.45f + sun_term) * shimmer, 0.0f, 0.68f);
                 }
                 const float alpha = water.shallow_color[3] * (1.0f - depth_factor) + water.deep_color[3] * depth_factor;
                 c.mV[VALPHA] = std::clamp(alpha, 0.35f, 0.78f);

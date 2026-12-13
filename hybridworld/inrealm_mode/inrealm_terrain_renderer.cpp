@@ -160,7 +160,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
-    gGL.setColorMask(true, true);
+    // Do NOT write alpha channel into mRT->screen: in SL's HDR pipeline alpha stores glow/emissive!
+    gGL.setColorMask(true, false);
 
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.pushMatrix();
@@ -199,14 +200,14 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         sun_dir_norm.normVec();
     }
     const LLColor3 amb_lin(
-        std::clamp(ambient.mV[VRED] * 0.14f, 0.04f, 0.14f),
-        std::clamp(ambient.mV[VGREEN] * 0.14f, 0.04f, 0.14f),
-        std::clamp(ambient.mV[VBLUE] * 0.14f, 0.05f, 0.16f)
+        std::clamp(ambient.mV[VRED] * 0.38f, 0.16f, 0.42f),
+        std::clamp(ambient.mV[VGREEN] * 0.38f, 0.16f, 0.42f),
+        std::clamp(ambient.mV[VBLUE] * 0.38f, 0.18f, 0.46f)
     );
     const LLColor3 sun_lin(
-        std::clamp(sun_diffuse.mV[VRED] * 0.38f, 0.18f, 0.45f),
-        std::clamp(sun_diffuse.mV[VGREEN] * 0.38f, 0.16f, 0.42f),
-        std::clamp(sun_diffuse.mV[VBLUE] * 0.38f, 0.14f, 0.40f)
+        std::clamp(sun_diffuse.mV[VRED] * 0.85f, 0.45f, 0.95f),
+        std::clamp(sun_diffuse.mV[VGREEN] * 0.85f, 0.42f, 0.90f),
+        std::clamp(sun_diffuse.mV[VBLUE] * 0.85f, 0.38f, 0.85f)
     );
 
     for (const auto& layer : built_layers_) {
@@ -233,9 +234,9 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
                 albedo.mV[VZ] * (amb_lin.mV[VBLUE] * hemi + sun_lin.mV[VBLUE] * ndotl),
                 1.0f
             );
-            lit.mV[VRED]   = std::clamp(lit.mV[VRED], 0.0f, 0.65f);
-            lit.mV[VGREEN] = std::clamp(lit.mV[VGREEN], 0.0f, 0.65f);
-            lit.mV[VBLUE]  = std::clamp(lit.mV[VBLUE], 0.0f, 0.65f);
+            lit.mV[VRED]   = std::clamp(lit.mV[VRED], 0.0f, 0.90f);
+            lit.mV[VGREEN] = std::clamp(lit.mV[VGREEN], 0.0f, 0.90f);
+            lit.mV[VBLUE]  = std::clamp(lit.mV[VBLUE], 0.0f, 0.90f);
             colors[i] = LLColor4U(lit);
         }
 
