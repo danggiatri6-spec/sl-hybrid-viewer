@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 
 #include "message.h"
 
@@ -962,6 +963,12 @@ LLWString LLFloaterIMNearbyChat::stripChannelNumber(const LLWString &mesg, S32* 
 
 void send_chat_from_viewer(const std::string& utf8_out_text, EChatType type, S32 channel)
 {
+    if (channel >= 0 && type != CHAT_TYPE_START && type != CHAT_TYPE_STOP &&
+        hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(utf8_out_text, channel))
+    {
+        return;
+    }
+
     LL_DEBUGS("UIUsage") << "Nearby chat, text " << utf8_out_text << " type " << type << " channel " << channel << LL_ENDL;
     if (type != CHAT_TYPE_START && type != CHAT_TYPE_STOP) // prune back some redundant logging
     {

@@ -567,4 +567,155 @@ void InRealmSlHostBridge::updateViewerHudBanner(const InRealmHudBannerState& sta
     }
 }
 
+bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_t channel)
+{
+    std::string trimmed = utf8_text;
+    while (!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t')) trimmed.erase(trimmed.begin());
+    while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t')) trimmed.pop_back();
+    if (trimmed.empty())
+    {
+        return false;
+    }
+
+    std::string command_payload;
+    if (channel == 88)
+    {
+        command_payload = trimmed;
+    }
+    else if (channel == 0)
+    {
+        const std::string prefix = "/inrealm ";
+        if (trimmed.size() > prefix.size() &&
+            LLStringUtil::compareInsensitive(trimmed.substr(0, prefix.size()), prefix) == 0)
+        {
+            command_payload = trimmed.substr(prefix.size());
+        }
+        else if (trimmed.rfind("/88 ", 0) == 0)
+        {
+            command_payload = trimmed.substr(4);
+        }
+    }
+
+    if (command_payload.empty())
+    {
+        return false;
+    }
+
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
+    cloud_api_base_ = live_api;
+    gateway_token_ = live_token;
+
+    if (cloud_api_base_.empty() || gateway_token_.empty())
+    {
+        LLSD args;
+        args["MESSAGE"] = "InRealm: configure InRealmCloudApiBase and InRealmGatewayToken in Debug Settings first.";
+        LLNotificationsUtil::add("SystemMessageTip", args);
+        return true;
+    }
+
+    LLViewerRegion* region = gAgent.getRegion();
+    if (!region)
+    {
+        return true;
+    }
+
+    const std::string region_name = region->getName();
+    const LLVector3d origin_global = region->getOriginGlobal();
+    std::ostringstream corner_ss;
+    corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+    const std::string region_corner = corner_ss.str();
+
+    LL_INFOS("InRealm") << "Intercepted chat command on channel " << channel
+                        << " region=" << region_name << " cmd=" << command_payload << LL_ENDL;
+
+    LLCoros::instance().launch(
+        "InRealmAnchorCmdCoro",
+        [this, region_name, region_corner, command_payload]() {
+            this->applyAnchorChatCommandAsync(region_name, region_corner, command_payload);
+        }
+    );
+    return true;
+}
+
+void InRealmSlHostBridge::applyAnchorChatCommandAsync(
+    const std::string& region_name,
+    const std::string& region_corner,
+    const std::string& command_message)
+{
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const std::string url = api_base + "/api/v1/sl/anchor-command";
+
+    boost::json::object payload;
+    payload["region_name"] = region_name;
+    payload["region_corner"] = region_corner;
+    payload["speaker_uuid"] = self_avatar_id_.asString();
+    payload["message"] = command_message;
+    const std::string body_str = boost::json::serialize(payload);
+
+    LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
+    raw_body->append(body_str.data(), body_str.size());
+
+    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+    options->setFollowRedirects(false);
+
+    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+    headers->append("Content-Type", "application/json");
+    headers->append("Accept", "application/json");
+    headers->append("X-InRealm-Gateway", gateway_token_);
+
+    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmAnchorCmd", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
+
+    LLSD result = adapter->postRawAndSuspend(http_request, url, raw_body, options, headers);
+    LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+    LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+
+    LLSD args;
+    if (!status)
+    {
+        std::string err_msg = "InRealm height command failed (" + status.toString() + ")";
+        if (result.has(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW))
+        {
+            const LLSD::Binary& bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            if (!bin.empty())
+            {
+                err_msg += ": " + std::string(reinterpret_cast<const char*>(bin.data()), bin.size());
+            }
+        }
+        LL_WARNS("InRealm") << err_msg << LL_ENDL;
+        args["MESSAGE"] = err_msg;
+        LLNotificationsUtil::add("SystemMessageTip", args);
+        return;
+    }
+
+    std::string tip = "InRealm height updated.";
+    try
+    {
+        const LLSD::Binary& bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        const std::string resp_str(reinterpret_cast<const char*>(bin.data()), bin.size());
+        boost::json::value parsed = boost::json::parse(resp_str);
+        if (parsed.is_object())
+        {
+            const std::string server_msg = json_get_string(parsed.as_object(), "message");
+            if (!server_msg.empty())
+            {
+                tip = "InRealm: " + server_msg;
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
+
+    LL_INFOS("InRealm") << tip << LL_ENDL;
+    args["MESSAGE"] = tip;
+    LLNotificationsUtil::add("SystemMessageTip", args);
+
+    // Immediately re-fetch region scenes so terrain & water jump to the new anchor_z
+    onAgentParcelChanged();
+}
+
 } // namespace hybridworld::inrealm

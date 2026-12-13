@@ -41,6 +41,11 @@ public:
     void enableInRealmModeManually();
     void toggleModeManually();
 
+    // Intercepts local chat commands (/inrealm up|down|z ... or /88 up|down|z ...)
+    // and forwards them directly to POST /api/v1/sl/anchor-command without
+    // broadcasting to SL public chat. Returns true if consumed.
+    bool handleChatCommand(const std::string& utf8_text, int32_t channel);
+
     InRealmModeController& controller() { return controller_; }
     const InRealmModeController& controller() const { return controller_; }
 
@@ -50,6 +55,12 @@ private:
         const std::string& region_corner,
         const std::string& parcel_uuid,
         int32_t parcel_local_id
+    );
+
+    void applyAnchorChatCommandAsync(
+        const std::string& region_name,
+        const std::string& region_corner,
+        const std::string& command_message
     );
 
     bool loadDownloadedLayerAssets(
