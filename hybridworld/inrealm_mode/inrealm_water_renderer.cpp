@@ -89,19 +89,23 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
 
                 const float phase1 = (wx * water.flow_direction[0] + wy * water.flow_direction[1]) * 0.25f * water.wave_frequency + t * 2.1f;
                 const float phase2 = (wx * -0.4f + wy * 0.85f) * 0.35f * water.wave_frequency + t * 1.6f;
-                const float wz = base_z + (std::sin(phase1) * 0.6f + std::cos(phase2) * 0.4f) * water.wave_amplitude * depth_factor;
+                const float wave_h = (std::sin(phase1) * 0.6f + std::cos(phase2) * 0.4f);
+                const float wz = base_z + wave_h * water.wave_amplitude * depth_factor;
 
                 const uint32_t idx = y * kGrid + x;
                 positions[idx] = LLVector3(wx, wy, wz);
 
+                // Linear-space tropical water shading to prevent HDR blowout/bloom
+                const float shimmer = 0.85f + 0.15f * wave_h;
                 LLColor4 c;
-                for (int ch = 0; ch < 4; ++ch) {
-                    c.mV[ch] = water.shallow_color[ch] * (1.0f - depth_factor) + water.deep_color[ch] * depth_factor;
+                for (int ch = 0; ch < 3; ++ch) {
+                    const float base_srgb = water.shallow_color[ch] * (1.0f - depth_factor) + water.deep_color[ch] * depth_factor;
+                    const float base_lin = std::pow(std::clamp(base_srgb, 0.0f, 1.0f), 2.2f);
+                    const float sun_term = std::clamp(sun_diffuse.mV[ch] * 0.25f, 0.12f, 0.30f);
+                    c.mV[ch] = std::clamp(base_lin * (0.28f + sun_term) * shimmer, 0.0f, 0.42f);
                 }
-                c.mV[VRED] *= (0.55f + 0.45f * sun_diffuse.mV[VRED]);
-                c.mV[VGREEN] *= (0.55f + 0.45f * sun_diffuse.mV[VGREEN]);
-                c.mV[VBLUE] *= (0.55f + 0.45f * sun_diffuse.mV[VBLUE]);
-                c.clamp();
+                const float alpha = water.shallow_color[3] * (1.0f - depth_factor) + water.deep_color[3] * depth_factor;
+                c.mV[VALPHA] = std::clamp(alpha, 0.35f, 0.78f);
                 colors[idx] = LLColor4U(c);
             }
         }

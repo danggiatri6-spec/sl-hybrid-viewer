@@ -182,16 +182,39 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         ambient = sky->getTotalAmbient();
     }
 
-    const LLVector3 sand_rgb(0.86f, 0.79f, 0.62f);
-    const LLVector3 grass_rgb(0.24f, 0.56f, 0.22f);
-    const LLVector3 rock_rgb(0.45f, 0.44f, 0.43f);
+    // sRGB -> linear albedo conversion so colors stay rich inside SL's HDR linear buffer
+    auto srgbToLinear = [](float c) -> float {
+        return std::pow(std::clamp(c, 0.0f, 1.0f), 2.2f);
+    };
+    const LLVector3 sand_rgb(srgbToLinear(0.84f), srgbToLinear(0.75f), srgbToLinear(0.55f));
+    const LLVector3 grass_rgb(srgbToLinear(0.24f), srgbToLinear(0.52f), srgbToLinear(0.20f));
+    const LLVector3 rock_rgb(srgbToLinear(0.42f), srgbToLinear(0.40f), srgbToLinear(0.38f));
+
+    // Normalize sun direction and derive safe linear lighting (prevents HDR blowout/bloom)
+    LLVector3 sun_dir_norm = sun_dir;
+    if (sun_dir_norm.magVecSquared() > 1e-6f) {
+        sun_dir_norm.normVec();
+    } else {
+        sun_dir_norm.setVec(0.45f, 0.35f, 0.82f);
+        sun_dir_norm.normVec();
+    }
+    const LLColor3 amb_lin(
+        std::clamp(ambient.mV[VRED] * 0.14f, 0.04f, 0.14f),
+        std::clamp(ambient.mV[VGREEN] * 0.14f, 0.04f, 0.14f),
+        std::clamp(ambient.mV[VBLUE] * 0.14f, 0.05f, 0.16f)
+    );
+    const LLColor3 sun_lin(
+        std::clamp(sun_diffuse.mV[VRED] * 0.38f, 0.18f, 0.45f),
+        std::clamp(sun_diffuse.mV[VGREEN] * 0.38f, 0.16f, 0.42f),
+        std::clamp(sun_diffuse.mV[VBLUE] * 0.38f, 0.14f, 0.40f)
+    );
 
     for (const auto& layer : built_layers_) {
         if (layer.vertices.empty() || layer.indices.empty()) {
             continue;
         }
 
-        // Precompute vertex colors once per layer
+        // Precompute linear vertex colors with clear directional shading
         std::vector<LLColor4U> colors(layer.vertices.size());
         for (size_t i = 0; i < layer.vertices.size(); ++i) {
             const auto& v = layer.vertices[i];
@@ -201,15 +224,18 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
             const float w_rock = v.material_weights[2];
 
             LLVector3 albedo = sand_rgb * w_sand + grass_rgb * w_grass + rock_rgb * w_rock;
-            const float ndotl = llmax(0.0f, n * sun_dir);
+            const float ndotl = llmax(0.0f, n * sun_dir_norm);
+            const float hemi = 0.72f + 0.28f * std::clamp(n.mV[VZ], 0.0f, 1.0f);
 
             LLColor4 lit(
-                albedo.mV[VX] * (ambient.mV[VRED] + sun_diffuse.mV[VRED] * ndotl),
-                albedo.mV[VY] * (ambient.mV[VGREEN] + sun_diffuse.mV[VGREEN] * ndotl),
-                albedo.mV[VZ] * (ambient.mV[VBLUE] + sun_diffuse.mV[VBLUE] * ndotl),
+                albedo.mV[VX] * (amb_lin.mV[VRED] * hemi + sun_lin.mV[VRED] * ndotl),
+                albedo.mV[VY] * (amb_lin.mV[VGREEN] * hemi + sun_lin.mV[VGREEN] * ndotl),
+                albedo.mV[VZ] * (amb_lin.mV[VBLUE] * hemi + sun_lin.mV[VBLUE] * ndotl),
                 1.0f
             );
-            lit.clamp();
+            lit.mV[VRED]   = std::clamp(lit.mV[VRED], 0.0f, 0.65f);
+            lit.mV[VGREEN] = std::clamp(lit.mV[VGREEN], 0.0f, 0.65f);
+            lit.mV[VBLUE]  = std::clamp(lit.mV[VBLUE], 0.0f, 0.65f);
             colors[i] = LLColor4U(lit);
         }
 
