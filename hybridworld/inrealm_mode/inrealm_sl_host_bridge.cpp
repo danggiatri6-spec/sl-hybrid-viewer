@@ -552,22 +552,302 @@ bool InRealmSlHostBridge::shouldRenderSlNativeSky() const
     return true;
 }
 
+namespace {
+
+const char* kSkyDomeVertexShader = R"GLSL(
+#version 150 core
+
+in vec3 a_dir;
+
+uniform mat4 u_modelview;
+uniform mat4 u_projection;
+uniform vec3 u_camera_pos;
+uniform float u_radius;
+
+out vec3 v_dir;
+
+void main()
+{
+    v_dir = a_dir;
+    vec3 world_pos = u_camera_pos + a_dir * u_radius;
+    gl_Position = u_projection * u_modelview * vec4(world_pos, 1.0);
+}
+)GLSL";
+
+const char* kSkyDomeFragmentShader = R"GLSL(
+#version 150 core
+
+in vec3 v_dir;
+
+uniform float u_time;
+uniform vec3 u_sun_dir;
+uniform vec3 u_sun_color;
+uniform float u_cloud_density;
+
+out vec4 frag_color;
+
+float hash21(vec2 p)
+{
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p)
+{
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++)
+    {
+        v += a * valueNoise(p);
+        p = rot * p * 2.02 + vec2(11.3, 5.7);
+        a *= 0.5;
+    }
+    return v;
+}
+
+void main()
+{
+    // Z-up for Second Life
+    vec3 dir = normalize(v_dir);
+    vec3 sun_dir = normalize(u_sun_dir);
+
+    // Exact match to InRealmWaterRenderer::evalSkyReflection & horizon_rgb
+    const vec3 zenith_rgb  = vec3(0.08, 0.26, 0.58);
+    const vec3 horizon_rgb = vec3(0.42, 0.62, 0.78);
+
+    // 1. Rayleigh zenith-to-horizon atmospheric gradient (from web3duvm SkyAtmosphere.tsx)
+    float h = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
+    float sky_t = pow(clamp(dir.z, 0.0, 1.0), 0.58);
+    vec3 sky = mix(horizon_rgb, zenith_rgb, sky_t);
+
+    // Subtle warm horizon scattering band toward the sun
+    float sun_amt = max(dot(dir, sun_dir), 0.0);
+    float horizon_band = pow(1.0 - clamp(abs(dir.z), 0.0, 1.0), 4.0);
+    sky += u_sun_color * horizon_band * (0.06 + 0.14 * pow(sun_amt, 3.0));
+
+    // 2. Mie atmospheric sun halo + crisp solar disk
+    float sun_above = smoothstep(-0.08, 0.06, sun_dir.z);
+    float halo = pow(sun_amt, 18.0) * 0.24 + pow(sun_amt, 160.0) * 0.38;
+    float disc = smoothstep(0.9985, 0.9994, sun_amt) * 0.65;
+    sky += u_sun_color * (halo + disc) * sun_above * smoothstep(-0.04, 0.08, dir.z);
+
+    // 3. Drifting multi-layer FBM clouds (ported from web3duvm SkyAtmosphere.tsx)
+    if (dir.z > 0.02 && u_cloud_density > 0.01)
+    {
+        vec2 cloud_uv = dir.xy / (dir.z + 0.18) * 1.35 + vec2(u_time * 0.014, u_time * 0.006);
+        float c = fbm(cloud_uv);
+        float c_detail = fbm(cloud_uv * 2.3 - vec2(u_time * 0.007, 0.0));
+        float cloud_field = c * 0.74 + c_detail * 0.26;
+        float threshold_low = mix(0.52, 0.28, clamp(u_cloud_density * 0.5, 0.0, 1.0));
+        float cloud_mask = clamp(
+            smoothstep(threshold_low, 0.78, cloud_field) * smoothstep(0.02, 0.18, dir.z) * u_cloud_density,
+            0.0, 1.0
+        );
+
+        vec3 cloud_bright = mix(vec3(0.84, 0.87, 0.90), u_sun_color * 0.92, pow(sun_amt, 4.0) * 0.55);
+        vec3 cloud_shade  = mix(horizon_rgb * 0.72, zenith_rgb * 0.85, 0.45);
+        float billow = smoothstep(0.42, 0.76, c);
+        vec3 cloud_col = mix(cloud_shade, cloud_bright, billow);
+        sky = mix(sky, cloud_col, cloud_mask * 0.80);
+    }
+
+    // 4. Soft below-horizon mist matching ocean horizon fog for seamless reflections
+    if (dir.z < 0.0)
+    {
+        sky = mix(horizon_rgb, horizon_rgb * 0.55, clamp(-dir.z * 3.2, 0.0, 1.0));
+    }
+
+    sky = clamp(sky, vec3(0.0), vec3(0.88));
+    frag_color = vec4(sky, 1.0);
+}
+)GLSL";
+
+struct SkyDomeGlState {
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLuint ebo = 0;
+    GLsizei index_count = 0;
+    bool attempted_init = false;
+
+    GLint u_modelview = -1;
+    GLint u_projection = -1;
+    GLint u_camera_pos = -1;
+    GLint u_radius = -1;
+    GLint u_time = -1;
+    GLint u_sun_dir = -1;
+    GLint u_sun_color = -1;
+    GLint u_cloud_density = -1;
+};
+
+SkyDomeGlState& skyDomeGl()
+{
+    static SkyDomeGlState state;
+    return state;
+}
+
+GLuint compileSkyShader(GLenum type, const char* src, const char* label)
+{
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &src, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok)
+    {
+        char log[1024] = {};
+        glGetShaderInfoLog(shader, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "Sky shader compile failed (" << label << "): " << log << LL_ENDL;
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+bool ensureSkyDomeProgram()
+{
+    SkyDomeGlState& st = skyDomeGl();
+    if (st.program != 0)
+    {
+        return true;
+    }
+    if (st.attempted_init)
+    {
+        return false;
+    }
+    st.attempted_init = true;
+
+    GLuint vs = compileSkyShader(GL_VERTEX_SHADER, kSkyDomeVertexShader, "VS");
+    GLuint fs = compileSkyShader(GL_FRAGMENT_SHADER, kSkyDomeFragmentShader, "FS");
+    if (!vs || !fs)
+    {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return false;
+    }
+
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glBindAttribLocation(prog, 0, "a_dir");
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked)
+    {
+        char log[1024] = {};
+        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "Sky shader link failed: " << log << LL_ENDL;
+        glDeleteProgram(prog);
+        return false;
+    }
+
+    st.program = prog;
+    st.u_modelview     = glGetUniformLocation(prog, "u_modelview");
+    st.u_projection    = glGetUniformLocation(prog, "u_projection");
+    st.u_camera_pos    = glGetUniformLocation(prog, "u_camera_pos");
+    st.u_radius        = glGetUniformLocation(prog, "u_radius");
+    st.u_time          = glGetUniformLocation(prog, "u_time");
+    st.u_sun_dir       = glGetUniformLocation(prog, "u_sun_dir");
+    st.u_sun_color     = glGetUniformLocation(prog, "u_sun_color");
+    st.u_cloud_density = glGetUniformLocation(prog, "u_cloud_density");
+
+    constexpr int kSlices = 48;
+    constexpr int kStacks = 24;
+    constexpr float kPi = 3.14159265f;
+
+    std::vector<float> verts;
+    verts.reserve((kStacks + 1) * (kSlices + 1) * 3);
+    for (int st_i = 0; st_i <= kStacks; ++st_i)
+    {
+        const float phi = -0.35f + (static_cast<float>(st_i) / static_cast<float>(kStacks)) * (kPi * 0.5f + 0.35f);
+        const float cp = std::cos(phi);
+        const float sp = std::sin(phi);
+        for (int sl = 0; sl <= kSlices; ++sl)
+        {
+            const float th = (static_cast<float>(sl) / static_cast<float>(kSlices)) * 2.0f * kPi;
+            verts.push_back(cp * std::cos(th));
+            verts.push_back(cp * std::sin(th));
+            verts.push_back(sp);
+        }
+    }
+
+    std::vector<GLuint> indices;
+    indices.reserve(kStacks * kSlices * 6);
+    const int stride = kSlices + 1;
+    for (int st_i = 0; st_i < kStacks; ++st_i)
+    {
+        for (int sl = 0; sl < kSlices; ++sl)
+        {
+            const GLuint i0 = static_cast<GLuint>(st_i * stride + sl);
+            const GLuint i1 = i0 + 1;
+            const GLuint i2 = static_cast<GLuint>((st_i + 1) * stride + sl);
+            const GLuint i3 = i2 + 1;
+            indices.push_back(i0);
+            indices.push_back(i1);
+            indices.push_back(i2);
+            indices.push_back(i1);
+            indices.push_back(i3);
+            indices.push_back(i2);
+        }
+    }
+    st.index_count = static_cast<GLsizei>(indices.size());
+
+    glGenVertexArrays(1, &st.vao);
+    glBindVertexArray(st.vao);
+
+    glGenBuffers(1, &st.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, st.vbo);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+
+    glGenBuffers(1, &st.ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glBindVertexArray(0);
+    LL_INFOS("InRealm") << "Compiled custom InRealm Rayleigh sky dome GLSL shader successfully." << LL_ENDL;
+    return true;
+}
+
+} // namespace
+
 void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
-    if (controller_.mode() != ViewerRenderMode::InRealmParcelMode || !gUIProgram.mProgramObject)
+    if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
     {
         return;
     }
 
-    constexpr int kSlices = 32;
-    constexpr int kStacks = 14;
-    constexpr float kRadius = 480.0f;
-    constexpr float kPi = 3.14159265f;
+    if (!ensureSkyDomeProgram())
+    {
+        return;
+    }
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
+    LLColor4 sun_diffuse(1.0f, 0.94f, 0.84f, 1.0f);
     if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky())
     {
         sun_dir = sky->getSunDirection();
+        sun_diffuse = LLColor4(sky->getSunDiffuse(), 1.0f);
     }
     if (sun_dir.magVecSquared() > 1e-6f)
     {
@@ -579,111 +859,36 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
         sun_dir.normVec();
     }
 
-    // Coordinated sky gradient matching InRealmWaterRenderer::horizon_rgb exactly
-    const std::array<float, 3> zenith_rgb{0.08f, 0.25f, 0.56f};
-    const std::array<float, 3> mid_rgb{0.20f, 0.44f, 0.72f};
-    const std::array<float, 3> horizon_rgb{0.34f, 0.56f, 0.72f};
-    const std::array<float, 3> sun_glow_rgb{0.85f, 0.78f, 0.62f};
-    const float t = static_cast<float>(elapsed_seconds);
-
+    SkyDomeGlState& st = skyDomeGl();
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
     gGL.setColorMask(true, false);
 
-    gGL.matrixMode(LLRender::MM_MODELVIEW);
-    gGL.pushMatrix();
-    gGL.loadMatrix(gGLModelView);
+    GLint prev_prog = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    GLint prev_vao = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
 
-    gUIProgram.bind();
-    if (LLViewerFetchedTexture::sWhiteImagep.notNull())
-    {
-        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
-    }
-    else
-    {
-        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
-    }
+    glUseProgram(st.program);
+    glBindVertexArray(st.vao);
+    glUniformMatrix4fv(st.u_modelview, 1, GL_FALSE, gGLModelView);
+    glUniformMatrix4fv(st.u_projection, 1, GL_FALSE, gGLProjection);
+    glUniform3f(st.u_camera_pos, camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]);
+    glUniform1f(st.u_radius, 480.0f);
+    glUniform1f(st.u_time, static_cast<float>(elapsed_seconds));
+    glUniform3f(st.u_sun_dir, sun_dir.mV[VX], sun_dir.mV[VY], sun_dir.mV[VZ]);
+    glUniform3f(st.u_sun_color,
+                std::clamp(sun_diffuse.mV[VRED], 0.55f, 1.0f),
+                std::clamp(sun_diffuse.mV[VGREEN], 0.50f, 0.96f),
+                std::clamp(sun_diffuse.mV[VBLUE], 0.45f, 0.92f));
+    glUniform1f(st.u_cloud_density, 0.65f);
 
-    auto skyColor = [&](const LLVector3& dir) -> LLColor4U {
-        const float elev = std::clamp(dir.mV[VZ], -0.18f, 1.0f);
-        const float h = std::clamp((elev + 0.12f) / 1.12f, 0.0f, 1.0f);
-        float r, g, b;
-        if (h < 0.45f)
-        {
-            const float u = h / 0.45f;
-            r = horizon_rgb[0] * (1.0f - u) + mid_rgb[0] * u;
-            g = horizon_rgb[1] * (1.0f - u) + mid_rgb[1] * u;
-            b = horizon_rgb[2] * (1.0f - u) + mid_rgb[2] * u;
-        }
-        else
-        {
-            const float u = (h - 0.45f) / 0.55f;
-            r = mid_rgb[0] * (1.0f - u) + zenith_rgb[0] * u;
-            g = mid_rgb[1] * (1.0f - u) + zenith_rgb[1] * u;
-            b = mid_rgb[2] * (1.0f - u) + zenith_rgb[2] * u;
-        }
+    glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
 
-        // Soft drifting cloud bands above the horizon
-        if (elev > 0.05f && elev < 0.85f)
-        {
-            const float band = std::sin(dir.mV[VX] * 5.2f + t * 0.04f) * std::cos(dir.mV[VY] * 4.7f - t * 0.03f);
-            const float cloud = std::clamp((band - 0.25f) * 0.45f, 0.0f, 0.22f) *
-                                std::clamp((elev - 0.05f) * 4.0f, 0.0f, 1.0f);
-            r = r * (1.0f - cloud) + 0.72f * cloud;
-            g = g * (1.0f - cloud) + 0.76f * cloud;
-            b = b * (1.0f - cloud) + 0.80f * cloud;
-        }
-
-        // Sun halo & soft disk aligned with SL's current sky sun direction
-        const float sun_dot = std::clamp(dir * sun_dir, 0.0f, 1.0f);
-        const float halo = std::pow(sun_dot, 18.0f) * 0.28f + std::pow(sun_dot, 180.0f) * 0.45f;
-        r = std::clamp(r + sun_glow_rgb[0] * halo, 0.0f, 0.86f);
-        g = std::clamp(g + sun_glow_rgb[1] * halo, 0.0f, 0.84f);
-        b = std::clamp(b + sun_glow_rgb[2] * halo, 0.0f, 0.82f);
-        return LLColor4U(LLColor4(r, g, b, 1.0f));
-    };
-
-    gGL.begin(LLRender::TRIANGLES);
-    for (int st = 0; st < kStacks; ++st)
-    {
-        const float phi0 = -0.18f + (static_cast<float>(st) / static_cast<float>(kStacks)) * (kPi * 0.5f + 0.18f);
-        const float phi1 = -0.18f + (static_cast<float>(st + 1) / static_cast<float>(kStacks)) * (kPi * 0.5f + 0.18f);
-        const float cp0 = std::cos(phi0), sp0 = std::sin(phi0);
-        const float cp1 = std::cos(phi1), sp1 = std::sin(phi1);
-
-        for (int sl = 0; sl < kSlices; ++sl)
-        {
-            const float th0 = (static_cast<float>(sl) / static_cast<float>(kSlices)) * 2.0f * kPi;
-            const float th1 = (static_cast<float>(sl + 1) / static_cast<float>(kSlices)) * 2.0f * kPi;
-            const float ct0 = std::cos(th0), st0 = std::sin(th0);
-            const float ct1 = std::cos(th1), st1 = std::sin(th1);
-
-            const LLVector3 d00(cp0 * ct0, cp0 * st0, sp0);
-            const LLVector3 d10(cp0 * ct1, cp0 * st1, sp0);
-            const LLVector3 d01(cp1 * ct0, cp1 * st0, sp1);
-            const LLVector3 d11(cp1 * ct1, cp1 * st1, sp1);
-
-            const LLVector3 tri[6] = {d00, d10, d01, d10, d11, d01};
-            for (const LLVector3& d : tri)
-            {
-                const LLColor4U c = skyColor(d);
-                gGL.color4ubv(c.mV);
-                gGL.texCoord2f(0.5f, 0.5f);
-                gGL.vertex3f(
-                    camera_pos_agent.mV[VX] + d.mV[VX] * kRadius,
-                    camera_pos_agent.mV[VY] + d.mV[VY] * kRadius,
-                    camera_pos_agent.mV[VZ] + d.mV[VZ] * kRadius
-                );
-            }
-        }
-    }
-    gGL.end();
-
-    gGL.flush();
-    gUIProgram.unbind();
-    gGL.popMatrix();
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glUseProgram(static_cast<GLuint>(prev_prog));
 }
 
 void InRealmSlHostBridge::syncNativeOceanHeight()
