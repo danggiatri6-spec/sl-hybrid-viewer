@@ -18,4 +18,13 @@ target_include_directories(hybridworld_scene_deployment
         ${CMAKE_SOURCE_DIR}/newview
 )
 
+target_link_libraries(hybridworld_scene_deployment
+    PUBLIC
+        llcommon
+        llmath
+        llprimitive
+        ll::boost
+        ll::openssl
+)
+
 target_compile_features(hybridworld_scene_deployment PUBLIC cxx_std_20)

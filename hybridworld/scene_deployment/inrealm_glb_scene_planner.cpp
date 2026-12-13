@@ -12,12 +12,62 @@
 // standalone builds can link OpenSSL::Crypto.
 #include <openssl/evp.h>
 
-// Uses nlohmann/json or tinygltf already bundled in SL Viewer (LL::GLTF::Asset / LLGLTFLoader)
-#include <nlohmann/json.hpp>
+#include <boost/json.hpp>
 
 namespace hybridworld::scene_deployment {
 
 namespace {
+
+std::string jsonGetString(const boost::json::object& obj, boost::json::string_view key, const std::string& fallback = "") {
+    if (const auto* v = obj.if_contains(key); v && v->is_string()) {
+        return std::string(v->as_string().c_str(), v->as_string().size());
+    }
+    return fallback;
+}
+
+bool jsonGetBool(const boost::json::object& obj, boost::json::string_view key, bool fallback = false) {
+    if (const auto* v = obj.if_contains(key); v && v->is_bool()) {
+        return v->as_bool();
+    }
+    return fallback;
+}
+
+float jsonToFloat(const boost::json::value& v, float fallback = 0.0f) {
+    if (v.is_double()) return static_cast<float>(v.as_double());
+    if (v.is_int64()) return static_cast<float>(v.as_int64());
+    if (v.is_uint64()) return static_cast<float>(v.as_uint64());
+    return fallback;
+}
+
+float jsonGetFloat(const boost::json::object& obj, boost::json::string_view key, float fallback = 0.0f) {
+    if (const auto* v = obj.if_contains(key)) {
+        return jsonToFloat(*v, fallback);
+    }
+    return fallback;
+}
+
+int jsonToInt(const boost::json::value& v, int fallback = 0) {
+    if (v.is_int64()) return static_cast<int>(v.as_int64());
+    if (v.is_uint64()) return static_cast<int>(v.as_uint64());
+    if (v.is_double()) return static_cast<int>(v.as_double());
+    return fallback;
+}
+
+int jsonGetInt(const boost::json::object& obj, boost::json::string_view key, int fallback = 0) {
+    if (const auto* v = obj.if_contains(key)) {
+        return jsonToInt(*v, fallback);
+    }
+    return fallback;
+}
+
+uint32_t jsonGetUint(const boost::json::object& obj, boost::json::string_view key, uint32_t fallback = 0u) {
+    if (const auto* v = obj.if_contains(key)) {
+        if (v->is_uint64()) return static_cast<uint32_t>(v->as_uint64());
+        if (v->is_int64() && v->as_int64() >= 0) return static_cast<uint32_t>(v->as_int64());
+        if (v->is_double() && v->as_double() >= 0.0) return static_cast<uint32_t>(v->as_double());
+    }
+    return fallback;
+}
 
 constexpr uint32_t kGlbMagic = 0x46546C67;      // "glTF"
 constexpr uint32_t kGlbVersion2 = 2;
@@ -163,36 +213,44 @@ bool GlbScenePlanner::parseGlb2(
         return false;
     }
 
-    nlohmann::json doc;
+    boost::json::value doc_val;
     try {
-        doc = nlohmann::json::parse(json_text);
+        doc_val = boost::json::parse(json_text);
     } catch (const std::exception& ex) {
         out_error = std::string("GLB JSON parse error: ") + ex.what();
         return false;
     }
 
-    if (!doc.contains("asset") || doc["asset"].value("version", "") != "2.0") {
+    if (!doc_val.is_object()) {
+        out_error = "GLB JSON root must be an object";
+        return false;
+    }
+    const auto& doc = doc_val.as_object();
+
+    const auto* asset_val = doc.if_contains("asset");
+    if (!asset_val || !asset_val->is_object() ||
+        jsonGetString(asset_val->as_object(), "version") != "2.0") {
         out_error = "glTF asset.version must be 2.0";
         return false;
     }
 
     // Verify self-contained buffers & images
-    if (doc.contains("buffers") && doc["buffers"].is_array()) {
-        for (const auto& buf : doc["buffers"]) {
-            if (buf.contains("uri") && buf["uri"].is_string()) {
-                const std::string uri = buf["uri"].get<std::string>();
-                if (uri.rfind("data:", 0) != 0) {
-                    out_error = "External buffer URI disallowed in self-contained GLB: " + uri;
-                    return false;
-                }
+    if (const auto* buffers_val = doc.if_contains("buffers"); buffers_val && buffers_val->is_array()) {
+        for (const auto& buf_val : buffers_val->as_array()) {
+            if (!buf_val.is_object()) continue;
+            const std::string uri = jsonGetString(buf_val.as_object(), "uri");
+            if (!uri.empty() && uri.rfind("data:", 0) != 0) {
+                out_error = "External buffer URI disallowed in self-contained GLB: " + uri;
+                return false;
             }
         }
     }
 
     // Report unsupported extensions explicitly
-    if (doc.contains("extensionsRequired") && doc["extensionsRequired"].is_array()) {
-        for (const auto& ext : doc["extensionsRequired"]) {
-            const std::string ext_name = ext.get<std::string>();
+    if (const auto* exts_val = doc.if_contains("extensionsRequired"); exts_val && exts_val->is_array()) {
+        for (const auto& ext : exts_val->as_array()) {
+            if (!ext.is_string()) continue;
+            const std::string ext_name(ext.as_string().c_str(), ext.as_string().size());
             if (ext_name != "KHR_materials_pbrSpecularGlossiness" &&
                 ext_name != "KHR_texture_transform" &&
                 ext_name != "KHR_materials_emissive_strength") {
@@ -202,39 +260,42 @@ bool GlbScenePlanner::parseGlb2(
     }
 
     // Extract PBR Materials (Metallic-Roughness workflow -> SL PBR Material)
-    if (doc.contains("materials") && doc["materials"].is_array()) {
-        const auto& mats = doc["materials"];
+    if (const auto* mats_val = doc.if_contains("materials"); mats_val && mats_val->is_array()) {
+        const auto& mats = mats_val->as_array();
         for (size_t i = 0; i < mats.size(); ++i) {
-            const auto& m = mats[i];
+            if (!mats[i].is_object()) continue;
+            const auto& m = mats[i].as_object();
             PbrMaterialSpec spec;
             spec.material_id = "mat_" + std::to_string(i);
-            spec.name = m.value("name", spec.material_id);
-            spec.alpha_mode = m.value("alphaMode", "OPAQUE");
-            spec.alpha_cutoff = m.value("alphaCutoff", 0.5f);
-            spec.double_sided = m.value("doubleSided", false);
+            spec.name = jsonGetString(m, "name", spec.material_id);
+            spec.alpha_mode = jsonGetString(m, "alphaMode", "OPAQUE");
+            spec.alpha_cutoff = jsonGetFloat(m, "alphaCutoff", 0.5f);
+            spec.double_sided = jsonGetBool(m, "doubleSided", false);
 
-            if (m.contains("pbrMetallicRoughness") && m["pbrMetallicRoughness"].is_object()) {
-                const auto& pbr = m["pbrMetallicRoughness"];
-                if (pbr.contains("baseColorFactor") && pbr["baseColorFactor"].is_array() && pbr["baseColorFactor"].size() == 4) {
-                    for (int c = 0; c < 4; ++c) spec.base_color_factor[c] = pbr["baseColorFactor"][c].get<float>();
+            if (const auto* pbr_val = m.if_contains("pbrMetallicRoughness"); pbr_val && pbr_val->is_object()) {
+                const auto& pbr = pbr_val->as_object();
+                if (const auto* bcf = pbr.if_contains("baseColorFactor"); bcf && bcf->is_array() && bcf->as_array().size() == 4) {
+                    const auto& arr = bcf->as_array();
+                    for (int c = 0; c < 4; ++c) spec.base_color_factor[c] = jsonToFloat(arr[c]);
                 }
-                spec.metallic_factor = pbr.value("metallicFactor", 1.0f);
-                spec.roughness_factor = pbr.value("roughnessFactor", 1.0f);
-                if (pbr.contains("baseColorTexture") && pbr["baseColorTexture"].is_object()) {
-                    spec.base_color_texture_index = pbr["baseColorTexture"].value("index", -1);
+                spec.metallic_factor = jsonGetFloat(pbr, "metallicFactor", 1.0f);
+                spec.roughness_factor = jsonGetFloat(pbr, "roughnessFactor", 1.0f);
+                if (const auto* bct = pbr.if_contains("baseColorTexture"); bct && bct->is_object()) {
+                    spec.base_color_texture_index = jsonGetInt(bct->as_object(), "index", -1);
                 }
-                if (pbr.contains("metallicRoughnessTexture") && pbr["metallicRoughnessTexture"].is_object()) {
-                    spec.metallic_roughness_texture_index = pbr["metallicRoughnessTexture"].value("index", -1);
+                if (const auto* mrt = pbr.if_contains("metallicRoughnessTexture"); mrt && mrt->is_object()) {
+                    spec.metallic_roughness_texture_index = jsonGetInt(mrt->as_object(), "index", -1);
                 }
             }
-            if (m.contains("normalTexture") && m["normalTexture"].is_object()) {
-                spec.normal_texture_index = m["normalTexture"].value("index", -1);
+            if (const auto* nt = m.if_contains("normalTexture"); nt && nt->is_object()) {
+                spec.normal_texture_index = jsonGetInt(nt->as_object(), "index", -1);
             }
-            if (m.contains("emissiveTexture") && m["emissiveTexture"].is_object()) {
-                spec.emissive_texture_index = m["emissiveTexture"].value("index", -1);
+            if (const auto* et = m.if_contains("emissiveTexture"); et && et->is_object()) {
+                spec.emissive_texture_index = jsonGetInt(et->as_object(), "index", -1);
             }
-            if (m.contains("emissiveFactor") && m["emissiveFactor"].is_array() && m["emissiveFactor"].size() == 3) {
-                for (int c = 0; c < 3; ++c) spec.emissive_factor[c] = m["emissiveFactor"][c].get<float>();
+            if (const auto* ef = m.if_contains("emissiveFactor"); ef && ef->is_array() && ef->as_array().size() == 3) {
+                const auto& arr = ef->as_array();
+                for (int c = 0; c < 3; ++c) spec.emissive_factor[c] = jsonToFloat(arr[c]);
             }
             out_scene.materials.push_back(std::move(spec));
         }
@@ -242,12 +303,17 @@ bool GlbScenePlanner::parseGlb2(
 
     // Track animated target nodes
     std::unordered_set<int> animated_nodes;
-    if (doc.contains("animations") && doc["animations"].is_array()) {
-        for (const auto& anim : doc["animations"]) {
-            if (anim.contains("channels") && anim["channels"].is_array()) {
-                for (const auto& ch : anim["channels"]) {
-                    if (ch.contains("target") && ch["target"].contains("node")) {
-                        animated_nodes.insert(ch["target"]["node"].get<int>());
+    if (const auto* anims_val = doc.if_contains("animations"); anims_val && anims_val->is_array()) {
+        for (const auto& anim_val : anims_val->as_array()) {
+            if (!anim_val.is_object()) continue;
+            const auto* chans = anim_val.as_object().if_contains("channels");
+            if (!chans || !chans->is_array()) continue;
+            for (const auto& ch_val : chans->as_array()) {
+                if (!ch_val.is_object()) continue;
+                const auto* target = ch_val.as_object().if_contains("target");
+                if (target && target->is_object()) {
+                    if (const auto* node_v = target->as_object().if_contains("node")) {
+                        animated_nodes.insert(jsonToInt(*node_v));
                     }
                 }
             }
@@ -255,22 +321,26 @@ bool GlbScenePlanner::parseGlb2(
     }
 
     // Traverse Node Hierarchy from default scene roots
-    if (!doc.contains("nodes") || !doc["nodes"].is_array()) {
+    const auto* nodes_val = doc.if_contains("nodes");
+    if (!nodes_val || !nodes_val->is_array()) {
         return true;
     }
 
-    const auto& nodes = doc["nodes"];
-    const auto& meshes = doc.value("meshes", nlohmann::json::array());
-    const auto& accessors = doc.value("accessors", nlohmann::json::array());
+    const auto& nodes = nodes_val->as_array();
+    const boost::json::array empty_arr;
+    const auto* meshes_val = doc.if_contains("meshes");
+    const auto& meshes = (meshes_val && meshes_val->is_array()) ? meshes_val->as_array() : empty_arr;
+    const auto* accessors_val = doc.if_contains("accessors");
+    const auto& accessors = (accessors_val && accessors_val->is_array()) ? accessors_val->as_array() : empty_arr;
 
     std::vector<int> root_indices;
-    if (doc.contains("scenes") && doc["scenes"].is_array() && !doc["scenes"].empty()) {
-        int scene_idx = doc.value("scene", 0);
-        if (scene_idx >= 0 && static_cast<size_t>(scene_idx) < doc["scenes"].size()) {
-            const auto& sc = doc["scenes"][scene_idx];
-            if (sc.contains("nodes") && sc["nodes"].is_array()) {
-                for (const auto& rn : sc["nodes"]) {
-                    root_indices.push_back(rn.get<int>());
+    if (const auto* scenes_val = doc.if_contains("scenes"); scenes_val && scenes_val->is_array() && !scenes_val->as_array().empty()) {
+        const auto& scenes = scenes_val->as_array();
+        int scene_idx = jsonGetInt(doc, "scene", 0);
+        if (scene_idx >= 0 && static_cast<size_t>(scene_idx) < scenes.size() && scenes[scene_idx].is_object()) {
+            if (const auto* sc_nodes = scenes[scene_idx].as_object().if_contains("nodes"); sc_nodes && sc_nodes->is_array()) {
+                for (const auto& rn : sc_nodes->as_array()) {
+                    root_indices.push_back(jsonToInt(rn));
                 }
             }
         }
@@ -281,50 +351,61 @@ bool GlbScenePlanner::parseGlb2(
 
     auto traverse = [&](auto& self, int node_idx, const NodeTransform& parent_tf) -> void {
         if (node_idx < 0 || static_cast<size_t>(node_idx) >= nodes.size()) return;
-        const auto& n = nodes[node_idx];
+        if (!nodes[node_idx].is_object()) return;
+        const auto& n = nodes[node_idx].as_object();
 
         NodeTransform local_tf;
-        if (n.contains("translation") && n["translation"].is_array() && n["translation"].size() == 3) {
-            for (int i = 0; i < 3; ++i) local_tf.position[i] = n["translation"][i].get<float>();
+        if (const auto* t = n.if_contains("translation"); t && t->is_array() && t->as_array().size() == 3) {
+            const auto& arr = t->as_array();
+            for (int i = 0; i < 3; ++i) local_tf.position[i] = jsonToFloat(arr[i]);
         }
-        if (n.contains("rotation") && n["rotation"].is_array() && n["rotation"].size() == 4) {
-            for (int i = 0; i < 4; ++i) local_tf.rotation[i] = n["rotation"][i].get<float>();
+        if (const auto* r = n.if_contains("rotation"); r && r->is_array() && r->as_array().size() == 4) {
+            const auto& arr = r->as_array();
+            for (int i = 0; i < 4; ++i) local_tf.rotation[i] = jsonToFloat(arr[i]);
         }
-        if (n.contains("scale") && n["scale"].is_array() && n["scale"].size() == 3) {
-            for (int i = 0; i < 3; ++i) local_tf.scale[i] = n["scale"][i].get<float>();
+        if (const auto* s = n.if_contains("scale"); s && s->is_array() && s->as_array().size() == 3) {
+            const auto& arr = s->as_array();
+            for (int i = 0; i < 3; ++i) local_tf.scale[i] = jsonToFloat(arr[i]);
         }
 
         NodeTransform world_tf = combineTransform(parent_tf, local_tf);
 
-        if (n.contains("mesh") && n["mesh"].is_number_integer()) {
-            int mesh_idx = n["mesh"].get<int>();
+        if (const auto* mesh_v = n.if_contains("mesh"); mesh_v && (mesh_v->is_int64() || mesh_v->is_uint64())) {
+            int mesh_idx = jsonToInt(*mesh_v);
             GlbSceneNodeSpec spec;
             spec.source_node_id = "node_" + std::to_string(node_idx);
-            spec.name = n.value("name", spec.source_node_id);
+            spec.name = jsonGetString(n, "name", spec.source_node_id);
             spec.mesh_index = mesh_idx;
             spec.world_transform = world_tf;
             spec.has_animation = animated_nodes.count(node_idx) > 0;
 
-            if (mesh_idx >= 0 && static_cast<size_t>(mesh_idx) < meshes.size()) {
-                const auto& mesh_obj = meshes[mesh_idx];
-                const auto& prims = mesh_obj.value("primitives", nlohmann::json::array());
+            if (mesh_idx >= 0 && static_cast<size_t>(mesh_idx) < meshes.size() && meshes[mesh_idx].is_object()) {
+                const auto& mesh_obj = meshes[mesh_idx].as_object();
+                const auto* prims_val = mesh_obj.if_contains("primitives");
+                const auto& prims = (prims_val && prims_val->is_array()) ? prims_val->as_array() : empty_arr;
                 spec.primitive_count = static_cast<uint32_t>(prims.size());
                 std::string sig_acc = "mesh:" + std::to_string(mesh_idx);
-                for (const auto& prim : prims) {
-                    if (spec.material_index < 0 && prim.contains("material")) {
-                        spec.material_index = prim["material"].get<int>();
-                    }
-                    if (prim.contains("attributes") && prim["attributes"].contains("POSITION")) {
-                        int pos_acc = prim["attributes"]["POSITION"].get<int>();
-                        if (pos_acc >= 0 && static_cast<size_t>(pos_acc) < accessors.size()) {
-                            spec.vertex_count += accessors[pos_acc].value("count", 0u);
+                for (const auto& prim_val : prims) {
+                    if (!prim_val.is_object()) continue;
+                    const auto& prim = prim_val.as_object();
+                    if (spec.material_index < 0) {
+                        if (const auto* mat_v = prim.if_contains("material")) {
+                            spec.material_index = jsonToInt(*mat_v, -1);
                         }
-                        sig_acc += ":pos" + std::to_string(pos_acc);
                     }
-                    if (prim.contains("indices")) {
-                        int idx_acc = prim["indices"].get<int>();
-                        if (idx_acc >= 0 && static_cast<size_t>(idx_acc) < accessors.size()) {
-                            spec.triangle_count += accessors[idx_acc].value("count", 0u) / 3u;
+                    if (const auto* attrs = prim.if_contains("attributes"); attrs && attrs->is_object()) {
+                        if (const auto* pos_v = attrs->as_object().if_contains("POSITION")) {
+                            int pos_acc = jsonToInt(*pos_v, -1);
+                            if (pos_acc >= 0 && static_cast<size_t>(pos_acc) < accessors.size() && accessors[pos_acc].is_object()) {
+                                spec.vertex_count += jsonGetUint(accessors[pos_acc].as_object(), "count", 0u);
+                            }
+                            sig_acc += ":pos" + std::to_string(pos_acc);
+                        }
+                    }
+                    if (const auto* idx_v = prim.if_contains("indices")) {
+                        int idx_acc = jsonToInt(*idx_v, -1);
+                        if (idx_acc >= 0 && static_cast<size_t>(idx_acc) < accessors.size() && accessors[idx_acc].is_object()) {
+                            spec.triangle_count += jsonGetUint(accessors[idx_acc].as_object(), "count", 0u) / 3u;
                         }
                         sig_acc += ":idx" + std::to_string(idx_acc);
                     }
@@ -335,9 +416,9 @@ bool GlbScenePlanner::parseGlb2(
             out_scene.nodes.push_back(std::move(spec));
         }
 
-        if (n.contains("children") && n["children"].is_array()) {
-            for (const auto& ch : n["children"]) {
-                self(self, ch.get<int>(), world_tf);
+        if (const auto* children = n.if_contains("children"); children && children->is_array()) {
+            for (const auto& ch : children->as_array()) {
+                self(self, jsonToInt(ch), world_tf);
             }
         }
     };

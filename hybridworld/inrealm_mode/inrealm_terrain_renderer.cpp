@@ -3,7 +3,7 @@
 
 #include "llgl.h"
 #include "llrender.h"
-#include "llsky.h"
+#include "llenvironment.h"
 #include "llvertexbuffer.h"
 #include <algorithm>
 #include <cmath>
@@ -142,9 +142,14 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
 
-    const LLVector3 sun_dir = gSky.getSunDirection();
-    const LLColor4 sun_diffuse = gSky.getSunDiffuseColor();
-    const LLColor4 ambient = gSky.getTotalAmbientColor();
+    LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
+    LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
+    LLColor4 ambient(0.32f, 0.36f, 0.42f, 1.0f);
+    if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky()) {
+        sun_dir = sky->getSunDirection();
+        sun_diffuse = LLColor4(sky->getSunDiffuse(), 1.0f);
+        ambient = sky->getTotalAmbient();
+    }
 
     const LLVector3 sand_rgb(0.86f, 0.79f, 0.62f);
     const LLVector3 grass_rgb(0.24f, 0.52f, 0.22f);
@@ -177,7 +182,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
         vb->getTexCoord0Strider(uv_strider);
         vb->getIndexStrider(idx_strider);
 
-        for (size_t i = 0; i < layer.vertices.size(); ++i) {
+        for (U32 i = 0; i < static_cast<U32>(layer.vertices.size()); ++i) {
             const auto& v = layer.vertices[i];
             pos_strider[i] = LLVector3(v.position[0], v.position[1], v.position[2]);
             norm_strider[i] = LLVector3(v.normal[0], v.normal[1], v.normal[2]);
@@ -200,7 +205,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
             col_strider[i] = LLColor4U(lit);
         }
 
-        for (size_t i = 0; i < layer.indices.size(); ++i) {
+        for (U32 i = 0; i < static_cast<U32>(layer.indices.size()); ++i) {
             idx_strider[i] = static_cast<U16>(layer.indices[i]);
         }
 

@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 
 #include "pipeline.h"
 
@@ -4211,6 +4212,13 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
         { // do atmospherics against depth buffer before rendering alpha
             doAtmospherics();
             done_atmospherics = true;
+            if (!LLPipeline::sRenderingHUDs && !gCubeSnapshot)
+            {
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->renderWorldPass(
+                    gFrameTimeSeconds,
+                    LLViewerCamera::getInstance()->getOrigin()
+                );
+            }
         }
 
         if (cur_type >= water_haze_pass && !done_water_haze)

@@ -19,11 +19,37 @@ target_include_directories(hybridworld_inrealm_mode
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_SOURCE_DIR}/llcommon
+        ${CMAKE_SOURCE_DIR}/llcorehttp
         ${CMAKE_SOURCE_DIR}/llimage
         ${CMAKE_SOURCE_DIR}/llmath
         ${CMAKE_SOURCE_DIR}/llprimitive
         ${CMAKE_SOURCE_DIR}/llrender
         ${CMAKE_SOURCE_DIR}/newview
+)
+
+target_link_libraries(hybridworld_inrealm_mode
+    PUBLIC
+        llaudio
+        llappearance
+        llcharacter
+        llcommon
+        llcorehttp
+        llfilesystem
+        llimage
+        llinventory
+        lllogin
+        llmath
+        llmeshoptimizer
+        llmessage
+        llplugin
+        llprimitive
+        llrender
+        llui
+        llwindow
+        llxml
+        ll::boost
+        ll::openssl
+        ll::tracy
 )
 
 target_compile_features(hybridworld_inrealm_mode PUBLIC cxx_std_20)

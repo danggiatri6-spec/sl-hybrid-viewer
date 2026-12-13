@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 #include "llfeaturemanager.h"
 #include "lldrawpoolwater.h"
 
@@ -137,6 +138,11 @@ void LLDrawPoolWater::beginPostDeferredPass(S32 pass)
 
 void LLDrawPoolWater::renderPostDeferred(S32 pass)
 {
+    if (!hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderSlNativeWater())
+    {
+        return;
+    }
+
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL;
     LLGLDisable blend(GL_BLEND);
 

@@ -3,20 +3,80 @@
 
 #include "llagent.h"
 #include "llcorehttputil.h"
+#include "llcoros.h"
 #include "llnotificationsutil.h"
 #include "llparcel.h"
 #include "llrender.h"
+#include "lluri.h"
 #include "llviewerobject.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
 #include "llvoavatar.h"
 #include "llvoavatarself.h"
 
-#include <nlohmann/json.hpp>
-#include <unordered_map>
+#include <boost/json.hpp>
 #include <sstream>
+#include <unordered_map>
 
 namespace hybridworld::inrealm {
+
+namespace {
+
+float json_to_float(const boost::json::value& v, float def = 0.0f)
+{
+    if (v.is_double()) return static_cast<float>(v.as_double());
+    if (v.is_int64()) return static_cast<float>(v.as_int64());
+    if (v.is_uint64()) return static_cast<float>(v.as_uint64());
+    return def;
+}
+
+std::string json_get_string(const boost::json::object& o, const char* key, const std::string& def = "")
+{
+    const auto* v = o.if_contains(key);
+    return (v && v->is_string()) ? std::string(v->as_string().c_str(), v->as_string().size()) : def;
+}
+
+bool json_get_bool(const boost::json::object& o, const char* key, bool def = false)
+{
+    const auto* v = o.if_contains(key);
+    return (v && v->is_bool()) ? v->as_bool() : def;
+}
+
+int json_get_int(const boost::json::object& o, const char* key, int def = 0)
+{
+    const auto* v = o.if_contains(key);
+    if (!v) return def;
+    if (v->is_int64()) return static_cast<int>(v->as_int64());
+    if (v->is_uint64()) return static_cast<int>(v->as_uint64());
+    return def;
+}
+
+float json_get_float(const boost::json::object& o, const char* key, float def = 0.0f)
+{
+    const auto* v = o.if_contains(key);
+    return v ? json_to_float(*v, def) : def;
+}
+
+int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
+{
+    LLViewerRegion* region = gAgent.getRegion();
+    LLParcel* agent_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
+    if (!region || !agent_parcel)
+    {
+        return -1;
+    }
+    const LLVector3 pos_region = region->getPosRegionFromGlobal(pos_global);
+    const LLVector3& pmin = agent_parcel->getAABBMin();
+    const LLVector3& pmax = agent_parcel->getAABBMax();
+    if (pos_region.mV[VX] >= pmin.mV[VX] && pos_region.mV[VX] <= pmax.mV[VX] &&
+        pos_region.mV[VY] >= pmin.mV[VY] && pos_region.mV[VY] <= pmax.mV[VY])
+    {
+        return agent_parcel->getLocalID();
+    }
+    return -1;
+}
+
+} // namespace
 
 InRealmSlHostBridge::InRealmSlHostBridge() = default;
 
@@ -41,7 +101,7 @@ void InRealmSlHostBridge::initialize(
 
     if (!initialized_)
     {
-        LLViewerParcelMgr::getInstance()->addAgentParcelChangedCallback(
+        parcel_changed_conn_ = gAgent.addParcelChangedCallback(
             [this]() { this->onAgentParcelChanged(); }
         );
         initialized_ = true;
@@ -53,6 +113,11 @@ void InRealmSlHostBridge::initialize(
 void InRealmSlHostBridge::shutdown()
 {
     ++parcel_request_generation_;
+    if (parcel_changed_conn_.connected())
+    {
+        parcel_changed_conn_.disconnect();
+    }
+    initialized_ = false;
     controller_.terrainRenderer().clearAll();
     controller_.waterRenderer().clearAll();
 }
@@ -82,7 +147,13 @@ void InRealmSlHostBridge::onAgentParcelChanged()
         return;
     }
 
-    fetchAndApplyParcelLayersAsync(region_name, corner_ss.str(), parcel_uuid, parcel_local_id);
+    const std::string region_corner = corner_ss.str();
+    LLCoros::instance().launch(
+        "InRealmRegionScenesCoro",
+        [this, region_name, region_corner, parcel_uuid, parcel_local_id]() {
+            this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
+        }
+    );
 }
 
 void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
@@ -105,7 +176,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRegionScenes", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
-    LLSD result = adapter->getAndSuspend(url, options, headers);
+    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
+    LLSD result = adapter->getAndSuspend(http_request, url, options, headers);
     if (req_gen != parcel_request_generation_)
     {
         return;
@@ -122,8 +194,14 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     const std::string raw_body = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asString();
     try
     {
-        nlohmann::json doc = nlohmann::json::parse(raw_body);
-        const auto& layers = doc.value("layers", nlohmann::json::array());
+        boost::json::value parsed = boost::json::parse(raw_body);
+        if (!parsed.is_object())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid region-scenes JSON: expected object");
+            return;
+        }
+        const auto& doc = parsed.as_object();
+        const auto* layers_val = doc.if_contains("layers");
 
         bool found_matching_parcel = false;
         std::string matched_title;
@@ -132,37 +210,52 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         controller_.terrainRenderer().clearAll();
         controller_.waterRenderer().clearAll();
 
-        for (const auto& layer : layers)
+        if (layers_val && layers_val->is_array())
         {
-            const std::string layer_parcel = layer.value("parcel_id", "");
-            if (!layer_parcel.empty() && layer_parcel != parcel_uuid)
+            for (const auto& layer_val : layers_val->as_array())
             {
-                continue;
-            }
+                if (!layer_val.is_object())
+                {
+                    continue;
+                }
+                const auto& layer = layer_val.as_object();
+                const std::string layer_parcel = json_get_string(layer, "parcel_id");
+                if (!layer_parcel.empty() && layer_parcel != parcel_uuid)
+                {
+                    continue;
+                }
 
-            found_matching_parcel = true;
-            matched_title = layer.value("title", "InRealm Scene");
-            hide_outside = layer.value("hide_outside_parcel", true);
+                found_matching_parcel = true;
+                matched_title = json_get_string(layer, "title", "InRealm Scene");
+                hide_outside = json_get_bool(layer, "hide_outside_parcel", true);
 
-            std::array<float, 3> anchor{128.0f, 128.0f, 0.0f};
-            if (layer.contains("anchor_position") && layer["anchor_position"].is_array() && layer["anchor_position"].size() == 3)
-            {
-                anchor[0] = layer["anchor_position"][0].get<float>();
-                anchor[1] = layer["anchor_position"][1].get<float>();
-                anchor[2] = layer["anchor_position"][2].get<float>();
-            }
+                std::array<float, 3> anchor{128.0f, 128.0f, 0.0f};
+                if (const auto* ap = layer.if_contains("anchor_position");
+                    ap && ap->is_array() && ap->as_array().size() == 3)
+                {
+                    const auto& arr = ap->as_array();
+                    anchor[0] = json_to_float(arr[0], 128.0f);
+                    anchor[1] = json_to_float(arr[1], 128.0f);
+                    anchor[2] = json_to_float(arr[2], 0.0f);
+                }
 
-            std::string load_err;
-            if (!loadDownloadedLayerAssets(
-                    layer.value("scene_id", ""),
-                    layer.value("revision_number", 1),
-                    anchor,
-                    layer.value("manifest", nlohmann::json::object()).dump(),
-                    layer.value("assets", nlohmann::json::array()).dump(),
-                    load_err))
-            {
-                controller_.onSceneAssetLoadFailed(load_err);
-                return;
+                const auto* man_val = layer.if_contains("manifest");
+                const auto* assets_val = layer.if_contains("assets");
+                const std::string manifest_str = man_val ? boost::json::serialize(*man_val) : "{}";
+                const std::string assets_str = assets_val ? boost::json::serialize(*assets_val) : "[]";
+
+                std::string load_err;
+                if (!loadDownloadedLayerAssets(
+                        json_get_string(layer, "scene_id"),
+                        json_get_int(layer, "revision_number", 1),
+                        anchor,
+                        manifest_str,
+                        assets_str,
+                        load_err))
+                {
+                    controller_.onSceneAssetLoadFailed(load_err);
+                    return;
+                }
             }
         }
 
@@ -189,44 +282,53 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
 {
     try
     {
-        nlohmann::json manifest = nlohmann::json::parse(manifest_json);
-        nlohmann::json assets_arr = nlohmann::json::parse(assets_json);
+        boost::json::value manifest_val = boost::json::parse(manifest_json);
+        boost::json::value assets_val = boost::json::parse(assets_json);
+        if (!manifest_val.is_object() || !assets_val.is_array())
+        {
+            out_error = "Invalid manifest/assets JSON payload";
+            return false;
+        }
+        const auto& manifest = manifest_val.as_object();
 
         std::unordered_map<std::string, SignedAssetGrant> grants_by_path;
-        for (const auto& a : assets_arr)
+        for (const auto& a_val : assets_val.as_array())
         {
+            if (!a_val.is_object()) continue;
+            const auto& a = a_val.as_object();
             SignedAssetGrant g;
-            g.path = a.value("path", "");
-            g.sha256 = a.value("sha256", "");
-            g.url = a.value("url", "");
-            g.media_type = a.value("media_type", "");
+            g.path = json_get_string(a, "path");
+            g.sha256 = json_get_string(a, "sha256");
+            g.url = json_get_string(a, "url");
+            g.media_type = json_get_string(a, "media_type");
             if (!g.path.empty())
             {
                 grants_by_path[g.path] = std::move(g);
             }
         }
 
-        // 1. 解析并下载三材质 Terrain Layer（沙滩 / 草地 / 岩石）
         TerrainLayerSpec terrain;
         terrain.scene_id = scene_id;
         terrain.revision_number = revision_number;
         terrain.anchor_position = anchor_pos;
-        terrain.enable_local_collision = false; // 角色仅在 SL 原生地面行走
+        terrain.enable_local_collision = false;
 
-        if (manifest.contains("terrain") && manifest["terrain"].is_object())
+        if (const auto* t_val = manifest.if_contains("terrain"); t_val && t_val->is_object())
         {
-            const auto& t = manifest["terrain"];
-            if (t.contains("sizeMeters") && t["sizeMeters"].is_array() && t["sizeMeters"].size() == 2)
+            const auto& t = t_val->as_object();
+            if (const auto* sz = t.if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
             {
-                terrain.size_meters = {t["sizeMeters"][0].get<float>(), t["sizeMeters"][1].get<float>()};
+                const auto& arr = sz->as_array();
+                terrain.size_meters = {json_to_float(arr[0], 128.0f), json_to_float(arr[1], 128.0f)};
             }
-            if (t.contains("heightRangeMeters") && t["heightRangeMeters"].is_array() && t["heightRangeMeters"].size() == 2)
+            if (const auto* hr = t.if_contains("heightRangeMeters"); hr && hr->is_array() && hr->as_array().size() == 2)
             {
-                terrain.height_range_meters = {t["heightRangeMeters"][0].get<float>(), t["heightRangeMeters"][1].get<float>()};
+                const auto& arr = hr->as_array();
+                terrain.height_range_meters = {json_to_float(arr[0], -4.0f), json_to_float(arr[1], 28.0f)};
             }
-            terrain.skirt_depth_meters = t.value("skirtDepthMeters", 8.0f);
+            terrain.skirt_depth_meters = json_get_float(t, "skirtDepthMeters", 8.0f);
 
-            const std::string hm_path = t.value("heightmap", "");
+            const std::string hm_path = json_get_string(t, "heightmap");
             auto hm_it = grants_by_path.find(hm_path);
             if (hm_it != grants_by_path.end())
             {
@@ -242,7 +344,7 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 }
             }
 
-            const std::string sm_path = t.value("splatmap", "");
+            const std::string sm_path = json_get_string(t, "splatmap");
             if (!sm_path.empty())
             {
                 auto sm_it = grants_by_path.find(sm_path);
@@ -270,10 +372,9 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         }
         controller_.terrainRenderer().upsertLayer(terrain);
 
-        // 2. 解析并下载局部 Water Layer
-        if (manifest.contains("water") && manifest["water"].is_string())
+        if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
         {
-            const std::string water_path = manifest["water"].get<std::string>();
+            const std::string water_path(w_val->as_string().c_str(), w_val->as_string().size());
             auto w_it = grants_by_path.find(water_path);
             if (w_it != grants_by_path.end())
             {
@@ -308,7 +409,9 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
 
     const bool is_hud_or_attachment = obj->isHUDAttachment() || obj->isAttachment();
     std::string owner_uuid;
-    if (obj->mDrawable.notNull() && obj->getRootEdit() && isAvatarSelf(obj->getRootEdit()))
+    if (obj->mDrawable != nullptr && obj->getRootEdit() &&
+        obj->getRootEdit()->isAvatar() &&
+        static_cast<LLVOAvatar*>(obj->getRootEdit())->isSelf())
     {
         owner_uuid = self_avatar_id_.asString();
     }
@@ -318,9 +421,7 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
     if (region)
     {
         const LLVector3 pos_region = obj->getPositionRegion();
-        obj_parcel_local_id = LLViewerParcelMgr::getInstance()->getParcelLocalIDAtPosition(
-            region->getPosGlobalFromRegion(pos_region)
-        );
+        obj_parcel_local_id = getAgentParcelLocalIdAtGlobal(region->getPosGlobalFromRegion(pos_region));
     }
 
     return controller_.parcelFilter().shouldRenderSlObject(
@@ -344,20 +445,28 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
         return true;
     }
 
-    int32_t avatar_parcel_local_id = -1;
-    LLViewerRegion* region = avatar->getRegion();
-    if (region)
-    {
-        avatar_parcel_local_id = LLViewerParcelMgr::getInstance()->getParcelLocalIDAtPosition(
-            avatar->getPositionGlobal()
-        );
-    }
-
+    const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar->getPositionGlobal());
     return controller_.parcelFilter().shouldRenderSlAvatar(
         avatar->getID().asString(),
         avatar_parcel_local_id,
         ""
     );
+}
+
+bool InRealmSlHostBridge::shouldRenderSlNativeWater() const
+{
+    return controller_.mode() != ViewerRenderMode::InRealmParcelMode;
+}
+
+bool InRealmSlHostBridge::shouldRenderSlNativeSky() const
+{
+    // Preserve SL native gSky / LLEnvironment sky and atmospheric lighting.
+    return true;
+}
+
+void InRealmSlHostBridge::renderSkyPass(double /*elapsed_seconds*/, const LLVector3& /*camera_pos_agent*/)
+{
+    // Intentionally empty while using SL native sky.
 }
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)

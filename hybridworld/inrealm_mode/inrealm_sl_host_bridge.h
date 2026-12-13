@@ -5,6 +5,7 @@
 #include "llsingleton.h"
 #include "lluuid.h"
 #include "v3math.h"
+#include <boost/signals2/connection.hpp>
 #include <string>
 
 class LLViewerObject;
@@ -30,7 +31,10 @@ public:
 
     bool shouldRenderObject(const LLViewerObject* obj) const;
     bool shouldRenderAvatar(const LLVOAvatar* avatar) const;
+    bool shouldRenderSlNativeWater() const;
+    bool shouldRenderSlNativeSky() const;
 
+    void renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent);
     void renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent);
 
     void exitToStandardSlManually();
@@ -64,6 +68,7 @@ private:
     LLUUID self_avatar_id_;
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
+    boost::signals2::connection parcel_changed_conn_;
 
     InRealmModeController controller_;
 };

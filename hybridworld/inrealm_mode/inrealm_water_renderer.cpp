@@ -3,7 +3,7 @@
 
 #include "llgl.h"
 #include "llrender.h"
-#include "llsky.h"
+#include "llenvironment.h"
 #include "llvertexbuffer.h"
 #include <algorithm>
 #include <cmath>
@@ -41,7 +41,10 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
 
-    const LLColor4 sun_diffuse = gSky.getSunDiffuseColor();
+    LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
+    if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky()) {
+        sun_diffuse = LLColor4(sky->getSunDiffuse(), 1.0f);
+    }
 
     for (const auto& water : layers_) {
         constexpr uint32_t kGrid = 32;

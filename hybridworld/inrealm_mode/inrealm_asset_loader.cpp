@@ -3,7 +3,7 @@
 
 #include "llcorehttputil.h"
 #include "llimagepng.h"
-#include <nlohmann/json.hpp>
+#include <boost/json.hpp>
 #include <openssl/evp.h>
 #include <algorithm>
 #include <iomanip>
@@ -57,7 +57,8 @@ bool InRealmAssetLoader::downloadAndVerifyGrant(
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmAssetFetch", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
-    LLSD result = adapter->getAndSuspend(grant.url, options, headers);
+    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
+    LLSD result = adapter->getAndSuspend(http_request, grant.url, options, headers);
     LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
     if (!status)
@@ -87,7 +88,15 @@ bool InRealmAssetLoader::decodeHeightmapPng(
     std::string& out_error)
 {
     LLPointer<LLImagePNG> png = new LLImagePNG();
-    if (!png->setData(png_bytes.data(), static_cast<U32>(png_bytes.size())) || !png->updateData())
+    const S32 png_size = static_cast<S32>(png_bytes.size());
+    U8* png_buf = png->allocateData(png_size);
+    if (!png_buf || png_size <= 0)
+    {
+        out_error = "Failed to allocate PNG buffer";
+        return false;
+    }
+    std::memcpy(png_buf, png_bytes.data(), static_cast<size_t>(png_size));
+    if (!png->updateData())
     {
         out_error = "Invalid PNG header in heightmap";
         return false;
@@ -126,7 +135,15 @@ bool InRealmAssetLoader::decodeSplatmapPng(
     std::string& out_error)
 {
     LLPointer<LLImagePNG> png = new LLImagePNG();
-    if (!png->setData(png_bytes.data(), static_cast<U32>(png_bytes.size())) || !png->updateData())
+    const S32 png_size = static_cast<S32>(png_bytes.size());
+    U8* png_buf = png->allocateData(png_size);
+    if (!png_buf || png_size <= 0)
+    {
+        out_error = "Failed to allocate PNG buffer";
+        return false;
+    }
+    std::memcpy(png_buf, png_bytes.data(), static_cast<size_t>(png_size));
+    if (!png->updateData())
     {
         out_error = "Invalid PNG header in splatmap";
         return false;
@@ -179,30 +196,54 @@ bool InRealmAssetLoader::parseWaterJson(
     try
     {
         std::string text(reinterpret_cast<const char*>(json_bytes.data()), json_bytes.size());
-        nlohmann::json doc = nlohmann::json::parse(text);
+        boost::json::value parsed = boost::json::parse(text);
+        if (!parsed.is_object())
+        {
+            out_error = "Invalid water.json: expected JSON object";
+            return false;
+        }
+        const auto& doc = parsed.as_object();
+        auto read_float = [](const boost::json::object& o, const char* key, float def) -> float {
+            const auto* v = o.if_contains(key);
+            if (!v) return def;
+            if (v->is_double()) return static_cast<float>(v->as_double());
+            if (v->is_int64()) return static_cast<float>(v->as_int64());
+            if (v->is_uint64()) return static_cast<float>(v->as_uint64());
+            return def;
+        };
+        auto to_float = [](const boost::json::value& v) -> float {
+            if (v.is_double()) return static_cast<float>(v.as_double());
+            if (v.is_int64()) return static_cast<float>(v.as_int64());
+            if (v.is_uint64()) return static_cast<float>(v.as_uint64());
+            return 0.0f;
+        };
 
         out_water.scene_id = scene_id;
         out_water.anchor_position = anchor_pos;
-        out_water.local_water_level_offset = doc.value("localWaterLevelMeters", 0.0f);
+        out_water.local_water_level_offset = read_float(doc, "localWaterLevelMeters", 0.0f);
         out_water.size_meters = default_size;
 
-        if (doc.contains("sizeMeters") && doc["sizeMeters"].is_array() && doc["sizeMeters"].size() == 2)
+        if (const auto* sz = doc.if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
         {
-            out_water.size_meters = {doc["sizeMeters"][0].get<float>(), doc["sizeMeters"][1].get<float>()};
+            const auto& arr = sz->as_array();
+            out_water.size_meters = {to_float(arr[0]), to_float(arr[1])};
         }
-        if (doc.contains("shallowColor") && doc["shallowColor"].is_array() && doc["shallowColor"].size() == 4)
+        if (const auto* sc = doc.if_contains("shallowColor"); sc && sc->is_array() && sc->as_array().size() == 4)
         {
-            for (int i = 0; i < 4; ++i) out_water.shallow_color[i] = doc["shallowColor"][i].get<float>();
+            const auto& arr = sc->as_array();
+            for (int i = 0; i < 4; ++i) out_water.shallow_color[i] = to_float(arr[i]);
         }
-        if (doc.contains("deepColor") && doc["deepColor"].is_array() && doc["deepColor"].size() == 4)
+        if (const auto* dc = doc.if_contains("deepColor"); dc && dc->is_array() && dc->as_array().size() == 4)
         {
-            for (int i = 0; i < 4; ++i) out_water.deep_color[i] = doc["deepColor"][i].get<float>();
+            const auto& arr = dc->as_array();
+            for (int i = 0; i < 4; ++i) out_water.deep_color[i] = to_float(arr[i]);
         }
-        out_water.wave_amplitude = doc.value("waveAmplitude", 0.12f);
-        out_water.wave_frequency = doc.value("waveFrequency", 1.4f);
-        if (doc.contains("flowDirection") && doc["flowDirection"].is_array() && doc["flowDirection"].size() == 2)
+        out_water.wave_amplitude = read_float(doc, "waveAmplitude", 0.12f);
+        out_water.wave_frequency = read_float(doc, "waveFrequency", 1.4f);
+        if (const auto* fd = doc.if_contains("flowDirection"); fd && fd->is_array() && fd->as_array().size() == 2)
         {
-            out_water.flow_direction = {doc["flowDirection"][0].get<float>(), doc["flowDirection"][1].get<float>()};
+            const auto& arr = fd->as_array();
+            out_water.flow_direction = {to_float(arr[0]), to_float(arr[1])};
         }
         return true;
     }

@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 
 #include "llvoavatar.h"
 
@@ -5202,7 +5203,11 @@ void LLVOAvatar::updateVisibility()
 {
     bool visible = false;
 
-    if (mIsDummy)
+    if (!hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderAvatar(this))
+    {
+        visible = false;
+    }
+    else if (mIsDummy)
     {
         visible = false;
     }
