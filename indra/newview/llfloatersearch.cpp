@@ -77,16 +77,29 @@ LLFloaterSearch::LLFloaterSearch(const LLSD& key)
     mCollectionType.insert("places");
     mCollectionType.insert("groups");
     mCollectionType.insert("people");
+
+    // Keep the native directory search reachable when the embedded browser
+    // cannot load its CEF media plugin or the remote Search page.
+    mCommitCallbackRegistrar.add("Search.OpenLegacy",
+        boost::bind(&LLFloaterSearch::onClickLegacySearch, this));
 }
 
 LLFloaterSearch::~LLFloaterSearch()
 {
 }
 
+void LLFloaterSearch::onClickLegacySearch()
+{
+    LLFloaterReg::showInstance("legacy_search");
+}
+
 void LLFloaterSearch::onOpen(const LLSD& tokens)
 {
     initiateSearch(tokens);
-    mWebBrowser->setFocus(true);
+    if (mWebBrowser)
+    {
+        mWebBrowser->setFocus(true);
+    }
 }
 
 // just to override LLFloaterWebContent
@@ -96,7 +109,18 @@ void LLFloaterSearch::onClose(bool app_quitting)
 
 void LLFloaterSearch::initiateSearch(const LLSD& tokens)
 {
+    if (!mWebBrowser)
+    {
+        LL_WARNS("Search") << "Search browser control is unavailable; use Legacy Search." << LL_ENDL;
+        return;
+    }
+
     std::string url = gSavedSettings.getString("SearchURL");
+    if (url.empty())
+    {
+        LL_WARNS("Search") << "SearchURL is empty; use Legacy Search." << LL_ENDL;
+        return;
+    }
 
     LLSD subs;
 
@@ -172,7 +196,7 @@ void LLFloaterSearch::initiateSearch(const LLSD& tokens)
     // etc. and then also does the same with the list of subs passed in.
     url = LLWeb::expandURLSubstitutions(url, subs);
 
-    // Naviation to the calculated URL - we know it's HTML so we can
+    // Navigation to the calculated URL - we know it's HTML so we can
     // tell the media system not to bother with the MIME type check.
     mWebBrowser->navigateTo(url, HTTP_CONTENT_TEXT_HTML);
 }
