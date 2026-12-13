@@ -1108,25 +1108,26 @@ void main()
         }
     }
 
-    // Dynamic animated Aurora Borealis curtains positioned low above the ocean horizon (visible at eye level!)
+    // Dynamic animated Aurora Borealis curtains using CONTINUOUS dir.xy (zero -pi/+pi seam!)
     if (dir.z > 0.005 && u_aurora_intensity > 0.01)
     {
         float t_au = u_time * 0.22;
-        float horiz_ang = atan(dir.y, dir.x);
+        vec2 horiz_dir = normalize(dir.xy + vec2(1e-5, 0.0));
         vec3 aurora_col = vec3(0.0);
         for (int r = 0; r < 3; r++)
         {
             float fi = float(r);
-            float wave = sin(horiz_ang * (2.6 + fi * 0.8) + t_au * (0.95 + fi * 0.20) + fi * 2.1) * 0.055
-                       + sin(horiz_ang * (5.2 - fi * 0.7) - t_au * 0.75 + fi * 1.4) * 0.025;
-            // Anchor ribbons right above the horizon (dir.z ~ 0.07 .. 0.22) so no looking up is needed!
+            // Smooth 360-degree periodic wave via continuous unit circle coordinates (cos/sin)
+            float wave = sin(horiz_dir.x * (2.4 + fi * 0.7) + horiz_dir.y * (1.8 - fi * 0.5) + t_au * (0.95 + fi * 0.20) + fi * 2.1) * 0.055
+                       + sin(horiz_dir.x * (4.3 - fi * 0.6) - horiz_dir.y * (3.9 + fi * 0.5) - t_au * 0.75 + fi * 1.4) * 0.025;
+            // Anchor ribbons right above the horizon (dir.z ~ 0.08 .. 0.22) so no looking up is needed!
             float band_center = 0.08 + fi * 0.065 + wave;
             float band_dist = dir.z - band_center;
-            // Soft bottom edge, taller vertical glowing curtain upward
             float curtain = (band_dist > 0.0)
                 ? exp(-band_dist * (9.5 - fi * 1.2))
                 : exp(band_dist * 34.0);
-            float rays = fbm(vec2(horiz_ang * 7.5 + t_au * 0.45 + fi * 3.1, dir.z * 5.0 - t_au * 0.30));
+            // Seamless FBM sampled on continuous 2D projection of dir.xy (no atan seam!)
+            float rays = fbm(horiz_dir * (3.6 + fi * 0.6) + vec2(t_au * 0.35 + fi * 2.3, dir.z * 3.8 - t_au * 0.22));
             float low_fade = smoothstep(0.005, 0.055, dir.z) * (1.0 - smoothstep(0.32, 0.58, dir.z));
             float band = curtain * smoothstep(0.26, 0.78, rays) * low_fade;
             vec3 band_tint = (r == 0)
