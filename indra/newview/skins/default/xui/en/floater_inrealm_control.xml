@@ -185,29 +185,58 @@
             </slider>
         </panel>
 
-        <!-- Tab 4: Scene Height & Floor Radio Stream URL -->
+        <!-- Tab 4: Scene Move (Payers Only) & Floor Radio Stream URL -->
         <panel
          border="true"
          height="288"
-         label="Scene"
+         label="Scene&amp;Stream"
          layout="topleft"
          name="tab_inrealm_scene"
          width="304">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_height" top="14" width="284">Scene Height Offset (anchor_z)</text>
-            <button height="26" label="-1.5m" layout="topleft" left="10"  name="btn_height_down_big"   top="38" width="67">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_height" top="10" width="284">Move Scene (Authorized Payers Only)</text>
+            <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_move_z" top="28" width="284">Height (Z)</text>
+            <button height="22" label="-1.5m" layout="topleft" left="10"  name="btn_height_down_big"   top="44" width="67">
                 <button.commit_callback function="InRealm.AdjustHeight" parameter="down 1.5" />
             </button>
-            <button height="26" label="-0.5m" layout="topleft" left="82"  name="btn_height_down_small" top="38" width="67">
+            <button height="22" label="-0.5m" layout="topleft" left="82"  name="btn_height_down_small" top="44" width="67">
                 <button.commit_callback function="InRealm.AdjustHeight" parameter="down 0.5" />
             </button>
-            <button height="26" label="+0.5m" layout="topleft" left="154" name="btn_height_up_small"   top="38" width="67">
+            <button height="22" label="+0.5m" layout="topleft" left="154" name="btn_height_up_small"   top="44" width="67">
                 <button.commit_callback function="InRealm.AdjustHeight" parameter="up 0.5" />
             </button>
-            <button height="26" label="+1.5m" layout="topleft" left="226" name="btn_height_up_big"     top="38" width="68">
+            <button height="22" label="+1.5m" layout="topleft" left="226" name="btn_height_up_big"     top="44" width="68">
                 <button.commit_callback function="InRealm.AdjustHeight" parameter="up 1.5" />
             </button>
 
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_stream" top="84" width="284">Floor Radio Stream URL (±30m band)</text>
+            <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_move_y" top="70" width="284">Forward / Back (Y)</text>
+            <button height="22" label="Back 2m" layout="topleft" left="10"  name="btn_move_back_big"   top="86" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="back 2" />
+            </button>
+            <button height="22" label="Back .5" layout="topleft" left="82"  name="btn_move_back_small" top="86" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="back 0.5" />
+            </button>
+            <button height="22" label="Fwd .5"  layout="topleft" left="154" name="btn_move_fwd_small"  top="86" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="forward 0.5" />
+            </button>
+            <button height="22" label="Fwd 2m"  layout="topleft" left="226" name="btn_move_fwd_big"    top="86" width="68">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="forward 2" />
+            </button>
+
+            <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_move_x" top="112" width="284">Left / Right (X)</text>
+            <button height="22" label="Left 2m" layout="topleft" left="10"  name="btn_move_left_big"    top="128" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="left 2" />
+            </button>
+            <button height="22" label="Left .5" layout="topleft" left="82"  name="btn_move_left_small"  top="128" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="left 0.5" />
+            </button>
+            <button height="22" label="Rgt .5"  layout="topleft" left="154" name="btn_move_right_small" top="128" width="67">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="right 0.5" />
+            </button>
+            <button height="22" label="Rgt 2m"  layout="topleft" left="226" name="btn_move_right_big"   top="128" width="68">
+                <button.commit_callback function="InRealm.AdjustHeight" parameter="right 2" />
+            </button>
+
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_stream" top="162" width="284">Floor Radio Stream URL (±30m band)</text>
             <line_editor
              follows="left|top"
              height="24"
@@ -215,12 +244,12 @@
              left="10"
              max_length_bytes="1024"
              name="input_inrealm_stream"
-             top="106"
+             top="184"
              width="284" />
-            <button height="26" image_color="0.10 0.58 0.44 1" label="Play Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_stream_play" top="138" width="138">
+            <button height="26" image_color="0.10 0.58 0.44 1" label="Play Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_stream_play" top="216" width="138">
                 <button.commit_callback function="InRealm.StreamPlay" />
             </button>
-            <button height="26" label="Stop Stream" layout="topleft" left="156" name="btn_stream_stop" top="138" width="138">
+            <button height="26" label="Stop Stream" layout="topleft" left="156" name="btn_stream_stop" top="216" width="138">
                 <button.commit_callback function="InRealm.StreamStop" />
             </button>
         </panel>

@@ -147,22 +147,23 @@ void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
     {
         std::lock_guard<std::mutex> lock(fs.mtx);
         prev_url = fs.active_stream_url;
-        if (!fs.local_override_url.empty())
+        // Always enforce vertical floor band [anchor_z - layer_radius_z, anchor_z + layer_radius_z],
+        // even for a locally started stream override!
+        for (const FloorLayerInfo& l : fs.layers)
         {
-            target_url = fs.local_override_url;
-        }
-        else
-        {
-            for (const FloorLayerInfo& l : fs.layers)
+            const float r = std::max(l.layer_radius_z, 1.0f);
+            if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
             {
-                if (l.audio_stream_url.empty())
+                if (!fs.local_override_url.empty())
                 {
-                    continue;
+                    target_url = fs.local_override_url;
                 }
-                const float r = std::max(l.layer_radius_z, 1.0f);
-                if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
+                else if (!l.audio_stream_url.empty())
                 {
                     target_url = l.audio_stream_url;
+                }
+                if (!target_url.empty())
+                {
                     break;
                 }
             }
