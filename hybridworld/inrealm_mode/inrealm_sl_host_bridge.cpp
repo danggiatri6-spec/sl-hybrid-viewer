@@ -201,6 +201,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
     const LLSD::Binary& raw_bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
     const std::string raw_body(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
+    LL_INFOS("InRealm") << "region-scenes HTTP OK bytes=" << raw_body.size()
+                        << " region=" << region_name << " parcel=" << parcel_local_id << LL_ENDL;
     try
     {
         boost::json::value parsed = boost::json::parse(raw_body);
@@ -273,6 +275,9 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         cfg.hide_outside_avatars = hide_outside;
         controller_.parcelFilter().setConfig(cfg);
 
+        LL_INFOS("InRealm") << "Applying parcel state: parcel=" << parcel_local_id
+                            << " matched=" << found_matching_parcel
+                            << " title=" << matched_title << LL_ENDL;
         controller_.onParcelChanged(parcel_uuid, parcel_local_id, found_matching_parcel, matched_title);
     }
     catch (const std::exception& ex)

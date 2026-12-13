@@ -5,6 +5,7 @@
 #include "llrender.h"
 #include "llenvironment.h"
 #include "llvertexbuffer.h"
+#include "llviewershadermgr.h"
 #include <algorithm>
 #include <cmath>
 
@@ -139,8 +140,14 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
         return;
     }
 
+    if (!gDebugProgram.mProgramObject) {
+        return;
+    }
+
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
+    gDebugProgram.bind();
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
@@ -214,6 +221,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
         vb->drawRange(LLRender::TRIANGLES, 0, static_cast<U32>(layer.vertices.size()) - 1,
                       static_cast<U32>(layer.indices.size()), 0);
     }
+
+    gDebugProgram.unbind();
 }
 
 } // namespace hybridworld::inrealm

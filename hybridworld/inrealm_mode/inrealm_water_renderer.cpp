@@ -5,6 +5,7 @@
 #include "llrender.h"
 #include "llenvironment.h"
 #include "llvertexbuffer.h"
+#include "llviewershadermgr.h"
 #include <algorithm>
 #include <cmath>
 
@@ -37,9 +38,15 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         return;
     }
 
+    if (!gDebugProgram.mProgramObject) {
+        return;
+    }
+
     LLGLState blend_state(GL_BLEND, GL_TRUE);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    gDebugProgram.bind();
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
     if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky()) {
@@ -122,6 +129,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         vb->drawRange(LLRender::TRIANGLES, 0, vert_count - 1, idx_count, 0);
     }
 
+    gDebugProgram.unbind();
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 }
 
