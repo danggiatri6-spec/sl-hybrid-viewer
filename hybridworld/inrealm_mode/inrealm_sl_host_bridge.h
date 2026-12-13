@@ -32,6 +32,7 @@ public:
     bool shouldRenderObject(const LLViewerObject* obj) const;
     bool shouldRenderAvatar(const LLVOAvatar* avatar) const;
     bool shouldRenderSlNativeWater() const;
+    bool shouldRenderSlNativeTerrain() const;
     bool shouldRenderSlNativeSky() const;
 
     void renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent);

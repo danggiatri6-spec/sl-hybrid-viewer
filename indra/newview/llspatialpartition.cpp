@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 
 #include "llspatialpartition.h"
 
@@ -4121,6 +4122,15 @@ void LLCullResult::pushDrawableGroup(LLSpatialGroup* group)
 
 void LLCullResult::pushDrawable(LLDrawable* drawable)
 {
+    if (drawable)
+    {
+        const LLViewerObject* vobj = drawable->getVObj();
+        if (vobj && !vobj->isAvatar() && !vobj->isHUDAttachment() && !vobj->isAttachment() &&
+            !hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderObject(vobj))
+        {
+            return;
+        }
+    }
 #if LL_DEBUG_CULL_RESULT
     // drawable must NOT be in the visible list already
     llassert(std::find(&mVisibleList[0], mVisibleListEnd, drawable) == mVisibleListEnd);

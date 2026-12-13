@@ -10,10 +10,10 @@ bool InRealmParcelFilter::isInsideActiveParcel(int32_t local_id, const std::stri
     if (!config_.active_parcel_uuid.empty() && !parcel_uuid.empty()) {
         return config_.active_parcel_uuid == parcel_uuid;
     }
-    if (config_.active_parcel_local_id >= 0 && local_id >= 0) {
+    if (config_.active_parcel_local_id >= 0) {
         return config_.active_parcel_local_id == local_id;
     }
-    // Fail-open if parcel identity has not been resolved yet
+    // Fail-open only if the active parcel identity itself has not been resolved yet
     return true;
 }
 

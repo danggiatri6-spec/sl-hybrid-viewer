@@ -483,6 +483,11 @@ bool InRealmSlHostBridge::shouldRenderSlNativeWater() const
     return controller_.mode() != ViewerRenderMode::InRealmParcelMode;
 }
 
+bool InRealmSlHostBridge::shouldRenderSlNativeTerrain() const
+{
+    return controller_.mode() != ViewerRenderMode::InRealmParcelMode;
+}
+
 bool InRealmSlHostBridge::shouldRenderSlNativeSky() const
 {
     // Preserve SL native gSky / LLEnvironment sky and atmospheric lighting.
