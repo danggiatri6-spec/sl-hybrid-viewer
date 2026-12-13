@@ -1,6 +1,6 @@
 /**
  * @file llinrealmstate.cpp
- * @brief InRealm Viewer integration.
+ * @brief Lifecycle transitions for the optional InRealm Viewer feature.
  *
  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
  * InRealm Viewer integration for the Second Life Viewer.
@@ -20,11 +20,6 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  * $/LicenseInfo$
- */
-
-/**
- * @file llinrealmstate.cpp
- * @brief Lifecycle transitions for the optional InRealm Viewer feature.
  */
 
 #include "llinrealmstate.h"
