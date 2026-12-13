@@ -136,7 +136,7 @@
              name="toolbar_bottom"
              height="30"
              left="40"
-             right="-40"
+             right="-112"
              top="0"
              side="bottom"
              follows="left|right|bottom"
@@ -154,6 +154,21 @@
 	            image_name="Caret_Bottom_Icon"
 	            name="caret" />
     </toolbar>
+    <button
+     follows="right|bottom"
+     font="SansSerifBold"
+     height="26"
+     image_color="0.06 0.68 0.72 1"
+     label="★ InRealm"
+     label_color="1 1 1 1"
+     layout="topleft"
+     name="btn_inrealm_launcher"
+     right="-8"
+     top="2"
+     width="96">
+        <button.commit_callback
+         function="InRealm.OpenControls" />
+    </button>
   </layout_panel>
   </layout_stack>
 </toolbar_view>

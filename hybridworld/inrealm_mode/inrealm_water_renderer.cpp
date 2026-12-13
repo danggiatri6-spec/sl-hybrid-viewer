@@ -17,8 +17,16 @@ struct LiveOceanTuning {
     float wave_height = 0.48f;
     float wave_speed = 1.05f;
     float foam_scale = 1.25f;
+    float shore_width = 1.0f;
+    float opacity = 0.94f;
+    float reflectivity = 0.92f;
     float deep_rgb[3] = {0.012f, 0.102f, 0.188f};    // web3duvm #031a30
     float shallow_rgb[3] = {0.043f, 0.420f, 0.478f}; // web3duvm #0b6b7a
+    float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
+    float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
+    float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
+    float sun_dir[3] = {0.45f, 0.35f, 0.82f};
+    bool has_custom_env = false;
 };
 
 LiveOceanTuning& liveOceanTuning() {
@@ -36,6 +44,34 @@ void setLiveOceanWaveSpeed(float s) {
 
 void setLiveOceanFoamScale(float f) {
     liveOceanTuning().foam_scale = std::clamp(f, 0.0f, 3.0f);
+}
+
+void setLiveOceanShoreWidth(float w) {
+    liveOceanTuning().shore_width = std::clamp(w, 0.0f, 3.0f);
+}
+
+void setLiveOceanOpacity(float o) {
+    liveOceanTuning().opacity = std::clamp(o, 0.15f, 1.0f);
+}
+
+void setLiveOceanReflectivity(float r) {
+    liveOceanTuning().reflectivity = std::clamp(r, 0.0f, 1.5f);
+}
+
+void setLiveOceanEnvironment(
+    const float zenith[3],
+    const float horizon[3],
+    const float sun_col[3],
+    const float sun_dir[3])
+{
+    auto& t = liveOceanTuning();
+    for (int i = 0; i < 3; ++i) {
+        t.zenith_rgb[i] = zenith[i];
+        t.horizon_rgb[i] = horizon[i];
+        t.sun_rgb[i] = sun_col[i];
+        t.sun_dir[i] = sun_dir[i];
+    }
+    t.has_custom_env = true;
 }
 
 void applyLiveOceanPreset(const std::string& preset) {
@@ -171,8 +207,13 @@ uniform vec3 u_sun_color;
 uniform float u_wave_freq;
 uniform vec2 u_flow_dir;
 uniform float u_foam_scale;
+uniform float u_shore_width;
+uniform float u_opacity;
+uniform float u_reflectivity;
 uniform vec3 u_deep_color;
 uniform vec3 u_shallow_color;
+uniform vec3 u_zenith_color;
+uniform vec3 u_horizon_color;
 
 out vec4 frag_color;
 
@@ -244,17 +285,15 @@ float threeLayerSparkle(vec2 p, float t)
     return smoothstep(0.32, 0.58, l1 * l2 * l3);
 }
 
-vec3 evalSkyReflection(vec3 refl, vec3 sun_dir, vec3 sun_color)
+vec3 evalSkyReflection(vec3 refl, vec3 sun_dir, vec3 sun_color, vec3 zenith_rgb, vec3 horizon_rgb)
 {
-    const vec3 zenith_rgb  = vec3(0.08, 0.26, 0.58);
-    const vec3 horizon_rgb = vec3(0.42, 0.62, 0.78);
-
     float elev = clamp(refl.z, 0.0, 1.0);
     vec3 sky = mix(horizon_rgb, zenith_rgb, pow(elev, 0.58));
 
+    float sun_vis = smoothstep(-0.08, 0.08, sun_dir.z);
     float sun_dot = max(dot(refl, sun_dir), 0.0);
     float halo = pow(sun_dot, 22.0) * 0.28 + pow(sun_dot, 180.0) * 0.52;
-    return sky + sun_color * halo;
+    return sky + sun_color * halo * sun_vis;
 }
 
 void main()
@@ -295,7 +334,6 @@ void main()
 
     // 2. Coastal turquoise -> deep navy Beer-Lambert body + refracted seabed & caustics
     const vec3 coastal_aqua = vec3(0.08, 0.72, 0.76);
-    const vec3 horizon_rgb  = vec3(0.42, 0.62, 0.78);
     const vec3 foam_rgb     = vec3(0.86, 0.92, 0.96);
 
     vec3 shallow_mix = mix(coastal_aqua, u_shallow_color, smoothstep(0.0, 0.35, water_depth));
@@ -313,16 +351,19 @@ void main()
     float sss_crest = smoothstep(-0.08, 0.42, v_elevation) * (1.0 - coastal_zone * 0.40);
     water_body += mix(u_shallow_color, vec3(0.10, 0.82, 0.76), 0.55) * (sss_back * 0.75 + 0.24) * sss_crest * 0.56;
 
-    // 3. Analytical Rayleigh sky reflection
+    // 3. Analytical Rayleigh sky reflection (locked to sky dome colors)
     vec3 R = reflect(-V, N);
     if (R.z < 0.02) R.z = 0.02;
     R = normalize(R);
-    vec3 sky_refl = evalSkyReflection(R, L, u_sun_color);
+    vec3 sky_refl = evalSkyReflection(R, L, u_sun_color, u_zenith_color, u_horizon_color);
 
-    float ndotl = max(dot(N, L), 0.0);
-    vec3 lit_body = water_body * (0.56 + 0.44 * ndotl);
+    float sun_vis = smoothstep(-0.08, 0.08, L.z);
+    float ndotl = max(dot(N, L), 0.0) * sun_vis;
+    float sky_lum = dot(u_zenith_color, vec3(0.3, 0.59, 0.11));
+    float ambient_base = mix(0.28, 0.62, clamp(sky_lum * 2.1, 0.0, 1.0));
+    vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
     float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
-    float refl_mix = clamp((fresnel * 0.86 + 0.08) * depth_refl_mod, 0.0, 0.90);
+    float refl_mix = clamp((fresnel * 0.86 + 0.08) * depth_refl_mod * u_reflectivity, 0.0, 0.96);
     vec3 surface_color = mix(lit_body, sky_refl, refl_mix);
 
     // 4. Dual-lobe solar specular + 3-layer sliding peak sparkles
@@ -330,14 +371,16 @@ void main()
     float tight_glint = pow(ndoth, 300.0) * 1.05;
     float broad_sheen = pow(ndoth, 32.0) * 0.20;
     float sparkle_mask = threeLayerSparkle(flow_p * 0.62, t) * pow(max(dot(R, L), 0.0), 6.0) * detail_fade * 1.25;
-    vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * (1.0 - horizon_fog * 0.55);
+    vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * sun_vis * (1.0 - horizon_fog * 0.55) * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
 
-    // 5. Live-tunable rolling coastal surf ribbons + lacy open-sea crest whitecaps
+    // 5. Live-tunable rolling coastal surf ribbons + shoreline foam width + lacy crest whitecaps
     float foam_noise = fbm(p * 0.52 + vec2(t * 0.22, -t * 0.16));
+    float shore_span = clamp(0.18 + u_shore_width * 0.36, 0.02, 1.0);
     float surf_phase = water_depth * 24.0 + t * 2.3 + foam_noise * 3.4;
-    float surf_band = pow(max(0.0, sin(surf_phase)), 4.2) * smoothstep(0.58, 0.05, water_depth) * smoothstep(0.0, 0.06, water_depth);
+    float surf_band = pow(max(0.0, sin(surf_phase)), 4.2) * smoothstep(shore_span, 0.03, water_depth) * smoothstep(0.0, 0.05, water_depth);
     float lacy_breakup = smoothstep(0.26, 0.72, foam_noise + (1.0 - water_depth) * 0.32);
-    float beach_rim = exp(-abs(water_depth - 0.04) * 24.0) * (0.68 + 0.32 * foam_noise);
+    float rim_width = max(4.0, 32.0 / max(u_shore_width, 0.25));
+    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.68 + 0.32 * foam_noise) * clamp(u_shore_width, 0.0, 1.4);
     float coastal_foam = (surf_band * lacy_breakup * 0.92 + beach_rim * 0.92) * u_foam_scale;
 
     float lacy_crest = fbm(flow_p * 0.85 + vec2(t * 0.26, t * 0.14));
@@ -345,15 +388,15 @@ void main()
     float whitecap_foam = crest_mask * smoothstep(0.32, 0.70, lacy_crest) * 0.85 * u_foam_scale;
 
     float total_foam = clamp(coastal_foam + whitecap_foam, 0.0, 0.94);
-    vec3 shaded_foam = foam_rgb * (0.76 + 0.24 * ndotl);
+    vec3 shaded_foam = foam_rgb * (ambient_base + 0.28 * ndotl);
     vec3 final_col = mix(surface_color + sun_spec, shaded_foam, total_foam);
 
     // 6. Seamless horizon fog into exact sky-dome horizon color (safe HDR range)
-    final_col = mix(final_col, horizon_rgb, horizon_fog * 0.92);
+    final_col = mix(final_col, u_horizon_color, horizon_fog * 0.92);
     final_col = clamp(final_col, vec3(0.0), vec3(0.86));
 
-    // Opaque deep water hides void below; slight translucency only in very shallow coastal zone
-    float alpha = mix(0.82, 1.0, smoothstep(0.05, 0.48, water_depth));
+    // User-tunable water opacity (opaque horizon blends seamlessly into sky mist)
+    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
     alpha = max(alpha, total_foam * 0.88);
     alpha = mix(alpha, 1.0, horizon_fog);
 
@@ -383,8 +426,13 @@ struct OceanGlState {
     GLint u_sun_dir = -1;
     GLint u_sun_color = -1;
     GLint u_foam_scale = -1;
+    GLint u_shore_width = -1;
+    GLint u_opacity = -1;
+    GLint u_reflectivity = -1;
     GLint u_deep_color = -1;
     GLint u_shallow_color = -1;
+    GLint u_zenith_color = -1;
+    GLint u_horizon_color = -1;
 };
 
 OceanGlState& oceanGl() {
@@ -459,8 +507,13 @@ bool ensureOceanProgram() {
     st.u_sun_dir       = glGetUniformLocation(prog, "u_sun_dir");
     st.u_sun_color     = glGetUniformLocation(prog, "u_sun_color");
     st.u_foam_scale    = glGetUniformLocation(prog, "u_foam_scale");
+    st.u_shore_width   = glGetUniformLocation(prog, "u_shore_width");
+    st.u_opacity       = glGetUniformLocation(prog, "u_opacity");
+    st.u_reflectivity  = glGetUniformLocation(prog, "u_reflectivity");
     st.u_deep_color    = glGetUniformLocation(prog, "u_deep_color");
     st.u_shallow_color = glGetUniformLocation(prog, "u_shallow_color");
+    st.u_zenith_color  = glGetUniformLocation(prog, "u_zenith_color");
+    st.u_horizon_color = glGetUniformLocation(prog, "u_horizon_color");
 
     // Pre-build reusable unit ocean grid [-1, 1]^2 (128x128 cubic-warped for crisp Gerstner swells)
     constexpr int kGrid = 128;
@@ -659,14 +712,24 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glBindVertexArray(st.vao);
     glUniform1f(st.u_time, t * tune.wave_speed);
     glUniform3f(st.u_camera_pos, camera_pos[0], camera_pos[1], camera_pos[2]);
-    glUniform3f(st.u_sun_dir, sun_dir.mV[VX], sun_dir.mV[VY], sun_dir.mV[VZ]);
-    glUniform3f(st.u_sun_color,
-                std::clamp(sun_diffuse.mV[VRED], 0.55f, 1.0f),
-                std::clamp(sun_diffuse.mV[VGREEN], 0.50f, 0.96f),
-                std::clamp(sun_diffuse.mV[VBLUE], 0.45f, 0.92f));
+    if (tune.has_custom_env) {
+        glUniform3f(st.u_sun_dir, tune.sun_dir[0], tune.sun_dir[1], tune.sun_dir[2]);
+        glUniform3f(st.u_sun_color, tune.sun_rgb[0], tune.sun_rgb[1], tune.sun_rgb[2]);
+    } else {
+        glUniform3f(st.u_sun_dir, sun_dir.mV[VX], sun_dir.mV[VY], sun_dir.mV[VZ]);
+        glUniform3f(st.u_sun_color,
+                    std::clamp(sun_diffuse.mV[VRED], 0.55f, 1.0f),
+                    std::clamp(sun_diffuse.mV[VGREEN], 0.50f, 0.96f),
+                    std::clamp(sun_diffuse.mV[VBLUE], 0.45f, 0.92f));
+    }
     glUniform1f(st.u_foam_scale, tune.foam_scale);
+    glUniform1f(st.u_shore_width, tune.shore_width);
+    glUniform1f(st.u_opacity, tune.opacity);
+    glUniform1f(st.u_reflectivity, tune.reflectivity);
     glUniform3f(st.u_deep_color, tune.deep_rgb[0], tune.deep_rgb[1], tune.deep_rgb[2]);
     glUniform3f(st.u_shallow_color, tune.shallow_rgb[0], tune.shallow_rgb[1], tune.shallow_rgb[2]);
+    glUniform3f(st.u_zenith_color, tune.zenith_rgb[0], tune.zenith_rgb[1], tune.zenith_rgb[2]);
+    glUniform3f(st.u_horizon_color, tune.horizon_rgb[0], tune.horizon_rgb[1], tune.horizon_rgb[2]);
     glUniformMatrix4fv(st.u_projection, 1, GL_FALSE, gGLProjection);
 
     for (const auto& water : layers_) {
