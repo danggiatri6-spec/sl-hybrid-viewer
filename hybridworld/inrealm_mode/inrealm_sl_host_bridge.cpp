@@ -893,33 +893,35 @@ void main()
         }
     }
 
-    // Dynamic animated Aurora Borealis curtains (emerald -> cyan -> violet waving ribbons)
-    if (dir.z > 0.04 && u_aurora_intensity > 0.01)
+    // Dynamic animated Aurora Borealis curtains positioned low above the ocean horizon (visible at eye level!)
+    if (dir.z > 0.005 && u_aurora_intensity > 0.01)
     {
-        vec2 a_uv = dir.xy / (dir.z + 0.35);
         float t_au = u_time * 0.22;
-        float aurora_acc = 0.0;
+        float horiz_ang = atan(dir.y, dir.x);
         vec3 aurora_col = vec3(0.0);
         for (int r = 0; r < 3; r++)
         {
             float fi = float(r);
-            float wave = sin(a_uv.x * (1.8 + fi * 0.7) + t_au * (1.1 + fi * 0.25) + fi * 2.1) * 0.32
-                       + sin(a_uv.x * (3.7 - fi * 0.5) - t_au * 0.85 + fi * 1.4) * 0.14;
-            float ribbon_dist = abs(a_uv.y - (0.35 + fi * 0.28 + wave));
-            float ribbon_mask = exp(-ribbon_dist * (5.2 - fi * 0.6));
-            // Vertical shimmering curtain rays
-            float rays = fbm(vec2(a_uv.x * 5.2 + t_au * 0.5 + fi * 3.1, dir.z * 2.4 - t_au * 0.35));
-            float vertical_fade = smoothstep(0.04, 0.28, dir.z) * (1.0 - smoothstep(0.68, 0.96, dir.z));
-            float band = ribbon_mask * smoothstep(0.28, 0.82, rays) * vertical_fade;
+            float wave = sin(horiz_ang * (2.6 + fi * 0.8) + t_au * (0.95 + fi * 0.20) + fi * 2.1) * 0.055
+                       + sin(horiz_ang * (5.2 - fi * 0.7) - t_au * 0.75 + fi * 1.4) * 0.025;
+            // Anchor ribbons right above the horizon (dir.z ~ 0.07 .. 0.22) so no looking up is needed!
+            float band_center = 0.08 + fi * 0.065 + wave;
+            float band_dist = dir.z - band_center;
+            // Soft bottom edge, taller vertical glowing curtain upward
+            float curtain = (band_dist > 0.0)
+                ? exp(-band_dist * (9.5 - fi * 1.2))
+                : exp(band_dist * 34.0);
+            float rays = fbm(vec2(horiz_ang * 7.5 + t_au * 0.45 + fi * 3.1, dir.z * 5.0 - t_au * 0.30));
+            float low_fade = smoothstep(0.005, 0.055, dir.z) * (1.0 - smoothstep(0.32, 0.58, dir.z));
+            float band = curtain * smoothstep(0.26, 0.78, rays) * low_fade;
             vec3 band_tint = (r == 0)
-                ? mix(vec3(0.10, 0.95, 0.58), vec3(0.08, 0.72, 0.95), smoothstep(0.15, 0.65, dir.z))
+                ? mix(vec3(0.08, 0.96, 0.58), vec3(0.08, 0.74, 0.96), smoothstep(0.06, 0.26, dir.z))
                 : (r == 1)
-                    ? mix(vec3(0.12, 0.88, 0.82), vec3(0.55, 0.28, 0.96), smoothstep(0.20, 0.72, dir.z))
-                    : mix(vec3(0.42, 0.22, 0.92), vec3(0.92, 0.32, 0.76), smoothstep(0.18, 0.68, dir.z));
+                    ? mix(vec3(0.14, 0.88, 0.84), vec3(0.56, 0.28, 0.96), smoothstep(0.08, 0.32, dir.z))
+                    : mix(vec3(0.45, 0.24, 0.94), vec3(0.94, 0.34, 0.76), smoothstep(0.06, 0.28, dir.z));
             aurora_col += band_tint * band;
-            aurora_acc += band;
         }
-        sky += aurora_col * u_aurora_intensity * 0.62;
+        sky += aurora_col * u_aurora_intensity * 0.72;
     }
 
     // Warm horizon scattering band toward the sun
@@ -1812,26 +1814,30 @@ void main()
 
     if (u_mode == 0)
     {
-        // Soft Pastel Japanese Manga (柔和粉嫩日漫：cream paper, sakura-pink/sky/mint cel steps, gentle dusty-brown/indigo lines)
-        float celBand = floor(lMC * 5.0 + 0.35) / 5.0;
-        vec3 base = max(cMC * clamp(celBand / max(lMC, 0.06), 0.55, 1.35), vec3(0.0));
-        vec3 creamPaper = vec3(0.98, 0.94, 0.92);
-        vec3 sakuraLow  = vec3(0.92, 0.72, 0.80);
-        vec3 mintMid    = vec3(0.76, 0.90, 0.92);
-        vec3 softLine   = vec3(0.28, 0.22, 0.30);
+        // Soft Pastel Japanese Manga — preserve sharpness & original luminance (NO brightness wash or blur!)
+        vec3 sharp = max(cMC + (cMC - blur) * 0.16, vec3(0.0));
+        float origLum = dot(sharp, vec3(0.2126, 0.7152, 0.0722));
+        // Gentle chroma softening without lifting exposure
+        vec3 softChroma = mix(vec3(origLum), sharp, 0.76);
+        // Subtle luminance-matched pastel tint (dusty rose shadows -> soft peach/mint mids -> neutral crisp highs)
+        vec3 shadowHue = vec3(1.04, 0.86, 0.94);
+        vec3 midHue    = vec3(0.98, 0.96, 1.02);
+        vec3 highHue   = vec3(1.02, 0.99, 0.96);
+        vec3 hueMul = mix(shadowHue, mix(midHue, highHue, smoothstep(0.45, 0.85, origLum)), smoothstep(0.15, 0.55, origLum));
+        vec3 pastel = softChroma * hueMul;
+        // Re-lock luminance to original so highlights never blow out or wash flat
+        float newLum = max(dot(pastel, vec3(0.2126, 0.7152, 0.0722)), 0.001);
+        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.82, 1.12);
 
-        float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
-        vec3 pastelTint = mix(sakuraLow, mix(mintMid, creamPaper, smoothstep(0.45, 0.90, lum)), smoothstep(0.18, 0.62, lum));
-        vec3 mangaCol = mix(mix(vec3(lum), base, 0.78), pastelTint, 0.52);
-        mangaCol = mix(mangaCol, creamPaper, smoothstep(0.72, 0.98, lMC) * 0.35);
-
-        if (lMC < 0.48)
+        // Subtle halftone only inside deeper shadow regions
+        if (lMC < 0.38)
         {
-            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.28);
-            mangaCol = mix(mangaCol, vec3(0.84, 0.64, 0.74), dotShade * 0.32);
+            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.26);
+            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.35);
         }
-        float softEdge = smoothstep(0.18, 0.48, edgeStrength) * 0.65;
-        outCol = mix(mangaCol, softLine, softEdge);
+        // Crisp, delicate dusty-plum ink outline
+        float softEdge = smoothstep(0.18, 0.44, edgeStrength) * 0.68;
+        outCol = mix(mangaCol, vec3(0.22, 0.16, 0.24), softEdge);
     }
     else if (u_mode == 1)
     {
