@@ -657,7 +657,7 @@
          label="Toggle InRealm Mode"
          layout="topleft"
          name="Toggle InRealm Mode"
-         shortcut="control|alt|I">
+         shortcut="control|shift|F9">
             <menu_item_call.on_click
              function="InRealm.ToggleMode" />
         </menu_item_call>

@@ -8,6 +8,7 @@
 #include "llparcel.h"
 #include "llrender.h"
 #include "lluri.h"
+#include "llviewercontrol.h"
 #include "llviewerobject.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
@@ -99,6 +100,10 @@ void InRealmSlHostBridge::initialize(
         this->updateViewerHudBanner(state);
     });
 
+    LL_INFOS("InRealm") << "InRealmSlHostBridge::initialize api=" << cloud_api_base_
+                        << " token_set=" << (!gateway_token_.empty())
+                        << " self=" << self_avatar_id_ << LL_ENDL;
+
     if (!initialized_)
     {
         parcel_changed_conn_ = gAgent.addParcelChangedCallback(
@@ -144,6 +149,9 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     if (cloud_api_base_.empty() || gateway_token_.empty())
     {
+        LL_INFOS("InRealm") << "Skipping InRealm scene fetch on parcel " << parcel_local_id
+                            << " (" << region_name << "): InRealmCloudApiBase or InRealmGatewayToken is empty."
+                            << LL_ENDL;
         return;
     }
 
@@ -491,7 +499,45 @@ void InRealmSlHostBridge::enableInRealmModeManually()
 
 void InRealmSlHostBridge::toggleModeManually()
 {
-    controller_.toggleModeManually();
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
+    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_);
+    cloud_api_base_ = live_api;
+    gateway_token_ = live_token;
+
+    LL_INFOS("InRealm") << "toggleModeManually called: mode=" << static_cast<int>(controller_.mode())
+                        << " has_scene=" << controller_.parcelHasInRealmScene()
+                        << " api=" << cloud_api_base_
+                        << " token_set=" << (!gateway_token_.empty()) << LL_ENDL;
+
+    if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
+    {
+        controller_.exitToStandardSlManually();
+        return;
+    }
+
+    if (controller_.parcelHasInRealmScene())
+    {
+        controller_.enableInRealmModeManually();
+        return;
+    }
+
+    LLSD args;
+    if (cloud_api_base_.empty() || gateway_token_.empty())
+    {
+        args["MESSAGE"] = "InRealm: please configure InRealmCloudApiBase and InRealmGatewayToken in Debug Settings first (no scene loaded).";
+    }
+    else if (config_changed)
+    {
+        args["MESSAGE"] = "InRealm: settings updated, re-querying current parcel scene...";
+        onAgentParcelChanged();
+    }
+    else
+    {
+        args["MESSAGE"] = "InRealm: no bound scene on current parcel yet. Re-querying...";
+        onAgentParcelChanged();
+    }
+    LLNotificationsUtil::add("SystemMessageTip", args);
 }
 
 void InRealmSlHostBridge::updateViewerHudBanner(const InRealmHudBannerState& state)

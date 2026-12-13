@@ -100,7 +100,7 @@ InRealmHudBannerState InRealmModeController::hudBannerState() const {
         state.show_banner = true;
         state.can_exit_immediately = true;
         state.can_reenter_manually = false;
-        state.status_message = "InRealm Mode Active (" + active_scene_title_ + ") — Outside-parcel objects/avatars hidden. Click Exit or press Ctrl+Alt+I to return to Standard SL.";
+        state.status_message = "InRealm Mode Active (" + active_scene_title_ + ") — Outside-parcel objects/avatars hidden. Click Exit or press Ctrl+Shift+F9 to return to Standard SL.";
     } else if (parcel_has_inrealm_scene_ && user_manually_disabled_for_current_parcel_) {
         state.show_banner = true;
         state.can_exit_immediately = false;

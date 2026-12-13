@@ -37,6 +37,7 @@ public:
     void onSceneAssetLoadFailed(const std::string& reason);
 
     ViewerRenderMode mode() const { return mode_; }
+    bool parcelHasInRealmScene() const { return parcel_has_inrealm_scene_; }
     bool isManuallyDisabledForCurrentParcel() const { return user_manually_disabled_for_current_parcel_; }
     InRealmHudBannerState hudBannerState() const;
 
