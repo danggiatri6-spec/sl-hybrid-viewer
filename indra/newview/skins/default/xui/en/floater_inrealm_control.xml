@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="712"
+ height="738"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
@@ -192,6 +192,9 @@
     <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="12" max_val="2.5"   min_val="0.0"   name="slider_inrealm_cloud"     show_text="true" top="626" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="cloud" />
     </slider>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="Aurora"        label_width="96" layout="topleft" left="12" max_val="1.5"   min_val="0.0"   name="slider_inrealm_aurora"    show_text="true" top="652" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="aurora" />
+    </slider>
 
     <text
      follows="left|top"
@@ -200,20 +203,20 @@
      layout="topleft"
      left="12"
      name="lbl_height"
-     top="654"
+     top="680"
      width="296">
         Scene Height Offset (anchor_z)
     </text>
-    <button height="24" label="-1.5m" layout="topleft" left="12"  name="btn_height_down_big"   top="674" width="69">
+    <button height="24" label="-1.5m" layout="topleft" left="12"  name="btn_height_down_big"   top="700" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="down 1.5" />
     </button>
-    <button height="24" label="-0.5m" layout="topleft" left="87"  name="btn_height_down_small" top="674" width="69">
+    <button height="24" label="-0.5m" layout="topleft" left="87"  name="btn_height_down_small" top="700" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="down 0.5" />
     </button>
-    <button height="24" label="+0.5m" layout="topleft" left="162" name="btn_height_up_small"   top="674" width="69">
+    <button height="24" label="+0.5m" layout="topleft" left="162" name="btn_height_up_small"   top="700" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="up 0.5" />
     </button>
-    <button height="24" label="+1.5m" layout="topleft" left="237" name="btn_height_up_big"     top="674" width="71">
+    <button height="24" label="+1.5m" layout="topleft" left="237" name="btn_height_up_big"     top="700" width="71">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="up 1.5" />
     </button>
 </floater>

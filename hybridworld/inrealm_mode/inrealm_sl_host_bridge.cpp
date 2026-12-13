@@ -46,6 +46,7 @@ namespace {
 struct LiveEnvState {
     float cloud_density = 0.72f;
     float star_density = 0.85f;
+    float aurora_intensity = 0.0f; // 0.0 .. 1.5
     float moon_phase = 0.50f;
     float sun_elev = 0.62f;      // -0.30 (night) .. 0.98 (noon)
     float sun_azim_deg = 38.0f;  // 0 .. 360
@@ -112,6 +113,7 @@ void applyTimeOfDay(const std::string& name)
         env.sun_elev = -0.24f;
         env.moon_elev = 0.42f;
         env.star_density = 1.45f;
+        env.aurora_intensity = 1.05f;
         env.moon_phase = 0.50f;
         env.cloud_density = 0.28f;
         env.zenith_rgb[0] = 0.015f; env.zenith_rgb[1] = 0.030f; env.zenith_rgb[2] = 0.095f;
@@ -798,6 +800,7 @@ uniform vec3 u_zenith_color;
 uniform vec3 u_horizon_color;
 uniform float u_cloud_density;
 uniform float u_star_density;
+uniform float u_aurora_intensity;
 uniform float u_moon_phase;
 
 out vec4 frag_color;
@@ -888,6 +891,35 @@ void main()
             stars += starLayer(dir, 230.0, thresh2, u_time * 1.15) * 1.25;
             sky += stars * star_vis;
         }
+    }
+
+    // Dynamic animated Aurora Borealis curtains (emerald -> cyan -> violet waving ribbons)
+    if (dir.z > 0.04 && u_aurora_intensity > 0.01)
+    {
+        vec2 a_uv = dir.xy / (dir.z + 0.35);
+        float t_au = u_time * 0.22;
+        float aurora_acc = 0.0;
+        vec3 aurora_col = vec3(0.0);
+        for (int r = 0; r < 3; r++)
+        {
+            float fi = float(r);
+            float wave = sin(a_uv.x * (1.8 + fi * 0.7) + t_au * (1.1 + fi * 0.25) + fi * 2.1) * 0.32
+                       + sin(a_uv.x * (3.7 - fi * 0.5) - t_au * 0.85 + fi * 1.4) * 0.14;
+            float ribbon_dist = abs(a_uv.y - (0.35 + fi * 0.28 + wave));
+            float ribbon_mask = exp(-ribbon_dist * (5.2 - fi * 0.6));
+            // Vertical shimmering curtain rays
+            float rays = fbm(vec2(a_uv.x * 5.2 + t_au * 0.5 + fi * 3.1, dir.z * 2.4 - t_au * 0.35));
+            float vertical_fade = smoothstep(0.04, 0.28, dir.z) * (1.0 - smoothstep(0.68, 0.96, dir.z));
+            float band = ribbon_mask * smoothstep(0.28, 0.82, rays) * vertical_fade;
+            vec3 band_tint = (r == 0)
+                ? mix(vec3(0.10, 0.95, 0.58), vec3(0.08, 0.72, 0.95), smoothstep(0.15, 0.65, dir.z))
+                : (r == 1)
+                    ? mix(vec3(0.12, 0.88, 0.82), vec3(0.55, 0.28, 0.96), smoothstep(0.20, 0.72, dir.z))
+                    : mix(vec3(0.42, 0.22, 0.92), vec3(0.92, 0.32, 0.76), smoothstep(0.18, 0.68, dir.z));
+            aurora_col += band_tint * band;
+            aurora_acc += band;
+        }
+        sky += aurora_col * u_aurora_intensity * 0.62;
     }
 
     // Warm horizon scattering band toward the sun
@@ -1000,6 +1032,7 @@ struct SkyDomeGlState {
     GLint u_horizon_color = -1;
     GLint u_cloud_density = -1;
     GLint u_star_density = -1;
+    GLint u_aurora_intensity = -1;
     GLint u_moon_phase = -1;
 };
 
@@ -1081,6 +1114,7 @@ bool ensureSkyDomeProgram()
     st.u_horizon_color = glGetUniformLocation(prog, "u_horizon_color");
     st.u_cloud_density = glGetUniformLocation(prog, "u_cloud_density");
     st.u_star_density  = glGetUniformLocation(prog, "u_star_density");
+    st.u_aurora_intensity = glGetUniformLocation(prog, "u_aurora_intensity");
     st.u_moon_phase    = glGetUniformLocation(prog, "u_moon_phase");
 
     constexpr int kSlices = 48;
@@ -1220,6 +1254,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     glUniform3f(st.u_horizon_color, env.horizon_rgb[0], env.horizon_rgb[1], env.horizon_rgb[2]);
     glUniform1f(st.u_cloud_density, env.cloud_density);
     glUniform1f(st.u_star_density, env.star_density);
+    glUniform1f(st.u_aurora_intensity, env.aurora_intensity);
     glUniform1f(st.u_moon_phase, env.moon_phase);
 
     glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
@@ -1505,6 +1540,11 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         if (lower_verb == "stars" || verb == "星星")
         {
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
+            return true;
+        }
+        if (lower_verb == "aurora" || verb == "极光")
+        {
+            if (iss >> val) liveEnvState().aurora_intensity = std::clamp(val, 0.0f, 1.5f);
             return true;
         }
         if (lower_verb == "time" || verb == "时间")
@@ -1813,24 +1853,30 @@ void main()
     }
     else if (u_mode == 2)
     {
-        // Van Gogh Starry Night Oil Painting (bold swirling brushstrokes + cobalt/gold contrast)
+        // Van Gogh Oil Painting (matched to user's bright airy reference: cobalt-blue darks, golden glow, woven canvas texture)
         vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(0.001, 0.001));
-        float swirl = sin(v_uv.x * 16.0 + v_uv.y * 12.0 + u_time * 0.20) * 0.72;
+        float swirl = sin(v_uv.x * 18.0 + v_uv.y * 14.0 + u_time * 0.14) * 0.42;
         mat2 rot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
-        vec2 bdir = rot * tangent * texel * 5.2;
-        vec3 sum = cMC * 0.26
+        vec2 bdir = rot * tangent * texel * 3.8;
+        vec3 sum = cMC * 0.34
                  + texture(u_scene, v_uv + bdir).rgb * 0.20
                  + texture(u_scene, v_uv - bdir).rgb * 0.20
-                 + texture(u_scene, v_uv + bdir * 2.4).rgb * 0.17
-                 + texture(u_scene, v_uv - bdir * 2.4).rgb * 0.17;
+                 + texture(u_scene, v_uv + bdir * 1.9).rgb * 0.13
+                 + texture(u_scene, v_uv - bdir * 1.9).rgb * 0.13;
         float sLum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(sLum), sum, 1.85);
-        vivid = mix(vivid * 0.72 + vec3(0.05, 0.14, 0.48) * 0.34,
-                    vivid * vec3(1.22, 0.96, 0.36) + vec3(0.14, 0.09, 0.0),
-                    smoothstep(0.16, 0.76, lMC));
-        vec3 halo = max(blur - vec3(0.42), vec3(0.0)) * vec3(1.35, 1.02, 0.36) * 0.65;
-        float weave = (hash21(floor(gl_FragCoord.xy * 0.65)) - 0.5) * 0.05;
-        outCol = mix(max(vivid + halo + weave, vec3(0.0)), vec3(0.02, 0.05, 0.16), inkEdge * 0.48);
+        vec3 vivid = mix(vec3(sLum), sum, 1.42);
+        // Lift darks toward rich cobalt blue while keeping sky/grass bright and crisp!
+        vec3 cobaltShadow = vec3(0.08, 0.18, 0.46);
+        vec3 warmGold = vec3(1.10, 1.00, 0.72);
+        vivid = mix(vivid * 0.88 + cobaltShadow * 0.28,
+                    vivid * warmGold,
+                    smoothstep(0.22, 0.82, lMC) * 0.65);
+        // Fine cross-woven painterly canvas texture (matches reference Screenshot 3!)
+        float weaveX = sin(gl_FragCoord.x * 1.6) * 0.5 + 0.5;
+        float weaveY = sin(gl_FragCoord.y * 1.6) * 0.5 + 0.5;
+        float canvasTex = ((weaveX * weaveY) - 0.35) * 0.045 + (hash21(floor(gl_FragCoord.xy * 0.8)) - 0.5) * 0.032;
+        vec3 halo = max(blur - vec3(0.48), vec3(0.0)) * vec3(1.22, 1.02, 0.52) * 0.42;
+        outCol = mix(max(vivid + halo + canvasTex, vec3(0.0)), vec3(0.06, 0.14, 0.36), smoothstep(0.20, 0.52, edgeStrength) * 0.30);
     }
     else if (u_mode == 3)
     {
@@ -1842,13 +1888,14 @@ void main()
     }
     else if (u_mode == 4)
     {
-        // Anime Clear (Shinkai-inspired vivid cyan-blue skies, luminous bloom & golden highlights)
-        vec3 airyBloom = max(blur - vec3(0.38), vec3(0.0)) * 0.68;
-        vec3 lifted = pow(max(cMC, vec3(0.0)), vec3(0.86)) * 1.12 + vec3(0.015, 0.025, 0.045);
-        float aLum = dot(lifted, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(aLum), lifted, 1.48);
-        vec3 skyTint = mix(vec3(0.88, 0.96, 1.12), vec3(1.12, 1.02, 0.90), smoothstep(0.22, 0.82, lMC));
-        outCol = mix(max(vivid * skyTint + airyBloom, vec3(0.0)), vec3(0.06, 0.10, 0.28), smoothstep(0.20, 0.50, edgeStrength) * 0.42);
+        // Clean Vivid Cel Anime (matched to user's reference Screenshot 2: clean bright colors + crisp ink outlines!)
+        float celBand = floor(lMC * 5.0 + 0.40) / 5.0;
+        vec3 celCol = max(cMC * clamp(celBand / max(lMC, 0.05), 0.55, 1.38), vec3(0.0));
+        float aLum = dot(celCol, vec3(0.2126, 0.7152, 0.0722));
+        celCol = max(mix(vec3(aLum), celCol, 1.34), vec3(0.0));
+        vec3 airyBloom = max(blur - vec3(0.55), vec3(0.0)) * 0.28;
+        float crispOutline = smoothstep(0.16, 0.34, edgeStrength);
+        outCol = mix(celCol + airyBloom, vec3(0.04, 0.04, 0.06), crispOutline * 0.90);
     }
     else if (u_mode == 5)
     {
