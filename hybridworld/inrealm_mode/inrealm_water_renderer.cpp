@@ -442,6 +442,13 @@ bool ensureOceanProgram() {
     }
     st.index_count = static_cast<GLsizei>(indices.size());
 
+    GLint prev_vao = 0;
+    GLint prev_array_buf = 0;
+    GLint prev_elem_buf = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
+
     glGenVertexArrays(1, &st.vao);
     glBindVertexArray(st.vao);
 
@@ -455,7 +462,10 @@ bool ensureOceanProgram() {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st.ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
 
-    glBindVertexArray(0);
+    // Restore SL's global Core-Profile VAO and buffer bindings!
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     LL_INFOS("InRealm") << "Compiled custom per-pixel InRealm ocean GLSL shader successfully." << LL_ENDL;
     return true;
 }
@@ -580,10 +590,15 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
     gGL.setColorMask(true, false);
 
+    gGL.flush();
     GLint prev_prog = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
     GLint prev_vao = 0;
+    GLint prev_array_buf = 0;
+    GLint prev_elem_buf = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
 
     glUseProgram(st.program);
     glBindVertexArray(st.vao);
@@ -614,6 +629,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     }
 
     glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 }
