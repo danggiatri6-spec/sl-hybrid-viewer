@@ -116,7 +116,7 @@
         layout="topleft"
         left="78"
         name="legacy_search"
-        top="0"
+        top_delta="0"
         width="100">
         <button.commit_callback function="Search.OpenLegacy" />
       </button>
@@ -132,7 +132,7 @@
         combo_editor.select_on_focus="true"
         tool_tip="Enter URL here"
         top_delta="0"
-        width="550">
+        width="567">
         <combo_box.commit_callback
           function="WebContent.EnterAddress" />
       </combo_box>
