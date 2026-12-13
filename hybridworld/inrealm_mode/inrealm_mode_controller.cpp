@@ -15,7 +15,8 @@ void InRealmModeController::applyModeInternal(ViewerRenderMode next_mode, ModeTr
     cfg.enabled = (mode_ == ViewerRenderMode::InRealmParcelMode);
     parcel_filter_.setConfig(cfg);
 
-    if (mode_ == ViewerRenderMode::StandardSecondLife) {
+    if (mode_ == ViewerRenderMode::StandardSecondLife &&
+        reason != ModeTransitionReason::UserManualExit) {
         terrain_renderer_.clearAll();
         water_renderer_.clearAll();
     }

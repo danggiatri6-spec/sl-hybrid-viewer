@@ -250,6 +250,17 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     anchor[2] = json_to_float(arr[2], 0.0f);
                 }
 
+                // Convert region-local anchor coordinates into Viewer Agent render space
+                if (LLViewerRegion* cur_region = gAgent.getRegion())
+                {
+                    const LLVector3 anchor_agent = cur_region->getPosAgentFromRegion(
+                        LLVector3(anchor[0], anchor[1], anchor[2])
+                    );
+                    anchor = {anchor_agent.mV[VX], anchor_agent.mV[VY], anchor_agent.mV[VZ]};
+                    LL_INFOS("InRealm") << "Converted anchor to agent space: ("
+                                        << anchor[0] << ", " << anchor[1] << ", " << anchor[2] << ")" << LL_ENDL;
+                }
+
                 const auto* man_val = layer.if_contains("manifest");
                 const auto* assets_val = layer.if_contains("assets");
                 const std::string manifest_str = man_val ? boost::json::serialize(*man_val) : "{}";

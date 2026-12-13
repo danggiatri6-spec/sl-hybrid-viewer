@@ -2,10 +2,11 @@
 #include "inrealm_water_renderer.h"
 
 #include "llgl.h"
+#include "llglslshader.h"
 #include "llrender.h"
 #include "llenvironment.h"
 #include "llvertexbuffer.h"
-#include "llviewershadermgr.h"
+#include "llviewertexture.h"
 #include <algorithm>
 #include <cmath>
 
@@ -38,15 +39,25 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         return;
     }
 
-    if (!gDebugProgram.mProgramObject) {
+    if (!gUIProgram.mProgramObject) {
         return;
     }
 
     LLGLState blend_state(GL_BLEND, GL_TRUE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
-    gDebugProgram.bind();
-    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+
+    gUIProgram.bind();
+    if (LLViewerFetchedTexture::sWhiteImagep.notNull()) {
+        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep);
+    } else {
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    }
 
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
     if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky()) {
@@ -59,7 +70,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         const float half_y = water.size_meters[1] * 0.5f;
         const float base_z = water.anchor_position[2] + water.local_water_level_offset;
 
-        const U32 mask = LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_COLOR;
+        const U32 mask = LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_COLOR | LLVertexBuffer::MAP_TEXCOORD0;
         LLPointer<LLVertexBuffer> vb = new LLVertexBuffer(mask);
         const uint32_t vert_count = kGrid * kGrid;
         const uint32_t idx_count = (kGrid - 1) * (kGrid - 1) * 6;
@@ -70,10 +81,12 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
 
         LLStrider<LLVector3> pos_strider;
         LLStrider<LLColor4U> col_strider;
+        LLStrider<LLVector2> uv_strider;
         LLStrider<U16> idx_strider;
 
         vb->getVertexStrider(pos_strider);
         vb->getColorStrider(col_strider);
+        vb->getTexCoord0Strider(uv_strider);
         vb->getIndexStrider(idx_strider);
 
         const float t = static_cast<float>(elapsed_seconds);
@@ -95,6 +108,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
 
                 const uint32_t idx = y * kGrid + x;
                 pos_strider[idx] = LLVector3(wx, wy, wz);
+                uv_strider[idx] = LLVector2(u, v);
 
                 LLColor4 c;
                 for (int ch = 0; ch < 4; ++ch) {
@@ -129,7 +143,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         vb->drawRange(LLRender::TRIANGLES, 0, vert_count - 1, idx_count, 0);
     }
 
-    gDebugProgram.unbind();
+    gUIProgram.unbind();
+    gGL.popMatrix();
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 }
 
