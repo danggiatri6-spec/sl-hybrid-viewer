@@ -25,9 +25,9 @@
 #include "llinrealmvisibility.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace
@@ -97,32 +97,46 @@ namespace
 
 namespace
 {
-    std::atomic<std::shared_ptr<const InRealm::VisibilityPolicy>> sActiveVisibilityPolicy;
+    // Apple libc++ does not yet provide std::atomic<std::shared_ptr<T>>, and
+    // C++20 deprecates the free std::atomic_* overloads for std::shared_ptr.
+    // Guarding the active policy pointer with a mutex is portable across
+    // MSVC, GCC/libstdc++, and Apple Clang/libc++ with zero warnings.
+    std::mutex sActiveVisibilityPolicyMutex;
+    std::shared_ptr<const InRealm::VisibilityPolicy> sActiveVisibilityPolicy;
 }
 
 namespace InRealm
 {
     void setActiveVisibilityConfig(const VisibilityConfig& config)
     {
-        std::shared_ptr<const VisibilityPolicy> policy =
-            std::make_shared<VisibilityPolicy>(config);
-        sActiveVisibilityPolicy.store(std::move(policy), std::memory_order_release);
+        auto policy = std::make_shared<VisibilityPolicy>(config);
+        std::lock_guard<std::mutex> lock(sActiveVisibilityPolicyMutex);
+        sActiveVisibilityPolicy = std::move(policy);
     }
 
     void clearActiveVisibilityConfig()
     {
-        sActiveVisibilityPolicy.store({}, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(sActiveVisibilityPolicyMutex);
+        sActiveVisibilityPolicy.reset();
     }
 
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds)
     {
-        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
+        std::shared_ptr<const VisibilityPolicy> policy;
+        {
+            std::lock_guard<std::mutex> lock(sActiveVisibilityPolicyMutex);
+            policy = sActiveVisibilityPolicy;
+        }
         return !policy || policy->isObjectVisible(bounds);
     }
 
     bool isAvatarVisibleForActivePolicy(const Vec2& position, double z, bool is_self)
     {
-        const auto policy = sActiveVisibilityPolicy.load(std::memory_order_acquire);
+        std::shared_ptr<const VisibilityPolicy> policy;
+        {
+            std::lock_guard<std::mutex> lock(sActiveVisibilityPolicyMutex);
+            policy = sActiveVisibilityPolicy;
+        }
         return !policy || policy->isAvatarVisible(position, z, is_self);
     }
 
