@@ -136,7 +136,7 @@ void InRealmTerrainRenderer::clearAll() {
     built_layers_.clear();
 }
 
-void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camera_pos*/) {
+void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_pos) {
     if (built_layers_.empty()) {
         return;
     }
@@ -145,9 +145,22 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
         return;
     }
 
+    static bool logged_once = false;
+    if (!logged_once && !built_layers_[0].vertices.empty()) {
+        logged_once = true;
+        const auto& v0 = built_layers_[0].vertices[0];
+        LL_INFOS("InRealm") << "Terrain renderAllLayers: layers=" << built_layers_.size()
+                            << " verts=" << built_layers_[0].vertices.size()
+                            << " indices=" << built_layers_[0].indices.size()
+                            << " v0=(" << v0.position[0] << "," << v0.position[1] << "," << v0.position[2] << ")"
+                            << " cam=(" << camera_pos[0] << "," << camera_pos[1] << "," << camera_pos[2] << ")"
+                            << LL_ENDL;
+    }
+
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
+    gGL.setColorMask(true, true);
 
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.pushMatrix();
@@ -155,14 +168,14 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
 
     gUIProgram.bind();
     if (LLViewerFetchedTexture::sWhiteImagep.notNull()) {
-        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep);
+        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
     } else {
         gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
     }
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
-    LLColor4 ambient(0.32f, 0.36f, 0.42f, 1.0f);
+    LLColor4 ambient(0.38f, 0.42f, 0.48f, 1.0f);
     if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky()) {
         sun_dir = sky->getSunDirection();
         sun_diffuse = LLColor4(sky->getSunDiffuse(), 1.0f);
@@ -170,48 +183,25 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
     }
 
     const LLVector3 sand_rgb(0.86f, 0.79f, 0.62f);
-    const LLVector3 grass_rgb(0.24f, 0.52f, 0.22f);
-    const LLVector3 rock_rgb(0.42f, 0.41f, 0.40f);
+    const LLVector3 grass_rgb(0.24f, 0.56f, 0.22f);
+    const LLVector3 rock_rgb(0.45f, 0.44f, 0.43f);
 
     for (const auto& layer : built_layers_) {
         if (layer.vertices.empty() || layer.indices.empty()) {
             continue;
         }
 
-        const U32 mask = LLVertexBuffer::MAP_VERTEX |
-                         LLVertexBuffer::MAP_NORMAL |
-                         LLVertexBuffer::MAP_COLOR |
-                         LLVertexBuffer::MAP_TEXCOORD0;
-
-        LLPointer<LLVertexBuffer> vb = new LLVertexBuffer(mask);
-        if (!vb->allocateBuffer(static_cast<S32>(layer.vertices.size()), static_cast<S32>(layer.indices.size()))) {
-            continue;
-        }
-
-        LLStrider<LLVector3> pos_strider;
-        LLStrider<LLVector3> norm_strider;
-        LLStrider<LLColor4U> col_strider;
-        LLStrider<LLVector2> uv_strider;
-        LLStrider<U16> idx_strider;
-
-        vb->getVertexStrider(pos_strider);
-        vb->getNormalStrider(norm_strider);
-        vb->getColorStrider(col_strider);
-        vb->getTexCoord0Strider(uv_strider);
-        vb->getIndexStrider(idx_strider);
-
-        for (U32 i = 0; i < static_cast<U32>(layer.vertices.size()); ++i) {
+        // Precompute vertex colors once per layer
+        std::vector<LLColor4U> colors(layer.vertices.size());
+        for (size_t i = 0; i < layer.vertices.size(); ++i) {
             const auto& v = layer.vertices[i];
-            pos_strider[i] = LLVector3(v.position[0], v.position[1], v.position[2]);
-            norm_strider[i] = LLVector3(v.normal[0], v.normal[1], v.normal[2]);
-            uv_strider[i] = LLVector2(v.uv[0] * 0.25f, v.uv[1] * 0.25f);
-
+            const LLVector3 n(v.normal[0], v.normal[1], v.normal[2]);
             const float w_sand = v.material_weights[0];
             const float w_grass = v.material_weights[1];
             const float w_rock = v.material_weights[2];
 
             LLVector3 albedo = sand_rgb * w_sand + grass_rgb * w_grass + rock_rgb * w_rock;
-            const float ndotl = llmax(0.0f, norm_strider[i] * sun_dir);
+            const float ndotl = llmax(0.0f, n * sun_dir);
 
             LLColor4 lit(
                 albedo.mV[VX] * (ambient.mV[VRED] + sun_diffuse.mV[VRED] * ndotl),
@@ -220,19 +210,23 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& /*camer
                 1.0f
             );
             lit.clamp();
-            col_strider[i] = LLColor4U(lit);
+            colors[i] = LLColor4U(lit);
         }
 
-        for (U32 i = 0; i < static_cast<U32>(layer.indices.size()); ++i) {
-            idx_strider[i] = static_cast<U16>(layer.indices[i]);
+        gGL.begin(LLRender::TRIANGLES);
+        for (size_t i = 0; i + 2 < layer.indices.size(); i += 3) {
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t idx = layer.indices[i + k];
+                const auto& v = layer.vertices[idx];
+                gGL.color4ubv(colors[idx].mV);
+                gGL.texCoord2f(0.5f, 0.5f);
+                gGL.vertex3f(v.position[0], v.position[1], v.position[2]);
+            }
         }
-
-        vb->unmapBuffer();
-        vb->setBuffer();
-        vb->drawRange(LLRender::TRIANGLES, 0, static_cast<U32>(layer.vertices.size()) - 1,
-                      static_cast<U32>(layer.indices.size()), 0);
+        gGL.end();
     }
 
+    gGL.flush();
     gUIProgram.unbind();
     gGL.popMatrix();
 }
