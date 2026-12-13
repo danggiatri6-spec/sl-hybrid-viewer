@@ -374,30 +374,35 @@ void main()
     vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * sun_vis * (1.0 - horizon_fog * 0.55) * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
 
     // 5. Live-tunable rolling coastal surf ribbons + shoreline foam width + lacy crest whitecaps
-    float foam_noise = fbm(p * 0.52 + vec2(t * 0.22, -t * 0.16));
-    float shore_span = clamp(0.18 + u_shore_width * 0.36, 0.02, 1.0);
-    float surf_phase = water_depth * 24.0 + t * 2.3 + foam_noise * 3.4;
-    float surf_band = pow(max(0.0, sin(surf_phase)), 4.2) * smoothstep(shore_span, 0.03, water_depth) * smoothstep(0.0, 0.05, water_depth);
-    float lacy_breakup = smoothstep(0.26, 0.72, foam_noise + (1.0 - water_depth) * 0.32);
-    float rim_width = max(4.0, 32.0 / max(u_shore_width, 0.25));
-    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.68 + 0.32 * foam_noise) * clamp(u_shore_width, 0.0, 1.4);
-    float coastal_foam = (surf_band * lacy_breakup * 0.92 + beach_rim * 0.92) * u_foam_scale;
+    float foam_noise = fbm(p * 0.45 + vec2(t * 0.22, -t * 0.16));
+    float shore_span = clamp(0.24 + u_shore_width * 0.42, 0.04, 1.0);
+    float surf_phase = water_depth * 20.0 + t * 2.2 + foam_noise * 3.2;
+    float surf_band = pow(max(0.0, sin(surf_phase)), 2.4) * smoothstep(shore_span, 0.02, water_depth) * smoothstep(0.0, 0.04, water_depth);
+    float lacy_breakup = smoothstep(0.18, 0.68, foam_noise + (1.0 - water_depth) * 0.35);
+    float rim_width = max(3.5, 22.0 / max(u_shore_width, 0.25));
+    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.78 + 0.22 * foam_noise) * clamp(u_shore_width, 0.0, 1.8);
+    float coastal_foam = (surf_band * lacy_breakup * 1.15 + beach_rim * 1.15) * u_foam_scale;
 
-    float lacy_crest = fbm(flow_p * 0.85 + vec2(t * 0.26, t * 0.14));
-    float crest_mask = smoothstep(0.32, 0.92, v_steepness + (micro_h - 0.42) * 0.58) * (1.0 - coastal_zone * 0.55);
-    float whitecap_foam = crest_mask * smoothstep(0.32, 0.70, lacy_crest) * 0.85 * u_foam_scale;
+    // Open-ocean lacy crest whitecaps (visible clearly across the sea when Foam Scale increases)
+    float lacy_crest = fbm(flow_p * 0.65 + vec2(t * 0.26, t * 0.14));
+    float crest_wave = smoothstep(0.22, 0.80, v_steepness * 1.25 + (micro_h - 0.38) * 0.72);
+    float whitecap_foam = crest_wave * smoothstep(0.25, 0.66, lacy_crest) * 1.05 * u_foam_scale;
 
-    float total_foam = clamp(coastal_foam + whitecap_foam, 0.0, 0.94);
-    vec3 shaded_foam = foam_rgb * (ambient_base + 0.28 * ndotl);
+    // Gentle mid-ocean foam streaks when foam_scale > 1.0
+    float streak_boost = clamp((u_foam_scale - 0.8) * 0.45, 0.0, 0.85);
+    float open_foam = smoothstep(0.54, 0.78, fbm(flow_p * 0.32 + vec2(t * 0.18, -t * 0.10))) * streak_boost;
+
+    float total_foam = clamp(coastal_foam + whitecap_foam + open_foam, 0.0, 0.96);
+    vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
     vec3 final_col = mix(surface_color + sun_spec, shaded_foam, total_foam);
 
     // 6. Seamless horizon fog into exact sky-dome horizon color (safe HDR range)
     final_col = mix(final_col, u_horizon_color, horizon_fog * 0.92);
-    final_col = clamp(final_col, vec3(0.0), vec3(0.86));
+    final_col = clamp(final_col, vec3(0.0), vec3(0.90));
 
     // User-tunable water opacity (opaque horizon blends seamlessly into sky mist)
     float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
-    alpha = max(alpha, total_foam * 0.88);
+    alpha = max(alpha, total_foam * 0.94);
     alpha = mix(alpha, 1.0, horizon_fog);
 
     frag_color = vec4(final_col, alpha);
@@ -582,14 +587,16 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
         return;
     }
 
-    const float bed_z = base_z - 12.0f;
+    // Raised, sunlit sandy seabed clearly visible when water opacity is lowered!
     const float cx = water.anchor_position[0];
     const float cy = water.anchor_position[1];
-    const float r_inner = std::max(water.size_meters[0], water.size_meters[1]) * 0.55f;
+    const float r_inner = std::max(water.size_meters[0], water.size_meters[1]) * 0.95f;
+    const float bed_z_deep = base_z - 5.5f;
+    const float bed_z_shelf = base_z - 2.6f;
 
-    // Warm sandy-teal seabed directly beneath the island, deep dark blue floor everywhere else
-    const LLColor4U inner_col(LLColor4(0.14f, 0.28f, 0.26f, 1.0f));
-    const LLColor4U outer_col(LLColor4(0.015f, 0.06f, 0.14f, 1.0f));
+    const LLColor4U sand_col(LLColor4(0.46f, 0.42f, 0.30f, 1.0f));
+    const LLColor4U shallow_bed_col(LLColor4(0.24f, 0.38f, 0.36f, 1.0f));
+    const LLColor4U deep_bed_col(LLColor4(0.04f, 0.14f, 0.24f, 1.0f));
 
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
@@ -613,18 +620,39 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     const float y0 = cy - ocean_half_y, y1 = cy + ocean_half_y;
     const float floor_tris[6][2] = {{x0, y0}, {x1, y0}, {x0, y1}, {x1, y0}, {x1, y1}, {x0, y1}};
     for (const auto& pt : floor_tris) {
-        gGL.color4ubv(outer_col.mV);
+        gGL.color4ubv(deep_bed_col.mV);
         gGL.texCoord2f(0.5f, 0.5f);
-        gGL.vertex3f(pt[0], pt[1], bed_z);
+        gGL.vertex3f(pt[0], pt[1], bed_z_deep);
     }
-    // Slightly raised sandy-teal shelf under the island shoreline (visible through shallow water)
-    const float sx0 = cx - r_inner, sx1 = cx + r_inner;
-    const float sy0 = cy - r_inner, sy1 = cy + r_inner;
-    const float shelf_tris[6][2] = {{sx0, sy0}, {sx1, sy0}, {sx0, sy1}, {sx1, sy0}, {sx1, sy1}, {sx0, sy1}};
-    for (const auto& pt : shelf_tris) {
-        gGL.color4ubv(inner_col.mV);
-        gGL.texCoord2f(0.5f, 0.5f);
-        gGL.vertex3f(pt[0], pt[1], bed_z + 1.5f);
+
+    // Mid-depth sandy/teal shelf around the island
+    constexpr int kRings = 16;
+    constexpr float kTwoPi = 6.2831853f;
+    for (int i = 0; i < kRings; ++i) {
+        const float a0 = (static_cast<float>(i) / static_cast<float>(kRings)) * kTwoPi;
+        const float a1 = (static_cast<float>(i + 1) / static_cast<float>(kRings)) * kTwoPi;
+        const float ox0 = cx + std::cos(a0) * r_inner * 2.2f;
+        const float oy0 = cy + std::sin(a0) * r_inner * 2.2f;
+        const float ox1 = cx + std::cos(a1) * r_inner * 2.2f;
+        const float oy1 = cy + std::sin(a1) * r_inner * 2.2f;
+        const float ix0 = cx + std::cos(a0) * r_inner * 0.55f;
+        const float iy0 = cy + std::sin(a0) * r_inner * 0.55f;
+        const float ix1 = cx + std::cos(a1) * r_inner * 0.55f;
+        const float iy1 = cy + std::sin(a1) * r_inner * 0.55f;
+
+        // Inner sunlit sandy disc under island
+        gGL.color4ubv(sand_col.mV);       gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(cx, cy, bed_z_shelf);
+        gGL.color4ubv(sand_col.mV);       gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ix0, iy0, bed_z_shelf - 0.4f);
+        gGL.color4ubv(sand_col.mV);       gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ix1, iy1, bed_z_shelf - 0.4f);
+
+        // Sloped transition from sand -> teal shelf -> deep floor
+        gGL.color4ubv(sand_col.mV);        gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ix0, iy0, bed_z_shelf - 0.4f);
+        gGL.color4ubv(shallow_bed_col.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ox0, oy0, bed_z_deep + 0.5f);
+        gGL.color4ubv(sand_col.mV);        gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ix1, iy1, bed_z_shelf - 0.4f);
+
+        gGL.color4ubv(sand_col.mV);        gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ix1, iy1, bed_z_shelf - 0.4f);
+        gGL.color4ubv(shallow_bed_col.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ox0, oy0, bed_z_deep + 0.5f);
+        gGL.color4ubv(shallow_bed_col.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(ox1, oy1, bed_z_deep + 0.5f);
     }
     gGL.end();
 

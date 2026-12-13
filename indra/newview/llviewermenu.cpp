@@ -10035,9 +10035,33 @@ void initialize_menus()
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->toggleModeManually();
         });
 
-    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenControls",
-        [](LLUICtrl*, const LLSD&) {
-            LLFloaterReg::showInstance("inrealm_control");
+    auto open_inrealm_controls = [](LLUICtrl*, const LLSD&) {
+        LLFloaterReg::toggleInstance("inrealm_control");
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenControls", open_inrealm_controls);
+
+    // Explicitly bind bottom toolbar button (panel_toolbar_view.xml instantiates before initialize_menus())
+    if (gViewerWindow && gViewerWindow->getRootView())
+    {
+        if (LLButton* btn = gViewerWindow->getRootView()->findChild<LLButton>("btn_inrealm_launcher"))
+        {
+            btn->setCommitCallback(open_inrealm_controls);
+        }
+    }
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Weather",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string weather = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm weather " + weather, 0);
+            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (weather == "overcast") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.45f);
+                else if (weather == "rain") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.75f);
+                else if (weather == "snow") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.35f);
+                else if (weather == "storm") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(2.25f);
+                else floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
+            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Preset",
@@ -10083,16 +10107,34 @@ void initialize_menus()
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm filter " + filter, 0);
             if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
             {
-                if (filter == "golden")
+                if (filter == "anime")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.52f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.20f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.82f);
+                }
+                else if (filter == "golden")
                 {
                     floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.14f);
                     floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.45f);
                     floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.80f);
                 }
-                else if (filter == "night")
+                else if (filter == "cyberpunk")
                 {
                     floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.22f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(1.35f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.80f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.95f);
+                }
+                else if (filter == "dark")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.14f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.95f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.35f);
+                }
+                else if (filter == "night")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.24f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(1.40f);
                     floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.35f);
                 }
                 else if (filter == "dream")

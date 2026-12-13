@@ -47,8 +47,9 @@ struct LiveEnvState {
     float cloud_density = 0.72f;
     float star_density = 0.65f;
     float moon_phase = 0.50f;
-    float sun_elev = 0.62f;      // -0.25 (night) .. 1.0 (noon)
+    float sun_elev = 0.62f;      // -0.30 (night) .. 0.98 (noon)
     float sun_azim = 0.65f;
+    int weather_mode = 0;        // 0=clear, 1=overcast, 2=rain, 3=snow, 4=storm
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
     float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
@@ -81,7 +82,17 @@ void syncEnvToOcean()
 void applyWorldFilter(const std::string& name)
 {
     LiveEnvState& env = liveEnvState();
-    if (name == "golden")
+    if (name == "anime")
+    {
+        // web3duvm: Anime 清透 (Shinkai-inspired crisp cyan-blue sky & soft airy glow)
+        env.sun_elev = 0.52f;
+        env.star_density = 0.20f;
+        env.cloud_density = 0.82f;
+        env.zenith_rgb[0] = 0.06f; env.zenith_rgb[1] = 0.30f; env.zenith_rgb[2] = 0.72f;
+        env.horizon_rgb[0] = 0.54f; env.horizon_rgb[1] = 0.76f; env.horizon_rgb[2] = 0.88f;
+        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.98f; env.sun_rgb[2] = 0.94f;
+    }
+    else if (name == "golden")
     {
         env.sun_elev = 0.14f;
         env.star_density = 0.45f;
@@ -90,10 +101,32 @@ void applyWorldFilter(const std::string& name)
         env.horizon_rgb[0] = 0.82f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.30f;
         env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.68f; env.sun_rgb[2] = 0.38f;
     }
+    else if (name == "cyberpunk")
+    {
+        // web3duvm: 赛博朋克 (neon teal/magenta duotone night sky)
+        env.sun_elev = -0.22f;
+        env.star_density = 0.80f;
+        env.moon_phase = 0.55f;
+        env.cloud_density = 0.95f;
+        env.zenith_rgb[0] = 0.05f; env.zenith_rgb[1] = 0.06f; env.zenith_rgb[2] = 0.20f;
+        env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.14f; env.horizon_rgb[2] = 0.46f;
+        env.sun_rgb[0] = 0.18f; env.sun_rgb[1] = 0.88f; env.sun_rgb[2] = 0.95f;
+    }
+    else if (name == "dark")
+    {
+        // web3duvm: 暗黑奇幻 (gothic deep purple shadows & muted gold haze)
+        env.sun_elev = -0.14f;
+        env.star_density = 0.95f;
+        env.moon_phase = 0.72f;
+        env.cloud_density = 1.35f;
+        env.zenith_rgb[0] = 0.04f; env.zenith_rgb[1] = 0.03f; env.zenith_rgb[2] = 0.09f;
+        env.horizon_rgb[0] = 0.18f; env.horizon_rgb[1] = 0.14f; env.horizon_rgb[2] = 0.22f;
+        env.sun_rgb[0] = 0.88f; env.sun_rgb[1] = 0.74f; env.sun_rgb[2] = 0.44f;
+    }
     else if (name == "night")
     {
-        env.sun_elev = -0.22f;
-        env.star_density = 1.35f;
+        env.sun_elev = -0.24f;
+        env.star_density = 1.40f;
         env.moon_phase = 0.50f;
         env.cloud_density = 0.35f;
         env.zenith_rgb[0] = 0.02f; env.zenith_rgb[1] = 0.04f; env.zenith_rgb[2] = 0.12f;
@@ -102,6 +135,7 @@ void applyWorldFilter(const std::string& name)
     }
     else if (name == "dream")
     {
+        // web3duvm: 梦核 (pastel violet-pink dreamcore haze)
         env.sun_elev = 0.28f;
         env.star_density = 0.85f;
         env.moon_phase = 0.35f;
@@ -112,7 +146,7 @@ void applyWorldFilter(const std::string& name)
     }
     else if (name == "storm")
     {
-        env.sun_elev = 0.32f;
+        env.sun_elev = 0.30f;
         env.star_density = 0.0f;
         env.cloud_density = 2.15f;
         env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.12f; env.zenith_rgb[2] = 0.20f;
@@ -121,13 +155,54 @@ void applyWorldFilter(const std::string& name)
     }
     else
     {
-        // day
+        // day (原画)
         env.sun_elev = 0.62f;
         env.star_density = 0.35f;
         env.cloud_density = 0.72f;
         env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
         env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
         env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.95f; env.sun_rgb[2] = 0.86f;
+    }
+    syncEnvToOcean();
+}
+
+void applyWeatherMode(const std::string& name)
+{
+    LiveEnvState& env = liveEnvState();
+    if (name == "overcast")
+    {
+        env.weather_mode = 1;
+        env.cloud_density = 1.45f;
+        env.horizon_rgb[0] = 0.46f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.56f;
+        env.zenith_rgb[0]  = 0.26f; env.zenith_rgb[1]  = 0.30f; env.zenith_rgb[2]  = 0.36f;
+    }
+    else if (name == "rain")
+    {
+        env.weather_mode = 2;
+        env.cloud_density = 1.75f;
+        env.horizon_rgb[0] = 0.32f; env.horizon_rgb[1] = 0.38f; env.horizon_rgb[2] = 0.46f;
+        env.zenith_rgb[0]  = 0.14f; env.zenith_rgb[1]  = 0.18f; env.zenith_rgb[2]  = 0.26f;
+    }
+    else if (name == "snow")
+    {
+        env.weather_mode = 3;
+        env.cloud_density = 1.35f;
+        env.horizon_rgb[0] = 0.68f; env.horizon_rgb[1] = 0.72f; env.horizon_rgb[2] = 0.78f;
+        env.zenith_rgb[0]  = 0.40f; env.zenith_rgb[1]  = 0.48f; env.zenith_rgb[2]  = 0.58f;
+    }
+    else if (name == "storm")
+    {
+        env.weather_mode = 4;
+        env.cloud_density = 2.25f;
+        env.horizon_rgb[0] = 0.20f; env.horizon_rgb[1] = 0.24f; env.horizon_rgb[2] = 0.32f;
+        env.zenith_rgb[0]  = 0.06f; env.zenith_rgb[1]  = 0.09f; env.zenith_rgb[2]  = 0.16f;
+    }
+    else
+    {
+        env.weather_mode = 0;
+        env.cloud_density = 0.72f;
+        env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
+        env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
     }
     syncEnvToOcean();
 }
@@ -840,40 +915,49 @@ void main()
     float horizon_band = pow(1.0 - clamp(abs(dir.z), 0.0, 1.0), 4.0);
     sky += u_sun_color * horizon_band * (0.05 + 0.16 * pow(sun_amt, 3.0)) * smoothstep(-0.20, 0.05, sun_dir.z);
 
-    // 2. Mie atmospheric sun halo + solar disc
-    float halo = pow(sun_amt, 18.0) * 0.26 + pow(sun_amt, 160.0) * 0.40;
-    float disc = smoothstep(0.9985, 0.9994, sun_amt) * 0.85;
-    sky += u_sun_color * (halo + disc) * sun_above * smoothstep(-0.04, 0.08, dir.z);
-
-    // 3. Procedural Lunar Disc with sky-blended phase terminator (never a black disc)
-    float moon_above = smoothstep(-0.08, 0.04, moon_dir.z);
-    float moon_cos = dot(dir, moon_dir);
-    float moon_amt = max(moon_cos, 0.0);
-    float moon_ang_radius = 0.042;
-    float moon_sin_radius = sin(moon_ang_radius);
-    float phase_brightness = 0.25 + 0.75 * sin(clamp(u_moon_phase, 0.0, 1.0) * 3.14159265);
-    sky += vec3(0.74, 0.84, 0.98) * pow(moon_amt, 36.0) * 0.22 * phase_brightness * moon_above * smoothstep(-0.02, 0.08, dir.z);
-    if (moon_cos > cos(moon_ang_radius + 0.01) && dir.z > -0.02 && moon_above > 0.01)
+    // 2. Mutually exclusive Sun (day) vs Moon (night) — never both visible together!
+    float sun_is_day = smoothstep(-0.04, 0.06, sun_dir.z);
+    if (sun_dir.z > -0.04)
     {
-        vec3 world_up = abs(moon_dir.z) > 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-        vec3 m_right = normalize(cross(world_up, moon_dir));
-        vec3 m_up = normalize(cross(moon_dir, m_right));
-        vec2 local_uv = vec2(dot(dir, m_right), dot(dir, m_up)) / max(moon_sin_radius, 0.001);
-        float r2 = dot(local_uv, local_uv);
-        if (r2 <= 1.0)
-        {
-            float nz = sqrt(max(0.0, 1.0 - r2));
-            vec3 sphere_n = normalize(vec3(local_uv.x, local_uv.y, nz));
-            float maria = fbm(local_uv * 2.8 + vec2(3.1, 7.4));
-            float craters = valueNoise(local_uv * 8.5 - vec2(1.7, 2.3));
-            vec3 lunar_albedo = mix(vec3(0.46, 0.48, 0.52), vec3(0.84, 0.85, 0.88), smoothstep(0.35, 0.72, maria) * 0.75 + craters * 0.25);
+        float halo = pow(sun_amt, 18.0) * 0.26 + pow(sun_amt, 160.0) * 0.40;
+        float disc = smoothstep(0.9985, 0.9994, sun_amt) * 0.85;
+        sky += u_sun_color * (halo + disc) * sun_is_day * smoothstep(-0.04, 0.08, dir.z);
+    }
 
-            float phase_angle = (u_moon_phase - 0.5) * 6.2831853;
-            vec3 phase_light_dir = normalize(vec3(sin(phase_angle), 0.14, cos(phase_angle)));
-            float lit = smoothstep(-0.06, 0.14, dot(sphere_n, phase_light_dir));
-            float edge_aa = smoothstep(1.0, 0.88, sqrt(r2));
-            vec3 moon_final = mix(sky + lunar_albedo * 0.035, sky * 0.20 + lunar_albedo * 0.95, lit);
-            sky = mix(sky, moon_final, edge_aa * moon_above * smoothstep(-0.02, 0.05, dir.z));
+    // 3. Procedural Lunar Disc (ONLY shown at dusk/night when sun is below horizon) with subtle, soft craters
+    if (sun_dir.z <= 0.02)
+    {
+        float moon_night_mix = 1.0 - smoothstep(-0.04, 0.02, sun_dir.z);
+        float moon_above = smoothstep(-0.08, 0.04, moon_dir.z) * moon_night_mix;
+        float moon_cos = dot(dir, moon_dir);
+        float moon_amt = max(moon_cos, 0.0);
+        float moon_ang_radius = 0.042;
+        float moon_sin_radius = sin(moon_ang_radius);
+        float phase_brightness = 0.25 + 0.75 * sin(clamp(u_moon_phase, 0.0, 1.0) * 3.14159265);
+        sky += vec3(0.74, 0.84, 0.98) * pow(moon_amt, 36.0) * 0.22 * phase_brightness * moon_above * smoothstep(-0.02, 0.08, dir.z);
+        if (moon_cos > cos(moon_ang_radius + 0.01) && dir.z > -0.02 && moon_above > 0.01)
+        {
+            vec3 world_up = abs(moon_dir.z) > 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+            vec3 m_right = normalize(cross(world_up, moon_dir));
+            vec3 m_up = normalize(cross(moon_dir, m_right));
+            vec2 local_uv = vec2(dot(dir, m_right), dot(dir, m_up)) / max(moon_sin_radius, 0.001);
+            float r2 = dot(local_uv, local_uv);
+            if (r2 <= 1.0)
+            {
+                float nz = sqrt(max(0.0, 1.0 - r2));
+                vec3 sphere_n = normalize(vec3(local_uv.x, local_uv.y, nz));
+                // Subtle, gentle lunar surface shading (much softer craters)
+                float maria = fbm(local_uv * 2.4 + vec2(3.1, 7.4));
+                float craters = valueNoise(local_uv * 6.5 - vec2(1.7, 2.3));
+                vec3 lunar_albedo = mix(vec3(0.75, 0.77, 0.81), vec3(0.90, 0.91, 0.93), smoothstep(0.30, 0.78, maria) * 0.72 + craters * 0.28);
+
+                float phase_angle = (u_moon_phase - 0.5) * 6.2831853;
+                vec3 phase_light_dir = normalize(vec3(sin(phase_angle), 0.14, cos(phase_angle)));
+                float lit = smoothstep(-0.08, 0.16, dot(sphere_n, phase_light_dir));
+                float edge_aa = smoothstep(1.0, 0.86, sqrt(r2));
+                vec3 moon_final = mix(sky + lunar_albedo * 0.025, sky * 0.16 + lunar_albedo * 0.92, lit);
+                sky = mix(sky, moon_final, edge_aa * moon_above * smoothstep(-0.02, 0.05, dir.z));
+            }
         }
     }
 
@@ -1171,6 +1255,73 @@ void InRealmSlHostBridge::syncNativeOceanHeight()
     // Disabled while InRealm renders its own unified sky dome and expansive ocean.
 }
 
+void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_agent)
+{
+    const int mode = liveEnvState().weather_mode;
+    if (mode < 2 || !gUIProgram.mProgramObject)
+    {
+        return;
+    }
+
+    const bool is_snow = (mode == 3);
+    const bool is_storm = (mode == 4);
+    const int count = is_storm ? 320 : (is_snow ? 200 : 240);
+    const float t = static_cast<float>(elapsed_seconds);
+    const float area = 36.0f;
+    const float height = 18.0f;
+    const float fall_speed = is_snow ? 1.8f : (is_storm ? 16.0f : 12.0f);
+    const float streak_len = is_snow ? 0.14f : (is_storm ? 0.95f : 0.65f);
+    const float slant_x = is_storm ? -0.35f : (is_snow ? 0.08f : -0.06f);
+    const LLColor4U col = is_snow
+        ? LLColor4U(LLColor4(0.92f, 0.95f, 1.0f, 0.72f))
+        : LLColor4U(LLColor4(0.72f, 0.88f, 0.92f, is_storm ? 0.42f : 0.34f));
+
+    LLGLState blend_state(GL_BLEND, GL_TRUE);
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    gGL.setColorMask(true, false);
+
+    gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+
+    gUIProgram.bind();
+    if (LLViewerFetchedTexture::sWhiteImagep.notNull())
+    {
+        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
+    }
+
+    gGL.begin(LLRender::LINES);
+    for (int i = 0; i < count; ++i)
+    {
+        const float seed1 = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
+        const float seed2 = std::sin(static_cast<float>(i) * 78.233f) * 24634.6345f;
+        const float seed3 = std::sin(static_cast<float>(i) * 39.425f) * 19371.1234f;
+        const float fx = (seed1 - std::floor(seed1)) - 0.5f;
+        const float fy = (seed2 - std::floor(seed2)) - 0.5f;
+        const float fz = (seed3 - std::floor(seed3));
+
+        const float drift = is_snow ? std::sin(t * 0.9f + static_cast<float>(i)) * 0.6f : 0.0f;
+        const float x = camera_pos_agent.mV[VX] + fx * area + drift;
+        const float y = camera_pos_agent.mV[VY] + fy * area;
+        const float z_norm = std::fmod(fz - t * (fall_speed / height), 1.0f);
+        const float z_wrap = (z_norm < 0.0f) ? (z_norm + 1.0f) : z_norm;
+        const float z = camera_pos_agent.mV[VZ] + (z_wrap - 0.35f) * height;
+
+        gGL.color4ubv(col.mV);
+        gGL.texCoord2f(0.5f, 0.5f);
+        gGL.vertex3f(x, y, z);
+        gGL.color4ubv(col.mV);
+        gGL.texCoord2f(0.5f, 0.5f);
+        gGL.vertex3f(x + slant_x, y, z - streak_len);
+    }
+    gGL.end();
+
+    gGL.flush();
+    gUIProgram.unbind();
+    gGL.popMatrix();
+}
+
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
     flushPendingSystemTips();
@@ -1181,6 +1332,7 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     renderSkyPass(elapsed_seconds, camera_pos_agent);
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
     controller_.renderFrame(elapsed_seconds, cam);
+    renderWeatherParticles(elapsed_seconds, camera_pos_agent);
 }
 
 void InRealmSlHostBridge::exitToStandardSlManually()
@@ -1339,6 +1491,16 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         if (lower_verb == "stars" || verb == "星星")
         {
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
+            return true;
+        }
+        if (lower_verb == "weather" || verb == "天气")
+        {
+            std::string name;
+            if (iss >> name)
+            {
+                LLStringUtil::toLower(name);
+                applyWeatherMode(name);
+            }
             return true;
         }
         if (lower_verb == "filter" || verb == "滤镜")
