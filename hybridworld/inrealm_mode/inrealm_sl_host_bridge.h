@@ -30,6 +30,7 @@ public:
     void onAgentParcelChanged();
 
     bool shouldRenderObject(const LLViewerObject* obj) const;
+    bool shouldRenderObjectBoundsAgent(const LLVector3& min_agent, const LLVector3& max_agent) const;
     bool shouldRenderAvatar(const LLVOAvatar* avatar) const;
     bool shouldRenderSlNativeWater() const;
     bool shouldRenderSlNativeTerrain() const;

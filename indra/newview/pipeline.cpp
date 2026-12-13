@@ -3633,6 +3633,23 @@ void LLPipeline::postSort(LLCamera &camera)
             continue;
         }
 
+        if (!group->mAvatarp && group->getSpatialPartition())
+        {
+            const U32 dtype = group->getSpatialPartition()->mDrawableType;
+            if (dtype == LLPipeline::RENDER_TYPE_VOLUME ||
+                dtype == LLPipeline::RENDER_TYPE_TREE ||
+                dtype == LLPipeline::RENDER_TYPE_GRASS)
+            {
+                const LLVector4a* bounds = group->getObjectBounds();
+                const LLVector3 center(bounds[0][0], bounds[0][1], bounds[0][2]);
+                const LLVector3 ext(bounds[1][0], bounds[1][1], bounds[1][2]);
+                if (!hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderObjectBoundsAgent(center - ext, center + ext))
+                {
+                    continue;
+                }
+            }
+        }
+
         if (group->hasState(LLSpatialGroup::NEW_DRAWINFO) && group->hasState(LLSpatialGroup::GEOM_DIRTY) && !gCubeSnapshot)
         {  // no way this group is going to be drawable without a rebuild
             group->rebuildGeom();
