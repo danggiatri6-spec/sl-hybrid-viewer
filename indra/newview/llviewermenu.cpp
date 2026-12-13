@@ -10035,6 +10035,19 @@ void initialize_menus()
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->toggleModeManually();
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SetMode",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string mode = param.asString();
+            if (mode == "on")
+            {
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm on", 0);
+            }
+            else
+            {
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm off", 0);
+            }
+        });
+
     auto open_inrealm_controls = [](LLUICtrl*, const LLSD&) {
         LLFloaterReg::toggleInstance("inrealm_control");
     };

@@ -48,9 +48,12 @@ struct LiveEnvState {
     float star_density = 0.85f;
     float moon_phase = 0.50f;
     float sun_elev = 0.62f;      // -0.30 (night) .. 0.98 (noon)
-    float sun_azim = 0.65f;
+    float sun_azim_deg = 38.0f;  // 0 .. 360
+    float moon_elev = 0.42f;     // 0.05 .. 0.92
+    float moon_azim_deg = 48.0f; // 0 .. 360
+    float filter_strength = 0.78f; // 0.0 .. 1.0
     int weather_mode = 0;        // 0=clear, 1=overcast, 2=rain, 3=snow, 4=storm
-    int world_filter_mode = -1;  // -1=none, 0=manga, 1=cmanga, 2=vangogh, 3=semi, 4=anime, 5=cyber, 6=dream, 7=dark
+    int world_filter_mode = -1;  // -1=none, 0=manga(pastel), 1=inkbw, 2=vangogh, 3=semi, 4=anime, 5=cyber, 6=dream, 7=dark
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
     float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
@@ -62,10 +65,11 @@ LiveEnvState& liveEnvState()
     return state;
 }
 
-void computeSunDirFromAngles(float elev, float azim, float out_dir[3])
+void computeSunDirFromAngles(float elev, float azim_deg, float out_dir[3])
 {
     const float clamped_e = std::clamp(elev, -0.35f, 0.99f);
     const float pitch = clamped_e * 1.48f;
+    const float azim = azim_deg * (3.14159265f / 180.0f);
     const float cp = std::cos(pitch);
     out_dir[0] = cp * std::cos(azim);
     out_dir[1] = cp * std::sin(azim);
@@ -76,7 +80,7 @@ void syncEnvToOcean()
 {
     const LiveEnvState& env = liveEnvState();
     float sdir[3];
-    computeSunDirFromAngles(env.sun_elev, env.sun_azim, sdir);
+    computeSunDirFromAngles(env.sun_elev, env.sun_azim_deg, sdir);
     setLiveOceanEnvironment(env.zenith_rgb, env.horizon_rgb, env.sun_rgb, sdir);
 }
 
@@ -86,7 +90,7 @@ void applyTimeOfDay(const std::string& name)
     if (name == "morning")
     {
         env.sun_elev = 0.20f;
-        env.sun_azim = 0.45f;
+        env.sun_azim_deg = 25.0f;
         env.star_density = 0.40f;
         env.cloud_density = 0.72f;
         env.zenith_rgb[0] = 0.14f; env.zenith_rgb[1] = 0.30f; env.zenith_rgb[2] = 0.62f;
@@ -96,7 +100,7 @@ void applyTimeOfDay(const std::string& name)
     else if (name == "evening")
     {
         env.sun_elev = 0.06f;
-        env.sun_azim = 2.45f;
+        env.sun_azim_deg = 140.0f;
         env.star_density = 0.85f;
         env.cloud_density = 0.80f;
         env.zenith_rgb[0] = 0.12f; env.zenith_rgb[1] = 0.18f; env.zenith_rgb[2] = 0.42f;
@@ -106,7 +110,7 @@ void applyTimeOfDay(const std::string& name)
     else if (name == "night")
     {
         env.sun_elev = -0.24f;
-        env.sun_azim = 2.80f;
+        env.moon_elev = 0.42f;
         env.star_density = 1.45f;
         env.moon_phase = 0.50f;
         env.cloud_density = 0.28f;
@@ -118,7 +122,7 @@ void applyTimeOfDay(const std::string& name)
     {
         // noon
         env.sun_elev = 0.66f;
-        env.sun_azim = 0.65f;
+        env.sun_azim_deg = 38.0f;
         env.star_density = 0.30f;
         env.cloud_density = 0.68f;
         env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
@@ -128,18 +132,18 @@ void applyTimeOfDay(const std::string& name)
     syncEnvToOcean();
 }
 
-// Decoupled from sky/lighting! Pure fullscreen post-process filter mode (from web3duvm WorldFilterPostProcess.tsx)
+// Decoupled from sky/lighting! Pure fullscreen post-process filter mode
 void applyWorldFilter(const std::string& name)
 {
     LiveEnvState& env = liveEnvState();
-    if (name == "manga")          env.world_filter_mode = 0;
-    else if (name == "cmanga")    env.world_filter_mode = 1;
-    else if (name == "vangogh")   env.world_filter_mode = 2;
-    else if (name == "semi")      env.world_filter_mode = 3;
-    else if (name == "anime")     env.world_filter_mode = 4;
-    else if (name == "cyberpunk") env.world_filter_mode = 5;
-    else if (name == "dream")     env.world_filter_mode = 6;
-    else if (name == "dark")      env.world_filter_mode = 7;
+    if (name == "manga")          env.world_filter_mode = 0; // Soft pastel color manga
+    else if (name == "inkbw")     env.world_filter_mode = 1; // Classic B&W ink manga
+    else if (name == "vangogh")   env.world_filter_mode = 2; // Van Gogh oil painting
+    else if (name == "semi")      env.world_filter_mode = 3; // Semi-realistic
+    else if (name == "anime")     env.world_filter_mode = 4; // Shinkai clear anime
+    else if (name == "cyberpunk") env.world_filter_mode = 5; // Cyberpunk neon
+    else if (name == "dream")     env.world_filter_mode = 6; // Dreamcore pastel haze
+    else if (name == "dark")      env.world_filter_mode = 7; // Dark fantasy gothic
     else                          env.world_filter_mode = -1;
 }
 
@@ -1198,11 +1202,9 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
 
     const LiveEnvState& env = liveEnvState();
     float sdir[3];
-    computeSunDirFromAngles(env.sun_elev, env.sun_azim, sdir);
-    // Position the Moon clearly in the upper sky dome opposite the sun (always easily visible at night)
-    float mdir[3] = {0.55f, 0.65f, 0.48f};
-    const float mlen = std::sqrt(mdir[0] * mdir[0] + mdir[1] * mdir[1] + mdir[2] * mdir[2]);
-    if (mlen > 1e-4f) { mdir[0] /= mlen; mdir[1] /= mlen; mdir[2] /= mlen; }
+    computeSunDirFromAngles(env.sun_elev, env.sun_azim_deg, sdir);
+    float mdir[3];
+    computeSunDirFromAngles(env.moon_elev, env.moon_azim_deg, mdir);
 
     glUseProgram(st.program);
     glBindVertexArray(st.vao);
@@ -1452,6 +1454,16 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) liveEnvState().cloud_density = std::clamp(val, 0.0f, 2.5f);
             return true;
         }
+        if (lower_verb == "on")
+        {
+            enableInRealmModeManually();
+            return true;
+        }
+        if (lower_verb == "off")
+        {
+            exitToStandardSlManually();
+            return true;
+        }
         if (lower_verb == "sun" || verb == "太阳")
         {
             if (iss >> val)
@@ -1459,6 +1471,30 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 liveEnvState().sun_elev = std::clamp(val, -0.30f, 0.98f);
                 syncEnvToOcean();
             }
+            return true;
+        }
+        if (lower_verb == "sun_azim")
+        {
+            if (iss >> val)
+            {
+                liveEnvState().sun_azim_deg = std::clamp(val, 0.0f, 360.0f);
+                syncEnvToOcean();
+            }
+            return true;
+        }
+        if (lower_verb == "moon_elev")
+        {
+            if (iss >> val) liveEnvState().moon_elev = std::clamp(val, 0.05f, 0.92f);
+            return true;
+        }
+        if (lower_verb == "moon_azim")
+        {
+            if (iss >> val) liveEnvState().moon_azim_deg = std::clamp(val, 0.0f, 360.0f);
+            return true;
+        }
+        if (lower_verb == "filter_strength")
+        {
+            if (iss >> val) liveEnvState().filter_strength = std::clamp(val, 0.0f, 1.0f);
             return true;
         }
         if (lower_verb == "moon" || verb == "月亮")
@@ -1667,6 +1703,7 @@ uniform sampler2D u_scene;
 uniform vec2 u_resolution;
 uniform int u_mode;
 uniform float u_time;
+uniform float u_strength;
 out vec4 frag_color;
 
 float getLuma(vec3 c)
@@ -1735,109 +1772,125 @@ void main()
 
     if (u_mode == 0)
     {
-        // Classic B&W Japanese Manga
-        float grain = (hash21(floor(gl_FragCoord.xy * 0.5)) - 0.5) * 0.03;
-        float lum = clamp(lMC + grain, 0.0, 1.0);
-        float dotMask = 0.0;
-        if (lum < 0.16)      dotMask = 1.0;
-        else if (lum < 0.34) dotMask = max(0.35, halftoneDot(gl_FragCoord.xy, pitch, 0.56));
-        else if (lum < 0.54) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.37);
-        else if (lum < 0.72) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.21);
-        outCol = mix(mix(paperLinear, inkLinear, dotMask), inkLinear, inkEdge);
+        // Soft Pastel Japanese Manga (柔和粉嫩日漫：cream paper, sakura-pink/sky/mint cel steps, gentle dusty-brown/indigo lines)
+        float celBand = floor(lMC * 5.0 + 0.35) / 5.0;
+        vec3 base = max(cMC * clamp(celBand / max(lMC, 0.06), 0.55, 1.35), vec3(0.0));
+        vec3 creamPaper = vec3(0.98, 0.94, 0.92);
+        vec3 sakuraLow  = vec3(0.92, 0.72, 0.80);
+        vec3 mintMid    = vec3(0.76, 0.90, 0.92);
+        vec3 softLine   = vec3(0.28, 0.22, 0.30);
+
+        float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+        vec3 pastelTint = mix(sakuraLow, mix(mintMid, creamPaper, smoothstep(0.45, 0.90, lum)), smoothstep(0.18, 0.62, lum));
+        vec3 mangaCol = mix(mix(vec3(lum), base, 0.78), pastelTint, 0.52);
+        mangaCol = mix(mangaCol, creamPaper, smoothstep(0.72, 0.98, lMC) * 0.35);
+
+        if (lMC < 0.48)
+        {
+            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.28);
+            mangaCol = mix(mangaCol, vec3(0.84, 0.64, 0.74), dotShade * 0.32);
+        }
+        float softEdge = smoothstep(0.18, 0.48, edgeStrength) * 0.65;
+        outCol = mix(mangaCol, softLine, softEdge);
     }
     else if (u_mode == 1)
     {
-        // Color Manga / Cel Anime
-        float celBand = floor(lMC * 4.5 + 0.35) / 4.5;
-        vec3 celCol = max(cMC * clamp(celBand / max(lMC, 0.04), 0.35, 1.65), vec3(0.0));
-        float celLum = dot(celCol, vec3(0.2126, 0.7152, 0.0722));
-        celCol = max(mix(vec3(celLum), celCol, 1.24), vec3(0.0));
-        if (lMC < 0.34)
+        // Classic High-Contrast B&W Ink Manga (halftone + cross-hatch shadows + ink outlines)
+        float grain = (hash21(floor(gl_FragCoord.xy * 0.5)) - 0.5) * 0.04;
+        float lum = clamp(lMC + grain, 0.0, 1.0);
+        float dotMask = 0.0;
+        if (lum < 0.18)      dotMask = 1.0;
+        else if (lum < 0.38) dotMask = max(0.42, halftoneDot(gl_FragCoord.xy, pitch, 0.58));
+        else if (lum < 0.58) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.38);
+        else if (lum < 0.76) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.20);
+        // Subtle diagonal pen hatching in dark shadows
+        if (lum < 0.30)
         {
-            float shadowDot = halftoneDot(gl_FragCoord.xy, pitch * 1.05, 0.32);
-            celCol = mix(celCol, celCol * 0.58, shadowDot * 0.45);
+            float hatch = step(0.65, fract((gl_FragCoord.x + gl_FragCoord.y) * 0.22));
+            dotMask = max(dotMask, hatch * 0.75);
         }
-        outCol = mix(celCol, inkLinear, inkEdge * 0.88);
+        outCol = mix(mix(paperLinear, inkLinear, dotMask), inkLinear, smoothstep(0.14, 0.38, edgeStrength));
     }
     else if (u_mode == 2)
     {
-        // Van Gogh Oil Painting
+        // Van Gogh Starry Night Oil Painting (bold swirling brushstrokes + cobalt/gold contrast)
         vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(0.001, 0.001));
-        float swirl = sin(v_uv.x * 14.0 + v_uv.y * 10.0 + u_time * 0.18) * 0.55;
+        float swirl = sin(v_uv.x * 16.0 + v_uv.y * 12.0 + u_time * 0.20) * 0.72;
         mat2 rot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
-        vec2 bdir = rot * tangent * texel * 3.6;
-        vec3 sum = cMC * 0.32
+        vec2 bdir = rot * tangent * texel * 5.2;
+        vec3 sum = cMC * 0.26
                  + texture(u_scene, v_uv + bdir).rgb * 0.20
                  + texture(u_scene, v_uv - bdir).rgb * 0.20
-                 + texture(u_scene, v_uv + bdir * 2.1).rgb * 0.14
-                 + texture(u_scene, v_uv - bdir * 2.1).rgb * 0.14;
+                 + texture(u_scene, v_uv + bdir * 2.4).rgb * 0.17
+                 + texture(u_scene, v_uv - bdir * 2.4).rgb * 0.17;
         float sLum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(sLum), sum, 1.55);
-        vivid = mix(vivid * 0.82 + vec3(0.07, 0.15, 0.44) * 0.24,
-                    vivid * vec3(1.14, 0.94, 0.48),
-                    smoothstep(0.18, 0.80, lMC));
-        vec3 halo = max(blur - vec3(0.48), vec3(0.0)) * vec3(1.25, 0.95, 0.38) * 0.48;
-        float weave = (hash21(floor(gl_FragCoord.xy * 0.7)) - 0.5) * 0.035;
-        outCol = mix(max(vivid + halo + weave, vec3(0.0)), vec3(0.02, 0.05, 0.14), inkEdge * 0.42);
+        vec3 vivid = mix(vec3(sLum), sum, 1.85);
+        vivid = mix(vivid * 0.72 + vec3(0.05, 0.14, 0.48) * 0.34,
+                    vivid * vec3(1.22, 0.96, 0.36) + vec3(0.14, 0.09, 0.0),
+                    smoothstep(0.16, 0.76, lMC));
+        vec3 halo = max(blur - vec3(0.42), vec3(0.0)) * vec3(1.35, 1.02, 0.36) * 0.65;
+        float weave = (hash21(floor(gl_FragCoord.xy * 0.65)) - 0.5) * 0.05;
+        outCol = mix(max(vivid + halo + weave, vec3(0.0)), vec3(0.02, 0.05, 0.16), inkEdge * 0.48);
     }
     else if (u_mode == 3)
     {
-        // Semi-Realistic
-        vec3 crisp = cMC + (cMC - blur) * 0.38;
-        vec3 semi = crisp + max(blur - vec3(0.45), vec3(0.0)) * 0.32;
+        // Semi-Realistic (airy soft bloom + crisp micro-contrast)
+        vec3 crisp = cMC + (cMC - blur) * 0.52;
+        vec3 semi = crisp + max(blur - vec3(0.40), vec3(0.0)) * 0.42;
         float sLum = dot(semi, vec3(0.2126, 0.7152, 0.0722));
-        outCol = max(mix(vec3(sLum), semi, 0.94), vec3(0.0));
+        outCol = max(mix(vec3(sLum), semi, 1.08), vec3(0.0));
     }
     else if (u_mode == 4)
     {
-        // Anime Clear (Shinkai-inspired luminous film grade)
-        vec3 airyBloom = max(blur - vec3(0.46), vec3(0.0)) * 0.46;
-        vec3 lifted = pow(max(cMC, vec3(0.0)), vec3(0.92)) * 1.06 + vec3(0.012, 0.018, 0.028);
+        // Anime Clear (Shinkai-inspired vivid cyan-blue skies, luminous bloom & golden highlights)
+        vec3 airyBloom = max(blur - vec3(0.38), vec3(0.0)) * 0.68;
+        vec3 lifted = pow(max(cMC, vec3(0.0)), vec3(0.86)) * 1.12 + vec3(0.015, 0.025, 0.045);
         float aLum = dot(lifted, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(aLum), lifted, 1.28);
-        vec3 skyTint = mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.01, 0.96), smoothstep(0.25, 0.85, lMC));
-        outCol = mix(max(vivid * skyTint + airyBloom, vec3(0.0)), vec3(0.08, 0.10, 0.22), smoothstep(0.24, 0.56, edgeStrength) * 0.34);
+        vec3 vivid = mix(vec3(aLum), lifted, 1.48);
+        vec3 skyTint = mix(vec3(0.88, 0.96, 1.12), vec3(1.12, 1.02, 0.90), smoothstep(0.22, 0.82, lMC));
+        outCol = mix(max(vivid * skyTint + airyBloom, vec3(0.0)), vec3(0.06, 0.10, 0.28), smoothstep(0.20, 0.50, edgeStrength) * 0.42);
     }
     else if (u_mode == 5)
     {
-        // Cyberpunk (neon cyan/magenta + RGB CA + scanlines)
-        vec2 caOff = vec2(texel.x * 2.4, 0.0);
+        // Cyberpunk Neon (strong cyan/magenta split + bold RGB CA + glow + CRT scanlines)
+        vec2 caOff = vec2(texel.x * 4.2, 0.0);
         vec3 caCol = vec3(texture(u_scene, v_uv + caOff).r, cMC.g, texture(u_scene, v_uv - caOff).b);
-        vec3 neonBloom = max(blur - vec3(0.40), vec3(0.0)) * 0.68;
-        vec3 crushed = pow(max(caCol, vec3(0.0)), vec3(1.22));
-        vec3 cyber = mix(crushed * 0.82 + vec3(0.03, 0.18, 0.28) * 0.25,
-                         crushed * vec3(0.45, 1.08, 1.24) + vec3(1.06, 0.28, 0.82) * 0.18,
-                         smoothstep(0.18, 0.82, lMC));
-        cyber += neonBloom * vec3(0.75, 0.95, 1.25);
-        float scan = 1.0 - (0.5 + 0.5 * sin(gl_FragCoord.y * 1.45)) * 0.055;
+        vec3 neonBloom = max(blur - vec3(0.34), vec3(0.0)) * 0.95;
+        vec3 crushed = pow(max(caCol, vec3(0.0)), vec3(1.28));
+        vec3 cyber = mix(crushed * 0.65 + vec3(0.02, 0.24, 0.36) * 0.42,
+                         crushed * vec3(0.35, 1.15, 1.32) + vec3(1.18, 0.18, 0.88) * 0.32,
+                         smoothstep(0.16, 0.78, lMC));
+        cyber += neonBloom * vec3(0.82, 0.95, 1.35);
+        float scan = 1.0 - (0.5 + 0.5 * sin(gl_FragCoord.y * 1.45)) * 0.10;
         outCol = max(cyber * scan, vec3(0.0));
     }
     else if (u_mode == 6)
     {
-        // Dreamcore (soft-focus + pastel drift + vignette + film grain)
-        vec3 softFocus = mix(cMC, blur, 0.38);
-        vec3 dreamGlow = max(blur - vec3(0.42), vec3(0.0)) * 0.38;
+        // Dreamcore (lush soft-focus halation + pastel lavender mist + vignette + film grain)
+        vec3 softFocus = mix(cMC, blur, 0.58);
+        vec3 dreamGlow = max(blur - vec3(0.34), vec3(0.0)) * 0.62;
         float dLum = dot(softFocus, vec3(0.2126, 0.7152, 0.0722));
-        vec3 pastel = mix(vec3(dLum), softFocus, 0.80);
-        pastel = mix(pastel + vec3(0.05, 0.03, 0.09), pastel * vec3(1.05, 0.98, 1.03), smoothstep(0.2, 0.8, lMC));
+        vec3 pastel = mix(vec3(dLum), softFocus, 0.72);
+        pastel = mix(pastel + vec3(0.12, 0.06, 0.18), pastel * vec3(1.10, 0.95, 1.08) + vec3(0.06, 0.02, 0.05), smoothstep(0.18, 0.80, lMC));
         float distC = length(v_uv - vec2(0.5));
-        float vig = 1.0 - smoothstep(0.32, 0.92, distC) * 0.36;
-        float gr = (hash21(floor(gl_FragCoord.xy * 0.75)) - 0.5) * 0.035;
+        float vig = 1.0 - smoothstep(0.28, 0.88, distC) * 0.48;
+        float gr = (hash21(floor(gl_FragCoord.xy * 0.75)) - 0.5) * 0.045;
         outCol = max((pastel + dreamGlow) * vig + gr, vec3(0.0));
     }
     else if (u_mode == 7)
     {
-        // Dark Fantasy
-        vec3 crisp = cMC + (cMC - blur) * 0.30;
-        vec3 darkBase = pow(max(crisp, vec3(0.0)), vec3(1.28)) * 0.86;
+        // Dark Fantasy Gothic (deep violet-black shadows + gilded gold highlights)
+        vec3 crisp = cMC + (cMC - blur) * 0.42;
+        vec3 darkBase = pow(max(crisp, vec3(0.0)), vec3(1.42)) * 0.78;
         float dfLum = dot(darkBase, vec3(0.2126, 0.7152, 0.0722));
-        vec3 muted = mix(vec3(dfLum), darkBase, 0.76);
-        outCol = mix(muted + vec3(0.05, 0.03, 0.10) * 0.45,
-                     muted * vec3(1.16, 0.98, 0.72),
-                     smoothstep(0.25, 0.85, lMC));
+        vec3 muted = mix(vec3(dfLum), darkBase, 0.68);
+        outCol = mix(muted * 0.65 + vec3(0.08, 0.03, 0.16) * 0.52,
+                     muted * vec3(1.28, 1.02, 0.62),
+                     smoothstep(0.22, 0.80, lMC));
     }
 
-    frag_color = vec4(clamp(outCol, vec3(0.0), vec3(1.0)), 1.0);
+    vec3 blended = mix(cMC, clamp(outCol, vec3(0.0), vec3(1.0)), clamp(u_strength, 0.0, 1.0));
+    frag_color = vec4(blended, 1.0);
 }
 )GLSL";
 
@@ -1852,6 +1905,7 @@ struct WorldFilterGlState {
     GLint u_resolution = -1;
     GLint u_mode = -1;
     GLint u_time = -1;
+    GLint u_strength = -1;
 };
 
 WorldFilterGlState& worldFilterGl()
@@ -1899,6 +1953,7 @@ bool ensureWorldFilterProgram()
     st.u_resolution = glGetUniformLocation(prog, "u_resolution");
     st.u_mode = glGetUniformLocation(prog, "u_mode");
     st.u_time = glGetUniformLocation(prog, "u_time");
+    st.u_strength = glGetUniformLocation(prog, "u_strength");
 
     GLint prev_vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
@@ -1961,6 +2016,7 @@ void renderInRealmWorldFilter(double elapsed_seconds)
     glUniform2f(st.u_resolution, static_cast<float>(vp_w), static_cast<float>(vp_h));
     glUniform1i(st.u_mode, mode);
     glUniform1f(st.u_time, static_cast<float>(elapsed_seconds));
+    glUniform1f(st.u_strength, liveEnvState().filter_strength);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
 

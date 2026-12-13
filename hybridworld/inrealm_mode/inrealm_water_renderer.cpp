@@ -250,6 +250,51 @@ float fbm(vec2 p)
     return v;
 }
 
+// Voronoi cellular distance (F2 - F1 edge lace) for organic frothy ocean bubbles & surf
+float voronoiLace(vec2 p, float t)
+{
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int j = -1; j <= 1; j++)
+    {
+        for (int i = -1; i <= 1; i++)
+        {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = vec2(hash21(n + g), hash21(n + g + vec2(17.3, 41.7)));
+            o = 0.5 + 0.42 * sin(t * 1.15 + 6.2831 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < f1)
+            {
+                f2 = f1;
+                f1 = d;
+            }
+            else if (d < f2)
+            {
+                f2 = d;
+            }
+        }
+    }
+    float edge = sqrt(f2) - sqrt(f1);
+    return 1.0 - smoothstep(0.02, 0.24, edge);
+}
+
+// Multi-scale domain-warped organic sea foam (replaces artificial concentric sin() lines!)
+float organicFoamPattern(vec2 p, float t)
+{
+    vec2 warp = vec2(
+        fbm(p * 0.28 + vec2(t * 0.14, -t * 0.10)),
+        fbm(p * 0.28 + vec2(-t * 0.12, t * 0.16) + vec2(5.2, 1.3))
+    );
+    vec2 wp = p + (warp - 0.5) * 4.2;
+    float cellsLarge = voronoiLace(wp * 0.34, t * 0.85);
+    float cellsFine  = voronoiLace(wp * 0.92 + vec2(t * 0.22, -t * 0.18), t * 1.25);
+    float breakup = fbm(wp * 0.46 - vec2(t * 0.16, t * 0.12));
+    return clamp((cellsLarge * 0.65 + cellsFine * 0.55) * smoothstep(0.20, 0.72, breakup + 0.18), 0.0, 1.0);
+}
+
 float microWaveHeight(vec2 p, float t)
 {
     float h = fbm(p * 0.42 + vec2(t * 0.34, -t * 0.22)) * 0.55;
@@ -373,26 +418,25 @@ void main()
     float sparkle_mask = threeLayerSparkle(flow_p * 0.62, t) * pow(max(dot(R, L), 0.0), 6.0) * detail_fade * 1.25;
     vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * sun_vis * (1.0 - horizon_fog * 0.55) * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
 
-    // 5. INDEPENDENT Shore Foam (u_shore_width) and Open-Ocean Crest Foam (u_foam_scale)
-    float foam_noise = fbm(p * 0.45 + vec2(t * 0.22, -t * 0.16));
-    float shore_span = clamp(0.22 + u_shore_width * 0.40, 0.04, 1.0);
-    float surf_phase = water_depth * 20.0 + t * 2.2 + foam_noise * 3.2;
-    float surf_band = pow(max(0.0, sin(surf_phase)), 2.2) * smoothstep(shore_span, 0.02, water_depth) * smoothstep(0.0, 0.04, water_depth);
-    float lacy_breakup = smoothstep(0.16, 0.66, foam_noise + (1.0 - water_depth) * 0.36);
-    float rim_width = max(3.2, 22.0 / max(u_shore_width, 0.25));
-    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.78 + 0.22 * foam_noise);
-    // Controlled SOLELY by Shore Foam slider (independent of Foam Scale!)
+    // 5. L2 Organic Voronoi cellular foam — INDEPENDENT Shore Foam & Open-Ocean Foam!
+    float foam_noise = fbm(p * 0.38 + vec2(t * 0.18, -t * 0.14));
+    float organic_cells = organicFoamPattern(p, t);
+    float shore_span = clamp(0.18 + u_shore_width * 0.32, 0.04, 1.0);
+    // Softly perturbed shoreline mask so foam breaks organically instead of drawing concentric rings
+    float warped_depth = clamp(water_depth + (foam_noise - 0.5) * 0.14, 0.0, 1.0);
+    float shore_mask = (1.0 - smoothstep(0.0, shore_span, warped_depth)) * smoothstep(0.0, 0.035, water_depth);
+    float shore_crest = pow(max(0.0, sin(warped_depth * 14.0 + t * 2.0 + foam_noise * 3.8)), 1.8) * shore_mask;
+    float shore_body = shore_mask * (0.42 + 0.58 * organic_cells);
     float shore_strength = clamp(u_shore_width, 0.0, 3.0);
-    float coastal_foam = (surf_band * lacy_breakup * 0.85 + beach_rim * 0.95) * clamp(shore_strength * 0.72, 0.0, 1.6);
+    float coastal_foam = clamp((shore_body * 0.82 + shore_crest * organic_cells * 0.95) * clamp(shore_strength * 0.68, 0.0, 1.55), 0.0, 0.98);
 
     // Open-ocean lacy crest whitecaps (controlled SOLELY by Foam Scale slider!)
-    float lacy_crest = fbm(flow_p * 0.65 + vec2(t * 0.26, t * 0.14));
-    float crest_wave = smoothstep(0.22, 0.80, v_steepness * 1.25 + (micro_h - 0.38) * 0.72);
-    float whitecap_foam = crest_wave * smoothstep(0.25, 0.66, lacy_crest) * 1.05 * u_foam_scale;
+    float crest_wave = smoothstep(0.20, 0.78, v_steepness * 1.25 + (micro_h - 0.38) * 0.72);
+    float whitecap_foam = crest_wave * organic_cells * 1.15 * u_foam_scale;
 
-    // Gentle mid-ocean foam streaks when foam_scale > 0.8
-    float streak_boost = clamp((u_foam_scale - 0.8) * 0.45, 0.0, 0.85);
-    float open_foam = smoothstep(0.54, 0.78, fbm(flow_p * 0.32 + vec2(t * 0.18, -t * 0.10))) * streak_boost;
+    // Gentle mid-ocean frothy bubble webs when foam_scale > 0.7
+    float web_boost = clamp((u_foam_scale - 0.7) * 0.42, 0.0, 0.85);
+    float open_foam = organic_cells * smoothstep(0.42, 0.78, foam_noise) * web_boost;
 
     float total_foam = clamp(coastal_foam + whitecap_foam + open_foam, 0.0, 0.96);
     vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);

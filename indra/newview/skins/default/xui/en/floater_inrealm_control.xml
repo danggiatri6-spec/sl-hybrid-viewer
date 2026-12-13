@@ -3,12 +3,39 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="608"
+ height="712"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
  title="InRealm Controls"
  width="320">
+    <button
+     height="26"
+     image_color="0.06 0.68 0.72 1"
+     label="InRealm: ON"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="12"
+     name="btn_inrealm_on"
+     top="12"
+     width="144">
+        <button.commit_callback
+         function="InRealm.SetMode"
+         parameter="on" />
+    </button>
+    <button
+     height="26"
+     label="InRealm: OFF"
+     layout="topleft"
+     left="164"
+     name="btn_inrealm_off"
+     top="12"
+     width="144">
+        <button.commit_callback
+         function="InRealm.SetMode"
+         parameter="off" />
+    </button>
+
     <text
      follows="left|top"
      font="SansSerifBold"
@@ -16,35 +43,21 @@
      layout="topleft"
      left="12"
      name="lbl_time_of_day"
-     top="12"
+     top="48"
      width="296">
         Time of Day
     </text>
-    <button height="26" label="Morning" layout="topleft" left="12"  name="btn_time_morning" top="32" width="69">
+    <button height="24" label="Morning" layout="topleft" left="12"  name="btn_time_morning" top="68" width="69">
         <button.commit_callback function="InRealm.Time" parameter="morning" />
     </button>
-    <button height="26" label="Noon"    layout="topleft" left="87"  name="btn_time_noon"    top="32" width="69">
+    <button height="24" label="Noon"    layout="topleft" left="87"  name="btn_time_noon"    top="68" width="69">
         <button.commit_callback function="InRealm.Time" parameter="noon" />
     </button>
-    <button height="26" label="Evening" layout="topleft" left="162" name="btn_time_evening" top="32" width="69">
+    <button height="24" label="Evening" layout="topleft" left="162" name="btn_time_evening" top="68" width="69">
         <button.commit_callback function="InRealm.Time" parameter="evening" />
     </button>
-    <button height="26" label="Night"   layout="topleft" left="237" name="btn_time_night"   top="32" width="71">
+    <button height="24" label="Night"   layout="topleft" left="237" name="btn_time_night"   top="68" width="71">
         <button.commit_callback function="InRealm.Time" parameter="night" />
-    </button>
-
-    <button
-     height="24"
-     image_color="0.06 0.68 0.72 1"
-     label="Toggle InRealm Mode (Ctrl+Shift+F9)"
-     label_color="1 1 1 1"
-     layout="topleft"
-     left="12"
-     name="btn_toggle_inrealm"
-     top="68"
-     width="296">
-        <button.commit_callback
-         function="InRealm.ToggleMode" />
     </button>
 
     <text
@@ -83,7 +96,7 @@
      name="lbl_filters"
      top="156"
      width="296">
-        World Filters (Fullscreen)
+        World Filters
     </text>
     <button height="24" label="None"    layout="topleft" left="12"  name="btn_filter_none"    top="176" width="56">
         <button.commit_callback function="InRealm.Filter" parameter="none" />
@@ -91,8 +104,8 @@
     <button height="24" label="Manga"   layout="topleft" left="72"  name="btn_filter_manga"   top="176" width="56">
         <button.commit_callback function="InRealm.Filter" parameter="manga" />
     </button>
-    <button height="24" label="C-Manga" layout="topleft" left="132" name="btn_filter_cmanga"  top="176" width="56">
-        <button.commit_callback function="InRealm.Filter" parameter="cmanga" />
+    <button height="24" label="InkBW"   layout="topleft" left="132" name="btn_filter_inkbw"   top="176" width="56">
+        <button.commit_callback function="InRealm.Filter" parameter="inkbw" />
     </button>
     <button height="24" label="Anime"   layout="topleft" left="192" name="btn_filter_anime"   top="176" width="56">
         <button.commit_callback function="InRealm.Filter" parameter="anime" />
@@ -113,6 +126,10 @@
         <button.commit_callback function="InRealm.Filter" parameter="vangogh" />
     </button>
 
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.78" label="Filter Strength" label_width="102" layout="topleft" left="12" max_val="1.0" min_val="0.0" name="slider_inrealm_filter_str" show_text="true" top="236" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="filter_strength" />
+    </slider>
+
     <text
      follows="left|top"
      font="SansSerifBold"
@@ -120,26 +137,26 @@
      layout="topleft"
      left="12"
      name="lbl_water"
-     top="238"
+     top="266"
      width="296">
-        Ocean Tuning (Live)
+        Ocean Tuning (Live Voronoi Foam)
     </text>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"  label_width="96" layout="topleft" left="12" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"    show_text="true" top="260" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"  label_width="96" layout="topleft" left="12" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"    show_text="true" top="288" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="wave" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"   label_width="96" layout="topleft" left="12" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"   show_text="true" top="286" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"   label_width="96" layout="topleft" left="12" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"   show_text="true" top="314" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="speed" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"   label_width="96" layout="topleft" left="12" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"    show_text="true" top="312" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"   label_width="96" layout="topleft" left="12" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"    show_text="true" top="340" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="foam" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"   label_width="96" layout="topleft" left="12" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"   show_text="true" top="338" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"   label_width="96" layout="topleft" left="12" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"   show_text="true" top="366" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="shore" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"      label_width="96" layout="topleft" left="12" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity" show_text="true" top="364" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"      label_width="96" layout="topleft" left="12" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity" show_text="true" top="392" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity" label_width="96" layout="topleft" left="12" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect" show_text="true" top="390" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity" label_width="96" layout="topleft" left="12" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect" show_text="true" top="418" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
     </slider>
 
@@ -150,20 +167,29 @@
      layout="topleft"
      left="12"
      name="lbl_sky"
-     top="420"
+     top="448"
      width="296">
-        Sky / Sun / Moon / Stars / Clouds
+        Sun / Moon / Stars / Clouds
     </text>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.62" label="Sun Angle"     label_width="96" layout="topleft" left="12" max_val="0.98" min_val="-0.30" name="slider_inrealm_sun"   show_text="true" top="442" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.62" label="Sun Angle"     label_width="96" layout="topleft" left="12" max_val="0.98"  min_val="-0.30" name="slider_inrealm_sun"       show_text="true" top="470" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="sun" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Moon Phase"    label_width="96" layout="topleft" left="12" max_val="1.0"  min_val="0.0"   name="slider_inrealm_moon"  show_text="true" top="468" width="296">
+    <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="38"   label="Sun Azimuth"   label_width="96" layout="topleft" left="12" max_val="360"   min_val="0"     name="slider_inrealm_sun_azim"  show_text="true" top="496" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="sun_azim" />
+    </slider>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.42" label="Moon Angle"    label_width="96" layout="topleft" left="12" max_val="0.92"  min_val="0.05"  name="slider_inrealm_moon_elev" show_text="true" top="522" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="moon_elev" />
+    </slider>
+    <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="48"   label="Moon Azimuth"  label_width="96" layout="topleft" left="12" max_val="360"   min_val="0"     name="slider_inrealm_moon_azim" show_text="true" top="548" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="moon_azim" />
+    </slider>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Moon Phase"    label_width="96" layout="topleft" left="12" max_val="1.0"   min_val="0.0"   name="slider_inrealm_moon"      show_text="true" top="574" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="moon" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.85" label="Star Density"  label_width="96" layout="topleft" left="12" max_val="2.0"  min_val="0.0"   name="slider_inrealm_stars" show_text="true" top="494" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.85" label="Star Density"  label_width="96" layout="topleft" left="12" max_val="2.0"   min_val="0.0"   name="slider_inrealm_stars"     show_text="true" top="600" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="stars" />
     </slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="12" max_val="2.5"  min_val="0.0"   name="slider_inrealm_cloud" show_text="true" top="520" width="296">
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="12" max_val="2.5"   min_val="0.0"   name="slider_inrealm_cloud"     show_text="true" top="626" width="296">
         <slider.commit_callback function="InRealm.Slider" parameter="cloud" />
     </slider>
 
@@ -174,20 +200,20 @@
      layout="topleft"
      left="12"
      name="lbl_height"
-     top="548"
+     top="654"
      width="296">
         Scene Height Offset (anchor_z)
     </text>
-    <button height="24" label="-1.5m" layout="topleft" left="12"  name="btn_height_down_big"   top="568" width="69">
+    <button height="24" label="-1.5m" layout="topleft" left="12"  name="btn_height_down_big"   top="674" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="down 1.5" />
     </button>
-    <button height="24" label="-0.5m" layout="topleft" left="87"  name="btn_height_down_small" top="568" width="69">
+    <button height="24" label="-0.5m" layout="topleft" left="87"  name="btn_height_down_small" top="674" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="down 0.5" />
     </button>
-    <button height="24" label="+0.5m" layout="topleft" left="162" name="btn_height_up_small"   top="568" width="69">
+    <button height="24" label="+0.5m" layout="topleft" left="162" name="btn_height_up_small"   top="674" width="69">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="up 0.5" />
     </button>
-    <button height="24" label="+1.5m" layout="topleft" left="237" name="btn_height_up_big"     top="568" width="71">
+    <button height="24" label="+1.5m" layout="topleft" left="237" name="btn_height_up_big"     top="674" width="71">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="up 1.5" />
     </button>
 </floater>
