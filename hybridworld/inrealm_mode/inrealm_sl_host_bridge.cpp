@@ -536,9 +536,9 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
 
 bool InRealmSlHostBridge::shouldRenderSlNativeWater() const
 {
-    // Always keep SL's native ocean & VoidWater enabled so every skybox layer
-    // gets a seamless, infinite, reflective horizon ocean matching the EEP sky.
-    return true;
+    // Hide SL's native water in InRealmParcelMode; InRealm renders its own
+    // unified sky dome + expansive tropical ocean together.
+    return controller_.mode() != ViewerRenderMode::InRealmParcelMode;
 }
 
 bool InRealmSlHostBridge::shouldRenderSlNativeTerrain() const
@@ -552,82 +552,154 @@ bool InRealmSlHostBridge::shouldRenderSlNativeSky() const
     return true;
 }
 
-void InRealmSlHostBridge::renderSkyPass(double /*elapsed_seconds*/, const LLVector3& /*camera_pos_agent*/)
+void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
-    // Use SL native WindLight/EEP sky so SL objects/avatars and InRealm
-    // terrain/water always share the exact same sky, sun, clouds, and atmosphere.
+    if (controller_.mode() != ViewerRenderMode::InRealmParcelMode || !gUIProgram.mProgramObject)
+    {
+        return;
+    }
+
+    constexpr int kSlices = 32;
+    constexpr int kStacks = 14;
+    constexpr float kRadius = 480.0f;
+    constexpr float kPi = 3.14159265f;
+
+    LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
+    if (LLSettingsSky::ptr_t sky = LLEnvironment::instance().getCurrentSky())
+    {
+        sun_dir = sky->getSunDirection();
+    }
+    if (sun_dir.magVecSquared() > 1e-6f)
+    {
+        sun_dir.normVec();
+    }
+    else
+    {
+        sun_dir.setVec(0.45f, 0.35f, 0.82f);
+        sun_dir.normVec();
+    }
+
+    // Coordinated sky gradient matching InRealmWaterRenderer::horizon_rgb exactly
+    const std::array<float, 3> zenith_rgb{0.08f, 0.25f, 0.56f};
+    const std::array<float, 3> mid_rgb{0.20f, 0.44f, 0.72f};
+    const std::array<float, 3> horizon_rgb{0.34f, 0.56f, 0.72f};
+    const std::array<float, 3> sun_glow_rgb{0.85f, 0.78f, 0.62f};
+    const float t = static_cast<float>(elapsed_seconds);
+
+    LLGLState blend_state(GL_BLEND, GL_FALSE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    // Keep alpha/glow buffer untouched in SL HDR pipeline!
+    gGL.setColorMask(true, false);
+
+    gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+
+    gUIProgram.bind();
+    if (LLViewerFetchedTexture::sWhiteImagep.notNull())
+    {
+        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
+    }
+    else
+    {
+        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    }
+
+    auto skyColor = [&](const LLVector3& dir) -> LLColor4U {
+        const float elev = std::clamp(dir.mV[VZ], -0.18f, 1.0f);
+        const float h = std::clamp((elev + 0.12f) / 1.12f, 0.0f, 1.0f);
+        float r, g, b;
+        if (h < 0.45f)
+        {
+            const float u = h / 0.45f;
+            r = horizon_rgb[0] * (1.0f - u) + mid_rgb[0] * u;
+            g = horizon_rgb[1] * (1.0f - u) + mid_rgb[1] * u;
+            b = horizon_rgb[2] * (1.0f - u) + mid_rgb[2] * u;
+        }
+        else
+        {
+            const float u = (h - 0.45f) / 0.55f;
+            r = mid_rgb[0] * (1.0f - u) + zenith_rgb[0] * u;
+            g = mid_rgb[1] * (1.0f - u) + zenith_rgb[1] * u;
+            b = mid_rgb[2] * (1.0f - u) + zenith_rgb[2] * u;
+        }
+
+        // Soft drifting cloud bands above the horizon
+        if (elev > 0.05f && elev < 0.85f)
+        {
+            const float band = std::sin(dir.mV[VX] * 5.2f + t * 0.04f) * std::cos(dir.mV[VY] * 4.7f - t * 0.03f);
+            const float cloud = std::clamp((band - 0.25f) * 0.45f, 0.0f, 0.22f) *
+                                std::clamp((elev - 0.05f) * 4.0f, 0.0f, 1.0f);
+            r = r * (1.0f - cloud) + 0.72f * cloud;
+            g = g * (1.0f - cloud) + 0.76f * cloud;
+            b = b * (1.0f - cloud) + 0.80f * cloud;
+        }
+
+        // Sun halo & soft disk aligned with SL's current sky sun direction
+        const float sun_dot = std::clamp(dir * sun_dir, 0.0f, 1.0f);
+        const float halo = std::pow(sun_dot, 18.0f) * 0.28f + std::pow(sun_dot, 180.0f) * 0.45f;
+        r = std::clamp(r + sun_glow_rgb[0] * halo, 0.0f, 0.86f);
+        g = std::clamp(g + sun_glow_rgb[1] * halo, 0.0f, 0.84f);
+        b = std::clamp(b + sun_glow_rgb[2] * halo, 0.0f, 0.82f);
+        return LLColor4U(LLColor4(r, g, b, 1.0f));
+    };
+
+    gGL.begin(LLRender::TRIANGLES);
+    for (int st = 0; st < kStacks; ++st)
+    {
+        const float phi0 = -0.18f + (static_cast<float>(st) / static_cast<float>(kStacks)) * (kPi * 0.5f + 0.18f);
+        const float phi1 = -0.18f + (static_cast<float>(st + 1) / static_cast<float>(kStacks)) * (kPi * 0.5f + 0.18f);
+        const float cp0 = std::cos(phi0), sp0 = std::sin(phi0);
+        const float cp1 = std::cos(phi1), sp1 = std::sin(phi1);
+
+        for (int sl = 0; sl < kSlices; ++sl)
+        {
+            const float th0 = (static_cast<float>(sl) / static_cast<float>(kSlices)) * 2.0f * kPi;
+            const float th1 = (static_cast<float>(sl + 1) / static_cast<float>(kSlices)) * 2.0f * kPi;
+            const float ct0 = std::cos(th0), st0 = std::sin(th0);
+            const float ct1 = std::cos(th1), st1 = std::sin(th1);
+
+            const LLVector3 d00(cp0 * ct0, cp0 * st0, sp0);
+            const LLVector3 d10(cp0 * ct1, cp0 * st1, sp0);
+            const LLVector3 d01(cp1 * ct0, cp1 * st0, sp1);
+            const LLVector3 d11(cp1 * ct1, cp1 * st1, sp1);
+
+            const LLVector3 tri[6] = {d00, d10, d01, d10, d11, d01};
+            for (const LLVector3& d : tri)
+            {
+                const LLColor4U c = skyColor(d);
+                gGL.color4ubv(c.mV);
+                gGL.texCoord2f(0.5f, 0.5f);
+                gGL.vertex3f(
+                    camera_pos_agent.mV[VX] + d.mV[VX] * kRadius,
+                    camera_pos_agent.mV[VY] + d.mV[VY] * kRadius,
+                    camera_pos_agent.mV[VZ] + d.mV[VZ] * kRadius
+                );
+            }
+        }
+    }
+    gGL.end();
+
+    gGL.flush();
+    gUIProgram.unbind();
+    gGL.popMatrix();
 }
 
 void InRealmSlHostBridge::syncNativeOceanHeight()
 {
-    const bool want_override =
-        (controller_.mode() == ViewerRenderMode::InRealmParcelMode) &&
-        !controller_.waterRenderer().layers().empty();
-
-    if (!want_override)
-    {
-        if (water_override_active_ || !saved_region_water_heights_.empty())
-        {
-            for (const auto& kv : saved_region_water_heights_)
-            {
-                if (LLViewerRegion* region = LLWorld::getInstance()->getRegionFromHandle(kv.first))
-                {
-                    region->setWaterHeight(kv.second);
-                }
-            }
-            saved_region_water_heights_.clear();
-            water_override_active_ = false;
-            if (gAgent.getRegion())
-            {
-                LLWorld::getInstance()->updateWaterObjects();
-            }
-            LL_INFOS("InRealm") << "Restored SL native ocean heights." << LL_ENDL;
-        }
-        return;
-    }
-
-    const WaterLayerSpec& active_water = controller_.waterRenderer().layers().front();
-    const float target_z = active_water.anchor_position[2] + active_water.local_water_level_offset;
-
-    bool changed = !water_override_active_ || (std::abs(active_water_z_ - target_z) > 0.01f);
-    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
-    {
-        if (!region)
-        {
-            continue;
-        }
-        const uint64_t handle = region->getHandle();
-        if (saved_region_water_heights_.find(handle) == saved_region_water_heights_.end())
-        {
-            saved_region_water_heights_[handle] = region->getWaterHeight();
-            changed = true;
-        }
-        if (std::abs(region->getWaterHeight() - target_z) > 0.01f)
-        {
-            region->setWaterHeight(target_z);
-            changed = true;
-        }
-    }
-
-    if (changed)
-    {
-        active_water_z_ = target_z;
-        water_override_active_ = true;
-        LLWorld::getInstance()->updateWaterObjects();
-        LL_INFOS("InRealm") << "Synced SL native ocean + VoidWater to Z=" << target_z
-                            << " across " << saved_region_water_heights_.size() << " region(s)." << LL_ENDL;
-    }
+    // Disabled while InRealm renders its own unified sky dome and expansive ocean.
 }
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
-    syncNativeOceanHeight();
     if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
     {
         return;
     }
+    renderSkyPass(elapsed_seconds, camera_pos_agent);
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.terrainRenderer().renderAllLayers(cam);
+    controller_.renderFrame(elapsed_seconds, cam);
 }
 
 void InRealmSlHostBridge::exitToStandardSlManually()

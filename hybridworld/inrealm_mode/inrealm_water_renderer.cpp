@@ -72,23 +72,18 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         sun_dir.normVec();
     }
 
-    // Drive ocean horizon & Fresnel reflections directly from SL's live EEP sky
-    // so SL land/objects/avatars and InRealm water always match any sky preset.
-    const std::array<float, 3> horizon_rgb{
-        std::clamp(sky_haze.mV[VRED] * 0.55f, 0.04f, 0.62f),
-        std::clamp(sky_haze.mV[VGREEN] * 0.55f, 0.05f, 0.65f),
-        std::clamp(sky_haze.mV[VBLUE] * 0.55f, 0.08f, 0.72f),
-    };
-    const std::array<float, 3> shallow_rgb{0.10f, 0.56f, 0.62f};
-    const std::array<float, 3> deep_rgb{0.04f, 0.22f, 0.44f};
-    const std::array<float, 3> crest_rgb{0.62f, 0.82f, 0.92f};
+    // Coordinated horizon tint matching the InRealm sky dome exactly (zero seam)
+    const std::array<float, 3> horizon_rgb{0.34f, 0.56f, 0.72f};
+    const std::array<float, 3> shallow_rgb{0.10f, 0.58f, 0.64f};
+    const std::array<float, 3> deep_rgb{0.04f, 0.24f, 0.46f};
+    const std::array<float, 3> crest_rgb{0.66f, 0.85f, 0.94f};
 
     const float t = static_cast<float>(elapsed_seconds);
 
     for (const auto& water : layers_) {
-        // Expansive ocean (at least 512m x 512m) centered on the island anchor
-        const float ocean_half_x = std::max(water.size_meters[0] * 0.5f, 256.0f);
-        const float ocean_half_y = std::max(water.size_meters[1] * 0.5f, 256.0f);
+        // Vast ocean (1024m x 1024m) reaching past the sky dome horizon in every direction
+        const float ocean_half_x = std::max(water.size_meters[0] * 0.5f, 512.0f);
+        const float ocean_half_y = std::max(water.size_meters[1] * 0.5f, 512.0f);
         const float island_radius = std::max(water.size_meters[0], water.size_meters[1]) * 0.48f;
         const float base_z = water.anchor_position[2] + water.local_water_level_offset;
 
