@@ -112,7 +112,6 @@ namespace InRealm
     void clearActiveVisibilityConfig()
     {
         sActiveVisibilityPolicy.store({}, std::memory_order_release);
-        sVisibilityRevision.fetch_add(1, std::memory_order_release);
     }
 
     bool isObjectVisibleForActivePolicy(const Bounds3& bounds)
