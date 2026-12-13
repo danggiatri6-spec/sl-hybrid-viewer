@@ -163,15 +163,17 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     const std::string parcel_uuid = parcel->getID().asString();
     const int32_t parcel_local_id = parcel->getLocalID();
 
-    controller_.onParcelChanged(parcel_uuid, parcel_local_id, false, "");
-
     if (cloud_api_base_.empty())
     {
+        controller_.onParcelChanged(parcel_uuid, parcel_local_id, false, "");
         LL_INFOS("InRealm") << "Skipping InRealm scene fetch on parcel " << parcel_local_id
                             << " (" << region_name << "): InRealmCloudApiBase is empty."
                             << LL_ENDL;
         return;
     }
+
+    // Keep the active scene/ocean visible while fetching the updated parcel state
+    // so crossing parcel boundaries inside the same region never flickers or drops water.
 
     const std::string region_corner = corner_ss.str();
     LLCoros::instance().launch(
