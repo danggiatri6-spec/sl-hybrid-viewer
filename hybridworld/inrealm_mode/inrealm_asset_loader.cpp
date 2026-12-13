@@ -58,7 +58,7 @@ bool InRealmAssetLoader::downloadAndVerifyGrant(
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmAssetFetch", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
     LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
-    LLSD result = adapter->getAndSuspend(http_request, grant.url, options, headers);
+    LLSD result = adapter->getRawAndSuspend(http_request, grant.url, options, headers);
     LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
     if (!status)

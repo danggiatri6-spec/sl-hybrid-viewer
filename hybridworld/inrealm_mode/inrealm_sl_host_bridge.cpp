@@ -185,7 +185,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRegionScenes", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
     LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
-    LLSD result = adapter->getAndSuspend(http_request, url, options, headers);
+    LLSD result = adapter->getRawAndSuspend(http_request, url, options, headers);
     if (req_gen != parcel_request_generation_)
     {
         return;
@@ -199,7 +199,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         return;
     }
 
-    const std::string raw_body = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asString();
+    const LLSD::Binary& raw_bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+    const std::string raw_body(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
     try
     {
         boost::json::value parsed = boost::json::parse(raw_body);
