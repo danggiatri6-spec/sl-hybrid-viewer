@@ -21,12 +21,65 @@
 #include "llworld.h"
 
 #include <boost/json.hpp>
+#include <deque>
+#include <mutex>
 #include <sstream>
 #include <unordered_map>
 
 namespace hybridworld::inrealm {
 
 namespace {
+
+std::mutex& pendingTipsMutex()
+{
+    static std::mutex mtx;
+    return mtx;
+}
+
+std::deque<std::string>& pendingTipsQueue()
+{
+    static std::deque<std::string> q;
+    return q;
+}
+
+void showSystemTipSafe(const std::string& message)
+{
+    if (message.empty())
+    {
+        return;
+    }
+    if (LLCoros::on_main_coro())
+    {
+        LLSD args;
+        args["MESSAGE"] = message;
+        LLNotificationsUtil::add("SystemMessageTip", args);
+        return;
+    }
+    std::lock_guard<std::mutex> lock(pendingTipsMutex());
+    if (pendingTipsQueue().size() < 16)
+    {
+        pendingTipsQueue().push_back(message);
+    }
+}
+
+void flushPendingSystemTips()
+{
+    if (!LLCoros::on_main_coro())
+    {
+        return;
+    }
+    std::deque<std::string> local;
+    {
+        std::lock_guard<std::mutex> lock(pendingTipsMutex());
+        local.swap(pendingTipsQueue());
+    }
+    for (const std::string& msg : local)
+    {
+        LLSD args;
+        args["MESSAGE"] = msg;
+        LLNotificationsUtil::add("SystemMessageTip", args);
+    }
+}
 
 float json_to_float(const boost::json::value& v, float def = 0.0f)
 {
@@ -898,6 +951,7 @@ void InRealmSlHostBridge::syncNativeOceanHeight()
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
+    flushPendingSystemTips();
     if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
     {
         return;
@@ -964,9 +1018,7 @@ void InRealmSlHostBridge::updateViewerHudBanner(const InRealmHudBannerState& sta
 {
     if (state.show_banner)
     {
-        LLSD args;
-        args["MESSAGE"] = state.status_message;
-        LLNotificationsUtil::add("SystemMessageTip", args);
+        showSystemTipSafe(state.status_message);
     }
 }
 
@@ -1089,8 +1141,7 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
             }
         }
         LL_WARNS("InRealm") << err_msg << LL_ENDL;
-        args["MESSAGE"] = err_msg;
-        LLNotificationsUtil::add("SystemMessageTip", args);
+        showSystemTipSafe(err_msg);
         return;
     }
 
@@ -1114,8 +1165,7 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     }
 
     LL_INFOS("InRealm") << tip << LL_ENDL;
-    args["MESSAGE"] = tip;
-    LLNotificationsUtil::add("SystemMessageTip", args);
+    showSystemTipSafe(tip);
 
     // Immediately re-fetch region scenes so terrain & water jump to the new anchor_z
     onAgentParcelChanged();
