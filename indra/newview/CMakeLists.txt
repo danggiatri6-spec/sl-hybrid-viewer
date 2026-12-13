@@ -2449,7 +2449,6 @@ if (LL_TESTS)
   # This creates a separate test project per file listed.
   include(LLAddBuildTest)
   SET(viewer_TEST_SOURCE_FILES
-    tests/inrealm_mode_controller_test.cpp
     llagentaccess.cpp
     llchatservicehistorycore.cpp
     llconversationlog.cpp
@@ -2726,6 +2725,25 @@ if (LL_TESTS)
       ${CMAKE_CURRENT_SOURCE_DIR}
       ${CMAKE_CURRENT_SOURCE_DIR}/inrealm
     )
+
+  add_executable(PROJECT_${VIEWER_BINARY_NAME}_TEST_inrealm_mode_controller
+    inrealm/inrealm_mode_controller.cpp
+    inrealm/inrealm_mode_controller.h
+    tests/inrealm_mode_controller_test.cpp
+    )
+  target_include_directories(PROJECT_${VIEWER_BINARY_NAME}_TEST_inrealm_mode_controller
+    PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}
+      ${CMAKE_CURRENT_SOURCE_DIR}/inrealm
+    )
+  target_link_libraries(PROJECT_${VIEWER_BINARY_NAME}_TEST_inrealm_mode_controller
+    PRIVATE
+      lltut_runner_lib
+      llcommon
+      llmath
+    )
+  add_test(NAME PROJECT_${VIEWER_BINARY_NAME}_TEST_inrealm_mode_controller
+    COMMAND PROJECT_${VIEWER_BINARY_NAME}_TEST_inrealm_mode_controller)
 endif (LL_TESTS)
 
 check_message_template(${VIEWER_BINARY_NAME})
