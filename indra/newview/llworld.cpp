@@ -946,6 +946,10 @@ void LLWorld::updateWaterObjects()
         if (waterp)
         {
             gObjectList.updateActive(waterp);
+            if (waterp->mDrawable.notNull())
+            {
+                gPipeline.markRebuild(waterp->mDrawable);
+            }
         }
     }
 
@@ -1036,6 +1040,10 @@ void LLWorld::updateWaterObjects()
         waterp->setScale(water_scale);
 
         gObjectList.updateActive(waterp);
+        if (waterp->mDrawable.notNull())
+        {
+            gPipeline.markRebuild(waterp->mDrawable);
+        }
     }
 }
 
