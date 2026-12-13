@@ -147,10 +147,10 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     controller_.onParcelChanged(parcel_uuid, parcel_local_id, false, "");
 
-    if (cloud_api_base_.empty() || gateway_token_.empty())
+    if (cloud_api_base_.empty())
     {
         LL_INFOS("InRealm") << "Skipping InRealm scene fetch on parcel " << parcel_local_id
-                            << " (" << region_name << "): InRealmCloudApiBase or InRealmGatewayToken is empty."
+                            << " (" << region_name << "): InRealmCloudApiBase is empty."
                             << LL_ENDL;
         return;
     }
@@ -171,14 +171,21 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     int32_t parcel_local_id)
 {
     const uint64_t req_gen = ++parcel_request_generation_;
-    const std::string url = cloud_api_base_ + "/api/v1/sl/region-scenes?region_name=" +
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const bool use_gateway_auth = !gateway_token_.empty();
+    const std::string endpoint = use_gateway_auth ? "/api/v1/sl/region-scenes" : "/api/v1/public/region-scenes";
+    const std::string url = api_base + endpoint + "?region_name=" +
                             LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
 
     LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
     options->setFollowRedirects(false);
 
     LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
-    headers->append("X-InRealm-Gateway", gateway_token_);
+    if (use_gateway_auth)
+    {
+        headers->append("X-InRealm-Gateway", gateway_token_);
+    }
     headers->append("Accept", "application/json");
 
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
@@ -574,9 +581,9 @@ void InRealmSlHostBridge::toggleModeManually()
     }
 
     LLSD args;
-    if (cloud_api_base_.empty() || gateway_token_.empty())
+    if (cloud_api_base_.empty())
     {
-        args["MESSAGE"] = "InRealm: please configure InRealmCloudApiBase and InRealmGatewayToken in Debug Settings first (no scene loaded).";
+        args["MESSAGE"] = "InRealm: please configure InRealmCloudApiBase in Debug Settings first (no scene loaded).";
     }
     else if (config_changed)
     {
