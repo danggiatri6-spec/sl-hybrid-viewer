@@ -35,6 +35,13 @@ void setLiveOceanFoamScale(float f);
 void setLiveOceanShoreWidth(float w);
 void setLiveOceanOpacity(float o);
 void setLiveOceanReflectivity(float r);
+void getLiveOceanTuningSnapshot(
+    float& out_wave_h,
+    float& out_wave_s,
+    float& out_foam,
+    float& out_shore,
+    float& out_opacity,
+    float& out_reflect);
 void setLiveOceanEnvironment(
     const float zenith[3],
     const float horizon[3],
@@ -633,6 +640,43 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                 fl.layer_radius_z = std::max(json_get_float(layer, "layer_radius_z", 30.0f), 1.0f);
                 fl.audio_stream_url = json_get_string(layer, "audio_stream_url");
                 new_floor_layers.push_back(std::move(fl));
+
+                // Auto-apply persisted shared env_settings so every visitor sees identical sky/ocean/aurora/filter!
+                if (const auto* es = layer.if_contains("env_settings"); es && es->is_object() && !es->as_object().empty())
+                {
+                    const auto& o = es->as_object();
+                    LiveEnvState& env = liveEnvState();
+                    if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
+                    if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
+                    if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
+                    if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
+                    if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
+                    if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
+                    if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
+                    if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
+                    if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon_elev"))       env.moon_elev = std::clamp(json_get_float(o, "moon_elev", 0.42f), 0.05f, 0.92f);
+                    if (o.if_contains("moon_azim"))       env.moon_azim_deg = std::clamp(json_get_float(o, "moon_azim", 48.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
+                    if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
+                    if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
+                    if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
+                    if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
+                    if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
+                    if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.zenith_rgb[i] = json_to_float(z->as_array()[i], env.zenith_rgb[i]);
+                    }
+                    if (const auto* h = o.if_contains("horizon_rgb"); h && h->is_array() && h->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.horizon_rgb[i] = json_to_float(h->as_array()[i], env.horizon_rgb[i]);
+                    }
+                    if (const auto* s = o.if_contains("sun_rgb"); s && s->is_array() && s->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.sun_rgb[i] = json_to_float(s->as_array()[i], env.sun_rgb[i]);
+                    }
+                    syncEnvToOcean();
+                }
 
                 // Convert region-local anchor coordinates into Viewer Agent render space
                 if (LLViewerRegion* cur_region = gAgent.getRegion())
@@ -1714,6 +1758,89 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         if (lower_verb == "stars" || verb == "星星")
         {
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
+            return true;
+        }
+        if (lower_verb == "save_env")
+        {
+            const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+            const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
+            LLViewerRegion* region = gAgent.getRegion();
+            if (live_api.empty() || live_token.empty() || !region)
+            {
+                showSystemTipSafe("InRealm: configure InRealmCloudApiBase & InRealmGatewayToken in Debug Settings to save scene settings.");
+                return true;
+            }
+
+            float wave_h, wave_s, foam, shore, opacity, reflect;
+            getLiveOceanTuningSnapshot(wave_h, wave_s, foam, shore, opacity, reflect);
+            const LiveEnvState env = liveEnvState();
+            std::string stream_url;
+            {
+                std::lock_guard<std::mutex> lock(floorState().mtx);
+                stream_url = floorState().local_override_url.empty()
+                    ? floorState().active_stream_url
+                    : floorState().local_override_url;
+            }
+
+            boost::json::object es;
+            es["wave"] = wave_h;
+            es["speed"] = wave_s;
+            es["foam"] = foam;
+            es["shore"] = shore;
+            es["opacity"] = opacity;
+            es["reflect"] = reflect;
+            es["cloud"] = env.cloud_density;
+            es["sun"] = env.sun_elev;
+            es["sun_azim"] = env.sun_azim_deg;
+            es["moon_elev"] = env.moon_elev;
+            es["moon_azim"] = env.moon_azim_deg;
+            es["moon"] = env.moon_phase;
+            es["stars"] = env.star_density;
+            es["aurora"] = env.aurora_intensity;
+            es["filter_strength"] = env.filter_strength;
+            es["weather_mode"] = env.weather_mode;
+            es["filter_mode"] = env.world_filter_mode;
+            es["zenith_rgb"] = boost::json::array{env.zenith_rgb[0], env.zenith_rgb[1], env.zenith_rgb[2]};
+            es["horizon_rgb"] = boost::json::array{env.horizon_rgb[0], env.horizon_rgb[1], env.horizon_rgb[2]};
+            es["sun_rgb"] = boost::json::array{env.sun_rgb[0], env.sun_rgb[1], env.sun_rgb[2]};
+
+            boost::json::object payload;
+            payload["region_name"] = region->getName();
+            payload["speaker_uuid"] = self_avatar_id_.asString();
+            payload["audio_stream_url"] = stream_url;
+            payload["env_settings"] = std::move(es);
+            const std::string body_str = boost::json::serialize(payload);
+
+            std::string api_base = live_api;
+            while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+            const std::string url = api_base + "/api/v1/sl/env-settings";
+
+            LLCoros::instance().launch(
+                "InRealmSaveEnvCoro",
+                [url, live_token, body_str]() {
+                    LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
+                    raw_body->append(body_str.data(), body_str.size());
+                    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+                    options->setFollowRedirects(false);
+                    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+                    headers->append("Content-Type", "application/json");
+                    headers->append("Accept", "application/json");
+                    headers->append("X-InRealm-Gateway", live_token);
+                    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+                        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+                    LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+                    LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
+                    LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(result);
+                    if (status)
+                    {
+                        showSystemTipSafe("InRealm: saved scene environment & radio for all visitors!");
+                    }
+                    else
+                    {
+                        showSystemTipSafe("InRealm: save failed (" + status.toString() + ")");
+                    }
+                }
+            );
             return true;
         }
         if (lower_verb == "aurora" || verb == "极光")

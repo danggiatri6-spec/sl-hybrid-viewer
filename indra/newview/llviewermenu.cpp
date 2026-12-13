@@ -10179,6 +10179,11 @@ void initialize_menus()
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm stream stop", 0);
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SaveEnv",
+        [](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm save_env", 0);
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AdjustHeight",
         [](LLUICtrl*, const LLSD& param) {
             const std::string args = param.asString();

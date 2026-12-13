@@ -58,6 +58,23 @@ void setLiveOceanReflectivity(float r) {
     liveOceanTuning().reflectivity = std::clamp(r, 0.0f, 1.5f);
 }
 
+void getLiveOceanTuningSnapshot(
+    float& out_wave_h,
+    float& out_wave_s,
+    float& out_foam,
+    float& out_shore,
+    float& out_opacity,
+    float& out_reflect)
+{
+    const auto& t = liveOceanTuning();
+    out_wave_h = t.wave_height;
+    out_wave_s = t.wave_speed;
+    out_foam = t.foam_scale;
+    out_shore = t.shore_width;
+    out_opacity = t.opacity;
+    out_reflect = t.reflectivity;
+}
+
 void setLiveOceanEnvironment(
     const float zenith[3],
     const float horizon[3],
