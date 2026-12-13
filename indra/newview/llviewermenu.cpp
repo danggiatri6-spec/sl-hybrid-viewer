@@ -10028,9 +10028,71 @@ void initialize_menus()
 {
     LL_PROFILE_ZONE_SCOPED;
 
+    LLFloaterReg::add("inrealm_control", "floater_inrealm_control.xml", &LLFloaterReg::build<LLFloater>);
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ToggleMode",
         [](LLUICtrl*, const LLSD&) {
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->toggleModeManually();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenControls",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("inrealm_control");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Preset",
+        [](LLUICtrl* ctrl, const LLSD& param) {
+            const std::string preset = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm preset " + preset, 0);
+            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (preset == "lake")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.10f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(0.68f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(0.35f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.45f);
+                }
+                else if (preset == "river")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.22f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.45f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(0.90f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.65f);
+                }
+                else if (preset == "storm")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(1.25f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.65f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(2.20f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(2.10f);
+                }
+                else
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.48f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.05f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(1.25f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Slider",
+        [](LLUICtrl* ctrl, const LLSD& param) {
+            if (!ctrl) return;
+            const std::string key = param.asString();
+            const F32 val = static_cast<F32>(ctrl->getValue().asReal());
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                "/inrealm " + key + " " + std::to_string(val), 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AdjustHeight",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string args = param.asString();
+            if (!args.empty())
+            {
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm " + args, 0);
+            }
         });
 
     // A parameterized event handler used as ctrl-8/9/0 zoom controls below.

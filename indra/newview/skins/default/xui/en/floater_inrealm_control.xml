@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="320"
+ layout="topleft"
+ name="inrealm_control"
+ save_rect="true"
+ title="InRealm Controls"
+ width="300">
+    <button
+     height="26"
+     label="Toggle InRealm Mode (Ctrl+Shift+F9)"
+     layout="topleft"
+     left="12"
+     name="btn_toggle_inrealm"
+     top="12"
+     width="276">
+        <button.commit_callback
+         function="InRealm.ToggleMode" />
+    </button>
+
+    <text
+     follows="left|top"
+     font="SansSerifBold"
+     height="16"
+     layout="topleft"
+     left="12"
+     name="lbl_presets"
+     top="48"
+     width="276">
+        Water &amp; Sky Presets
+    </text>
+    <button
+     height="24"
+     label="Ocean"
+     layout="topleft"
+     left="12"
+     name="btn_preset_ocean"
+     top="68"
+     width="64">
+        <button.commit_callback
+         function="InRealm.Preset"
+         parameter="ocean" />
+    </button>
+    <button
+     height="24"
+     label="Lake"
+     layout="topleft"
+     left="82"
+     name="btn_preset_lake"
+     top="68"
+     width="64">
+        <button.commit_callback
+         function="InRealm.Preset"
+         parameter="lake" />
+    </button>
+    <button
+     height="24"
+     label="River"
+     layout="topleft"
+     left="152"
+     name="btn_preset_river"
+     top="68"
+     width="64">
+        <button.commit_callback
+         function="InRealm.Preset"
+         parameter="river" />
+    </button>
+    <button
+     height="24"
+     label="Storm"
+     layout="topleft"
+     left="222"
+     name="btn_preset_storm"
+     top="68"
+     width="66">
+        <button.commit_callback
+         function="InRealm.Preset"
+         parameter="storm" />
+    </button>
+
+    <text
+     follows="left|top"
+     font="SansSerifBold"
+     height="16"
+     layout="topleft"
+     left="12"
+     name="lbl_sliders"
+     top="104"
+     width="276">
+        Live Environment Tuning
+    </text>
+
+    <slider
+     decimal_digits="2"
+     follows="left|top"
+     height="18"
+     increment="0.05"
+     initial_value="0.48"
+     label="Wave Height"
+     label_width="90"
+     layout="topleft"
+     left="12"
+     max_val="2.0"
+     min_val="0.0"
+     name="slider_inrealm_wave"
+     show_text="true"
+     top="128"
+     width="276">
+        <slider.commit_callback
+         function="InRealm.Slider"
+         parameter="wave" />
+    </slider>
+
+    <slider
+     decimal_digits="2"
+     follows="left|top"
+     height="18"
+     increment="0.05"
+     initial_value="1.05"
+     label="Wave Speed"
+     label_width="90"
+     layout="topleft"
+     left="12"
+     max_val="4.0"
+     min_val="0.0"
+     name="slider_inrealm_speed"
+     show_text="true"
+     top="156"
+     width="276">
+        <slider.commit_callback
+         function="InRealm.Slider"
+         parameter="speed" />
+    </slider>
+
+    <slider
+     decimal_digits="2"
+     follows="left|top"
+     height="18"
+     increment="0.05"
+     initial_value="1.25"
+     label="Foam Scale"
+     label_width="90"
+     layout="topleft"
+     left="12"
+     max_val="3.0"
+     min_val="0.0"
+     name="slider_inrealm_foam"
+     show_text="true"
+     top="184"
+     width="276">
+        <slider.commit_callback
+         function="InRealm.Slider"
+         parameter="foam" />
+    </slider>
+
+    <slider
+     decimal_digits="2"
+     follows="left|top"
+     height="18"
+     increment="0.05"
+     initial_value="0.72"
+     label="Cloud Density"
+     label_width="90"
+     layout="topleft"
+     left="12"
+     max_val="2.5"
+     min_val="0.0"
+     name="slider_inrealm_cloud"
+     show_text="true"
+     top="212"
+     width="276">
+        <slider.commit_callback
+         function="InRealm.Slider"
+         parameter="cloud" />
+    </slider>
+
+    <text
+     follows="left|top"
+     font="SansSerifBold"
+     height="16"
+     layout="topleft"
+     left="12"
+     name="lbl_height"
+     top="244"
+     width="276">
+        Scene Height Offset (anchor_z)
+    </text>
+    <button
+     height="24"
+     label="-1.5m"
+     layout="topleft"
+     left="12"
+     name="btn_height_down_big"
+     top="266"
+     width="64">
+        <button.commit_callback
+         function="InRealm.AdjustHeight"
+         parameter="down 1.5" />
+    </button>
+    <button
+     height="24"
+     label="-0.5m"
+     layout="topleft"
+     left="82"
+     name="btn_height_down_small"
+     top="266"
+     width="64">
+        <button.commit_callback
+         function="InRealm.AdjustHeight"
+         parameter="down 0.5" />
+    </button>
+    <button
+     height="24"
+     label="+0.5m"
+     layout="topleft"
+     left="152"
+     name="btn_height_up_small"
+     top="266"
+     width="64">
+        <button.commit_callback
+         function="InRealm.AdjustHeight"
+         parameter="up 0.5" />
+    </button>
+    <button
+     height="24"
+     label="+1.5m"
+     layout="topleft"
+     left="222"
+     name="btn_height_up_big"
+     top="266"
+     width="66">
+        <button.commit_callback
+         function="InRealm.AdjustHeight"
+         parameter="up 1.5" />
+    </button>
+</floater>

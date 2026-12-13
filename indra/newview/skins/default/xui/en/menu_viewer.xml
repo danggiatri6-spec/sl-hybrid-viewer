@@ -661,6 +661,14 @@
             <menu_item_call.on_click
              function="InRealm.ToggleMode" />
         </menu_item_call>
+        <menu_item_call
+         label="InRealm Controls..."
+         layout="topleft"
+         name="InRealm Controls"
+         shortcut="control|shift|F10">
+            <menu_item_call.on_click
+             function="InRealm.OpenControls" />
+        </menu_item_call>
         <menu_item_check
          label="World map"
          name="World Map"
