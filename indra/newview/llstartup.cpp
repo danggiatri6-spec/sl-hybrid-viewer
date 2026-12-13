@@ -91,6 +91,7 @@
 //
 
 #include "llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
 
 #include "llappviewer.h"
 #include "llstartup.h"
@@ -2667,6 +2668,12 @@ bool idle_startup()
         gFocusMgr.setKeyboardFocus(NULL);
 
         LLAppViewer::instance()->handleLoginComplete();
+
+        {
+            const std::string cloud_base = gSavedSettings.getString("InRealmCloudApiBase");
+            const std::string gw_token   = gSavedSettings.getString("InRealmGatewayToken");
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->initialize(cloud_base, gw_token, gAgentID);
+        }
 
         LLAgentPicksInfo::getInstance()->requestNumberOfPicks();
 

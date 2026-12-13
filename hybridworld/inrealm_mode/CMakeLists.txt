@@ -1,0 +1,29 @@
+# InRealm Mode Module for Second Life Hybrid Viewer
+add_library(hybridworld_inrealm_mode STATIC
+    inrealm_mode_types.h
+    inrealm_parcel_filter.h
+    inrealm_parcel_filter.cpp
+    inrealm_terrain_renderer.h
+    inrealm_terrain_renderer.cpp
+    inrealm_water_renderer.h
+    inrealm_water_renderer.cpp
+    inrealm_mode_controller.h
+    inrealm_mode_controller.cpp
+    inrealm_asset_loader.h
+    inrealm_asset_loader.cpp
+    inrealm_sl_host_bridge.h
+    inrealm_sl_host_bridge.cpp
+)
+
+target_include_directories(hybridworld_inrealm_mode
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/llcommon
+        ${CMAKE_SOURCE_DIR}/llimage
+        ${CMAKE_SOURCE_DIR}/llmath
+        ${CMAKE_SOURCE_DIR}/llprimitive
+        ${CMAKE_SOURCE_DIR}/llrender
+        ${CMAKE_SOURCE_DIR}/newview
+)
+
+target_compile_features(hybridworld_inrealm_mode PUBLIC cxx_std_20)

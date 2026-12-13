@@ -653,6 +653,14 @@
              function="Floater.ToggleOrBringToFront"
              parameter="destinations" />
         </menu_item_call>
+        <menu_item_call
+         label="Toggle InRealm Mode"
+         layout="topleft"
+         name="Toggle InRealm Mode"
+         shortcut="control|alt|I">
+            <menu_item_call.on_click
+             function="InRealm.ToggleMode" />
+        </menu_item_call>
         <menu_item_check
          label="World map"
          name="World Map"

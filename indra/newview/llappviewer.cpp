@@ -104,6 +104,7 @@
 #include "lllogininstance.h"
 #include "llvvmquery.h"
 #include "inrealm/llinrealmsessionowner.h"
+#include "inrealm_sl_host_bridge.h"
 
 #if LL_VELOPACK
 #include "llvelopack.h"
@@ -1820,6 +1821,8 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shutdown();
+
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
     if (velopack_is_update_pending())

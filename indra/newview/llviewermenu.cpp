@@ -53,6 +53,7 @@
 #include "llagentui.h"
 #include "llagentwearables.h"
 #include "llagentpilot.h"
+#include "inrealm_sl_host_bridge.h"
 #include "llavataractions.h"
 #include "llcompilequeue.h"
 #include "llconsole.h"
@@ -10026,6 +10027,11 @@ void initialize_spellcheck_menu()
 void initialize_menus()
 {
     LL_PROFILE_ZONE_SCOPED;
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ToggleMode",
+        [](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->toggleModeManually();
+        });
 
     // A parameterized event handler used as ctrl-8/9/0 zoom controls below.
     class LLZoomer : public view_listener_t
