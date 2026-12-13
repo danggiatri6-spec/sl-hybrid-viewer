@@ -2,6 +2,7 @@
 #include "inrealm_sl_host_bridge.h"
 
 #include "llagent.h"
+#include "llaudioengine.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
 #include "llenvironment.h"
@@ -42,6 +43,133 @@ void setLiveOceanEnvironment(
 void applyLiveOceanPreset(const std::string& preset);
 
 namespace {
+
+struct FloorLayerInfo {
+    float anchor_z_region = 0.0f;
+    float layer_radius_z = 30.0f;
+    std::string audio_stream_url;
+};
+
+struct FloorState {
+    std::mutex mtx;
+    std::vector<FloorLayerInfo> layers;
+    std::string active_stream_url;
+    double last_audio_check_sec = -1.0;
+};
+
+FloorState& floorState()
+{
+    static FloorState st;
+    return st;
+}
+
+bool isRegionZWithinVerticalBand(float z_region)
+{
+    std::lock_guard<std::mutex> lock(floorState().mtx);
+    if (floorState().layers.empty())
+    {
+        return true;
+    }
+    // Visible if within [anchor_z - 50m, anchor_z + 80m] of any active InRealm scene layer
+    for (const FloorLayerInfo& l : floorState().layers)
+    {
+        if (z_region >= (l.anchor_z_region - 50.0f) && z_region <= (l.anchor_z_region + 80.0f))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
+{
+    std::lock_guard<std::mutex> lock(floorState().mtx);
+    if (floorState().layers.empty())
+    {
+        return true;
+    }
+    for (const FloorLayerInfo& l : floorState().layers)
+    {
+        const float band_min = l.anchor_z_region - 50.0f;
+        const float band_max = l.anchor_z_region + 80.0f;
+        if (max_z_region >= band_min && min_z_region <= band_max)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
+{
+    if (!gAudiop)
+    {
+        return;
+    }
+    FloorState& fs = floorState();
+    if (elapsed_seconds >= 0.0 && fs.last_audio_check_sec >= 0.0 &&
+        (elapsed_seconds - fs.last_audio_check_sec) < 0.25)
+    {
+        return;
+    }
+    fs.last_audio_check_sec = elapsed_seconds;
+
+    if (!inrealm_active)
+    {
+        std::string prev;
+        {
+            std::lock_guard<std::mutex> lock(fs.mtx);
+            prev = fs.active_stream_url;
+            fs.active_stream_url.clear();
+        }
+        if (!prev.empty())
+        {
+            gAudiop->stopInternetStream();
+            LL_INFOS("InRealm") << "Stopped floor radio stream (exited InRealm mode): " << prev << LL_ENDL;
+        }
+        return;
+    }
+
+    LLViewerRegion* cur_region = gAgent.getRegion();
+    const float agent_z = cur_region
+        ? cur_region->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ]
+        : gAgent.getPositionAgent().mV[VZ];
+    std::string target_url;
+    std::string prev_url;
+    {
+        std::lock_guard<std::mutex> lock(fs.mtx);
+        prev_url = fs.active_stream_url;
+        for (const FloorLayerInfo& l : fs.layers)
+        {
+            if (l.audio_stream_url.empty())
+            {
+                continue;
+            }
+            const float r = std::max(l.layer_radius_z, 1.0f);
+            if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
+            {
+                target_url = l.audio_stream_url;
+                break;
+            }
+        }
+        if (target_url == prev_url)
+        {
+            return;
+        }
+        fs.active_stream_url = target_url;
+    }
+
+    if (!target_url.empty())
+    {
+        gAudiop->startInternetStream(target_url);
+        LL_INFOS("InRealm") << "Started floor radio stream at z=" << agent_z << ": " << target_url << LL_ENDL;
+    }
+    else if (!prev_url.empty())
+    {
+        gAudiop->stopInternetStream();
+        LL_INFOS("InRealm") << "Stopped floor radio stream (left floor band at z=" << agent_z << "): " << prev_url << LL_ENDL;
+    }
+}
 
 struct LiveEnvState {
     float cloud_density = 0.72f;
@@ -457,6 +585,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         bool found_matching_parcel = false;
         std::string matched_title;
         bool hide_outside = true;
+        std::vector<FloorLayerInfo> new_floor_layers;
 
         controller_.terrainRenderer().clearAll();
         controller_.waterRenderer().clearAll();
@@ -490,6 +619,13 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     anchor[2] = json_to_float(arr[2], 0.0f);
                 }
 
+                // Track region-local anchor Z & floor radio stream for vertical culling (+80/-50m) and audio
+                FloorLayerInfo fl;
+                fl.anchor_z_region = anchor[2];
+                fl.layer_radius_z = std::max(json_get_float(layer, "layer_radius_z", 30.0f), 1.0f);
+                fl.audio_stream_url = json_get_string(layer, "audio_stream_url");
+                new_floor_layers.push_back(std::move(fl));
+
                 // Convert region-local anchor coordinates into Viewer Agent render space
                 if (LLViewerRegion* cur_region = gAgent.getRegion())
                 {
@@ -519,6 +655,11 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     return;
                 }
             }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(floorState().mtx);
+            floorState().layers = std::move(new_floor_layers);
         }
 
         ParcelIsolationConfig cfg = controller_.parcelFilter().config();
@@ -679,6 +820,13 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
         static_cast<LLVOAvatar*>(obj->getRootEdit())->isSelf())
     {
         owner_uuid = self_avatar_id_.asString();
+        return true;
+    }
+
+    // Vertical band culling: hide objects >80m above or >50m below active scene anchor_z
+    if (!is_hud_or_attachment && !isRegionZWithinVerticalBand(obj->getPositionRegion().mV[VZ]))
+    {
+        return false;
     }
 
     int32_t obj_parcel_local_id = -1;
@@ -715,6 +863,10 @@ bool InRealmSlHostBridge::shouldRenderObjectBoundsAgent(const LLVector3& min_age
 
     const LLVector3 rmin = region->getPosRegionFromAgent(min_agent);
     const LLVector3 rmax = region->getPosRegionFromAgent(max_agent);
+    if (!isRegionZRangeWithinVerticalBand(rmin.mV[VZ], rmax.mV[VZ]))
+    {
+        return false;
+    }
     const LLVector3& pmin = agent_parcel->getAABBMin();
     const LLVector3& pmax = agent_parcel->getAABBMax();
 
@@ -737,6 +889,16 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
     if (avatar->isSelf())
     {
         return true;
+    }
+
+    // Vertical band culling: hide avatars >80m above or >50m below active scene anchor_z
+    if (LLViewerRegion* region = gAgent.getRegion())
+    {
+        const float av_z_region = region->getPosRegionFromGlobal(avatar->getPositionGlobal()).mV[VZ];
+        if (!isRegionZWithinVerticalBand(av_z_region))
+        {
+            return false;
+        }
     }
 
     const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar->getPositionGlobal());
@@ -1342,7 +1504,9 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
     flushPendingSystemTips();
-    if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
+    const bool active = (controller_.mode() == ViewerRenderMode::InRealmParcelMode);
+    updateFloorStreamAudio(elapsed_seconds, active);
+    if (!active)
     {
         return;
     }
