@@ -10162,6 +10162,23 @@ void initialize_menus()
                 "/inrealm " + key + " " + std::to_string(val), 0);
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.StreamPlay",
+        [](LLUICtrl*, const LLSD&) {
+            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                const std::string url = floater->getChild<LLUICtrl>("input_inrealm_stream")->getValue().asString();
+                if (!url.empty())
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm stream " + url, 0);
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.StreamStop",
+        [](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm stream stop", 0);
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AdjustHeight",
         [](LLUICtrl*, const LLSD& param) {
             const std::string args = param.asString();

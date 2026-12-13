@@ -54,6 +54,7 @@ struct FloorState {
     std::mutex mtx;
     std::vector<FloorLayerInfo> layers;
     std::string active_stream_url;
+    std::string local_override_url;
     double last_audio_check_sec = -1.0;
 };
 
@@ -139,17 +140,24 @@ void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
     {
         std::lock_guard<std::mutex> lock(fs.mtx);
         prev_url = fs.active_stream_url;
-        for (const FloorLayerInfo& l : fs.layers)
+        if (!fs.local_override_url.empty())
         {
-            if (l.audio_stream_url.empty())
+            target_url = fs.local_override_url;
+        }
+        else
+        {
+            for (const FloorLayerInfo& l : fs.layers)
             {
-                continue;
-            }
-            const float r = std::max(l.layer_radius_z, 1.0f);
-            if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
-            {
-                target_url = l.audio_stream_url;
-                break;
+                if (l.audio_stream_url.empty())
+                {
+                    continue;
+                }
+                const float r = std::max(l.layer_radius_z, 1.0f);
+                if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
+                {
+                    target_url = l.audio_stream_url;
+                    break;
+                }
             }
         }
         if (target_url == prev_url)
@@ -1711,6 +1719,32 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         if (lower_verb == "aurora" || verb == "极光")
         {
             if (iss >> val) liveEnvState().aurora_intensity = std::clamp(val, 0.0f, 1.5f);
+            return true;
+        }
+        if (lower_verb == "stream" || verb == "电台")
+        {
+            std::string url;
+            iss >> url;
+            std::lock_guard<std::mutex> lock(floorState().mtx);
+            if (url.empty() || url == "stop" || url == "off")
+            {
+                floorState().local_override_url.clear();
+                if (!floorState().active_stream_url.empty() && gAudiop)
+                {
+                    gAudiop->stopInternetStream();
+                }
+                floorState().active_stream_url.clear();
+            }
+            else
+            {
+                floorState().local_override_url = url;
+                floorState().active_stream_url = url;
+                if (gAudiop)
+                {
+                    gAudiop->startInternetStream(url);
+                }
+            }
+            floorState().last_audio_check_sec = -1.0;
             return true;
         }
         if (lower_verb == "time" || verb == "时间")

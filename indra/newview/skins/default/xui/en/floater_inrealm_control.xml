@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="738"
+ height="798"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
@@ -218,5 +218,32 @@
     </button>
     <button height="24" label="+1.5m" layout="topleft" left="237" name="btn_height_up_big"     top="700" width="71">
         <button.commit_callback function="InRealm.AdjustHeight" parameter="up 1.5" />
+    </button>
+
+    <text
+     follows="left|top"
+     font="SansSerifBold"
+     height="16"
+     layout="topleft"
+     left="12"
+     name="lbl_stream"
+     top="734"
+     width="296">
+        Floor Radio Stream URL
+    </text>
+    <line_editor
+     follows="left|top"
+     height="22"
+     layout="topleft"
+     left="12"
+     max_length_bytes="1024"
+     name="input_inrealm_stream"
+     top="754"
+     width="184" />
+    <button height="22" label="Play" layout="topleft" left="202" name="btn_stream_play" top="754" width="50">
+        <button.commit_callback function="InRealm.StreamPlay" />
+    </button>
+    <button height="22" label="Stop" layout="topleft" left="256" name="btn_stream_stop" top="754" width="52">
+        <button.commit_callback function="InRealm.StreamStop" />
     </button>
 </floater>
