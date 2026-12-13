@@ -4,6 +4,9 @@
 #include "llagent.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
+#include "llenvironment.h"
+#include "llgl.h"
+#include "llglslshader.h"
 #include "llnotificationsutil.h"
 #include "llparcel.h"
 #include "llrender.h"
@@ -12,8 +15,10 @@
 #include "llviewerobject.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
+#include "llviewertexture.h"
 #include "llvoavatar.h"
 #include "llvoavatarself.h"
+#include "llworld.h"
 
 #include <boost/json.hpp>
 #include <sstream>
@@ -123,6 +128,19 @@ void InRealmSlHostBridge::shutdown()
         parcel_changed_conn_.disconnect();
     }
     initialized_ = false;
+    water_override_active_ = false;
+    for (const auto& kv : saved_region_water_heights_)
+    {
+        if (LLViewerRegion* region = LLWorld::getInstance()->getRegionFromHandle(kv.first))
+        {
+            region->setWaterHeight(kv.second);
+        }
+    }
+    saved_region_water_heights_.clear();
+    if (gAgent.getRegion())
+    {
+        LLWorld::getInstance()->updateWaterObjects();
+    }
     controller_.terrainRenderer().clearAll();
     controller_.waterRenderer().clearAll();
 }
@@ -516,7 +534,9 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
 
 bool InRealmSlHostBridge::shouldRenderSlNativeWater() const
 {
-    return controller_.mode() != ViewerRenderMode::InRealmParcelMode;
+    // Always keep SL's native ocean & VoidWater enabled so every skybox layer
+    // gets a seamless, infinite, reflective horizon ocean matching the EEP sky.
+    return true;
 }
 
 bool InRealmSlHostBridge::shouldRenderSlNativeTerrain() const
@@ -532,17 +552,80 @@ bool InRealmSlHostBridge::shouldRenderSlNativeSky() const
 
 void InRealmSlHostBridge::renderSkyPass(double /*elapsed_seconds*/, const LLVector3& /*camera_pos_agent*/)
 {
-    // Intentionally empty while using SL native sky.
+    // Use SL native WindLight/EEP sky so SL objects/avatars and InRealm
+    // terrain/water always share the exact same sky, sun, clouds, and atmosphere.
+}
+
+void InRealmSlHostBridge::syncNativeOceanHeight()
+{
+    const bool want_override =
+        (controller_.mode() == ViewerRenderMode::InRealmParcelMode) &&
+        !controller_.waterRenderer().layers().empty();
+
+    if (!want_override)
+    {
+        if (water_override_active_ || !saved_region_water_heights_.empty())
+        {
+            for (const auto& kv : saved_region_water_heights_)
+            {
+                if (LLViewerRegion* region = LLWorld::getInstance()->getRegionFromHandle(kv.first))
+                {
+                    region->setWaterHeight(kv.second);
+                }
+            }
+            saved_region_water_heights_.clear();
+            water_override_active_ = false;
+            if (gAgent.getRegion())
+            {
+                LLWorld::getInstance()->updateWaterObjects();
+            }
+            LL_INFOS("InRealm") << "Restored SL native ocean heights." << LL_ENDL;
+        }
+        return;
+    }
+
+    const WaterLayerSpec& active_water = controller_.waterRenderer().layers().front();
+    const float target_z = active_water.anchor_position[2] + active_water.local_water_level_offset;
+
+    bool changed = !water_override_active_ || (std::abs(active_water_z_ - target_z) > 0.01f);
+    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
+    {
+        if (!region)
+        {
+            continue;
+        }
+        const uint64_t handle = region->getHandle();
+        if (saved_region_water_heights_.find(handle) == saved_region_water_heights_.end())
+        {
+            saved_region_water_heights_[handle] = region->getWaterHeight();
+            changed = true;
+        }
+        if (std::abs(region->getWaterHeight() - target_z) > 0.01f)
+        {
+            region->setWaterHeight(target_z);
+            changed = true;
+        }
+    }
+
+    if (changed)
+    {
+        active_water_z_ = target_z;
+        water_override_active_ = true;
+        LLWorld::getInstance()->updateWaterObjects();
+        LL_INFOS("InRealm") << "Synced SL native ocean + VoidWater to Z=" << target_z
+                            << " across " << saved_region_water_heights_.size() << " region(s)." << LL_ENDL;
+    }
 }
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
+    syncNativeOceanHeight();
     if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
     {
         return;
     }
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.renderFrame(elapsed_seconds, cam);
+    controller_.terrainRenderer().renderAllLayers(cam);
 }
 
 void InRealmSlHostBridge::exitToStandardSlManually()

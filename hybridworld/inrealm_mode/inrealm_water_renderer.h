@@ -16,6 +16,7 @@ public:
     void renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos);
 
     size_t activeWaterCount() const { return layers_.size(); }
+    const std::vector<WaterLayerSpec>& layers() const { return layers_; }
 
 private:
     std::vector<WaterLayerSpec> layers_;

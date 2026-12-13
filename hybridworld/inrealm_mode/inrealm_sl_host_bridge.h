@@ -6,7 +6,9 @@
 #include "lluuid.h"
 #include "v3math.h"
 #include <boost/signals2/connection.hpp>
+#include <cstdint>
 #include <string>
+#include <unordered_map>
 
 class LLViewerObject;
 class LLVOAvatar;
@@ -75,6 +77,7 @@ private:
     );
 
     void updateViewerHudBanner(const InRealmHudBannerState& state);
+    void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
     std::string gateway_token_;
@@ -82,6 +85,10 @@ private:
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
     boost::signals2::connection parcel_changed_conn_;
+
+    bool water_override_active_{false};
+    float active_water_z_{20.0f};
+    std::unordered_map<uint64_t, float> saved_region_water_heights_;
 
     InRealmModeController controller_;
 };
