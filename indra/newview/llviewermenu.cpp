@@ -10101,55 +10101,43 @@ void initialize_menus()
             }
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Time",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string t = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm time " + t, 0);
+            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (t == "morning")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.20f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.40f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
+                }
+                else if (t == "evening")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.06f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.85f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.80f);
+                }
+                else if (t == "night")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.24f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(1.45f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.28f);
+                }
+                else
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.66f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.30f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.68f);
+                }
+            }
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Filter",
         [](LLUICtrl*, const LLSD& param) {
             const std::string filter = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm filter " + filter, 0);
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
-            {
-                if (filter == "anime")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.52f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.20f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.82f);
-                }
-                else if (filter == "golden")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.14f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.45f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.80f);
-                }
-                else if (filter == "cyberpunk")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.22f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.80f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.95f);
-                }
-                else if (filter == "dark")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.14f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.95f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.35f);
-                }
-                else if (filter == "night")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.24f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(1.40f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.35f);
-                }
-                else if (filter == "dream")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.28f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.85f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.88f);
-                }
-                else
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.62f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.35f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
-                }
-            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Slider",

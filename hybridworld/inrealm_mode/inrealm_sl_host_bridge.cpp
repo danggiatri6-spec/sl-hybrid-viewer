@@ -45,11 +45,12 @@ namespace {
 
 struct LiveEnvState {
     float cloud_density = 0.72f;
-    float star_density = 0.65f;
+    float star_density = 0.85f;
     float moon_phase = 0.50f;
     float sun_elev = 0.62f;      // -0.30 (night) .. 0.98 (noon)
     float sun_azim = 0.65f;
     int weather_mode = 0;        // 0=clear, 1=overcast, 2=rain, 3=snow, 4=storm
+    int world_filter_mode = -1;  // -1=none, 0=manga, 1=cmanga, 2=vangogh, 3=semi, 4=anime, 5=cyber, 6=dream, 7=dark
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
     float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
@@ -79,91 +80,67 @@ void syncEnvToOcean()
     setLiveOceanEnvironment(env.zenith_rgb, env.horizon_rgb, env.sun_rgb, sdir);
 }
 
-void applyWorldFilter(const std::string& name)
+void applyTimeOfDay(const std::string& name)
 {
     LiveEnvState& env = liveEnvState();
-    if (name == "anime")
+    if (name == "morning")
     {
-        // web3duvm: Anime 清透 (Shinkai-inspired crisp cyan-blue sky & soft airy glow)
-        env.sun_elev = 0.52f;
-        env.star_density = 0.20f;
-        env.cloud_density = 0.82f;
-        env.zenith_rgb[0] = 0.06f; env.zenith_rgb[1] = 0.30f; env.zenith_rgb[2] = 0.72f;
-        env.horizon_rgb[0] = 0.54f; env.horizon_rgb[1] = 0.76f; env.horizon_rgb[2] = 0.88f;
-        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.98f; env.sun_rgb[2] = 0.94f;
+        env.sun_elev = 0.20f;
+        env.sun_azim = 0.45f;
+        env.star_density = 0.40f;
+        env.cloud_density = 0.72f;
+        env.zenith_rgb[0] = 0.14f; env.zenith_rgb[1] = 0.30f; env.zenith_rgb[2] = 0.62f;
+        env.horizon_rgb[0] = 0.86f; env.horizon_rgb[1] = 0.64f; env.horizon_rgb[2] = 0.50f;
+        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.82f; env.sun_rgb[2] = 0.62f;
     }
-    else if (name == "golden")
+    else if (name == "evening")
     {
-        env.sun_elev = 0.14f;
-        env.star_density = 0.45f;
+        env.sun_elev = 0.06f;
+        env.sun_azim = 2.45f;
+        env.star_density = 0.85f;
         env.cloud_density = 0.80f;
-        env.zenith_rgb[0] = 0.16f; env.zenith_rgb[1] = 0.24f; env.zenith_rgb[2] = 0.48f;
-        env.horizon_rgb[0] = 0.82f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.30f;
-        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.68f; env.sun_rgb[2] = 0.38f;
-    }
-    else if (name == "cyberpunk")
-    {
-        // web3duvm: 赛博朋克 (neon teal/magenta duotone night sky)
-        env.sun_elev = -0.22f;
-        env.star_density = 0.80f;
-        env.moon_phase = 0.55f;
-        env.cloud_density = 0.95f;
-        env.zenith_rgb[0] = 0.05f; env.zenith_rgb[1] = 0.06f; env.zenith_rgb[2] = 0.20f;
-        env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.14f; env.horizon_rgb[2] = 0.46f;
-        env.sun_rgb[0] = 0.18f; env.sun_rgb[1] = 0.88f; env.sun_rgb[2] = 0.95f;
-    }
-    else if (name == "dark")
-    {
-        // web3duvm: 暗黑奇幻 (gothic deep purple shadows & muted gold haze)
-        env.sun_elev = -0.14f;
-        env.star_density = 0.95f;
-        env.moon_phase = 0.72f;
-        env.cloud_density = 1.35f;
-        env.zenith_rgb[0] = 0.04f; env.zenith_rgb[1] = 0.03f; env.zenith_rgb[2] = 0.09f;
-        env.horizon_rgb[0] = 0.18f; env.horizon_rgb[1] = 0.14f; env.horizon_rgb[2] = 0.22f;
-        env.sun_rgb[0] = 0.88f; env.sun_rgb[1] = 0.74f; env.sun_rgb[2] = 0.44f;
+        env.zenith_rgb[0] = 0.12f; env.zenith_rgb[1] = 0.18f; env.zenith_rgb[2] = 0.42f;
+        env.horizon_rgb[0] = 0.84f; env.horizon_rgb[1] = 0.44f; env.horizon_rgb[2] = 0.28f;
+        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.62f; env.sun_rgb[2] = 0.34f;
     }
     else if (name == "night")
     {
         env.sun_elev = -0.24f;
-        env.star_density = 1.40f;
+        env.sun_azim = 2.80f;
+        env.star_density = 1.45f;
         env.moon_phase = 0.50f;
-        env.cloud_density = 0.35f;
-        env.zenith_rgb[0] = 0.02f; env.zenith_rgb[1] = 0.04f; env.zenith_rgb[2] = 0.12f;
-        env.horizon_rgb[0] = 0.07f; env.horizon_rgb[1] = 0.12f; env.horizon_rgb[2] = 0.22f;
-        env.sun_rgb[0] = 0.65f; env.sun_rgb[1] = 0.72f; env.sun_rgb[2] = 0.88f;
-    }
-    else if (name == "dream")
-    {
-        // web3duvm: 梦核 (pastel violet-pink dreamcore haze)
-        env.sun_elev = 0.28f;
-        env.star_density = 0.85f;
-        env.moon_phase = 0.35f;
-        env.cloud_density = 0.88f;
-        env.zenith_rgb[0] = 0.24f; env.zenith_rgb[1] = 0.18f; env.zenith_rgb[2] = 0.52f;
-        env.horizon_rgb[0] = 0.78f; env.horizon_rgb[1] = 0.52f; env.horizon_rgb[2] = 0.68f;
-        env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.80f; env.sun_rgb[2] = 0.90f;
-    }
-    else if (name == "storm")
-    {
-        env.sun_elev = 0.30f;
-        env.star_density = 0.0f;
-        env.cloud_density = 2.15f;
-        env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.12f; env.zenith_rgb[2] = 0.20f;
-        env.horizon_rgb[0] = 0.22f; env.horizon_rgb[1] = 0.28f; env.horizon_rgb[2] = 0.36f;
-        env.sun_rgb[0] = 0.70f; env.sun_rgb[1] = 0.74f; env.sun_rgb[2] = 0.82f;
+        env.cloud_density = 0.28f;
+        env.zenith_rgb[0] = 0.015f; env.zenith_rgb[1] = 0.030f; env.zenith_rgb[2] = 0.095f;
+        env.horizon_rgb[0] = 0.055f; env.horizon_rgb[1] = 0.095f; env.horizon_rgb[2] = 0.180f;
+        env.sun_rgb[0] = 0.72f; env.sun_rgb[1] = 0.80f; env.sun_rgb[2] = 0.94f;
     }
     else
     {
-        // day (原画)
-        env.sun_elev = 0.62f;
-        env.star_density = 0.35f;
-        env.cloud_density = 0.72f;
+        // noon
+        env.sun_elev = 0.66f;
+        env.sun_azim = 0.65f;
+        env.star_density = 0.30f;
+        env.cloud_density = 0.68f;
         env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
         env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
         env.sun_rgb[0] = 1.0f; env.sun_rgb[1] = 0.95f; env.sun_rgb[2] = 0.86f;
     }
     syncEnvToOcean();
+}
+
+// Decoupled from sky/lighting! Pure fullscreen post-process filter mode (from web3duvm WorldFilterPostProcess.tsx)
+void applyWorldFilter(const std::string& name)
+{
+    LiveEnvState& env = liveEnvState();
+    if (name == "manga")          env.world_filter_mode = 0;
+    else if (name == "cmanga")    env.world_filter_mode = 1;
+    else if (name == "vangogh")   env.world_filter_mode = 2;
+    else if (name == "semi")      env.world_filter_mode = 3;
+    else if (name == "anime")     env.world_filter_mode = 4;
+    else if (name == "cyberpunk") env.world_filter_mode = 5;
+    else if (name == "dream")     env.world_filter_mode = 6;
+    else if (name == "dark")      env.world_filter_mode = 7;
+    else                          env.world_filter_mode = -1;
 }
 
 void applyWeatherMode(const std::string& name)
@@ -889,29 +866,28 @@ void main()
     float sky_t = pow(clamp(dir.z, 0.0, 1.0), 0.58);
     vec3 sky = mix(u_horizon_color, u_zenith_color, sky_t);
 
-    // Subtle Milky Way + Twinkling 3D Starfield (brightens automatically at dusk/night)
+    // Subtle Milky Way + Bright Twinkling 3D Starfield
     if (dir.z > 0.01 && u_star_density > 0.01)
     {
-        float horizon_fade = smoothstep(0.01, 0.22, dir.z);
-        float sky_darkness = clamp(1.15 - dot(u_zenith_color, vec3(0.3, 0.59, 0.11)) * 2.4, 0.0, 1.0);
+        float horizon_fade = smoothstep(0.01, 0.20, dir.z);
+        float sky_darkness = clamp(1.35 - dot(u_zenith_color, vec3(0.3, 0.59, 0.11)) * 2.2, 0.0, 1.0);
         float star_vis = u_star_density * horizon_fade * sky_darkness;
         if (star_vis > 0.01)
         {
-            float band = exp(-pow((dir.x * 0.65 - dir.y * 0.55 + dir.z * 0.45) * 3.2, 2.0));
-            float band_noise = fbm(dir.xy * 4.5 + dir.zz * 2.2);
-            sky += vec3(0.10, 0.15, 0.25) * band * band_noise * star_vis * 0.75;
+            float band = exp(-pow((dir.x * 0.65 - dir.y * 0.55 + dir.z * 0.45) * 3.0, 2.0));
+            float band_noise = fbm(dir.xy * 4.2 + dir.zz * 2.0);
+            sky += vec3(0.16, 0.22, 0.38) * band * band_noise * star_vis * 0.95;
 
-            float thresh1 = mix(0.992, 0.915, clamp(u_star_density, 0.0, 1.0));
-            float thresh2 = mix(0.996, 0.935, clamp(u_star_density, 0.0, 1.0));
-            vec3 stars = starLayer(dir, 135.0, thresh1, u_time) * 1.15;
-            stars += starLayer(dir, 260.0, thresh2, u_time * 1.15) * 0.75;
+            float thresh1 = mix(0.985, 0.895, clamp(u_star_density, 0.0, 1.0));
+            float thresh2 = mix(0.990, 0.915, clamp(u_star_density, 0.0, 1.0));
+            vec3 stars = starLayer(dir, 120.0, thresh1, u_time) * 1.95;
+            stars += starLayer(dir, 230.0, thresh2, u_time * 1.15) * 1.25;
             sky += stars * star_vis;
         }
     }
 
     // Warm horizon scattering band toward the sun
     float sun_amt = max(dot(dir, sun_dir), 0.0);
-    float sun_above = smoothstep(-0.10, 0.06, sun_dir.z);
     float horizon_band = pow(1.0 - clamp(abs(dir.z), 0.0, 1.0), 4.0);
     sky += u_sun_color * horizon_band * (0.05 + 0.16 * pow(sun_amt, 3.0)) * smoothstep(-0.20, 0.05, sun_dir.z);
 
@@ -924,18 +900,18 @@ void main()
         sky += u_sun_color * (halo + disc) * sun_is_day * smoothstep(-0.04, 0.08, dir.z);
     }
 
-    // 3. Procedural Lunar Disc (ONLY shown at dusk/night when sun is below horizon) with subtle, soft craters
-    if (sun_dir.z <= 0.02)
+    // 3. Procedural Lunar Disc (ONLY shown at dusk/night when sun is low/below horizon)
+    if (sun_dir.z <= 0.04)
     {
-        float moon_night_mix = 1.0 - smoothstep(-0.04, 0.02, sun_dir.z);
-        float moon_above = smoothstep(-0.08, 0.04, moon_dir.z) * moon_night_mix;
+        float moon_night_mix = 1.0 - smoothstep(-0.04, 0.04, sun_dir.z);
+        float moon_above = smoothstep(0.02, 0.14, moon_dir.z) * moon_night_mix;
         float moon_cos = dot(dir, moon_dir);
         float moon_amt = max(moon_cos, 0.0);
-        float moon_ang_radius = 0.042;
+        float moon_ang_radius = 0.052;
         float moon_sin_radius = sin(moon_ang_radius);
-        float phase_brightness = 0.25 + 0.75 * sin(clamp(u_moon_phase, 0.0, 1.0) * 3.14159265);
-        sky += vec3(0.74, 0.84, 0.98) * pow(moon_amt, 36.0) * 0.22 * phase_brightness * moon_above * smoothstep(-0.02, 0.08, dir.z);
-        if (moon_cos > cos(moon_ang_radius + 0.01) && dir.z > -0.02 && moon_above > 0.01)
+        float phase_brightness = 0.35 + 0.65 * sin(clamp(u_moon_phase, 0.0, 1.0) * 3.14159265);
+        sky += vec3(0.76, 0.86, 1.0) * pow(moon_amt, 28.0) * 0.32 * phase_brightness * moon_above;
+        if (moon_cos > cos(moon_ang_radius + 0.015) && dir.z > 0.0 && moon_above > 0.01)
         {
             vec3 world_up = abs(moon_dir.z) > 0.96 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
             vec3 m_right = normalize(cross(world_up, moon_dir));
@@ -946,45 +922,47 @@ void main()
             {
                 float nz = sqrt(max(0.0, 1.0 - r2));
                 vec3 sphere_n = normalize(vec3(local_uv.x, local_uv.y, nz));
-                // Subtle, gentle lunar surface shading (much softer craters)
-                float maria = fbm(local_uv * 2.4 + vec2(3.1, 7.4));
-                float craters = valueNoise(local_uv * 6.5 - vec2(1.7, 2.3));
-                vec3 lunar_albedo = mix(vec3(0.75, 0.77, 0.81), vec3(0.90, 0.91, 0.93), smoothstep(0.30, 0.78, maria) * 0.72 + craters * 0.28);
+                // Very soft, subtle lunar shading
+                float maria = fbm(local_uv * 2.2 + vec2(3.1, 7.4));
+                float craters = valueNoise(local_uv * 5.8 - vec2(1.7, 2.3));
+                vec3 lunar_albedo = mix(vec3(0.78, 0.80, 0.84), vec3(0.92, 0.93, 0.95), smoothstep(0.28, 0.78, maria) * 0.70 + craters * 0.30);
 
                 float phase_angle = (u_moon_phase - 0.5) * 6.2831853;
                 vec3 phase_light_dir = normalize(vec3(sin(phase_angle), 0.14, cos(phase_angle)));
                 float lit = smoothstep(-0.08, 0.16, dot(sphere_n, phase_light_dir));
                 float edge_aa = smoothstep(1.0, 0.86, sqrt(r2));
-                vec3 moon_final = mix(sky + lunar_albedo * 0.025, sky * 0.16 + lunar_albedo * 0.92, lit);
-                sky = mix(sky, moon_final, edge_aa * moon_above * smoothstep(-0.02, 0.05, dir.z));
+                vec3 moon_final = mix(sky + lunar_albedo * 0.03, sky * 0.12 + lunar_albedo * 0.94, lit);
+                sky = mix(sky, moon_final, edge_aa * moon_above);
             }
         }
     }
 
-    // 4. Drifting multi-layer FBM clouds with heavy storm cloud transition
-    if (dir.z > 0.02 && u_cloud_density > 0.01)
+    // 4. Drifting multi-layer FBM clouds with dramatic churning black storm clouds at high density
+    if (dir.z > 0.01 && u_cloud_density > 0.01)
     {
-        vec2 cloud_uv = dir.xy / (dir.z + 0.18) * 1.35 + vec2(u_time * 0.014, u_time * 0.006);
-        float c = fbm(cloud_uv);
-        float c_detail = fbm(cloud_uv * 2.3 - vec2(u_time * 0.007, 0.0));
-        float c_billow = fbm(cloud_uv * 1.55 + vec2(u_time * 0.019, -u_time * 0.011));
         float thickness = clamp(u_cloud_density, 0.0, 2.5);
-        float storm_factor = smoothstep(1.15, 2.45, thickness);
-        float threshold_low = mix(0.50, 0.04, clamp(thickness * 0.48, 0.0, 1.0));
-        float cloud_field = mix(c * 0.74 + c_detail * 0.26, c * 0.50 + c_detail * 0.22 + c_billow * 0.28, storm_factor);
+        float storm_factor = smoothstep(1.05, 2.35, thickness);
+        float cloud_speed = mix(1.0, 2.8, storm_factor);
+        vec2 cloud_uv = dir.xy / (dir.z + 0.18) * mix(1.35, 1.05, storm_factor) + vec2(u_time * 0.016 * cloud_speed, u_time * 0.008 * cloud_speed);
+        float c = fbm(cloud_uv);
+        float c_detail = fbm(cloud_uv * 2.4 - vec2(u_time * 0.012 * cloud_speed, 0.0));
+        float c_billow = fbm(cloud_uv * 1.45 + vec2(u_time * 0.028 * cloud_speed, -u_time * 0.018 * cloud_speed));
+        float threshold_low = mix(0.50, -0.05, clamp(thickness * 0.52, 0.0, 1.0));
+        float cloud_field = mix(c * 0.74 + c_detail * 0.26, c * 0.42 + c_detail * 0.22 + c_billow * 0.36, storm_factor);
         float cloud_mask = clamp(
-            smoothstep(threshold_low, mix(0.78, 0.58, storm_factor), cloud_field) * smoothstep(0.02, 0.18, dir.z) * thickness,
+            smoothstep(threshold_low, mix(0.78, 0.50, storm_factor), cloud_field) * smoothstep(0.01, 0.14, dir.z) * max(thickness, 0.0),
             0.0, 1.0
         );
 
-        vec3 cloud_bright = mix(mix(vec3(0.82, 0.85, 0.88), u_horizon_color * 1.15, 0.25), u_sun_color * 0.92, pow(sun_amt, 4.0) * 0.55);
+        vec3 cloud_bright = mix(mix(vec3(0.84, 0.87, 0.90), u_horizon_color * 1.15, 0.25), u_sun_color * 0.92, pow(sun_amt, 4.0) * 0.55);
         vec3 cloud_shade  = mix(u_horizon_color * 0.72, u_zenith_color * 0.85, 0.45);
-        cloud_bright = mix(cloud_bright, vec3(0.24, 0.27, 0.34), storm_factor);
-        cloud_shade  = mix(cloud_shade,  vec3(0.06, 0.08, 0.12), storm_factor);
-        float billow = mix(smoothstep(0.42, 0.76, c), smoothstep(0.26, 0.72, c * 0.55 + c_billow * 0.45), storm_factor);
+        // Dramatic dark rolling storm clouds at high Cloud Density
+        cloud_bright = mix(cloud_bright, vec3(0.18, 0.21, 0.27), storm_factor);
+        cloud_shade  = mix(cloud_shade,  vec3(0.02, 0.03, 0.06), storm_factor);
+        float billow = mix(smoothstep(0.42, 0.76, c), smoothstep(0.22, 0.72, c_billow * 0.65 + c_detail * 0.35), storm_factor);
         vec3 cloud_col = mix(cloud_shade, cloud_bright, billow);
-        float sky_dim = mix(1.0, 0.48, storm_factor * smoothstep(0.02, 0.25, dir.z));
-        sky = mix(sky * sky_dim, cloud_col, cloud_mask * mix(0.82, 0.96, storm_factor));
+        float sky_dim = mix(1.0, 0.25, storm_factor * smoothstep(0.01, 0.22, dir.z));
+        sky = mix(sky * sky_dim, cloud_col, cloud_mask * mix(0.82, 0.98, storm_factor));
     }
 
     // 5. Soft below-horizon mist matching ocean horizon fog for seamless reflections
@@ -1221,8 +1199,8 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     const LiveEnvState& env = liveEnvState();
     float sdir[3];
     computeSunDirFromAngles(env.sun_elev, env.sun_azim, sdir);
-    // Moon rides opposite the sun across the sky dome (slightly offset for pleasant visibility)
-    float mdir[3] = {-sdir[0] * 0.85f, -sdir[1] * 0.85f, std::max(0.18f, -sdir[2] * 0.85f + 0.35f)};
+    // Position the Moon clearly in the upper sky dome opposite the sun (always easily visible at night)
+    float mdir[3] = {0.55f, 0.65f, 0.48f};
     const float mlen = std::sqrt(mdir[0] * mdir[0] + mdir[1] * mdir[1] + mdir[2] * mdir[2]);
     if (mlen > 1e-4f) { mdir[0] /= mlen; mdir[1] /= mlen; mdir[2] /= mlen; }
 
@@ -1493,6 +1471,16 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
             return true;
         }
+        if (lower_verb == "time" || verb == "时间")
+        {
+            std::string name;
+            if (iss >> name)
+            {
+                LLStringUtil::toLower(name);
+                applyTimeOfDay(name);
+            }
+            return true;
+        }
         if (lower_verb == "weather" || verb == "天气")
         {
             std::string name;
@@ -1656,6 +1644,330 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
 
     // Immediately re-fetch region scenes so terrain & water jump to the new anchor_z
     onAgentParcelChanged();
+}
+
+namespace {
+
+const char* kWorldFilterVS = R"GLSL(
+#version 150 core
+out vec2 v_uv;
+void main()
+{
+    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,
+                    (gl_VertexID == 2) ? 3.0 : -1.0);
+    v_uv = pos * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)GLSL";
+
+const char* kWorldFilterFS = R"GLSL(
+#version 150 core
+in vec2 v_uv;
+uniform sampler2D u_scene;
+uniform vec2 u_resolution;
+uniform int u_mode;
+uniform float u_time;
+out vec4 frag_color;
+
+float getLuma(vec3 c)
+{
+    vec3 mapped = c / (1.0 + max(c, vec3(0.0)));
+    float lin = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+    return pow(clamp(lin, 0.0, 1.0), 0.4545);
+}
+
+float hash21(vec2 p)
+{
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float halftoneDot(vec2 fragCoord, float pitch, float coverage)
+{
+    vec2 rot = vec2(
+        fragCoord.x * 0.70710678 - fragCoord.y * 0.70710678,
+        fragCoord.x * 0.70710678 + fragCoord.y * 0.70710678
+    );
+    vec2 cell = fract(rot / pitch) - 0.5;
+    float dist = length(cell);
+    float radius = clamp(coverage, 0.0, 0.72);
+    return 1.0 - smoothstep(radius - 0.08, radius + 0.08, dist);
+}
+
+void main()
+{
+    float stepScale = clamp(u_resolution.y / 920.0, 0.85, 2.0);
+    vec2 texel = (1.0 / max(u_resolution, vec2(1.0))) * stepScale;
+
+    vec3 cTL = texture(u_scene, v_uv + vec2(-texel.x,  texel.y)).rgb;
+    vec3 cTC = texture(u_scene, v_uv + vec2(     0.0,  texel.y)).rgb;
+    vec3 cTR = texture(u_scene, v_uv + vec2( texel.x,  texel.y)).rgb;
+    vec3 cML = texture(u_scene, v_uv + vec2(-texel.x,      0.0)).rgb;
+    vec3 cMC = texture(u_scene, v_uv).rgb;
+    vec3 cMR = texture(u_scene, v_uv + vec2( texel.x,      0.0)).rgb;
+    vec3 cBL = texture(u_scene, v_uv + vec2(-texel.x, -texel.y)).rgb;
+    vec3 cBC = texture(u_scene, v_uv + vec2(     0.0, -texel.y)).rgb;
+    vec3 cBR = texture(u_scene, v_uv + vec2( texel.x, -texel.y)).rgb;
+
+    float lTL = getLuma(cTL), lTC = getLuma(cTC), lTR = getLuma(cTR);
+    float lML = getLuma(cML), lMC = getLuma(cMC), lMR = getLuma(cMR);
+    float lBL = getLuma(cBL), lBC = getLuma(cBC), lBR = getLuma(cBR);
+
+    float gxL = -lTL - 2.0 * lML - lBL + lTR + 2.0 * lMR + lBR;
+    float gyL = -lTL - 2.0 * lTC - lTR + lBL + 2.0 * lBC + lBR;
+    float lumaEdge = sqrt(gxL * gxL + gyL * gyL);
+
+    vec3 gxC = -(cTL / (1.0 + cTL)) - 2.0 * (cML / (1.0 + cML)) - (cBL / (1.0 + cBL))
+             + (cTR / (1.0 + cTR)) + 2.0 * (cMR / (1.0 + cMR)) + (cBR / (1.0 + cBR));
+    vec3 gyC = -(cTL / (1.0 + cTL)) - 2.0 * (cTC / (1.0 + cTC)) - (cTR / (1.0 + cTR))
+             + (cBL / (1.0 + cBL)) + 2.0 * (cBC / (1.0 + cBC)) + (cBR / (1.0 + cBR));
+    float chromaEdge = length(gxC) + length(gyC);
+
+    float edgeStrength = max(lumaEdge * 1.15, chromaEdge * 0.42);
+    float inkEdge = smoothstep(0.16, 0.44, edgeStrength);
+    float pitch = clamp(u_resolution.y / 215.0, 3.0, 5.8);
+    vec3 paperLinear = vec3(0.91, 0.885, 0.82);
+    vec3 inkLinear = vec3(0.014, 0.015, 0.02);
+    vec3 blur = (cTL + cTR + cBL + cBR + cTC + cBC + cML + cMR) * 0.125;
+
+    vec3 outCol = cMC;
+
+    if (u_mode == 0)
+    {
+        // Classic B&W Japanese Manga
+        float grain = (hash21(floor(gl_FragCoord.xy * 0.5)) - 0.5) * 0.03;
+        float lum = clamp(lMC + grain, 0.0, 1.0);
+        float dotMask = 0.0;
+        if (lum < 0.16)      dotMask = 1.0;
+        else if (lum < 0.34) dotMask = max(0.35, halftoneDot(gl_FragCoord.xy, pitch, 0.56));
+        else if (lum < 0.54) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.37);
+        else if (lum < 0.72) dotMask = halftoneDot(gl_FragCoord.xy, pitch, 0.21);
+        outCol = mix(mix(paperLinear, inkLinear, dotMask), inkLinear, inkEdge);
+    }
+    else if (u_mode == 1)
+    {
+        // Color Manga / Cel Anime
+        float celBand = floor(lMC * 4.5 + 0.35) / 4.5;
+        vec3 celCol = max(cMC * clamp(celBand / max(lMC, 0.04), 0.35, 1.65), vec3(0.0));
+        float celLum = dot(celCol, vec3(0.2126, 0.7152, 0.0722));
+        celCol = max(mix(vec3(celLum), celCol, 1.24), vec3(0.0));
+        if (lMC < 0.34)
+        {
+            float shadowDot = halftoneDot(gl_FragCoord.xy, pitch * 1.05, 0.32);
+            celCol = mix(celCol, celCol * 0.58, shadowDot * 0.45);
+        }
+        outCol = mix(celCol, inkLinear, inkEdge * 0.88);
+    }
+    else if (u_mode == 2)
+    {
+        // Van Gogh Oil Painting
+        vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(0.001, 0.001));
+        float swirl = sin(v_uv.x * 14.0 + v_uv.y * 10.0 + u_time * 0.18) * 0.55;
+        mat2 rot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
+        vec2 bdir = rot * tangent * texel * 3.6;
+        vec3 sum = cMC * 0.32
+                 + texture(u_scene, v_uv + bdir).rgb * 0.20
+                 + texture(u_scene, v_uv - bdir).rgb * 0.20
+                 + texture(u_scene, v_uv + bdir * 2.1).rgb * 0.14
+                 + texture(u_scene, v_uv - bdir * 2.1).rgb * 0.14;
+        float sLum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
+        vec3 vivid = mix(vec3(sLum), sum, 1.55);
+        vivid = mix(vivid * 0.82 + vec3(0.07, 0.15, 0.44) * 0.24,
+                    vivid * vec3(1.14, 0.94, 0.48),
+                    smoothstep(0.18, 0.80, lMC));
+        vec3 halo = max(blur - vec3(0.48), vec3(0.0)) * vec3(1.25, 0.95, 0.38) * 0.48;
+        float weave = (hash21(floor(gl_FragCoord.xy * 0.7)) - 0.5) * 0.035;
+        outCol = mix(max(vivid + halo + weave, vec3(0.0)), vec3(0.02, 0.05, 0.14), inkEdge * 0.42);
+    }
+    else if (u_mode == 3)
+    {
+        // Semi-Realistic
+        vec3 crisp = cMC + (cMC - blur) * 0.38;
+        vec3 semi = crisp + max(blur - vec3(0.45), vec3(0.0)) * 0.32;
+        float sLum = dot(semi, vec3(0.2126, 0.7152, 0.0722));
+        outCol = max(mix(vec3(sLum), semi, 0.94), vec3(0.0));
+    }
+    else if (u_mode == 4)
+    {
+        // Anime Clear (Shinkai-inspired luminous film grade)
+        vec3 airyBloom = max(blur - vec3(0.46), vec3(0.0)) * 0.46;
+        vec3 lifted = pow(max(cMC, vec3(0.0)), vec3(0.92)) * 1.06 + vec3(0.012, 0.018, 0.028);
+        float aLum = dot(lifted, vec3(0.2126, 0.7152, 0.0722));
+        vec3 vivid = mix(vec3(aLum), lifted, 1.28);
+        vec3 skyTint = mix(vec3(0.96, 0.99, 1.05), vec3(1.04, 1.01, 0.96), smoothstep(0.25, 0.85, lMC));
+        outCol = mix(max(vivid * skyTint + airyBloom, vec3(0.0)), vec3(0.08, 0.10, 0.22), smoothstep(0.24, 0.56, edgeStrength) * 0.34);
+    }
+    else if (u_mode == 5)
+    {
+        // Cyberpunk (neon cyan/magenta + RGB CA + scanlines)
+        vec2 caOff = vec2(texel.x * 2.4, 0.0);
+        vec3 caCol = vec3(texture(u_scene, v_uv + caOff).r, cMC.g, texture(u_scene, v_uv - caOff).b);
+        vec3 neonBloom = max(blur - vec3(0.40), vec3(0.0)) * 0.68;
+        vec3 crushed = pow(max(caCol, vec3(0.0)), vec3(1.22));
+        vec3 cyber = mix(crushed * 0.82 + vec3(0.03, 0.18, 0.28) * 0.25,
+                         crushed * vec3(0.45, 1.08, 1.24) + vec3(1.06, 0.28, 0.82) * 0.18,
+                         smoothstep(0.18, 0.82, lMC));
+        cyber += neonBloom * vec3(0.75, 0.95, 1.25);
+        float scan = 1.0 - (0.5 + 0.5 * sin(gl_FragCoord.y * 1.45)) * 0.055;
+        outCol = max(cyber * scan, vec3(0.0));
+    }
+    else if (u_mode == 6)
+    {
+        // Dreamcore (soft-focus + pastel drift + vignette + film grain)
+        vec3 softFocus = mix(cMC, blur, 0.38);
+        vec3 dreamGlow = max(blur - vec3(0.42), vec3(0.0)) * 0.38;
+        float dLum = dot(softFocus, vec3(0.2126, 0.7152, 0.0722));
+        vec3 pastel = mix(vec3(dLum), softFocus, 0.80);
+        pastel = mix(pastel + vec3(0.05, 0.03, 0.09), pastel * vec3(1.05, 0.98, 1.03), smoothstep(0.2, 0.8, lMC));
+        float distC = length(v_uv - vec2(0.5));
+        float vig = 1.0 - smoothstep(0.32, 0.92, distC) * 0.36;
+        float gr = (hash21(floor(gl_FragCoord.xy * 0.75)) - 0.5) * 0.035;
+        outCol = max((pastel + dreamGlow) * vig + gr, vec3(0.0));
+    }
+    else if (u_mode == 7)
+    {
+        // Dark Fantasy
+        vec3 crisp = cMC + (cMC - blur) * 0.30;
+        vec3 darkBase = pow(max(crisp, vec3(0.0)), vec3(1.28)) * 0.86;
+        float dfLum = dot(darkBase, vec3(0.2126, 0.7152, 0.0722));
+        vec3 muted = mix(vec3(dfLum), darkBase, 0.76);
+        outCol = mix(muted + vec3(0.05, 0.03, 0.10) * 0.45,
+                     muted * vec3(1.16, 0.98, 0.72),
+                     smoothstep(0.25, 0.85, lMC));
+    }
+
+    frag_color = vec4(clamp(outCol, vec3(0.0), vec3(1.0)), 1.0);
+}
+)GLSL";
+
+struct WorldFilterGlState {
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint tex = 0;
+    int tex_w = 0;
+    int tex_h = 0;
+    bool attempted = false;
+    GLint u_scene = -1;
+    GLint u_resolution = -1;
+    GLint u_mode = -1;
+    GLint u_time = -1;
+};
+
+WorldFilterGlState& worldFilterGl()
+{
+    static WorldFilterGlState st;
+    return st;
+}
+
+bool ensureWorldFilterProgram()
+{
+    WorldFilterGlState& st = worldFilterGl();
+    if (st.program != 0) return true;
+    if (st.attempted) return false;
+    st.attempted = true;
+
+    GLuint vs = compileSkyShader(GL_VERTEX_SHADER, kWorldFilterVS, "FilterVS");
+    GLuint fs = compileSkyShader(GL_FRAGMENT_SHADER, kWorldFilterFS, "FilterFS");
+    if (!vs || !fs)
+    {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return false;
+    }
+
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked)
+    {
+        char log[1024] = {};
+        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "World filter link failed: " << log << LL_ENDL;
+        glDeleteProgram(prog);
+        return false;
+    }
+
+    st.program = prog;
+    st.u_scene = glGetUniformLocation(prog, "u_scene");
+    st.u_resolution = glGetUniformLocation(prog, "u_resolution");
+    st.u_mode = glGetUniformLocation(prog, "u_mode");
+    st.u_time = glGetUniformLocation(prog, "u_time");
+
+    GLint prev_vao = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGenVertexArrays(1, &st.vao);
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+
+    glGenTextures(1, &st.tex);
+    LL_INFOS("InRealm") << "Compiled web3duvm fullscreen World Filter GLSL shader successfully." << LL_ENDL;
+    return true;
+}
+
+} // namespace
+
+void renderInRealmWorldFilter(double elapsed_seconds)
+{
+    const int mode = liveEnvState().world_filter_mode;
+    if (mode < 0)
+    {
+        return;
+    }
+
+    const int vp_w = gGLViewport[2];
+    const int vp_h = gGLViewport[3];
+    if (vp_w < 16 || vp_h < 16 || !ensureWorldFilterProgram())
+    {
+        return;
+    }
+
+    gGL.flush();
+    WorldFilterGlState& st = worldFilterGl();
+
+    GLint prev_prog = 0, prev_vao = 0, prev_active = 0, prev_tex = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+
+    glBindTexture(GL_TEXTURE_2D, st.tex);
+    if (st.tex_w != vp_w || st.tex_h != vp_h)
+    {
+        st.tex_w = vp_w;
+        st.tex_h = vp_h;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, vp_w, vp_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, gGLViewport[0], gGLViewport[1], vp_w, vp_h);
+
+    LLGLState blend_state(GL_BLEND, GL_FALSE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
+    LLGLDepthTest depth_test(GL_FALSE, GL_FALSE);
+    gGL.setColorMask(true, false);
+
+    glUseProgram(st.program);
+    glBindVertexArray(st.vao);
+    glUniform1i(st.u_scene, 0);
+    glUniform2f(st.u_resolution, static_cast<float>(vp_w), static_cast<float>(vp_h));
+    glUniform1i(st.u_mode, mode);
+    glUniform1f(st.u_time, static_cast<float>(elapsed_seconds));
+
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+    glActiveTexture(static_cast<GLenum>(prev_active));
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glUseProgram(static_cast<GLuint>(prev_prog));
 }
 
 } // namespace hybridworld::inrealm

@@ -373,22 +373,24 @@ void main()
     float sparkle_mask = threeLayerSparkle(flow_p * 0.62, t) * pow(max(dot(R, L), 0.0), 6.0) * detail_fade * 1.25;
     vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * sun_vis * (1.0 - horizon_fog * 0.55) * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
 
-    // 5. Live-tunable rolling coastal surf ribbons + shoreline foam width + lacy crest whitecaps
+    // 5. INDEPENDENT Shore Foam (u_shore_width) and Open-Ocean Crest Foam (u_foam_scale)
     float foam_noise = fbm(p * 0.45 + vec2(t * 0.22, -t * 0.16));
-    float shore_span = clamp(0.24 + u_shore_width * 0.42, 0.04, 1.0);
+    float shore_span = clamp(0.22 + u_shore_width * 0.40, 0.04, 1.0);
     float surf_phase = water_depth * 20.0 + t * 2.2 + foam_noise * 3.2;
-    float surf_band = pow(max(0.0, sin(surf_phase)), 2.4) * smoothstep(shore_span, 0.02, water_depth) * smoothstep(0.0, 0.04, water_depth);
-    float lacy_breakup = smoothstep(0.18, 0.68, foam_noise + (1.0 - water_depth) * 0.35);
-    float rim_width = max(3.5, 22.0 / max(u_shore_width, 0.25));
-    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.78 + 0.22 * foam_noise) * clamp(u_shore_width, 0.0, 1.8);
-    float coastal_foam = (surf_band * lacy_breakup * 1.15 + beach_rim * 1.15) * u_foam_scale;
+    float surf_band = pow(max(0.0, sin(surf_phase)), 2.2) * smoothstep(shore_span, 0.02, water_depth) * smoothstep(0.0, 0.04, water_depth);
+    float lacy_breakup = smoothstep(0.16, 0.66, foam_noise + (1.0 - water_depth) * 0.36);
+    float rim_width = max(3.2, 22.0 / max(u_shore_width, 0.25));
+    float beach_rim = exp(-abs(water_depth - 0.04) * rim_width) * (0.78 + 0.22 * foam_noise);
+    // Controlled SOLELY by Shore Foam slider (independent of Foam Scale!)
+    float shore_strength = clamp(u_shore_width, 0.0, 3.0);
+    float coastal_foam = (surf_band * lacy_breakup * 0.85 + beach_rim * 0.95) * clamp(shore_strength * 0.72, 0.0, 1.6);
 
-    // Open-ocean lacy crest whitecaps (visible clearly across the sea when Foam Scale increases)
+    // Open-ocean lacy crest whitecaps (controlled SOLELY by Foam Scale slider!)
     float lacy_crest = fbm(flow_p * 0.65 + vec2(t * 0.26, t * 0.14));
     float crest_wave = smoothstep(0.22, 0.80, v_steepness * 1.25 + (micro_h - 0.38) * 0.72);
     float whitecap_foam = crest_wave * smoothstep(0.25, 0.66, lacy_crest) * 1.05 * u_foam_scale;
 
-    // Gentle mid-ocean foam streaks when foam_scale > 1.0
+    // Gentle mid-ocean foam streaks when foam_scale > 0.8
     float streak_boost = clamp((u_foam_scale - 0.8) * 0.45, 0.0, 0.85);
     float open_foam = smoothstep(0.54, 0.78, fbm(flow_p * 0.32 + vec2(t * 0.18, -t * 0.10))) * streak_boost;
 

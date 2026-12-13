@@ -28,6 +28,10 @@
 
 #include "llviewerdisplay.h"
 
+namespace hybridworld::inrealm {
+void renderInRealmWorldFilter(double elapsed_seconds);
+}
+
 #include "fsyspath.h"
 #include "hexdump.h"
 #include "llagent.h"
@@ -1491,6 +1495,10 @@ void render_ui(F32 zoom_factor, int subfield)
 
     // apply gamma correction and post effects
     gPipeline.renderFinalize();
+
+    {
+        hybridworld::inrealm::renderInRealmWorldFilter(gFrameTimeSeconds);
+    }
 
     {
         LLGLState::checkStates();
