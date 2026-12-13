@@ -28,7 +28,18 @@
 
 namespace hybridworld::inrealm {
 
+void setLiveOceanWaveHeight(float h);
+void setLiveOceanWaveSpeed(float s);
+void setLiveOceanFoamScale(float f);
+void applyLiveOceanPreset(const std::string& preset);
+
 namespace {
+
+float& liveCloudDensity()
+{
+    static float density = 0.72f;
+    return density;
+}
 
 std::mutex& pendingTipsMutex()
 {
@@ -698,24 +709,30 @@ void main()
     float disc = smoothstep(0.9985, 0.9994, sun_amt) * 0.65;
     sky += u_sun_color * (halo + disc) * sun_above * smoothstep(-0.04, 0.08, dir.z);
 
-    // 3. Drifting multi-layer FBM clouds (ported from web3duvm SkyAtmosphere.tsx)
+    // 3. Drifting multi-layer FBM clouds with heavy storm cloud transition (from web3duvm SkyAtmosphere.tsx)
     if (dir.z > 0.02 && u_cloud_density > 0.01)
     {
         vec2 cloud_uv = dir.xy / (dir.z + 0.18) * 1.35 + vec2(u_time * 0.014, u_time * 0.006);
         float c = fbm(cloud_uv);
         float c_detail = fbm(cloud_uv * 2.3 - vec2(u_time * 0.007, 0.0));
-        float cloud_field = c * 0.74 + c_detail * 0.26;
-        float threshold_low = mix(0.52, 0.28, clamp(u_cloud_density * 0.5, 0.0, 1.0));
+        float c_billow = fbm(cloud_uv * 1.55 + vec2(u_time * 0.019, -u_time * 0.011));
+        float thickness = clamp(u_cloud_density, 0.0, 2.5);
+        float storm_factor = smoothstep(1.15, 2.45, thickness);
+        float threshold_low = mix(0.50, 0.04, clamp(thickness * 0.48, 0.0, 1.0));
+        float cloud_field = mix(c * 0.74 + c_detail * 0.26, c * 0.50 + c_detail * 0.22 + c_billow * 0.28, storm_factor);
         float cloud_mask = clamp(
-            smoothstep(threshold_low, 0.78, cloud_field) * smoothstep(0.02, 0.18, dir.z) * u_cloud_density,
+            smoothstep(threshold_low, mix(0.78, 0.58, storm_factor), cloud_field) * smoothstep(0.02, 0.18, dir.z) * thickness,
             0.0, 1.0
         );
 
         vec3 cloud_bright = mix(vec3(0.84, 0.87, 0.90), u_sun_color * 0.92, pow(sun_amt, 4.0) * 0.55);
         vec3 cloud_shade  = mix(horizon_rgb * 0.72, zenith_rgb * 0.85, 0.45);
-        float billow = smoothstep(0.42, 0.76, c);
+        cloud_bright = mix(cloud_bright, vec3(0.24, 0.27, 0.34), storm_factor);
+        cloud_shade  = mix(cloud_shade,  vec3(0.06, 0.08, 0.12), storm_factor);
+        float billow = mix(smoothstep(0.42, 0.76, c), smoothstep(0.26, 0.72, c * 0.55 + c_billow * 0.45), storm_factor);
         vec3 cloud_col = mix(cloud_shade, cloud_bright, billow);
-        sky = mix(sky, cloud_col, cloud_mask * 0.80);
+        float sky_dim = mix(1.0, 0.48, storm_factor * smoothstep(0.02, 0.25, dir.z));
+        sky = mix(sky * sky_dim, cloud_col, cloud_mask * mix(0.82, 0.96, storm_factor));
     }
 
     // 4. Soft below-horizon mist matching ocean horizon fog for seamless reflections
@@ -951,7 +968,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 std::clamp(sun_diffuse.mV[VRED], 0.55f, 1.0f),
                 std::clamp(sun_diffuse.mV[VGREEN], 0.50f, 0.96f),
                 std::clamp(sun_diffuse.mV[VBLUE], 0.45f, 0.92f));
-    glUniform1f(st.u_cloud_density, 0.65f);
+    glUniform1f(st.u_cloud_density, liveCloudDensity());
 
     glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
 
@@ -1071,6 +1088,87 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
     if (command_payload.empty())
     {
         return false;
+    }
+
+    // Local live water/sky tuning commands (instant effect, no server roundtrip)
+    {
+        std::istringstream iss(command_payload);
+        std::string verb;
+        iss >> verb;
+        std::string lower_verb = verb;
+        LLStringUtil::toLower(lower_verb);
+
+        if (lower_verb == "wave" || verb == "波浪")
+        {
+            float val = 0.48f;
+            if (iss >> val)
+            {
+                val = std::clamp(val, 0.0f, 2.0f);
+                setLiveOceanWaveHeight(val);
+                showSystemTipSafe("InRealm water wave height -> " + std::to_string(val));
+            }
+            return true;
+        }
+        if (lower_verb == "speed" || verb == "波速")
+        {
+            float val = 1.05f;
+            if (iss >> val)
+            {
+                val = std::clamp(val, 0.0f, 4.0f);
+                setLiveOceanWaveSpeed(val);
+                showSystemTipSafe("InRealm water wave speed -> " + std::to_string(val));
+            }
+            return true;
+        }
+        if (lower_verb == "foam" || verb == "泡沫")
+        {
+            float val = 1.25f;
+            if (iss >> val)
+            {
+                val = std::clamp(val, 0.0f, 3.0f);
+                setLiveOceanFoamScale(val);
+                showSystemTipSafe("InRealm water foam scale -> " + std::to_string(val));
+            }
+            return true;
+        }
+        if (lower_verb == "cloud" || verb == "云")
+        {
+            float val = 0.72f;
+            if (iss >> val)
+            {
+                val = std::clamp(val, 0.0f, 2.5f);
+                liveCloudDensity() = val;
+                showSystemTipSafe("InRealm sky cloud density -> " + std::to_string(val));
+            }
+            return true;
+        }
+        if (lower_verb == "preset" || verb == "预设")
+        {
+            std::string name;
+            if (iss >> name)
+            {
+                LLStringUtil::toLower(name);
+                applyLiveOceanPreset(name);
+                if (name == "storm")
+                {
+                    liveCloudDensity() = 2.1f;
+                }
+                else if (name == "lake")
+                {
+                    liveCloudDensity() = 0.45f;
+                }
+                else if (name == "river")
+                {
+                    liveCloudDensity() = 0.65f;
+                }
+                else
+                {
+                    liveCloudDensity() = 0.72f;
+                }
+                showSystemTipSafe("InRealm water/sky preset -> " + name);
+            }
+            return true;
+        }
     }
 
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
