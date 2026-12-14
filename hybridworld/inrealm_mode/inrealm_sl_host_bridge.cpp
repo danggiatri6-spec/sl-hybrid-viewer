@@ -1224,11 +1224,7 @@ void main()
         sky = mix(sky * sky_dim, cloud_col, cloud_mask * mix(0.82, 0.98, storm_factor));
     }
 
-    // 5. Seamless below-horizon mist matching ocean horizon fog (no sharp step or dark band!)
-    if (dir.z < 0.0)
-    {
-        sky = u_horizon_color;
-    }
+    // 5. Continuous horizon across dir.z = 0 (no step or darkening below horizon!)
 
     sky = clamp(sky, vec3(0.0), vec3(0.88));
     frag_color = vec4(sky, 1.0);

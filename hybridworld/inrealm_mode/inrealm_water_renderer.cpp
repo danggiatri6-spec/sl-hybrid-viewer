@@ -371,21 +371,25 @@ void main()
 {
     vec2 world_xy = u_anchor_xy + a_pos.xy * u_ocean_half;
     float dist_norm = clamp(length(a_pos.xy), 0.0, 1.0);
-    float amp_fade = 1.0 - smoothstep(0.38, 0.94, dist_norm);
-    float base_scale = clamp(u_wave_amp / 0.22, 0.25, 2.5);
-    float amp_scale = base_scale * amp_fade;
+    float amp_fade = 1.0 - smoothstep(0.28, 0.85, dist_norm);
+    float base_scale = clamp(u_wave_amp / 0.35, 0.0, 2.2);
+    float amp_y = base_scale * amp_fade;
+    // Clamp horizontal choppiness & damp 9.5m cascade in coarse far cells so triangles never fold/tear!
+    float amp_xz = min(base_scale, 0.78) * amp_fade;
+    float d2_fade = 1.0 - smoothstep(0.06, 0.25, dist_norm);
 
     // Sample 3 displaced FFT cascades (L = 160, 36, 9.5); cascade 3 (2.1m) is capillary slope
     vec3 d0 = textureLod(u_disp0, world_xy / 160.0, 0.5).xyz;
     vec3 d1 = textureLod(u_disp1, world_xy / 36.0,  0.5).xyz;
-    vec3 d2 = textureLod(u_disp2, world_xy / 9.5,   0.5).xyz;
-    vec3 d = (d0 + d1 + d2) * amp_scale;
+    vec3 d2 = textureLod(u_disp2, world_xy / 9.5,   0.5).xyz * d2_fade;
+    vec3 d_sum = d0 + d1 + d2;
+    vec3 d = vec3(d_sum.x * amp_xz, d_sum.y * amp_y, d_sum.z * amp_xz);
 
     // Ultra-Water disp = (Dx, Dy(up), Dz) -> SL Z-up = (world_xy.x + Dx, world_xy.y + Dz, base_z + Dy)
     vec3 p = vec3(world_xy.x + d.x, world_xy.y + d.z, u_base_z + d.y);
     v_world_pos = p;
     v_uv_xy = world_xy;
-    v_amp_scale = base_scale;
+    v_amp_scale = max(base_scale, 0.25);
     v_amp_fade = amp_fade;
     v_elevation = d.y;
 
@@ -491,13 +495,13 @@ vec3 threeLayerSparkle(vec2 p, float t) {
     return vec3(smoothstep(0.32, 0.58, l1 * l2 * l3));
 }
 
-// Smooth ocean color palette: 0.0=Turquoise, 0.25=Tropical Blue, 0.50=Emerald Jade, 0.75=Twilight Indigo, 1.0=Golden Teal
+// Smooth vivid ocean color palette: 0.0=Turquoise, 0.25=Cobalt Blue, 0.50=Emerald Jade, 0.75=Violet Indigo, 1.0=Amber Teal
 vec3 sampleOceanPalette(float hue, out vec3 shallow_out) {
-    vec3 deep0 = vec3(0.010, 0.130, 0.220); vec3 shal0 = vec3(0.055, 0.540, 0.560);
-    vec3 deep1 = vec3(0.012, 0.102, 0.195); vec3 shal1 = vec3(0.043, 0.420, 0.478);
-    vec3 deep2 = vec3(0.012, 0.145, 0.135); vec3 shal2 = vec3(0.070, 0.490, 0.410);
-    vec3 deep3 = vec3(0.035, 0.055, 0.165); vec3 shal3 = vec3(0.140, 0.230, 0.480);
-    vec3 deep4 = vec3(0.080, 0.115, 0.155); vec3 shal4 = vec3(0.300, 0.420, 0.440);
+    vec3 deep0 = vec3(0.015, 0.240, 0.340); vec3 shal0 = vec3(0.060, 0.720, 0.740);
+    vec3 deep1 = vec3(0.018, 0.145, 0.320); vec3 shal1 = vec3(0.055, 0.460, 0.680);
+    vec3 deep2 = vec3(0.015, 0.220, 0.175); vec3 shal2 = vec3(0.080, 0.620, 0.440);
+    vec3 deep3 = vec3(0.110, 0.075, 0.280); vec3 shal3 = vec3(0.280, 0.220, 0.640);
+    vec3 deep4 = vec3(0.180, 0.165, 0.140); vec3 shal4 = vec3(0.460, 0.480, 0.360);
     float s = clamp(hue, 0.0, 1.0) * 4.0;
     if (s < 1.0) { shallow_out = mix(shal0, shal1, s); return mix(deep0, deep1, s); }
     if (s < 2.0) { shallow_out = mix(shal1, shal2, s - 1.0); return mix(deep1, deep2, s - 1.0); }
@@ -558,16 +562,16 @@ void main()
     float sun_dot = max(dot(R, L), 0.0);
     sky_refl += u_sun_color * (pow(sun_dot, 22.0) * 0.28 + pow(sun_dot, 180.0) * 0.52) * sun_vis;
 
-    // 4. Custom Water Hue + Sky-Adaptive Tint + Coastal Turquoise -> Deep Navy Beer-Lambert
+    // 4. Custom Water Hue + Sky-Adaptive Tint + Coastal Turquoise -> Deep Beer-Lambert
     vec3 custom_shallow;
     vec3 custom_deep = sampleOceanPalette(u_water_hue, custom_shallow);
-    vec3 sky_tint_deep = clamp(u_zenith_color * 0.34 + u_horizon_color * 0.14, vec3(0.005), vec3(0.28));
-    vec3 sky_tint_shal = clamp(u_horizon_color * 0.52 + u_zenith_color * 0.32, vec3(0.02), vec3(0.65));
+    vec3 sky_tint_deep = clamp(u_zenith_color * 0.48 + u_horizon_color * 0.30, vec3(0.01), vec3(0.42));
+    vec3 sky_tint_shal = clamp(u_horizon_color * 0.68 + u_zenith_color * 0.36, vec3(0.03), vec3(0.82));
     float sync = clamp(u_sky_sync, 0.0, 1.0);
-    vec3 final_deep = mix(custom_deep, mix(custom_deep, sky_tint_deep, 0.65), sync);
-    vec3 final_shal = mix(custom_shallow, mix(custom_shallow, sky_tint_shal, 0.55), sync);
+    vec3 final_deep = mix(custom_deep, sky_tint_deep, sync * 0.72);
+    vec3 final_shal = mix(custom_shallow, sky_tint_shal, sync * 0.65);
 
-    vec3 coastal_aqua = mix(vec3(0.08, 0.72, 0.76), final_shal * 1.25, 0.55);
+    vec3 coastal_aqua = mix(final_shal * 1.15, vec3(0.08, 0.72, 0.76), 0.35 * (1.0 - sync));
     vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, 0.35, water_depth));
     vec3 water_body = mix(shallow_mix, final_deep, smoothstep(0.18, 0.88, water_depth));
 
@@ -579,14 +583,14 @@ void main()
     vec3 sss_dir = normalize(L + N * 0.45);
     float sss_back = pow(clamp(dot(V, -sss_dir), 0.0, 1.0), 3.0);
     float sss_crest = smoothstep(-0.05, 0.42, v_elevation) * (1.0 - coastal_zone * 0.35);
-    water_body += mix(u_shallow_color, vec3(0.10, 0.82, 0.76), 0.55) * (sss_back * 0.75 + 0.24) * sss_crest * 0.58;
+    water_body += mix(final_shal, vec3(0.10, 0.82, 0.76), 0.35) * (sss_back * 0.75 + 0.24) * sss_crest * 0.58;
 
     float ndotl = max(dot(N, L), 0.0) * sun_vis;
     float sky_lum = dot(u_zenith_color, vec3(0.3, 0.59, 0.11));
-    float ambient_base = mix(0.28, 0.64, clamp(sky_lum * 2.1, 0.0, 1.0));
+    float ambient_base = mix(0.32, 0.72, clamp(sky_lum * 2.1, 0.0, 1.0));
     vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
     float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
-    float refl_mix = clamp((fresnel * 0.86 + 0.08) * depth_refl_mod * u_reflectivity, 0.0, 0.96);
+    float refl_mix = clamp((fresnel * 0.65 + 0.05) * depth_refl_mod * u_reflectivity, 0.0, 0.76);
     vec3 surface_col = mix(lit_body, sky_refl, refl_mix);
 
     // 5. Dual-Lobe Sun Glint + LEAN Roughness + 3-Layer Sliding Diamond Sparkles
@@ -623,8 +627,12 @@ void main()
     float total_foam = clamp(coastal_foam + whitecap_foam + open_foam, 0.0, 0.94) * (1.0 - horizon_fog * 0.85);
     vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
 
+    // Match sky dome's horizon scattering band so ocean horizon melts seamlessly into sky!
+    float h_sun_amt = max(dot(-V, L), 0.0);
+    vec3 exact_horizon = u_horizon_color + u_sun_color * (0.05 + 0.16 * pow(h_sun_amt, 3.0)) * smoothstep(-0.20, 0.05, L.z);
+
     vec3 final_col = mix(surface_col + sun_spec, shaded_foam, total_foam);
-    final_col = mix(final_col, u_horizon_color, horizon_fog);
+    final_col = mix(final_col, exact_horizon, horizon_fog);
     final_col = clamp(final_col, vec3(0.0), vec3(0.92));
 
     float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
@@ -1004,9 +1012,9 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
         glViewport(0, 0, kFftN, atlas_h);
 
         glUseProgram(st.prog_init);
-        glUniform4f(st.init_uSpecA0, 1.35f, 20.0f * deg2rad, 0.85f, 0.25f);
+        glUniform4f(st.init_uSpecA0, 0.85f, 20.0f * deg2rad, 0.85f, 0.25f);
         glUniform4f(st.init_uSpecB0, wind.first, wind.second, 3.3f, 0.04f);
-        glUniform4f(st.init_uSpecA1, 0.85f, -15.0f * deg2rad, 1.0f, 1.0f);
+        glUniform4f(st.init_uSpecA1, 0.52f, -15.0f * deg2rad, 1.0f, 1.0f);
         glUniform4f(st.init_uSpecB1, swell.first, swell.second, 3.3f, 0.04f);
         glUniform4f(st.init_uLength, kCascadeLengths[0], kCascadeLengths[1], kCascadeLengths[2], kCascadeLengths[3]);
         glUniform4f(st.init_uCut,
@@ -1070,7 +1078,7 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
     glUniform1i(st.asm_uIn0, 0);
     glUniform1i(st.asm_uIn1, 1);
     glUniform1i(st.asm_uPrev, 2);
-    glUniform1f(st.asm_uLambda, 1.25f);
+    glUniform1f(st.asm_uLambda, 0.68f);
     glUniform1f(st.asm_uDt, dt);
     glUniform1f(st.asm_uFoamRecovery, 0.70f);
 
@@ -1333,6 +1341,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
+    gGL.setColorMask(true, true);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 }
 
