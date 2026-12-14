@@ -40,6 +40,7 @@ public:
 
     void renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent);
     void renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent);
+    void renderPostAlphaPass(double elapsed_seconds, const LLVector3& camera_pos_agent);
 
     void exitToStandardSlManually();
     void enableInRealmModeManually();

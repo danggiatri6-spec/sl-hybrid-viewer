@@ -1711,7 +1711,17 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     }
     renderSkyPass(elapsed_seconds, camera_pos_agent);
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.renderFrame(elapsed_seconds, cam);
+    controller_.terrainRenderer().renderAllLayers(cam);
+}
+
+void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
+{
+    if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
+    {
+        return;
+    }
+    std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
+    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
     renderWeatherParticles(elapsed_seconds, camera_pos_agent);
 }
 

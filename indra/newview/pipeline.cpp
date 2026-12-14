@@ -4295,6 +4295,14 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.loadMatrix(gGLModelView);
 
+    if (!LLPipeline::sRenderingHUDs && !gCubeSnapshot)
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::getInstance()->renderPostAlphaPass(
+            gFrameTimeSeconds,
+            LLViewerCamera::getInstance()->getOrigin()
+        );
+    }
+
     if (!gCubeSnapshot)
     {
         // debug displays
