@@ -141,6 +141,9 @@
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity" label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect" show_text="true" top="192" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
             </slider>
+            <button height="26" image_color="0.06 0.52 0.68 1" label="Ultra-Water Spectral Ocean Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_ultra_water_scene" top="230" width="284">
+                <button.commit_callback function="InRealm.Preset" parameter="ultra" />
+            </button>
         </panel>
 
         <!-- Tab 3: World Filters -->

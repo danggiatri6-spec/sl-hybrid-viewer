@@ -1915,21 +1915,12 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 applyLiveOceanPreset(name);
                 if (name == "storm")
                 {
-                    applyWorldFilter("storm");
+                    applyWeatherMode("storm");
                 }
-                else if (name == "lake")
+                else if (name == "ultra")
                 {
-                    applyWorldFilter("day");
-                    liveEnvState().cloud_density = 0.45f;
-                }
-                else if (name == "river")
-                {
-                    applyWorldFilter("day");
-                    liveEnvState().cloud_density = 0.65f;
-                }
-                else
-                {
-                    applyWorldFilter("day");
+                    applyTimeOfDay("noon");
+                    applyWeatherMode("clear");
                 }
             }
             return true;
@@ -2137,33 +2128,55 @@ void main()
     vec3 inkLinear = vec3(0.014, 0.015, 0.02);
     vec3 blur = (cTL + cTR + cBL + cBR + cTC + cBC + cML + cMR) * 0.125;
 
+    // Edge-preserving bilateral flattening (smooths micro-texture noise while keeping silhouettes razor sharp!)
+    vec2 bStep = texel * 1.65;
+    vec3 flatSum = cMC * 1.25;
+    float flatW = 1.25;
+    vec2 bOff[8] = vec2[8](
+        vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.0),
+        vec2(1.0, 0.0),  vec2(-1.0, 1.0), vec2(0.0, 1.0),  vec2(1.0, 1.0)
+    );
+    for (int k = 0; k < 8; k++)
+    {
+        vec3 s = texture(u_scene, v_uv + bOff[k] * bStep).rgb;
+        float diff = length(s - cMC);
+        float w = exp(-diff * diff * 26.0);
+        flatSum += s * w;
+        flatW += w;
+    }
+    vec3 flatCol = flatSum / max(flatW, 0.001);
+    float flatLum = getLuma(flatCol);
+
+    // Clean structural edge computed from flattened image (no noisy grass/fabric speckles!)
+    float fL = getLuma(texture(u_scene, v_uv + vec2(-bStep.x, 0.0)).rgb);
+    float fR = getLuma(texture(u_scene, v_uv + vec2( bStep.x, 0.0)).rgb);
+    float fT = getLuma(texture(u_scene, v_uv + vec2(0.0,  bStep.y)).rgb);
+    float fB = getLuma(texture(u_scene, v_uv + vec2(0.0, -bStep.y)).rgb);
+    float cleanEdge = length(vec2(fR - fL, fT - fB)) * 1.45;
+
     vec3 outCol = cMC;
 
     if (u_mode == 0)
     {
-        // Soft Pastel Japanese Manga — preserve sharpness & original luminance (NO brightness wash or blur!)
-        vec3 sharp = max(cMC + (cMC - blur) * 0.16, vec3(0.0));
-        float origLum = dot(sharp, vec3(0.2126, 0.7152, 0.0722));
-        // Gentle chroma softening without lifting exposure
-        vec3 softChroma = mix(vec3(origLum), sharp, 0.76);
-        // Subtle luminance-matched pastel tint (dusty rose shadows -> soft peach/mint mids -> neutral crisp highs)
+        // Flat Pastel Japanese Manga — edge-preserving flat planes + soft 3-tone cel + delicate plum outlines
+        float celBand = mix(flatLum, floor(flatLum * 4.0 + 0.35) / 4.0, 0.62);
+        vec3 base = max(flatCol * clamp(celBand / max(flatLum, 0.05), 0.65, 1.28), vec3(0.0));
+        float origLum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+        vec3 softChroma = mix(vec3(origLum), base, 0.80);
         vec3 shadowHue = vec3(1.04, 0.86, 0.94);
         vec3 midHue    = vec3(0.98, 0.96, 1.02);
         vec3 highHue   = vec3(1.02, 0.99, 0.96);
         vec3 hueMul = mix(shadowHue, mix(midHue, highHue, smoothstep(0.45, 0.85, origLum)), smoothstep(0.15, 0.55, origLum));
         vec3 pastel = softChroma * hueMul;
-        // Re-lock luminance to original so highlights never blow out or wash flat
         float newLum = max(dot(pastel, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.82, 1.12);
+        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.84, 1.10);
 
-        // Subtle halftone only inside deeper shadow regions
-        if (lMC < 0.38)
+        if (flatLum < 0.36)
         {
-            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.26);
-            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.35);
+            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.25);
+            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.32);
         }
-        // Crisp, delicate dusty-plum ink outline
-        float softEdge = smoothstep(0.18, 0.44, edgeStrength) * 0.68;
+        float softEdge = smoothstep(0.14, 0.34, cleanEdge) * 0.68;
         outCol = mix(mangaCol, vec3(0.22, 0.16, 0.24), softEdge);
     }
     else if (u_mode == 1)
@@ -2186,30 +2199,28 @@ void main()
     }
     else if (u_mode == 2)
     {
-        // Van Gogh Oil Painting (matched to user's bright airy reference: cobalt-blue darks, golden glow, woven canvas texture)
+        // Flat Painterly Van Gogh (clean flattened brush blocks + cobalt shadows + golden glow + woven canvas)
         vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(0.001, 0.001));
         float swirl = sin(v_uv.x * 18.0 + v_uv.y * 14.0 + u_time * 0.14) * 0.42;
         mat2 rot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
         vec2 bdir = rot * tangent * texel * 3.8;
-        vec3 sum = cMC * 0.34
-                 + texture(u_scene, v_uv + bdir).rgb * 0.20
-                 + texture(u_scene, v_uv - bdir).rgb * 0.20
+        vec3 sum = flatCol * 0.36
+                 + texture(u_scene, v_uv + bdir).rgb * 0.19
+                 + texture(u_scene, v_uv - bdir).rgb * 0.19
                  + texture(u_scene, v_uv + bdir * 1.9).rgb * 0.13
                  + texture(u_scene, v_uv - bdir * 1.9).rgb * 0.13;
         float sLum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(sLum), sum, 1.42);
-        // Lift darks toward rich cobalt blue while keeping sky/grass bright and crisp!
+        vec3 vivid = mix(vec3(sLum), sum, 1.44);
         vec3 cobaltShadow = vec3(0.08, 0.18, 0.46);
         vec3 warmGold = vec3(1.10, 1.00, 0.72);
         vivid = mix(vivid * 0.88 + cobaltShadow * 0.28,
                     vivid * warmGold,
-                    smoothstep(0.22, 0.82, lMC) * 0.65);
-        // Fine cross-woven painterly canvas texture (matches reference Screenshot 3!)
+                    smoothstep(0.22, 0.82, flatLum) * 0.65);
         float weaveX = sin(gl_FragCoord.x * 1.6) * 0.5 + 0.5;
         float weaveY = sin(gl_FragCoord.y * 1.6) * 0.5 + 0.5;
-        float canvasTex = ((weaveX * weaveY) - 0.35) * 0.045 + (hash21(floor(gl_FragCoord.xy * 0.8)) - 0.5) * 0.032;
+        float canvasTex = ((weaveX * weaveY) - 0.35) * 0.042 + (hash21(floor(gl_FragCoord.xy * 0.8)) - 0.5) * 0.028;
         vec3 halo = max(blur - vec3(0.48), vec3(0.0)) * vec3(1.22, 1.02, 0.52) * 0.42;
-        outCol = mix(max(vivid + halo + canvasTex, vec3(0.0)), vec3(0.06, 0.14, 0.36), smoothstep(0.20, 0.52, edgeStrength) * 0.30);
+        outCol = mix(max(vivid + halo + canvasTex, vec3(0.0)), vec3(0.06, 0.14, 0.36), smoothstep(0.16, 0.38, cleanEdge) * 0.34);
     }
     else if (u_mode == 3)
     {
@@ -2221,14 +2232,18 @@ void main()
     }
     else if (u_mode == 4)
     {
-        // Clean Vivid Cel Anime (matched to user's reference Screenshot 2: clean bright colors + crisp ink outlines!)
-        float celBand = floor(lMC * 5.0 + 0.40) / 5.0;
-        vec3 celCol = max(cMC * clamp(celBand / max(lMC, 0.05), 0.55, 1.38), vec3(0.0));
+        // Clean Flat Cel Anime (bilateral flat color planes + 3-tone cel shadow/mid/light + clean silhouettes!)
+        float tShadow = smoothstep(0.22, 0.27, flatLum);
+        float tHigh   = smoothstep(0.66, 0.72, flatLum);
+        float targetLum = mix(0.20, mix(0.54, 0.90, tHigh), tShadow);
+        vec3 celCol = max(flatCol * clamp(targetLum / max(flatLum, 0.06), 0.58, 1.38), vec3(0.0));
+        // Cool indigo tint in cel shadows, warm crisp highlight
+        celCol = mix(celCol * vec3(0.86, 0.90, 1.08), celCol * vec3(1.04, 1.02, 0.98), tShadow);
         float aLum = dot(celCol, vec3(0.2126, 0.7152, 0.0722));
-        celCol = max(mix(vec3(aLum), celCol, 1.34), vec3(0.0));
-        vec3 airyBloom = max(blur - vec3(0.55), vec3(0.0)) * 0.28;
-        float crispOutline = smoothstep(0.16, 0.34, edgeStrength);
-        outCol = mix(celCol + airyBloom, vec3(0.04, 0.04, 0.06), crispOutline * 0.90);
+        celCol = max(mix(vec3(aLum), celCol, 1.36), vec3(0.0));
+        vec3 airyBloom = max(blur - vec3(0.56), vec3(0.0)) * 0.26;
+        float crispOutline = smoothstep(0.13, 0.28, cleanEdge);
+        outCol = mix(celCol + airyBloom, vec3(0.04, 0.04, 0.06), crispOutline * 0.92);
     }
     else if (u_mode == 5)
     {

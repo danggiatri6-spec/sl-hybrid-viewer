@@ -105,6 +105,12 @@ void applyLiveOceanPreset(const std::string& preset) {
         t.wave_height = 1.25f; t.wave_speed = 1.65f; t.foam_scale = 2.20f;
         t.deep_rgb[0] = 0.010f; t.deep_rgb[1] = 0.055f; t.deep_rgb[2] = 0.105f;
         t.shallow_rgb[0] = 0.035f; t.shallow_rgb[1] = 0.210f; t.shallow_rgb[2] = 0.260f;
+    } else if (preset == "ultra") {
+        // Ultra-Water 4-Cascade Spectral Ocean Scene Preset
+        t.wave_height = 0.72f; t.wave_speed = 1.15f; t.foam_scale = 1.45f;
+        t.shore_width = 1.35f; t.opacity = 0.94f; t.reflectivity = 1.05f;
+        t.deep_rgb[0] = 0.008f; t.deep_rgb[1] = 0.082f; t.deep_rgb[2] = 0.165f;
+        t.shallow_rgb[0] = 0.032f; t.shallow_rgb[1] = 0.460f; t.shallow_rgb[2] = 0.540f;
     } else {
         // Default: web3duvm ocean preset
         t.wave_height = 0.48f; t.wave_speed = 1.05f; t.foam_scale = 1.25f;
@@ -134,13 +140,15 @@ out vec3 v_world_pos;
 out vec3 v_normal;
 out float v_elevation;
 out float v_steepness;
+out float v_jacobian;
 
-void addGerstnerWave(
+void addSpectralWave(
     vec2 p,
     vec2 dir,
     float steepness,
     float wavelength,
     float speed,
+    float phaseOffset,
     float time,
     float ampScale,
     inout vec3 disp,
@@ -151,7 +159,7 @@ void addGerstnerWave(
     vec2 d = normalize(dir);
     float k = 6.2831853 / max(wavelength, 0.25);
     float c = sqrt(9.81 / k) * speed;
-    float f = k * (dot(d, p) - c * time);
+    float f = k * (dot(d, p) - c * time) + phaseOffset;
     float a = (steepness / k) * ampScale;
 
     float sinF = sin(f);
@@ -178,7 +186,7 @@ void main()
     vec2 world_xy = u_anchor_xy + a_pos.xy * u_ocean_half;
     float dist_norm = clamp(length(a_pos.xy), 0.0, 1.0);
     float amp_fade = 1.0 - smoothstep(0.32, 0.92, dist_norm);
-    float amp_scale = clamp(u_wave_amp * 2.1, 0.25, 1.35) * amp_fade;
+    float amp_scale = clamp(u_wave_amp * 2.1, 0.25, 1.55) * amp_fade;
     float t = u_time * max(u_wave_freq * 0.72, 0.55);
 
     vec2 base_dir = normalize(u_flow_dir + vec2(0.001, 0.0));
@@ -188,19 +196,31 @@ void main()
     vec3 tangent = vec3(1.0, 0.0, 0.0);
     vec3 binormal = vec3(0.0, 1.0, 0.0);
 
-    // 6-wave Gerstner spectrum ported from web3duvm WaterSurface.tsx (Z-up for SL)
-    addGerstnerWave(world_xy, base_dir,                                  0.16, 26.0, 1.05, t, amp_scale, disp, tangent, binormal);
-    addGerstnerWave(world_xy, base_dir * 0.78 + perp_dir * 0.62,         0.13, 17.5, 1.15, t, amp_scale, disp, tangent, binormal);
-    addGerstnerWave(world_xy, base_dir * 0.55 - perp_dir * 0.84,         0.11, 11.2, 1.25, t, amp_scale, disp, tangent, binormal);
-    addGerstnerWave(world_xy, -base_dir * 0.35 + perp_dir * 0.94,        0.08,  7.4, 1.35, t, amp_scale, disp, tangent, binormal);
-    addGerstnerWave(world_xy, base_dir * 0.92 - perp_dir * 0.39,         0.06,  4.8, 1.50, t, amp_scale, disp, tangent, binormal);
-    addGerstnerWave(world_xy, -base_dir * 0.62 - perp_dir * 0.78,        0.05,  3.1, 1.65, t, amp_scale, disp, tangent, binormal);
+    // 4-Cascade Non-Harmonic Spectral Ocean (Ultra-Water inspired: Long Swells -> Mid -> Cross-Chop -> Ripples)
+    // Cascade 0: Long ocean swells
+    addSpectralWave(world_xy, base_dir * 0.95 + perp_dir * 0.31,  0.14, 115.0, 0.92, 0.7, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, base_dir * 0.68 - perp_dir * 0.73,  0.12,  78.0, 0.96, 2.1, t, amp_scale, disp, tangent, binormal);
+    // Cascade 1: Mid swells
+    addSpectralWave(world_xy, base_dir * 0.88 - perp_dir * 0.47,  0.13,  42.0, 1.04, 4.3, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, base_dir * 0.38 + perp_dir * 0.92,  0.11,  29.0, 1.08, 1.4, t, amp_scale, disp, tangent, binormal);
+    // Cascade 2: Cross-chop
+    addSpectralWave(world_xy, -base_dir * 0.26 + perp_dir * 0.96, 0.10,  16.0, 1.18, 5.2, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, base_dir * 0.76 + perp_dir * 0.65,  0.09,  11.5, 1.24, 3.6, t, amp_scale, disp, tangent, binormal);
+    // Cascade 3: Short wind waves
+    addSpectralWave(world_xy, base_dir * 0.92 - perp_dir * 0.39,  0.07,   6.8, 1.38, 0.9, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, -base_dir * 0.58 - perp_dir * 0.81, 0.06,   4.2, 1.48, 2.8, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, base_dir * 0.18 + perp_dir * 0.98,  0.04,   2.7, 1.62, 5.9, t, amp_scale, disp, tangent, binormal);
+    addSpectralWave(world_xy, -base_dir * 0.84 + perp_dir * 0.54, 0.03,   1.9, 1.75, 1.8, t, amp_scale, disp, tangent, binormal);
+
+    // Analytical 2D Jacobian determinant of horizontal displacement (J < 1 => wave crest compression/folding!)
+    float jacobian = tangent.x * binormal.y - tangent.y * binormal.x;
 
     vec3 p = vec3(world_xy + disp.xy, u_base_z + disp.z);
     v_world_pos = p;
     v_normal = normalize(cross(tangent, binormal));
     v_elevation = disp.z;
     v_steepness = clamp(length(disp.xy) / max(0.35, u_wave_amp * 2.5), 0.0, 1.5);
+    v_jacobian = jacobian;
 
     gl_Position = u_projection * u_modelview * vec4(p, 1.0);
 }
@@ -213,6 +233,7 @@ in vec3 v_world_pos;
 in vec3 v_normal;
 in float v_elevation;
 in float v_steepness;
+in float v_jacobian;
 
 uniform float u_time;
 uniform vec3 u_camera_pos;
@@ -374,11 +395,12 @@ void main()
     vec3 shallow_mix = mix(coastal_aqua, u_shallow_color, smoothstep(0.0, 0.35, water_depth));
     vec3 water_body = mix(shallow_mix, u_deep_color, smoothstep(0.18, 0.88, water_depth));
 
-    // Refracted seabed + animated cyan caustics in shallow coastal waters
-    vec2 refracted_uv = p + surface_tilt * (0.36 + water_depth * 0.42);
-    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, t, water_depth);
+    // Differential-area refracted seabed + lens-focused caustics (Ultra-Water style)
+    vec2 refracted_uv = p + surface_tilt * (0.38 + water_depth * 0.44);
+    float wave_convergence = clamp(1.0 / max(0.35, 1.0 + (hx + hy - 2.0 * micro_h) * 22.0), 0.35, 2.2);
+    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, t, water_depth) * mix(1.0, wave_convergence, 0.35 * (1.0 - water_depth));
     float seabed_vis = (1.0 - smoothstep(0.04, 0.72, water_depth)) * (1.0 - fresnel * 0.52);
-    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.35), seabed_vis * 0.84);
+    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.35), seabed_vis * 0.86);
 
     // Backlit subsurface scattering (SSS) through Gerstner wave crests
     vec3 sss_dir = normalize(L + N * 0.45);
@@ -421,9 +443,10 @@ void main()
         0.0, 0.96
     );
 
-    // Open-ocean soft crest whitecaps (controlled SOLELY by Foam Scale slider!)
-    float crest_wave = smoothstep(0.22, 0.78, v_steepness * 1.2 + (micro_h - 0.38) * 0.70);
-    float whitecap_foam = crest_wave * soft_froth * 1.05 * u_foam_scale;
+    // Open-ocean Jacobian wave-folding crest whitecaps (controlled SOLELY by Foam Scale slider!)
+    float jacobian_fold = smoothstep(0.88, 0.36, v_jacobian);
+    float crest_wave = max(jacobian_fold, smoothstep(0.22, 0.78, v_steepness * 1.2 + (micro_h - 0.38) * 0.70));
+    float whitecap_foam = crest_wave * soft_froth * 1.15 * u_foam_scale;
 
     // Gentle wind-streaked sea foam across open water when foam_scale > 0.7
     float web_boost = clamp((u_foam_scale - 0.7) * 0.38, 0.0, 0.80);
