@@ -154,6 +154,7 @@ in vec3 v_weights;
 uniform vec3 u_sun_dir;
 uniform vec3 u_sun_color;
 uniform vec3 u_ambient_color;
+uniform int u_biome_mode;
 
 out vec4 frag_color;
 
@@ -216,6 +217,13 @@ void main()
 
     vec3 albedo = sand_base * w.x + grass_base * w.y + rock_base * w.z;
 
+    // Ground biome overrides (1=Grassland, 2=Desert, 3=Snowfield)
+    float snow_sparkle = smoothstep(0.76, 0.96, vnoise(wp * 9.0) * vnoise(wp * 21.0));
+    vec3 snow_base = mix(vec3(0.74, 0.82, 0.90), vec3(0.92, 0.95, 0.99), fbm(wp * 0.25) * 0.65 + 0.35) + vec3(0.18) * snow_sparkle;
+    if (u_biome_mode == 1)      albedo = mix(grass_base, rock_base, w.z * 0.45);
+    else if (u_biome_mode == 2) albedo = mix(sand_base, rock_base, w.z * 0.35);
+    else if (u_biome_mode == 3) albedo = mix(snow_base, rock_base * 1.15, w.z * 0.30);
+
     // Micro-bump normal perturbation matching material grain
     float bump = (sand_ripple * 0.35 + sand_grain * 0.2) * w.x
                + (grass_blade * 0.45) * w.y
@@ -247,6 +255,8 @@ struct TerrainGlState {
     GLint u_sun_dir = -1;
     GLint u_sun_color = -1;
     GLint u_ambient_color = -1;
+    GLint u_biome_mode = -1;
+    int biome_mode = 0;
     std::unordered_map<std::string, TerrainGpuMesh> meshes;
 };
 
@@ -308,6 +318,7 @@ bool ensureTerrainProgram() {
     st.u_sun_dir       = glGetUniformLocation(prog, "u_sun_dir");
     st.u_sun_color     = glGetUniformLocation(prog, "u_sun_color");
     st.u_ambient_color = glGetUniformLocation(prog, "u_ambient_color");
+    st.u_biome_mode    = glGetUniformLocation(prog, "u_biome_mode");
     return true;
 }
 
@@ -443,6 +454,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
                 std::clamp(ambient.mV[VRED] * 0.42f, 0.18f, 0.46f),
                 std::clamp(ambient.mV[VGREEN] * 0.42f, 0.18f, 0.46f),
                 std::clamp(ambient.mV[VBLUE] * 0.42f, 0.20f, 0.50f));
+    glUniform1i(st.u_biome_mode, st.biome_mode);
 
     for (const auto& layer : built_layers_) {
         auto it = st.meshes.find(layer.scene_id);
@@ -458,6 +470,10 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_eb));
     glUseProgram(static_cast<GLuint>(prev_prog));
     gGL.setColorMask(true, true);
+}
+
+void setInRealmGroundBiome(int biome_mode) {
+    terrainGl().biome_mode = std::clamp(biome_mode, 0, 3);
 }
 
 } // namespace hybridworld::inrealm

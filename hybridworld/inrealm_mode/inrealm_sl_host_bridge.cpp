@@ -52,6 +52,7 @@ void setLiveOceanEnvironment(
     const float sun_col[3],
     const float sun_dir[3]);
 void applyLiveOceanPreset(const std::string& preset);
+void setInRealmGroundBiome(int biome_mode);
 
 namespace {
 
@@ -713,14 +714,60 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     controller_.onSceneAssetLoadFailed(load_err);
                     return;
                 }
-                bool ocean_enabled = true;
-                if (const auto* oe = layer.if_contains("ocean_enabled"); oe && oe->is_bool())
+                else
                 {
-                    ocean_enabled = oe->as_bool();
-                }
-                if (!ocean_enabled)
-                {
-                    controller_.waterRenderer().removeWaterLayer(layer_scene_id);
+                    bool ocean_enabled = true;
+                    if (const auto* oe = layer.if_contains("ocean_enabled"); oe && oe->is_bool())
+                    {
+                        ocean_enabled = oe->as_bool();
+                    }
+                    std::string ground_type = json_get_string(layer, "ground_type", ocean_enabled ? "ocean" : "none");
+                    LLStringUtil::toLower(ground_type);
+                    if (ground_type != "ocean")
+                    {
+                        controller_.waterRenderer().removeWaterLayer(layer_scene_id);
+                    }
+
+                    if (ground_type == "grassland" || ground_type == "desert" || ground_type == "snow")
+                    {
+                        const int biome_id = (ground_type == "grassland") ? 1 : (ground_type == "desert" ? 2 : 3);
+                        setInRealmGroundBiome(biome_id);
+
+                        constexpr uint32_t kBg = 65;
+                        TerrainLayerSpec bg;
+                        bg.scene_id = "__ground_biome_surround__";
+                        bg.revision_number = 1;
+                        bg.anchor_position = {anchor[0], anchor[1], anchor[2] - 0.12f};
+                        bg.size_meters = {1024.0f, 1024.0f};
+                        bg.height_range_meters = {-2.5f, 3.5f};
+                        bg.grid_width = kBg;
+                        bg.grid_height = kBg;
+                        bg.normalized_heights.resize(static_cast<size_t>(kBg) * kBg);
+                        bg.splat_weights.resize(static_cast<size_t>(kBg) * kBg);
+                        for (uint32_t gy = 0; gy < kBg; ++gy)
+                        {
+                            for (uint32_t gx = 0; gx < kBg; ++gx)
+                            {
+                                const float fx = static_cast<float>(gx) / static_cast<float>(kBg - 1) * 2.0f - 1.0f;
+                                const float fy = static_cast<float>(gy) / static_cast<float>(kBg - 1) * 2.0f - 1.0f;
+                                const float r = std::hypot(fx, fy);
+                                // Keep flat near parcel center, gentle rolling hills/dunes further out
+                                const float hill = std::clamp((r - 0.10f) * 1.4f, 0.0f, 1.0f)
+                                    * (0.5f + 0.35f * std::sin(fx * 9.0f + fy * 5.0f) * std::cos(fy * 8.0f - fx * 4.0f));
+                                const size_t idx = static_cast<size_t>(gy) * kBg + gx;
+                                bg.normalized_heights[idx] = std::clamp(0.41f + hill * 0.42f, 0.0f, 1.0f);
+                                if (biome_id == 1)      bg.splat_weights[idx] = {0.05f, 0.90f, 0.05f};
+                                else if (biome_id == 2) bg.splat_weights[idx] = {0.92f, 0.02f, 0.06f};
+                                else                    bg.splat_weights[idx] = {0.88f, 0.02f, 0.10f};
+                            }
+                        }
+                        controller_.terrainRenderer().upsertLayer(bg);
+                    }
+                    else
+                    {
+                        setInRealmGroundBiome(0);
+                        controller_.terrainRenderer().removeLayer("__ground_biome_surround__");
+                    }
                 }
             }
         }
