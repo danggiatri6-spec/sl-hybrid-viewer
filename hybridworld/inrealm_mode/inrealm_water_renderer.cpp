@@ -9,6 +9,7 @@
 #include "llviewertexture.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 namespace hybridworld::inrealm {
@@ -121,129 +122,281 @@ void applyLiveOceanPreset(const std::string& preset) {
 
 namespace {
 
+// ============================================================================
+// Ultra-Water 4-Cascade Stockham GPU FFT Ocean (Humpalumps/Ultra-Water, MIT)
+// Adapted for SL Viewer OpenGL 3.3 Core (Z-up)
+// ============================================================================
+constexpr int kFftN = 256;
+constexpr int kFftLogN = 8;
+constexpr int kFftCascades = 4;
+constexpr float kCascadeLengths[kFftCascades] = { 600.0f, 85.0f, 12.0f, 2.1f };
+constexpr float kFftLoopSeconds = 300.0f;
+
+const char* kQuadVertexShader = R"GLSL(
+#version 330 core
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+
+const char* kFftInitFragShader = R"GLSL(
+#version 330 core
+#define N 256
+#define PI 3.14159265359
+#define G 9.81
+#define ST 7.4e-5
+
+uniform vec4 uSpecA[2];
+uniform vec4 uSpecB[2];
+uniform vec4 uLength;
+uniform vec4 uCut;
+uniform float uCapFade;
+uniform uint uSeed;
+out vec4 outColor;
+
+uvec2 pcg2d(uvec2 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    return v;
+}
+
+vec2 gauss(ivec2 id, int c) {
+    uvec2 h = pcg2d(uvec2(id) + uvec2(uint(c) * 7919u, uint(c) * 104729u) + uSeed);
+    float u1 = (float(h.x) + 1.0) / 4294967296.0;
+    float u2 = float(h.y) / 4294967296.0;
+    float r = sqrt(-2.0 * log(u1));
+    return r * vec2(cos(2.0 * PI * u2), sin(2.0 * PI * u2));
+}
+
+float omega(float k) { return sqrt(G * k + ST * k * k * k); }
+
+float jonswap(float w, vec4 a, vec4 b) {
+    float wp = b.y;
+    float sigma = w <= wp ? 0.07 : 0.09;
+    float r = exp(-(w - wp) * (w - wp) / (2.0 * sigma * sigma * wp * wp));
+    float iw = 1.0 / w;
+    float q = wp * iw;
+    return a.x * b.x * G * G * iw * iw * iw * iw * iw * exp(-1.25 * q * q * q * q) * pow(b.z, r);
+}
+
+float normalisation(float s) {
+    float s2 = s * s, s3 = s2 * s, s4 = s3 * s;
+    if (s < 5.0) return -0.000564 * s4 + 0.00776 * s3 - 0.044 * s2 + 0.192 * s + 0.163;
+    return -4.80e-08 * s4 + 1.07e-05 * s3 - 9.53e-04 * s2 + 5.90e-02 * s + 3.93e-01;
+}
+
+float directional(float theta, float w, vec4 a, vec4 b) {
+    float x = w / b.y;
+    float s = x > 1.0 ? 9.77 * pow(x, -2.5) : 6.97 * pow(x, 5.0);
+    s += 16.0 * tanh(min(x, 20.0)) * a.w * a.w;
+    float t = theta - a.y;
+    float cosine2s = normalisation(s) * pow(abs(cos(0.5 * t)), 2.0 * s);
+    return mix(2.0 / PI * cos(t) * cos(t), cosine2s, a.z);
+}
+
+vec2 h0(ivec2 id, int c) {
+    float L = uLength[c];
+    float dk = 2.0 * PI / L;
+    vec2 k = vec2(id - N / 2) * dk;
+    float kl = length(k);
+    float lo = c == 0 ? 1e-4 : uCut[c - 1];
+    float hi = c == 3 ? 1e4 : uCut[c];
+    if (kl < lo || kl > hi) return vec2(0.0);
+    float w = omega(kl);
+    float dwdk = (G + 3.0 * ST * kl * kl) / (2.0 * w);
+    float theta = atan(k.y, k.x);
+    float S = 0.0;
+    for (int i = 0; i < 2; i++) {
+        if (uSpecA[i].x <= 0.0) continue;
+        float fade = c == 3 ? uCapFade : uSpecB[i].w;
+        S += jonswap(w, uSpecA[i], uSpecB[i]) * directional(theta, w, uSpecA[i], uSpecB[i])
+           * exp(-fade * fade * kl * kl);
+    }
+    return gauss(id, c) * sqrt(2.0 * S * dwdk / kl * dk * dk);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int c = p.y / N;
+    ivec2 id = ivec2(p.x, p.y - c * N);
+    vec2 a = h0(id, c);
+    vec2 b = h0((N - id) % N, c);
+    outColor = vec4(a, b.x, -b.y);
+}
+)GLSL";
+
+const char* kFftEvolveFragShader = R"GLSL(
+#version 330 core
+#define N 256
+#define PI 3.14159265359
+#define G 9.81
+#define ST 7.4e-5
+
+uniform highp sampler2D uH0;
+uniform vec4 uLength;
+uniform float uTime;
+layout(location = 0) out vec4 out0;
+layout(location = 1) out vec4 out1;
+
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+float omega(float k) { return sqrt(G * k + ST * k * k * k); }
+vec2 pack2(vec2 a, vec2 b) { return vec2(a.x - b.y, a.y + b.x); }
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int c = p.y / N;
+    vec2 k = vec2(ivec2(p.x, p.y - c * N) - N / 2) * (2.0 * PI / uLength[c]);
+    float kl = length(k);
+    float ik = kl > 1e-6 ? 1.0 / kl : 0.0;
+    const float W0 = 2.0 * PI / 300.0;
+    float ph = 2.0 * PI * fract(floor(omega(kl) / W0) * (uTime / 300.0));
+    vec2 e = vec2(cos(ph), sin(ph));
+    vec4 h0 = texelFetch(uH0, p, 0);
+    vec2 h = cmul(h0.xy, e) + cmul(h0.zw, vec2(e.x, -e.y));
+    vec2 ih = vec2(-h.y, h.x);
+
+    vec2 dx = ih * k.x * ik, dz = ih * k.y * ik;
+    vec2 dxdx = -h * k.x * k.x * ik, dzdz = -h * k.y * k.y * ik, dxdz = -h * k.x * k.y * ik;
+    vec2 dydx = ih * k.x, dydz = ih * k.y;
+
+    out0 = vec4(pack2(dx, dz), pack2(h, dxdz));
+    out1 = vec4(pack2(dydx, dydz), pack2(dxdx, dzdz));
+}
+)GLSL";
+
+const char* kFftStageFragShader = R"GLSL(
+#version 330 core
+#define N 256
+#define PI 3.14159265359
+
+uniform highp sampler2D uIn0;
+uniform highp sampler2D uIn1;
+uniform int uSub;
+uniform int uVertical;
+layout(location = 0) out vec4 out0;
+layout(location = 1) out vec4 out1;
+
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int i = uVertical == 1 ? p.y % N : p.x;
+    int hs = uSub >> 1;
+    int e = (i / uSub) * hs + (i & (hs - 1));
+    ivec2 pe, po;
+    if (uVertical == 1) {
+        int base = p.y - i;
+        pe = ivec2(p.x, base + e);
+        po = ivec2(p.x, base + e + N / 2);
+    } else {
+        pe = ivec2(e, p.y);
+        po = ivec2(e + N / 2, p.y);
+    }
+    float a = 2.0 * PI * float(i & (uSub - 1)) / float(uSub);
+    vec2 tw = vec2(cos(a), sin(a));
+    vec4 e0 = texelFetch(uIn0, pe, 0), o0 = texelFetch(uIn0, po, 0);
+    vec4 e1 = texelFetch(uIn1, pe, 0), o1 = texelFetch(uIn1, po, 0);
+    out0 = vec4(e0.xy + cmul(tw, o0.xy), e0.zw + cmul(tw, o0.zw));
+    out1 = vec4(e1.xy + cmul(tw, o1.xy), e1.zw + cmul(tw, o1.zw));
+}
+)GLSL";
+
+const char* kFftAssembleFragShader = R"GLSL(
+#version 330 core
+#define N 256
+
+uniform highp sampler2D uIn0;
+uniform highp sampler2D uIn1;
+uniform sampler2D uPrev;
+uniform int uCascade;
+uniform float uLambda;
+uniform float uDt;
+uniform float uFoamRecovery;
+layout(location = 0) out vec4 outDisp;
+layout(location = 1) out vec4 outSlope;
+
+void main() {
+    ivec2 id = ivec2(gl_FragCoord.xy);
+    ivec2 p = id + ivec2(0, uCascade * N);
+    float s = ((id.x + id.y) & 1) == 0 ? 1.0 : -1.0;
+    vec4 a = texelFetch(uIn0, p, 0) * s;
+    vec4 b = texelFetch(uIn1, p, 0) * s;
+    float dxx = uLambda * b.z, dzz = uLambda * b.w, dxz = uLambda * a.w;
+    float jac = (1.0 + dxx) * (1.0 + dzz) - dxz * dxz;
+    vec2 slope = b.xy / max(vec2(1.0 + dxx, 1.0 + dzz), vec2(0.2));
+    float prev = texelFetch(uPrev, id, 0).w;
+    float turb = min(jac, prev + uDt * uFoamRecovery / max(jac, 0.5));
+    outDisp = vec4(uLambda * a.x, a.z, uLambda * a.y, turb);
+    outSlope = vec4(slope, slope * slope);
+}
+)GLSL";
+
 const char* kOceanVertexShader = R"GLSL(
-#version 150 core
+#version 330 core
 
 in vec3 a_pos;
 
 uniform mat4 u_modelview;
 uniform mat4 u_projection;
-uniform float u_time;
 uniform vec2 u_anchor_xy;
 uniform float u_base_z;
 uniform float u_wave_amp;
-uniform float u_wave_freq;
-uniform vec2 u_flow_dir;
 uniform float u_ocean_half;
 
+uniform sampler2D u_disp0;
+uniform sampler2D u_disp1;
+uniform sampler2D u_disp2;
+
 out vec3 v_world_pos;
-out vec3 v_normal;
-out float v_elevation;
-out float v_steepness;
-out float v_jacobian;
-
-void addSpectralWave(
-    vec2 p,
-    vec2 dir,
-    float steepness,
-    float wavelength,
-    float speed,
-    float phaseOffset,
-    float time,
-    float ampScale,
-    inout vec3 disp,
-    inout vec3 tangent,
-    inout vec3 binormal
-)
-{
-    vec2 d = normalize(dir);
-    float k = 6.2831853 / max(wavelength, 0.25);
-    float c = sqrt(9.81 / k) * speed;
-    float f = k * (dot(d, p) - c * time) + phaseOffset;
-    float a = (steepness / k) * ampScale;
-
-    float sinF = sin(f);
-    float cosF = cos(f);
-
-    disp.x += d.x * (a * cosF);
-    disp.y += d.y * (a * cosF);
-    disp.z += a * sinF;
-
-    tangent += vec3(
-        -d.x * d.x * (steepness * ampScale * sinF),
-        -d.x * d.y * (steepness * ampScale * sinF),
-        d.x * (steepness * ampScale * cosF)
-    );
-    binormal += vec3(
-        -d.x * d.y * (steepness * ampScale * sinF),
-        -d.y * d.y * (steepness * ampScale * sinF),
-        d.y * (steepness * ampScale * cosF)
-    );
-}
+out vec2 v_uv_xy;
+out float v_amp_scale;
+out float v_amp_fade;
 
 void main()
 {
     vec2 world_xy = u_anchor_xy + a_pos.xy * u_ocean_half;
     float dist_norm = clamp(length(a_pos.xy), 0.0, 1.0);
-    float amp_fade = 1.0 - smoothstep(0.32, 0.92, dist_norm);
-    float amp_scale = clamp(u_wave_amp * 2.1, 0.25, 1.55) * amp_fade;
-    float t = u_time * max(u_wave_freq * 0.72, 0.55);
+    float amp_fade = 1.0 - smoothstep(0.38, 0.94, dist_norm);
+    float base_scale = clamp(u_wave_amp / 0.22, 0.25, 2.5);
+    float amp_scale = base_scale * amp_fade;
 
-    vec2 base_dir = normalize(u_flow_dir + vec2(0.001, 0.0));
-    vec2 perp_dir = vec2(-base_dir.y, base_dir.x);
+    // Sample 3 displaced FFT cascades (L = 600, 85, 12); cascade 3 (2.1m) is capillary slope
+    vec3 d0 = textureLod(u_disp0, world_xy / 600.0, 0.5).xyz;
+    vec3 d1 = textureLod(u_disp1, world_xy / 85.0,  0.5).xyz;
+    vec3 d2 = textureLod(u_disp2, world_xy / 12.0,  0.5).xyz;
+    vec3 d = (d0 + d1 + d2) * amp_scale;
 
-    vec3 disp = vec3(0.0);
-    vec3 tangent = vec3(1.0, 0.0, 0.0);
-    vec3 binormal = vec3(0.0, 1.0, 0.0);
-
-    // 4-Cascade Non-Harmonic Spectral Ocean (Ultra-Water inspired: Long Swells -> Mid -> Cross-Chop -> Ripples)
-    // Cascade 0: Long ocean swells
-    addSpectralWave(world_xy, base_dir * 0.95 + perp_dir * 0.31,  0.14, 115.0, 0.92, 0.7, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, base_dir * 0.68 - perp_dir * 0.73,  0.12,  78.0, 0.96, 2.1, t, amp_scale, disp, tangent, binormal);
-    // Cascade 1: Mid swells
-    addSpectralWave(world_xy, base_dir * 0.88 - perp_dir * 0.47,  0.13,  42.0, 1.04, 4.3, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, base_dir * 0.38 + perp_dir * 0.92,  0.11,  29.0, 1.08, 1.4, t, amp_scale, disp, tangent, binormal);
-    // Cascade 2: Cross-chop
-    addSpectralWave(world_xy, -base_dir * 0.26 + perp_dir * 0.96, 0.10,  16.0, 1.18, 5.2, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, base_dir * 0.76 + perp_dir * 0.65,  0.09,  11.5, 1.24, 3.6, t, amp_scale, disp, tangent, binormal);
-    // Cascade 3: Short wind waves
-    addSpectralWave(world_xy, base_dir * 0.92 - perp_dir * 0.39,  0.07,   6.8, 1.38, 0.9, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, -base_dir * 0.58 - perp_dir * 0.81, 0.06,   4.2, 1.48, 2.8, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, base_dir * 0.18 + perp_dir * 0.98,  0.04,   2.7, 1.62, 5.9, t, amp_scale, disp, tangent, binormal);
-    addSpectralWave(world_xy, -base_dir * 0.84 + perp_dir * 0.54, 0.03,   1.9, 1.75, 1.8, t, amp_scale, disp, tangent, binormal);
-
-    // Analytical 2D Jacobian determinant of horizontal displacement (J < 1 => wave crest compression/folding!)
-    float jacobian = tangent.x * binormal.y - tangent.y * binormal.x;
-
-    vec3 p = vec3(world_xy + disp.xy, u_base_z + disp.z);
+    // Ultra-Water disp = (Dx, Dy(up), Dz) -> SL Z-up = (world_xy.x + Dx, world_xy.y + Dz, base_z + Dy)
+    vec3 p = vec3(world_xy.x + d.x, world_xy.y + d.z, u_base_z + d.y);
     v_world_pos = p;
-    v_normal = normalize(cross(tangent, binormal));
-    v_elevation = disp.z;
-    v_steepness = clamp(length(disp.xy) / max(0.35, u_wave_amp * 2.5), 0.0, 1.5);
-    v_jacobian = jacobian;
+    v_uv_xy = world_xy;
+    v_amp_scale = base_scale;
+    v_amp_fade = amp_fade;
 
     gl_Position = u_projection * u_modelview * vec4(p, 1.0);
 }
 )GLSL";
 
 const char* kOceanFragmentShader = R"GLSL(
-#version 150 core
+#version 330 core
 
 in vec3 v_world_pos;
-in vec3 v_normal;
-in float v_elevation;
-in float v_steepness;
-in float v_jacobian;
+in vec2 v_uv_xy;
+in float v_amp_scale;
+in float v_amp_fade;
 
 uniform float u_time;
 uniform vec3 u_camera_pos;
 uniform vec2 u_anchor_xy;
-uniform float u_island_radius;
+uniform float u_base_z;
 uniform float u_ocean_half;
+uniform float u_island_radius;
 uniform vec3 u_sun_dir;
 uniform vec3 u_sun_color;
-uniform float u_wave_freq;
-uniform vec2 u_flow_dir;
 uniform float u_foam_scale;
 uniform float u_shore_width;
 uniform float u_opacity;
@@ -253,215 +406,153 @@ uniform vec3 u_shallow_color;
 uniform vec3 u_zenith_color;
 uniform vec3 u_horizon_color;
 
+uniform sampler2D u_disp0;
+uniform sampler2D u_disp1;
+uniform sampler2D u_disp2;
+uniform sampler2D u_slope0;
+uniform sampler2D u_slope1;
+uniform sampler2D u_slope2;
+uniform sampler2D u_slope3;
+
 out vec4 frag_color;
 
-float hash21(vec2 p)
-{
+float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
 }
 
-float valueNoise(vec2 p)
-{
+float valueNoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+    vec2 u = f * f * (3.0 - 2.0 * f);
     float a = hash21(i);
     float b = hash21(i + vec2(1.0, 0.0));
     float c = hash21(i + vec2(0.0, 1.0));
     float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p)
-{
+float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 3; i++)
-    {
+    for (int i = 0; i < 3; ++i) {
         v += a * valueNoise(p);
-        p = rot * p * 2.03 + vec2(13.1, 7.7);
+        p = rot * p * 2.05 + vec2(17.1, 31.7);
         a *= 0.5;
     }
     return v;
 }
 
-// Soft feathery billowing sea foam (replaces sharp polygonal Voronoi spider-webs!)
-float organicFoamPattern(vec2 p, float t)
-{
-    vec2 w1 = vec2(
-        fbm(p * 0.22 + vec2(t * 0.12, -t * 0.09)),
-        fbm(p * 0.22 + vec2(-t * 0.10, t * 0.13) + vec2(4.7, 2.3))
-    );
-    vec2 wp = p + (w1 - 0.5) * 3.6;
-
-    // Soft cloudy surf froth at two natural scales
-    float frothLarge = smoothstep(0.40, 0.80, fbm(wp * 0.42 + vec2(t * 0.16, -t * 0.11)));
-    float frothMid   = smoothstep(0.36, 0.78, fbm(wp * 1.15 - vec2(t * 0.22, t * 0.16)));
-    // Fine sparkling micro-bubbles (no hard polygon lines!)
-    float microBubbles = smoothstep(0.60, 0.90, valueNoise(wp * 3.4 + vec2(t * 0.28, -t * 0.20)));
-
-    return clamp(frothLarge * 0.58 + frothMid * 0.42 + microBubbles * 0.22, 0.0, 1.0);
-}
-
-float microWaveHeight(vec2 p, float t)
-{
-    float h = fbm(p * 0.42 + vec2(t * 0.34, -t * 0.22)) * 0.55;
-    h += fbm(p * 0.96 + vec2(-t * 0.46, t * 0.38)) * 0.30;
-    h += valueNoise(p * 2.15 + vec2(t * 0.62, t * 0.44)) * 0.15;
-    return h;
-}
-
-// Refracted procedural sand ripples + pebbles + sunlight caustics (from web3duvm WaterSurface.tsx)
-vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth)
-{
+vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth) {
     float ripple = sin(refractedUv.x * 1.65 + fbm(refractedUv * 0.42) * 3.8 + t * 0.35) * 0.5 + 0.5;
-    vec3 sandA = vec3(0.42, 0.36, 0.26);
-    vec3 sandB = vec3(0.54, 0.46, 0.34);
-    vec3 sandCol = mix(sandA, sandB, ripple);
-
-    float pebbles = valueNoise(refractedUv * 2.8);
-    float pebbleMask = smoothstep(0.68, 0.88, pebbles);
-    vec3 pebbleCol = vec3(0.24, 0.22, 0.20);
-    vec3 bed = mix(sandCol, pebbleCol, pebbleMask * 0.50);
-
+    vec3 sandCol = mix(vec3(0.42, 0.36, 0.26), vec3(0.54, 0.46, 0.34), ripple);
     float c1 = abs(sin(refractedUv.x * 0.95 + refractedUv.y * 0.72 + t * 1.25 + fbm(refractedUv * 0.45) * 3.2));
     float c2 = abs(sin(refractedUv.x * 0.72 - refractedUv.y * 1.02 - t * 1.05 + fbm(refractedUv * 0.45 + 4.1) * 3.0));
-    float caustic = pow(1.0 - min(c1, c2), 4.0) * (1.0 - smoothstep(0.0, 0.90, waterDepth));
-    return bed + vec3(0.45, 0.84, 0.82) * caustic * 0.55;
-}
-
-float threeLayerSparkle(vec2 p, float t)
-{
-    float l1 = valueNoise(p * 1.6 + vec2(t * 0.52, t * 0.31));
-    float l2 = valueNoise(p * 2.4 + vec2(-t * 0.44, t * 0.48) + vec2(7.3, 2.1));
-    float l3 = valueNoise(p * 3.5 + vec2(t * 0.29, -t * 0.61) + vec2(15.7, 9.4));
-    return smoothstep(0.32, 0.58, l1 * l2 * l3);
-}
-
-vec3 evalSkyReflection(vec3 refl, vec3 sun_dir, vec3 sun_color, vec3 zenith_rgb, vec3 horizon_rgb)
-{
-    float elev = clamp(refl.z, 0.0, 1.0);
-    vec3 sky = mix(horizon_rgb, zenith_rgb, pow(elev, 0.58));
-
-    float sun_vis = smoothstep(-0.08, 0.08, sun_dir.z);
-    float sun_dot = max(dot(refl, sun_dir), 0.0);
-    float halo = pow(sun_dot, 22.0) * 0.28 + pow(sun_dot, 180.0) * 0.52;
-    return sky + sun_color * halo * sun_vis;
+    float caustic = pow(1.0 - min(c1, c2), 4.0) * (1.0 - smoothstep(0.0, 0.85, waterDepth));
+    return sandCol + vec3(0.45, 0.84, 0.82) * caustic * 0.55;
 }
 
 void main()
 {
-    vec2 p = v_world_pos.xy;
-    float t = u_time * max(u_wave_freq * 0.72, 0.55);
-    float cam_dist = length(u_camera_pos - v_world_pos);
-    float detail_fade = 1.0 - smoothstep(25.0, 140.0, cam_dist);
+    vec2 to_anchor = v_world_pos.xy - u_anchor_xy;
+    float dist_norm = clamp(length(to_anchor) / max(u_ocean_half, 1.0), 0.0, 1.0);
+    float horizon_fog = smoothstep(0.45, 0.94, dist_norm);
 
-    vec2 base_dir = normalize(u_flow_dir + vec2(0.001, 0.0));
-    vec2 flow_p = p - base_dir * (t * 0.45);
+    // 1. Sample 4-cascade FFT slopes & LEAN second-moment variance
+    vec4 s0 = texture(u_slope0, v_uv_xy / 600.0);
+    vec4 s1 = texture(u_slope1, v_uv_xy / 85.0);
+    vec4 s2 = texture(u_slope2, v_uv_xy / 12.0);
+    vec4 s3 = texture(u_slope3, v_uv_xy / 2.1);
 
-    // Distance from island center drives smooth coastal shallow -> deep transition
-    float dist_island = length(p - u_anchor_xy);
-    float inner_r = u_island_radius * 0.38;
-    float outer_r = u_island_radius * 1.48;
-    float water_depth = clamp((dist_island - inner_r) / max(outer_r - inner_r, 1.0), 0.0, 1.0);
-    float coastal_zone = 1.0 - smoothstep(0.0, 0.52, water_depth);
-    float horizon_fog = smoothstep(u_ocean_half * 0.28, u_ocean_half * 0.92, cam_dist);
+    // Wind slicks (surfactant patches break up the far field naturally)
+    float slick = smoothstep(0.3, 0.7, valueNoise(v_uv_xy * 0.015 + u_time * 0.015));
+    float sl2 = mix(0.75, 1.0, slick);
+    float sl3 = mix(0.45, 1.0, slick);
 
-    // 1. Dual-layer FBM micro-wave normal perturbation
-    float eps = 0.14;
-    float micro_h = microWaveHeight(flow_p, t);
-    float hx = microWaveHeight(flow_p + vec2(eps, 0.0), t);
-    float hy = microWaveHeight(flow_p + vec2(0.0, eps), t);
-    vec2 surface_tilt = vec2((micro_h - hx) / eps, (micro_h - hy) / eps);
-    float coastal_calm = mix(0.50, 1.0, smoothstep(0.0, 0.45, water_depth));
-    float strength = 0.28 * (0.30 + 0.70 * detail_fade) * coastal_calm;
-    vec3 micro_n = vec3(surface_tilt.x * strength, surface_tilt.y * strength, 0.0);
+    float scale_slope = v_amp_scale * v_amp_fade;
+    vec2 slope = (s0.xy + s1.xy + s2.xy * sl2 + s3.xy * sl3) * scale_slope;
+    vec3 N = normalize(vec3(-slope.x, -slope.y, 1.0));
 
-    vec3 N = normalize(v_normal + micro_n);
+    // LEAN slope variance -> anti-aliased specular roughness in distance
+    vec2 m2 = (s0.zw + s1.zw + s2.zw * (sl2 * sl2) + s3.zw * (sl3 * sl3)) * (scale_slope * scale_slope);
+    vec2 var_xy = max(vec2(0.0005), m2 - slope * slope);
+    float roughness = clamp(sqrt(var_xy.x + var_xy.y) * 0.95 + 0.018, 0.02, 0.42);
+
     vec3 V = normalize(u_camera_pos - v_world_pos);
     vec3 L = normalize(u_sun_dir);
     vec3 H = normalize(L + V);
 
-    float ndotv = clamp(dot(N, V), 0.0, 1.0);
-    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 4.2), 0.02, 0.92);
+    // 2. Island bathymetry approximation for Beer-Lambert & shoreline foam
+    float radial = length(to_anchor) / max(u_island_radius, 8.0);
+    float shore_dist = max(radial - 0.34, 0.0);
+    float water_depth = clamp(shore_dist * 42.0, 0.05, 42.0);
+    float shallow_norm = clamp(shore_dist * 2.2, 0.0, 1.0);
 
-    // 2. Coastal turquoise -> deep navy Beer-Lambert body + refracted seabed & caustics
-    const vec3 coastal_aqua = vec3(0.08, 0.72, 0.76);
-    const vec3 foam_rgb     = vec3(0.86, 0.92, 0.96);
+    // 3. Physical Fresnel (Schlick F0=0.02) + Sky Dome Reflection
+    float ndotv = max(dot(N, V), 0.001);
+    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 5.0), 0.02, 0.98);
+    fresnel = clamp(fresnel * clamp(u_reflectivity * 1.4, 0.15, 1.85), 0.02, 0.96);
 
-    vec3 shallow_mix = mix(coastal_aqua, u_shallow_color, smoothstep(0.0, 0.35, water_depth));
-    vec3 water_body = mix(shallow_mix, u_deep_color, smoothstep(0.18, 0.88, water_depth));
-
-    // Differential-area refracted seabed + lens-focused caustics (Ultra-Water style)
-    vec2 refracted_uv = p + surface_tilt * (0.38 + water_depth * 0.44);
-    float wave_convergence = clamp(1.0 / max(0.35, 1.0 + (hx + hy - 2.0 * micro_h) * 22.0), 0.35, 2.2);
-    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, t, water_depth) * mix(1.0, wave_convergence, 0.35 * (1.0 - water_depth));
-    float seabed_vis = (1.0 - smoothstep(0.04, 0.72, water_depth)) * (1.0 - fresnel * 0.52);
-    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.35), seabed_vis * 0.86);
-
-    // Backlit subsurface scattering (SSS) through Gerstner wave crests
-    vec3 sss_dir = normalize(L + N * 0.45);
-    float sss_back = pow(clamp(dot(V, -sss_dir), 0.0, 1.0), 3.0);
-    float sss_crest = smoothstep(-0.08, 0.42, v_elevation) * (1.0 - coastal_zone * 0.40);
-    water_body += mix(u_shallow_color, vec3(0.10, 0.82, 0.76), 0.55) * (sss_back * 0.75 + 0.24) * sss_crest * 0.56;
-
-    // 3. Analytical Rayleigh sky reflection (locked to sky dome colors)
     vec3 R = reflect(-V, N);
-    if (R.z < 0.02) R.z = 0.02;
-    R = normalize(R);
-    vec3 sky_refl = evalSkyReflection(R, L, u_sun_color, u_zenith_color, u_horizon_color);
+    float sky_up = clamp(R.z, 0.0, 1.0);
+    vec3 sky_refl = mix(u_horizon_color, u_zenith_color, pow(sky_up, 0.48));
+    float refl_sun = pow(max(dot(R, L), 0.0), 32.0);
+    sky_refl += u_sun_color * refl_sun * 0.25;
 
-    float sun_vis = smoothstep(-0.08, 0.08, L.z);
-    float ndotl = max(dot(N, L), 0.0) * sun_vis;
-    float sky_lum = dot(u_zenith_color, vec3(0.3, 0.59, 0.11));
-    float ambient_base = mix(0.28, 0.62, clamp(sky_lum * 2.1, 0.0, 1.0));
-    vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
-    float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
-    float refl_mix = clamp((fresnel * 0.86 + 0.08) * depth_refl_mod * u_reflectivity, 0.0, 0.96);
-    vec3 surface_color = mix(lit_body, sky_refl, refl_mix);
+    // 4. Beer-Lambert Depth Absorption + Refracted Seabed Caustics + Subsurface Scattering
+    float ndotl = max(dot(N, L), 0.0);
+    float ambient_base = mix(0.28, 0.85, clamp(L.z * 0.65 + 0.45, 0.0, 1.0));
+    float absorb = exp(-water_depth * 0.22);
+    vec3 water_body = mix(u_deep_color, u_shallow_color, absorb) * (ambient_base + 0.35 * ndotl);
 
-    // 4. Dual-lobe solar specular + 3-layer sliding peak sparkles
+    vec2 refracted_uv = v_uv_xy + slope * 0.45;
+    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, shallow_norm);
+    float seabed_vis = (1.0 - smoothstep(0.04, 0.72, shallow_norm)) * (1.0 - fresnel * 0.55);
+    water_body = mix(water_body, seabed_col, seabed_vis * 0.82);
+
+    float wave_height_above = max(v_world_pos.z - u_base_z, 0.0);
+    float sss = pow(clamp(wave_height_above * 0.85, 0.0, 1.0), 1.35) * pow(max(dot(V, -L), 0.0), 2.2);
+    water_body += vec3(0.03, 0.42, 0.48) * sss * (0.45 + 0.55 * u_sun_color);
+
+    vec3 surface_col = mix(water_body, sky_refl, fresnel);
+
+    // 5. GGX Sun Glint modulated by LEAN roughness
+    float alpha_r = roughness * roughness;
     float ndoth = max(dot(N, H), 0.0);
-    float tight_glint = pow(ndoth, 300.0) * 1.05;
-    float broad_sheen = pow(ndoth, 32.0) * 0.20;
-    float sparkle_mask = threeLayerSparkle(flow_p * 0.62, t) * pow(max(dot(R, L), 0.0), 6.0) * detail_fade * 1.25;
-    vec3 sun_spec = u_sun_color * (tight_glint + broad_sheen + sparkle_mask) * sun_vis * (1.0 - horizon_fog * 0.55) * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
+    float denom = ndoth * ndoth * (alpha_r * alpha_r - 1.0) + 1.0;
+    float ggx = (alpha_r * alpha_r) / max(3.14159265 * denom * denom, 0.0005);
+    float glint_fade = 1.0 - smoothstep(0.55, 0.92, dist_norm);
+    vec3 sun_spec = u_sun_color * min(ggx * fresnel * 0.28, 1.4) * glint_fade;
 
-    // 5. Soft feathery sea foam — INDEPENDENT Shore Foam & Open-Ocean Foam!
-    float foam_noise = fbm(p * 0.34 + vec2(t * 0.16, -t * 0.12));
-    float soft_froth = organicFoamPattern(p, t);
-    float shore_span = clamp(0.16 + u_shore_width * 0.30, 0.04, 1.0);
-    float warped_depth = clamp(water_depth + (foam_noise - 0.5) * 0.16, 0.0, 1.0);
-    float shore_mask = (1.0 - smoothstep(0.0, shore_span, warped_depth)) * smoothstep(0.0, 0.03, water_depth);
-    float wave_wash = smoothstep(0.35, 0.95, sin(warped_depth * 13.0 + t * 1.9 + foam_noise * 4.2) * 0.5 + 0.5);
-    float shore_strength = clamp(u_shore_width, 0.0, 3.0);
-    float coastal_foam = clamp(
-        shore_mask * (soft_froth * 0.85 + wave_wash * soft_froth * 0.75) * clamp(shore_strength * 0.62, 0.0, 1.45),
-        0.0, 0.96
-    );
+    // 6. Jacobian Folding Whitewater Foam (Ultra-Water turb < 1.0) + Lacy Erosion
+    float turb0 = texture(u_disp0, v_uv_xy / 600.0).w;
+    float turb1 = texture(u_disp1, v_uv_xy / 85.0).w;
+    float turb2 = texture(u_disp2, v_uv_xy / 12.0).w;
+    float turb = min(turb0, min(turb1, turb2));
 
-    // Open-ocean Jacobian wave-folding crest whitecaps (controlled SOLELY by Foam Scale slider!)
-    float jacobian_fold = smoothstep(0.88, 0.36, v_jacobian);
-    float crest_wave = max(jacobian_fold, smoothstep(0.22, 0.78, v_steepness * 1.2 + (micro_h - 0.38) * 0.70));
-    float whitecap_foam = crest_wave * soft_froth * 1.15 * u_foam_scale;
+    float foam_lace = fbm(v_uv_xy * 0.85 + vec2(u_time * 0.12, -u_time * 0.08));
+    float foam_micro = fbm(v_uv_xy * 3.1 - vec2(u_time * 0.2, u_time * 0.14));
+    float lace_mask = smoothstep(0.28, 0.72, foam_lace * 0.65 + foam_micro * 0.35);
 
-    // Gentle wind-streaked sea foam across open water when foam_scale > 0.7
-    float web_boost = clamp((u_foam_scale - 0.7) * 0.38, 0.0, 0.80);
-    float open_foam = smoothstep(0.45, 0.82, fbm(flow_p * 0.30 + vec2(t * 0.16, -t * 0.10))) * soft_froth * web_boost;
+    float jac_foam = smoothstep(0.72, 0.18, turb) * clamp(u_foam_scale, 0.0, 2.5);
+    jac_foam *= mix(0.45, 1.15, lace_mask);
 
-    float total_foam = clamp(coastal_foam + whitecap_foam + open_foam, 0.0, 0.94);
-    vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
-    vec3 final_col = mix(surface_color + sun_spec, shaded_foam, total_foam);
+    // Coastal swash band around island perimeter
+    float band_w = clamp(u_shore_width, 0.0, 4.0) * 0.08;
+    float coastal = smoothstep(band_w, 0.0, shore_dist) * step(0.0, radial - 0.31);
+    float swash = 0.55 + 0.45 * sin(radial * 45.0 - u_time * 2.2 + foam_lace * 4.0);
+    float shore_foam = coastal * swash * lace_mask * clamp(u_foam_scale * 0.7 + 0.35, 0.0, 1.5);
 
-    // 6. Seamless horizon fog into exact sky-dome horizon color (safe HDR range)
+    float total_foam = clamp(jac_foam + shore_foam, 0.0, 0.94) * (1.0 - horizon_fog * 0.85);
+    vec3 foam_col = mix(u_shallow_color * 0.7 + 0.3, vec3(0.96, 0.99, 1.0), 0.85) * (max(ambient_base, 0.62) + 0.25 * ndotl);
+
+    vec3 final_col = mix(surface_col + sun_spec, foam_col, total_foam);
     final_col = mix(final_col, u_horizon_color, horizon_fog * 0.92);
-    final_col = clamp(final_col, vec3(0.0), vec3(0.90));
+    final_col = clamp(final_col, vec3(0.0), vec3(0.92));
 
-    // User-tunable water opacity (opaque horizon blends seamlessly into sky mist)
-    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
+    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.55, water_depth));
     alpha = max(alpha, total_foam * 0.94);
     alpha = mix(alpha, 1.0, horizon_fog);
 
@@ -470,6 +561,7 @@ void main()
 )GLSL";
 
 struct OceanGlState {
+    // Ocean mesh & render program
     GLuint program = 0;
     GLuint vao = 0;
     GLuint vbo = 0;
@@ -477,6 +569,25 @@ struct OceanGlState {
     GLsizei index_count = 0;
     bool attempted_init = false;
 
+    // 4-Cascade GPU FFT simulation programs & resources
+    GLuint prog_init = 0;
+    GLuint prog_evolve = 0;
+    GLuint prog_fft = 0;
+    GLuint prog_assemble = 0;
+    GLuint fbo_h0 = 0;
+    GLuint fbo_fft = 0;
+    GLuint fbo_out = 0;
+    GLuint fft_vao = 0;
+    GLuint h0_tex = 0;
+    GLuint ping_tex[2] = {0, 0};
+    GLuint pong_tex[2] = {0, 0};
+    GLuint disp_tex[kFftCascades][2] = {};
+    GLuint slope_tex[kFftCascades][2] = {};
+    int parity = 0;
+    bool h0_ready = false;
+    double last_sim_time = -1.0;
+
+    // Uniform locations: OceanSurface
     GLint u_modelview = -1;
     GLint u_projection = -1;
     GLint u_time = -1;
@@ -484,8 +595,6 @@ struct OceanGlState {
     GLint u_anchor_xy = -1;
     GLint u_base_z = -1;
     GLint u_wave_amp = -1;
-    GLint u_wave_freq = -1;
-    GLint u_flow_dir = -1;
     GLint u_ocean_half = -1;
     GLint u_island_radius = -1;
     GLint u_sun_dir = -1;
@@ -498,6 +607,16 @@ struct OceanGlState {
     GLint u_shallow_color = -1;
     GLint u_zenith_color = -1;
     GLint u_horizon_color = -1;
+    GLint u_disp[kFftCascades] = {-1, -1, -1, -1};
+    GLint u_slope[kFftCascades] = {-1, -1, -1, -1};
+
+    // Uniform locations: FFT passes
+    GLint init_uSpecA0 = -1, init_uSpecA1 = -1, init_uSpecB0 = -1, init_uSpecB1 = -1;
+    GLint init_uLength = -1, init_uCut = -1, init_uCapFade = -1, init_uSeed = -1;
+    GLint evo_uH0 = -1, evo_uLength = -1, evo_uTime = -1;
+    GLint fft_uIn0 = -1, fft_uIn1 = -1, fft_uSub = -1, fft_uVertical = -1;
+    GLint asm_uIn0 = -1, asm_uIn1 = -1, asm_uPrev = -1, asm_uCascade = -1;
+    GLint asm_uLambda = -1, asm_uDt = -1, asm_uFoamRecovery = -1;
 };
 
 OceanGlState& oceanGl() {
@@ -521,6 +640,51 @@ GLuint compileShaderStage(GLenum type, const char* src, const char* label) {
     return shader;
 }
 
+GLuint linkProgram(const char* vs_src, const char* fs_src, const char* label, bool bind_pos_attrib = false) {
+    GLuint vs = compileShaderStage(GL_VERTEX_SHADER, vs_src, label);
+    GLuint fs = compileShaderStage(GL_FRAGMENT_SHADER, fs_src, label);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    if (bind_pos_attrib) {
+        glBindAttribLocation(prog, 0, "a_pos");
+    }
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024] = {};
+        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "Ocean shader link failed (" << label << "): " << log << LL_ENDL;
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
+}
+
+GLuint createTexture2D(GLenum internal_fmt, int w, int h, GLenum filter_min, GLenum filter_mag, GLenum wrap, bool mipmaps) {
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal_fmt), w, h, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(filter_min));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(filter_mag));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(wrap));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(wrap));
+    if (mipmaps) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    return tex;
+}
+
 bool ensureOceanProgram() {
     OceanGlState& st = oceanGl();
     if (st.program != 0) {
@@ -531,33 +695,18 @@ bool ensureOceanProgram() {
     }
     st.attempted_init = true;
 
-    GLuint vs = compileShaderStage(GL_VERTEX_SHADER, kOceanVertexShader, "VS");
-    GLuint fs = compileShaderStage(GL_FRAGMENT_SHADER, kOceanFragmentShader, "FS");
-    if (!vs || !fs) {
-        if (vs) glDeleteShader(vs);
-        if (fs) glDeleteShader(fs);
+    st.program       = linkProgram(kOceanVertexShader, kOceanFragmentShader, "OceanSurface", true);
+    st.prog_init     = linkProgram(kQuadVertexShader, kFftInitFragShader, "FftInit");
+    st.prog_evolve   = linkProgram(kQuadVertexShader, kFftEvolveFragShader, "FftEvolve");
+    st.prog_fft      = linkProgram(kQuadVertexShader, kFftStageFragShader, "FftStage");
+    st.prog_assemble = linkProgram(kQuadVertexShader, kFftAssembleFragShader, "FftAssemble");
+
+    if (!st.program || !st.prog_init || !st.prog_evolve || !st.prog_fft || !st.prog_assemble) {
         return false;
     }
 
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glBindAttribLocation(prog, 0, "a_pos");
-    glLinkProgram(prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    GLint linked = GL_FALSE;
-    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        char log[1024] = {};
-        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
-        LL_WARNS("InRealm") << "Ocean shader link failed: " << log << LL_ENDL;
-        glDeleteProgram(prog);
-        return false;
-    }
-
-    st.program = prog;
+    // OceanSurface uniform locations
+    GLuint prog = st.program;
     st.u_modelview     = glGetUniformLocation(prog, "u_modelview");
     st.u_projection    = glGetUniformLocation(prog, "u_projection");
     st.u_time          = glGetUniformLocation(prog, "u_time");
@@ -565,8 +714,6 @@ bool ensureOceanProgram() {
     st.u_anchor_xy     = glGetUniformLocation(prog, "u_anchor_xy");
     st.u_base_z        = glGetUniformLocation(prog, "u_base_z");
     st.u_wave_amp      = glGetUniformLocation(prog, "u_wave_amp");
-    st.u_wave_freq     = glGetUniformLocation(prog, "u_wave_freq");
-    st.u_flow_dir      = glGetUniformLocation(prog, "u_flow_dir");
     st.u_ocean_half    = glGetUniformLocation(prog, "u_ocean_half");
     st.u_island_radius = glGetUniformLocation(prog, "u_island_radius");
     st.u_sun_dir       = glGetUniformLocation(prog, "u_sun_dir");
@@ -579,17 +726,94 @@ bool ensureOceanProgram() {
     st.u_shallow_color = glGetUniformLocation(prog, "u_shallow_color");
     st.u_zenith_color  = glGetUniformLocation(prog, "u_zenith_color");
     st.u_horizon_color = glGetUniformLocation(prog, "u_horizon_color");
+    for (int c = 0; c < kFftCascades; ++c) {
+        char dname[16], sname[16];
+        std::snprintf(dname, sizeof(dname), "u_disp%d", c);
+        std::snprintf(sname, sizeof(sname), "u_slope%d", c);
+        st.u_disp[c] = glGetUniformLocation(prog, dname);
+        st.u_slope[c] = glGetUniformLocation(prog, sname);
+    }
 
-    // Pre-build reusable unit ocean grid [-1, 1]^2 (128x128 cubic-warped for crisp Gerstner swells)
-    constexpr int kGrid = 128;
+    // FFT uniform locations
+    st.init_uSpecA0  = glGetUniformLocation(st.prog_init, "uSpecA[0]");
+    st.init_uSpecA1  = glGetUniformLocation(st.prog_init, "uSpecA[1]");
+    st.init_uSpecB0  = glGetUniformLocation(st.prog_init, "uSpecB[0]");
+    st.init_uSpecB1  = glGetUniformLocation(st.prog_init, "uSpecB[1]");
+    st.init_uLength  = glGetUniformLocation(st.prog_init, "uLength");
+    st.init_uCut     = glGetUniformLocation(st.prog_init, "uCut");
+    st.init_uCapFade = glGetUniformLocation(st.prog_init, "uCapFade");
+    st.init_uSeed    = glGetUniformLocation(st.prog_init, "uSeed");
+
+    st.evo_uH0     = glGetUniformLocation(st.prog_evolve, "uH0");
+    st.evo_uLength = glGetUniformLocation(st.prog_evolve, "uLength");
+    st.evo_uTime   = glGetUniformLocation(st.prog_evolve, "uTime");
+
+    st.fft_uIn0      = glGetUniformLocation(st.prog_fft, "uIn0");
+    st.fft_uIn1      = glGetUniformLocation(st.prog_fft, "uIn1");
+    st.fft_uSub      = glGetUniformLocation(st.prog_fft, "uSub");
+    st.fft_uVertical = glGetUniformLocation(st.prog_fft, "uVertical");
+
+    st.asm_uIn0          = glGetUniformLocation(st.prog_assemble, "uIn0");
+    st.asm_uIn1          = glGetUniformLocation(st.prog_assemble, "uIn1");
+    st.asm_uPrev         = glGetUniformLocation(st.prog_assemble, "uPrev");
+    st.asm_uCascade      = glGetUniformLocation(st.prog_assemble, "uCascade");
+    st.asm_uLambda       = glGetUniformLocation(st.prog_assemble, "uLambda");
+    st.asm_uDt           = glGetUniformLocation(st.prog_assemble, "uDt");
+    st.asm_uFoamRecovery = glGetUniformLocation(st.prog_assemble, "uFoamRecovery");
+
+    // Save current GL bindings before creating textures/FBOs/VAOs
+    GLint prev_vao = 0, prev_array_buf = 0, prev_elem_buf = 0, prev_fbo = 0, prev_tex = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+
+    // Create 4-cascade FFT textures (256 x 1024 atlas + 256 x 256 mipmapped outputs)
+    const int atlas_h = kFftN * kFftCascades;
+    st.h0_tex      = createTexture2D(GL_RGBA32F, kFftN, atlas_h, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
+    st.ping_tex[0] = createTexture2D(GL_RGBA16F, kFftN, atlas_h, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
+    st.ping_tex[1] = createTexture2D(GL_RGBA16F, kFftN, atlas_h, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
+    st.pong_tex[0] = createTexture2D(GL_RGBA16F, kFftN, atlas_h, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
+    st.pong_tex[1] = createTexture2D(GL_RGBA16F, kFftN, atlas_h, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
+
+    for (int c = 0; c < kFftCascades; ++c) {
+        for (int p = 0; p < 2; ++p) {
+            st.disp_tex[c][p]  = createTexture2D(GL_RGBA16F, kFftN, kFftN, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR, GL_REPEAT, true);
+            st.slope_tex[c][p] = createTexture2D(GL_RGBA16F, kFftN, kFftN, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR, GL_REPEAT, true);
+        }
+    }
+
+    glGenFramebuffers(1, &st.fbo_h0);
+    glGenFramebuffers(1, &st.fbo_fft);
+    glGenFramebuffers(1, &st.fbo_out);
+    glGenVertexArrays(1, &st.fft_vao);
+
+    // Clear initial displacement textures so turb = 1.0 (no foam on frame 0)
+    glBindFramebuffer(GL_FRAMEBUFFER, st.fbo_out);
+    for (int c = 0; c < kFftCascades; ++c) {
+        for (int p = 0; p < 2; ++p) {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, st.disp_tex[c][p], 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, st.slope_tex[c][p], 0);
+            static const GLenum bufs2[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+            glDrawBuffers(2, bufs2);
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+
+    // Pre-build 192x192 cubic-warped ocean grid [-1, 1]^2 for crisp FFT swells & shore detail
+    constexpr int kGrid = 192;
     std::vector<float> verts;
     verts.reserve(kGrid * kGrid * 3);
     for (int y = 0; y < kGrid; ++y) {
         const float sv = (static_cast<float>(y) / static_cast<float>(kGrid - 1)) * 2.0f - 1.0f;
-        const float wy = sv * (0.12f + 0.88f * sv * sv);
+        const float wy = sv * (0.14f + 0.86f * sv * sv);
         for (int x = 0; x < kGrid; ++x) {
             const float su = (static_cast<float>(x) / static_cast<float>(kGrid - 1)) * 2.0f - 1.0f;
-            const float wx = su * (0.12f + 0.88f * su * su);
+            const float wx = su * (0.14f + 0.86f * su * su);
             verts.push_back(wx);
             verts.push_back(wy);
             verts.push_back(0.0f);
@@ -614,13 +838,6 @@ bool ensureOceanProgram() {
     }
     st.index_count = static_cast<GLsizei>(indices.size());
 
-    GLint prev_vao = 0;
-    GLint prev_array_buf = 0;
-    GLint prev_elem_buf = 0;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
-    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
-
     glGenVertexArrays(1, &st.vao);
     glBindVertexArray(st.vao);
 
@@ -638,8 +855,178 @@ bool ensureOceanProgram() {
     glBindVertexArray(static_cast<GLuint>(prev_vao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
-    LL_INFOS("InRealm") << "Compiled custom per-pixel InRealm ocean GLSL shader successfully." << LL_ENDL;
+    LL_INFOS("InRealm") << "Initialized Ultra-Water 4-Cascade GPU Stockham FFT Ocean simulator." << LL_ENDL;
     return true;
+}
+
+void updateFftOcean(double elapsed_seconds, float speed_scale) {
+    OceanGlState& st = oceanGl();
+    if (!st.program || !st.prog_init) {
+        return;
+    }
+
+    float dt = 0.016f;
+    if (st.last_sim_time >= 0.0) {
+        dt = static_cast<float>(std::clamp(elapsed_seconds - st.last_sim_time, 0.001, 0.05));
+    }
+    st.last_sim_time = elapsed_seconds;
+    dt *= std::clamp(speed_scale, 0.1f, 3.0f);
+    const float sim_time = static_cast<float>(std::fmod(elapsed_seconds * std::clamp(speed_scale, 0.1f, 3.0f), static_cast<double>(kFftLoopSeconds)));
+
+    // Save SL GL state completely before running offscreen FBO passes
+    GLint prev_fbo = 0, prev_prog = 0, prev_vao = 0, prev_active = 0;
+    GLint prev_vp[4] = {0, 0, 0, 0};
+    GLint prev_tex[3] = {0, 0, 0};
+    GLboolean prev_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+    glGetIntegerv(GL_VIEWPORT, prev_vp);
+    glGetBooleanv(GL_COLOR_WRITEMASK, prev_mask);
+    for (int i = 0; i < 3; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex[i]);
+    }
+
+    const GLboolean was_depth   = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean was_blend   = glIsEnabled(GL_BLEND);
+    const GLboolean was_cull    = glIsEnabled(GL_CULL_FACE);
+    const GLboolean was_scissor = glIsEnabled(GL_SCISSOR_TEST);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindVertexArray(st.fft_vao);
+
+    constexpr int atlas_h = kFftN * kFftCascades;
+    static const GLenum bufs1[1] = { GL_COLOR_ATTACHMENT0 };
+    static const GLenum bufs2[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+
+    // 1. Initialize JONSWAP + directional h0 spectrum once
+    if (!st.h0_ready) {
+        st.h0_ready = true;
+        auto jonswap = [](float wind_speed, float fetch_km) {
+            const float fetch = fetch_km * 1000.0f;
+            const float alpha = 0.076f * std::pow((9.81f * fetch) / (wind_speed * wind_speed), -0.22f);
+            const float peak_w = 22.0f * std::pow((wind_speed * fetch) / (9.81f * 9.81f), -0.33f);
+            return std::pair<float, float>(alpha, peak_w);
+        };
+        const auto wind = jonswap(9.0f, 120.0f);
+        const auto swell = jonswap(7.0f, 900.0f);
+        const float deg2rad = 3.14159265359f / 180.0f;
+        const float two_pi = 6.28318530718f;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, st.fbo_h0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, st.h0_tex, 0);
+        glDrawBuffers(1, bufs1);
+        glViewport(0, 0, kFftN, atlas_h);
+
+        glUseProgram(st.prog_init);
+        glUniform4f(st.init_uSpecA0, 1.0f, 20.0f * deg2rad, 0.85f, 0.25f);
+        glUniform4f(st.init_uSpecB0, wind.first, wind.second, 3.3f, 0.04f);
+        glUniform4f(st.init_uSpecA1, 0.7f, -15.0f * deg2rad, 1.0f, 1.0f);
+        glUniform4f(st.init_uSpecB1, swell.first, swell.second, 3.3f, 0.04f);
+        glUniform4f(st.init_uLength, kCascadeLengths[0], kCascadeLengths[1], kCascadeLengths[2], kCascadeLengths[3]);
+        glUniform4f(st.init_uCut,
+                    (two_pi / kCascadeLengths[1]) * 6.0f,
+                    (two_pi / kCascadeLengths[2]) * 6.0f,
+                    (two_pi / kCascadeLengths[3]) * 6.0f,
+                    0.0f);
+        glUniform1f(st.init_uCapFade, 0.08f);
+        glUniform1ui(st.init_uSeed, 1337u);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // 2. Evolve time spectrum -> ping_tex[0..1]
+    glBindFramebuffer(GL_FRAMEBUFFER, st.fbo_fft);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, st.ping_tex[0], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, st.ping_tex[1], 0);
+    glDrawBuffers(2, bufs2);
+    glViewport(0, 0, kFftN, atlas_h);
+
+    glUseProgram(st.prog_evolve);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, st.h0_tex);
+    glUniform1i(st.evo_uH0, 0);
+    glUniform4f(st.evo_uLength, kCascadeLengths[0], kCascadeLengths[1], kCascadeLengths[2], kCascadeLengths[3]);
+    glUniform1f(st.evo_uTime, sim_time);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // 3. 16-stage Stockham Radix-2 IFFT (horizontal + vertical)
+    GLuint* src = st.ping_tex;
+    GLuint* dst = st.pong_tex;
+    glUseProgram(st.prog_fft);
+    glUniform1i(st.fft_uIn0, 0);
+    glUniform1i(st.fft_uIn1, 1);
+
+    for (int dir = 0; dir < 2; ++dir) {
+        glUniform1i(st.fft_uVertical, dir);
+        for (int s = 1; s <= kFftLogN; ++s) {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst[0], 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, dst[1], 0);
+            glDrawBuffers(2, bufs2);
+
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, src[0]);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, src[1]);
+            glUniform1i(st.fft_uSub, 1 << s);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            std::swap(src, dst);
+        }
+    }
+
+    // 4. Assemble each cascade -> disp_tex & slope_tex + mipmaps
+    const int next_parity = st.parity ^ 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, st.fbo_out);
+    glViewport(0, 0, kFftN, kFftN);
+    glUseProgram(st.prog_assemble);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, src[0]);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, src[1]);
+    glUniform1i(st.asm_uIn0, 0);
+    glUniform1i(st.asm_uIn1, 1);
+    glUniform1i(st.asm_uPrev, 2);
+    glUniform1f(st.asm_uLambda, 0.85f);
+    glUniform1f(st.asm_uDt, dt);
+    glUniform1f(st.asm_uFoamRecovery, 0.70f);
+
+    for (int c = 0; c < kFftCascades; ++c) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, st.disp_tex[c][next_parity], 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, st.slope_tex[c][next_parity], 0);
+        glDrawBuffers(2, bufs2);
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, st.disp_tex[c][st.parity]);
+        glUniform1i(st.asm_uCascade, c);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        glBindTexture(GL_TEXTURE_2D, st.disp_tex[c][next_parity]);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, st.slope_tex[c][next_parity]);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    st.parity = next_parity;
+
+    // Restore SL GL state
+    if (was_depth)   glEnable(GL_DEPTH_TEST);
+    if (was_blend)   glEnable(GL_BLEND);
+    if (was_cull)    glEnable(GL_CULL_FACE);
+    if (was_scissor) glEnable(GL_SCISSOR_TEST);
+    glColorMask(prev_mask[0], prev_mask[1], prev_mask[2], prev_mask[3]);
+    glViewport(prev_vp[0], prev_vp[1], prev_vp[2], prev_vp[3]);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    for (int i = 0; i < 3; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex[i]));
+    }
+    glActiveTexture(static_cast<GLenum>(prev_active));
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glUseProgram(static_cast<GLuint>(prev_prog));
 }
 
 void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float ocean_half_y, float base_z) {
@@ -777,6 +1164,9 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         return;
     }
 
+    const LiveOceanTuning& tune = liveOceanTuning();
+    updateFftOcean(elapsed_seconds, tune.wave_speed);
+
     OceanGlState& st = oceanGl();
     LLGLState blend_state(GL_BLEND, GL_TRUE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
@@ -790,14 +1180,32 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     GLint prev_vao = 0;
     GLint prev_array_buf = 0;
     GLint prev_elem_buf = 0;
+    GLint prev_active_tex = 0;
+    GLint prev_tex[8] = {};
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
     glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_tex);
+    for (int i = 0; i < 8; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex[i]);
+    }
 
-    const LiveOceanTuning& tune = liveOceanTuning();
     glUseProgram(st.program);
     glBindVertexArray(st.vao);
+
+    // Bind 4-cascade FFT displacement (units 0..3) and slope (units 4..7) textures
+    for (int c = 0; c < kFftCascades; ++c) {
+        glActiveTexture(GL_TEXTURE0 + c);
+        glBindTexture(GL_TEXTURE_2D, st.disp_tex[c][st.parity]);
+        glUniform1i(st.u_disp[c], c);
+
+        glActiveTexture(GL_TEXTURE4 + c);
+        glBindTexture(GL_TEXTURE_2D, st.slope_tex[c][st.parity]);
+        glUniform1i(st.u_slope[c], 4 + c);
+    }
+
     glUniform1f(st.u_time, t * tune.wave_speed);
     glUniform3f(st.u_camera_pos, camera_pos[0], camera_pos[1], camera_pos[2]);
     if (tune.has_custom_env) {
@@ -829,14 +1237,17 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         glUniform2f(st.u_anchor_xy, water.anchor_position[0], water.anchor_position[1]);
         glUniform1f(st.u_base_z, base_z);
         glUniform1f(st.u_wave_amp, tune.wave_height);
-        glUniform1f(st.u_wave_freq, std::max(water.wave_frequency, 0.7f));
-        glUniform2f(st.u_flow_dir, water.flow_direction[0], water.flow_direction[1]);
         glUniform1f(st.u_ocean_half, ocean_half);
         glUniform1f(st.u_island_radius, island_radius);
 
         glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
     }
 
+    for (int i = 0; i < 8; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex[i]));
+    }
+    glActiveTexture(static_cast<GLenum>(prev_active_tex));
     glBindVertexArray(static_cast<GLuint>(prev_vao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));

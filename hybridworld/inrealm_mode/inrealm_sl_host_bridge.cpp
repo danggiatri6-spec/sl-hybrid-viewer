@@ -2158,25 +2158,24 @@ void main()
 
     if (u_mode == 0)
     {
-        // Flat Pastel Japanese Manga — edge-preserving flat planes + soft 3-tone cel + delicate plum outlines
-        float celBand = mix(flatLum, floor(flatLum * 4.0 + 0.35) / 4.0, 0.62);
-        vec3 base = max(flatCol * clamp(celBand / max(flatLum, 0.05), 0.65, 1.28), vec3(0.0));
-        float origLum = dot(base, vec3(0.2126, 0.7152, 0.0722));
-        vec3 softChroma = mix(vec3(origLum), base, 0.80);
+        // Crisp Soft Pastel Japanese Manga (restored sharp facial detail + luminance-locked pastel hue)
+        vec3 sharp = max(cMC + (cMC - blur) * 0.16, vec3(0.0));
+        float origLum = dot(sharp, vec3(0.2126, 0.7152, 0.0722));
+        vec3 softChroma = mix(vec3(origLum), sharp, 0.76);
         vec3 shadowHue = vec3(1.04, 0.86, 0.94);
         vec3 midHue    = vec3(0.98, 0.96, 1.02);
         vec3 highHue   = vec3(1.02, 0.99, 0.96);
         vec3 hueMul = mix(shadowHue, mix(midHue, highHue, smoothstep(0.45, 0.85, origLum)), smoothstep(0.15, 0.55, origLum));
         vec3 pastel = softChroma * hueMul;
         float newLum = max(dot(pastel, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.84, 1.10);
+        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.82, 1.12);
 
-        if (flatLum < 0.36)
+        if (lMC < 0.38)
         {
-            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.25);
-            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.32);
+            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.26);
+            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.35);
         }
-        float softEdge = smoothstep(0.14, 0.34, cleanEdge) * 0.68;
+        float softEdge = smoothstep(0.18, 0.44, edgeStrength) * 0.68;
         outCol = mix(mangaCol, vec3(0.22, 0.16, 0.24), softEdge);
     }
     else if (u_mode == 1)
@@ -2199,28 +2198,40 @@ void main()
     }
     else if (u_mode == 2)
     {
-        // Flat Painterly Van Gogh (clean flattened brush blocks + cobalt shadows + golden glow + woven canvas)
-        vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(0.001, 0.001));
-        float swirl = sin(v_uv.x * 18.0 + v_uv.y * 14.0 + u_time * 0.14) * 0.42;
-        mat2 rot = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl));
-        vec2 bdir = rot * tangent * texel * 3.8;
-        vec3 sum = flatCol * 0.36
-                 + texture(u_scene, v_uv + bdir).rgb * 0.19
-                 + texture(u_scene, v_uv - bdir).rgb * 0.19
-                 + texture(u_scene, v_uv + bdir * 1.9).rgb * 0.13
-                 + texture(u_scene, v_uv - bdir * 1.9).rgb * 0.13;
-        float sLum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
-        vec3 vivid = mix(vec3(sLum), sum, 1.44);
-        vec3 cobaltShadow = vec3(0.08, 0.18, 0.46);
-        vec3 warmGold = vec3(1.10, 1.00, 0.72);
-        vivid = mix(vivid * 0.88 + cobaltShadow * 0.28,
-                    vivid * warmGold,
-                    smoothstep(0.22, 0.82, flatLum) * 0.65);
-        float weaveX = sin(gl_FragCoord.x * 1.6) * 0.5 + 0.5;
-        float weaveY = sin(gl_FragCoord.y * 1.6) * 0.5 + 0.5;
-        float canvasTex = ((weaveX * weaveY) - 0.35) * 0.042 + (hash21(floor(gl_FragCoord.xy * 0.8)) - 0.5) * 0.028;
-        vec3 halo = max(blur - vec3(0.48), vec3(0.0)) * vec3(1.22, 1.02, 0.52) * 0.42;
-        outCol = mix(max(vivid + halo + canvasTex, vec3(0.0)), vec3(0.06, 0.14, 0.36), smoothstep(0.16, 0.38, cleanEdge) * 0.34);
+        // True Starry Night Van Gogh Impasto: coarse directional swirling brush dabs + Prussian blue & cadmium gold
+        vec2 dabGrid = floor(gl_FragCoord.xy / 4.5) * 4.5 + 2.25;
+        vec2 dabUv = dabGrid / max(u_resolution, vec2(1.0));
+        float swirlField = sin(dabUv.x * 11.0 + dabUv.y * 8.0 + u_time * 0.18) * 1.85
+                         + cos(dabUv.x * 5.5 - dabUv.y * 9.5) * 0.95;
+        vec2 tangent = normalize(vec2(-gyL, gxL) + vec2(cos(swirlField), sin(swirlField)) * 0.65 + vec2(0.001));
+        vec2 bstep = tangent * texel * 5.5;
+
+        // Quantized impasto brushstroke dab sampling
+        vec3 s0 = texture(u_scene, dabUv).rgb;
+        vec3 s1 = texture(u_scene, dabUv + bstep).rgb;
+        vec3 s2 = texture(u_scene, dabUv - bstep).rgb;
+        vec3 s3 = texture(u_scene, dabUv + bstep * 2.1).rgb;
+        vec3 s4 = texture(u_scene, dabUv - bstep * 2.1).rgb;
+        vec3 dabCol = (s0 * 0.30 + s1 * 0.22 + s2 * 0.22 + s3 * 0.13 + s4 * 0.13);
+
+        float dLum = dot(dabCol, vec3(0.2126, 0.7152, 0.0722));
+        // Posterize slightly into thick paint ridges + high saturation
+        float ridgeBand = floor(dLum * 7.0 + 0.3) / 7.0;
+        vec3 paint = mix(vec3(dLum), dabCol, 1.85) * clamp(ridgeBand / max(dLum, 0.06), 0.72, 1.35);
+
+        // Iconic Starry Night Prussian/Cobalt Blue shadows -> Teal mids -> Cadmium Gold highlights
+        vec3 prussianBlue = vec3(0.04, 0.12, 0.42);
+        vec3 ultramarine  = vec3(0.10, 0.34, 0.68);
+        vec3 cadmiumGold  = vec3(1.18, 0.92, 0.26);
+        vec3 palette = mix(prussianBlue, mix(ultramarine, cadmiumGold, smoothstep(0.45, 0.85, dLum)), smoothstep(0.10, 0.55, dLum));
+        paint = mix(paint, palette * (0.65 + 0.65 * dLum), 0.54);
+
+        // Directional impasto paint ridge highlight (thick oil stroke relief)
+        vec2 localDab = fract(gl_FragCoord.xy / 4.5) - 0.5;
+        float strokeProj = dot(localDab, vec2(-tangent.y, tangent.x));
+        float ridgeRelief = sin(strokeProj * 6.28318) * 0.075;
+        vec3 starHalo = max(blur - vec3(0.45), vec3(0.0)) * vec3(1.45, 1.12, 0.28) * 0.65;
+        outCol = clamp(paint + starHalo + ridgeRelief, vec3(0.0), vec3(1.0));
     }
     else if (u_mode == 3)
     {
