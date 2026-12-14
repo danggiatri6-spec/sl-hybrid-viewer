@@ -2158,25 +2158,34 @@ void main()
 
     if (u_mode == 0)
     {
-        // Crisp Soft Pastel Japanese Manga (restored sharp facial detail + luminance-locked pastel hue)
-        vec3 sharp = max(cMC + (cMC - blur) * 0.16, vec3(0.0));
-        float origLum = dot(sharp, vec3(0.2126, 0.7152, 0.0722));
-        vec3 softChroma = mix(vec3(origLum), sharp, 0.76);
-        vec3 shadowHue = vec3(1.04, 0.86, 0.94);
-        vec3 midHue    = vec3(0.98, 0.96, 1.02);
-        vec3 highHue   = vec3(1.02, 0.99, 0.96);
-        vec3 hueMul = mix(shadowHue, mix(midHue, highHue, smoothstep(0.45, 0.85, origLum)), smoothstep(0.15, 0.55, origLum));
-        vec3 pastel = softChroma * hueMul;
-        float newLum = max(dot(pastel, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-        vec3 mangaCol = pastel * clamp(origLum / newLum, 0.82, 1.12);
+        // Vibrant Cel-Shaded Japanese Anime / Manga (flat cel bands + preserved facial micro-detail + crisp ink)
+        vec3 baseTone = flatCol;
+        float baseLum = max(flatLum, 0.001);
+        // 4 smoothstepped anime cel shading bands
+        float cel = 0.22
+                  + 0.24 * smoothstep(0.18, 0.26, baseLum)
+                  + 0.28 * smoothstep(0.42, 0.50, baseLum)
+                  + 0.26 * smoothstep(0.70, 0.78, baseLum);
 
-        if (lMC < 0.38)
+        // Preserve crisp high-frequency facial details (eyes, brows, lips, hair) without blurring
+        vec3 detail = (cMC - flatCol) * 0.62;
+        vec3 celCol = baseTone * clamp(cel / baseLum, 0.55, 1.55) + detail;
+        celCol = clamp(celCol, vec3(0.0), vec3(1.0));
+
+        // Vibrant pastel anime color grading (lavender shadows, clean midtones, warm cream highlights)
+        float clum = getLuma(celCol);
+        vec3 vivid = mix(vec3(clum), celCol, 1.24);
+        vec3 shadowTint = vivid * vec3(0.86, 0.80, 0.96) + vec3(0.04, 0.02, 0.06);
+        vec3 highTint   = vivid * vec3(1.03, 1.01, 0.97);
+        vec3 mangaCol = mix(shadowTint, highTint, smoothstep(0.18, 0.72, clum));
+
+        if (baseLum < 0.34)
         {
-            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.26);
-            mangaCol = mix(mangaCol, mangaCol * vec3(0.84, 0.74, 0.80), dotShade * 0.35);
+            float dotShade = halftoneDot(gl_FragCoord.xy, pitch * 1.15, 0.28);
+            mangaCol = mix(mangaCol, mangaCol * vec3(0.80, 0.72, 0.84), dotShade * 0.42);
         }
-        float softEdge = smoothstep(0.18, 0.44, edgeStrength) * 0.68;
-        outCol = mix(mangaCol, vec3(0.22, 0.16, 0.24), softEdge);
+        float animeInk = max(smoothstep(0.08, 0.22, cleanEdge), smoothstep(0.15, 0.34, edgeStrength) * 0.85);
+        outCol = mix(mangaCol, vec3(0.14, 0.10, 0.18), animeInk * 0.88);
     }
     else if (u_mode == 1)
     {

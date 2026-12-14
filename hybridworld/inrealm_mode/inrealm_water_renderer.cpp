@@ -129,7 +129,7 @@ namespace {
 constexpr int kFftN = 256;
 constexpr int kFftLogN = 8;
 constexpr int kFftCascades = 4;
-constexpr float kCascadeLengths[kFftCascades] = { 600.0f, 85.0f, 12.0f, 2.1f };
+constexpr float kCascadeLengths[kFftCascades] = { 160.0f, 36.0f, 9.5f, 2.1f };
 constexpr float kFftLoopSeconds = 300.0f;
 
 const char* kQuadVertexShader = R"GLSL(
@@ -355,6 +355,7 @@ out vec3 v_world_pos;
 out vec2 v_uv_xy;
 out float v_amp_scale;
 out float v_amp_fade;
+out float v_elevation;
 
 void main()
 {
@@ -364,10 +365,10 @@ void main()
     float base_scale = clamp(u_wave_amp / 0.22, 0.25, 2.5);
     float amp_scale = base_scale * amp_fade;
 
-    // Sample 3 displaced FFT cascades (L = 600, 85, 12); cascade 3 (2.1m) is capillary slope
-    vec3 d0 = textureLod(u_disp0, world_xy / 600.0, 0.5).xyz;
-    vec3 d1 = textureLod(u_disp1, world_xy / 85.0,  0.5).xyz;
-    vec3 d2 = textureLod(u_disp2, world_xy / 12.0,  0.5).xyz;
+    // Sample 3 displaced FFT cascades (L = 160, 36, 9.5); cascade 3 (2.1m) is capillary slope
+    vec3 d0 = textureLod(u_disp0, world_xy / 160.0, 0.5).xyz;
+    vec3 d1 = textureLod(u_disp1, world_xy / 36.0,  0.5).xyz;
+    vec3 d2 = textureLod(u_disp2, world_xy / 9.5,   0.5).xyz;
     vec3 d = (d0 + d1 + d2) * amp_scale;
 
     // Ultra-Water disp = (Dx, Dy(up), Dz) -> SL Z-up = (world_xy.x + Dx, world_xy.y + Dz, base_z + Dy)
@@ -376,6 +377,7 @@ void main()
     v_uv_xy = world_xy;
     v_amp_scale = base_scale;
     v_amp_fade = amp_fade;
+    v_elevation = d.y;
 
     gl_Position = u_projection * u_modelview * vec4(p, 1.0);
 }
@@ -388,6 +390,7 @@ in vec3 v_world_pos;
 in vec2 v_uv_xy;
 in float v_amp_scale;
 in float v_amp_fade;
+in float v_elevation;
 
 uniform float u_time;
 uniform vec3 u_camera_pos;
@@ -445,114 +448,151 @@ float fbm(vec2 p) {
     return v;
 }
 
+float organicFoamPattern(vec2 p, float t) {
+    vec2 w1 = vec2(
+        fbm(p * 0.22 + vec2(t * 0.12, -t * 0.09)),
+        fbm(p * 0.22 + vec2(-t * 0.10, t * 0.13) + vec2(4.7, 2.3))
+    );
+    vec2 wp = p + (w1 - 0.5) * 3.6;
+    float frothLarge = smoothstep(0.38, 0.78, fbm(wp * 0.42 + vec2(t * 0.16, -t * 0.11)));
+    float frothMid   = smoothstep(0.35, 0.76, fbm(wp * 1.15 - vec2(t * 0.22, t * 0.16)));
+    float microBubbles = smoothstep(0.58, 0.88, valueNoise(wp * 3.4 + vec2(t * 0.28, -t * 0.20)));
+    return clamp(frothLarge * 0.56 + frothMid * 0.44 + microBubbles * 0.22, 0.0, 1.0);
+}
+
 vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth) {
     float ripple = sin(refractedUv.x * 1.65 + fbm(refractedUv * 0.42) * 3.8 + t * 0.35) * 0.5 + 0.5;
     vec3 sandCol = mix(vec3(0.42, 0.36, 0.26), vec3(0.54, 0.46, 0.34), ripple);
+    float pebbles = valueNoise(refractedUv * 2.8);
+    vec3 bed = mix(sandCol, vec3(0.24, 0.22, 0.20), smoothstep(0.68, 0.88, pebbles) * 0.48);
+
     float c1 = abs(sin(refractedUv.x * 0.95 + refractedUv.y * 0.72 + t * 1.25 + fbm(refractedUv * 0.45) * 3.2));
     float c2 = abs(sin(refractedUv.x * 0.72 - refractedUv.y * 1.02 - t * 1.05 + fbm(refractedUv * 0.45 + 4.1) * 3.0));
-    float caustic = pow(1.0 - min(c1, c2), 4.0) * (1.0 - smoothstep(0.0, 0.85, waterDepth));
-    return sandCol + vec3(0.45, 0.84, 0.82) * caustic * 0.55;
+    float caustic = pow(1.0 - min(c1, c2), 4.0) * (1.0 - smoothstep(0.0, 0.90, waterDepth));
+    return bed + vec3(0.45, 0.84, 0.82) * caustic * 0.58;
+}
+
+float threeLayerSparkle(vec2 p, float t) {
+    float l1 = valueNoise(p * 1.6 + vec2(t * 0.52, t * 0.31));
+    float l2 = valueNoise(p * 2.4 + vec2(-t * 0.44, t * 0.48) + vec2(7.3, 2.1));
+    float l3 = valueNoise(p * 3.5 + vec2(t * 0.29, -t * 0.61) + vec2(15.7, 9.4));
+    return smoothstep(0.32, 0.58, l1 * l2 * l3);
 }
 
 void main()
 {
     vec2 to_anchor = v_world_pos.xy - u_anchor_xy;
+    float cam_dist = length(u_camera_pos - v_world_pos);
+    float detail_fade = 1.0 - smoothstep(25.0, 145.0, cam_dist);
     float dist_norm = clamp(length(to_anchor) / max(u_ocean_half, 1.0), 0.0, 1.0);
     float horizon_fog = smoothstep(0.45, 0.94, dist_norm);
 
     // 1. Sample 4-cascade FFT slopes & LEAN second-moment variance
-    vec4 s0 = texture(u_slope0, v_uv_xy / 600.0);
-    vec4 s1 = texture(u_slope1, v_uv_xy / 85.0);
-    vec4 s2 = texture(u_slope2, v_uv_xy / 12.0);
+    vec4 s0 = texture(u_slope0, v_uv_xy / 160.0);
+    vec4 s1 = texture(u_slope1, v_uv_xy / 36.0);
+    vec4 s2 = texture(u_slope2, v_uv_xy / 9.5);
     vec4 s3 = texture(u_slope3, v_uv_xy / 2.1);
 
     // Wind slicks (surfactant patches break up the far field naturally)
-    float slick = smoothstep(0.3, 0.7, valueNoise(v_uv_xy * 0.015 + u_time * 0.015));
+    float slick = smoothstep(0.3, 0.7, valueNoise(v_uv_xy * 0.025 + u_time * 0.015));
     float sl2 = mix(0.75, 1.0, slick);
     float sl3 = mix(0.45, 1.0, slick);
 
-    float scale_slope = v_amp_scale * v_amp_fade;
+    float scale_slope = v_amp_scale * v_amp_fade * 1.15;
     vec2 slope = (s0.xy + s1.xy + s2.xy * sl2 + s3.xy * sl3) * scale_slope;
     vec3 N = normalize(vec3(-slope.x, -slope.y, 1.0));
 
     // LEAN slope variance -> anti-aliased specular roughness in distance
     vec2 m2 = (s0.zw + s1.zw + s2.zw * (sl2 * sl2) + s3.zw * (sl3 * sl3)) * (scale_slope * scale_slope);
-    vec2 var_xy = max(vec2(0.0005), m2 - slope * slope);
-    float roughness = clamp(sqrt(var_xy.x + var_xy.y) * 0.95 + 0.018, 0.02, 0.42);
+    vec2 var_xy = max(vec2(0.0004), m2 - slope * slope);
+    float roughness = clamp(sqrt(var_xy.x + var_xy.y) * 0.85 + 0.016, 0.018, 0.38);
 
     vec3 V = normalize(u_camera_pos - v_world_pos);
     vec3 L = normalize(u_sun_dir);
     vec3 H = normalize(L + V);
 
-    // 2. Island bathymetry approximation for Beer-Lambert & shoreline foam
-    float radial = length(to_anchor) / max(u_island_radius, 8.0);
-    float shore_dist = max(radial - 0.34, 0.0);
-    float water_depth = clamp(shore_dist * 42.0, 0.05, 42.0);
-    float shallow_norm = clamp(shore_dist * 2.2, 0.0, 1.0);
+    // 2. Island coastal shallow-to-deep bathymetry
+    float dist_island = length(to_anchor);
+    float inner_r = u_island_radius * 0.38;
+    float outer_r = u_island_radius * 1.48;
+    float water_depth = clamp((dist_island - inner_r) / max(outer_r - inner_r, 1.0), 0.0, 1.0);
+    float coastal_zone = 1.0 - smoothstep(0.0, 0.52, water_depth);
 
     // 3. Physical Fresnel (Schlick F0=0.02) + Sky Dome Reflection
     float ndotv = max(dot(N, V), 0.001);
-    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 5.0), 0.02, 0.98);
-    fresnel = clamp(fresnel * clamp(u_reflectivity * 1.4, 0.15, 1.85), 0.02, 0.96);
+    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 4.4), 0.02, 0.94);
 
     vec3 R = reflect(-V, N);
+    if (R.z < 0.02) R.z = 0.02;
+    R = normalize(R);
     float sky_up = clamp(R.z, 0.0, 1.0);
-    vec3 sky_refl = mix(u_horizon_color, u_zenith_color, pow(sky_up, 0.48));
-    float refl_sun = pow(max(dot(R, L), 0.0), 32.0);
-    sky_refl += u_sun_color * refl_sun * 0.25;
+    vec3 sky_refl = mix(u_horizon_color, u_zenith_color, pow(sky_up, 0.56));
+    float sun_vis = smoothstep(-0.08, 0.08, L.z);
+    float sun_dot = max(dot(R, L), 0.0);
+    sky_refl += u_sun_color * (pow(sun_dot, 22.0) * 0.28 + pow(sun_dot, 180.0) * 0.52) * sun_vis;
 
-    // 4. Beer-Lambert Depth Absorption + Refracted Seabed Caustics + Subsurface Scattering
-    float ndotl = max(dot(N, L), 0.0);
-    float ambient_base = mix(0.28, 0.85, clamp(L.z * 0.65 + 0.45, 0.0, 1.0));
-    float absorb = exp(-water_depth * 0.22);
-    vec3 water_body = mix(u_deep_color, u_shallow_color, absorb) * (ambient_base + 0.35 * ndotl);
+    // 4. Coastal Turquoise -> Deep Navy Beer-Lambert + Refracted Pebble Caustics + Backlit SSS
+    const vec3 coastal_aqua = vec3(0.08, 0.72, 0.76);
+    vec3 shallow_mix = mix(coastal_aqua, u_shallow_color, smoothstep(0.0, 0.35, water_depth));
+    vec3 water_body = mix(shallow_mix, u_deep_color, smoothstep(0.18, 0.88, water_depth));
 
-    vec2 refracted_uv = v_uv_xy + slope * 0.45;
-    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, shallow_norm);
-    float seabed_vis = (1.0 - smoothstep(0.04, 0.72, shallow_norm)) * (1.0 - fresnel * 0.55);
-    water_body = mix(water_body, seabed_col, seabed_vis * 0.82);
+    vec2 refracted_uv = v_uv_xy + slope * (0.42 + water_depth * 0.42);
+    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, water_depth);
+    float seabed_vis = (1.0 - smoothstep(0.04, 0.72, water_depth)) * (1.0 - fresnel * 0.52);
+    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.35), seabed_vis * 0.86);
 
-    float wave_height_above = max(v_world_pos.z - u_base_z, 0.0);
-    float sss = pow(clamp(wave_height_above * 0.85, 0.0, 1.0), 1.35) * pow(max(dot(V, -L), 0.0), 2.2);
-    water_body += vec3(0.03, 0.42, 0.48) * sss * (0.45 + 0.55 * u_sun_color);
+    vec3 sss_dir = normalize(L + N * 0.45);
+    float sss_back = pow(clamp(dot(V, -sss_dir), 0.0, 1.0), 3.0);
+    float sss_crest = smoothstep(-0.05, 0.42, v_elevation) * (1.0 - coastal_zone * 0.35);
+    water_body += mix(u_shallow_color, vec3(0.10, 0.82, 0.76), 0.55) * (sss_back * 0.75 + 0.24) * sss_crest * 0.58;
 
-    vec3 surface_col = mix(water_body, sky_refl, fresnel);
+    float ndotl = max(dot(N, L), 0.0) * sun_vis;
+    float sky_lum = dot(u_zenith_color, vec3(0.3, 0.59, 0.11));
+    float ambient_base = mix(0.28, 0.64, clamp(sky_lum * 2.1, 0.0, 1.0));
+    vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
+    float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
+    float refl_mix = clamp((fresnel * 0.86 + 0.08) * depth_refl_mod * u_reflectivity, 0.0, 0.96);
+    vec3 surface_col = mix(lit_body, sky_refl, refl_mix);
 
-    // 5. GGX Sun Glint modulated by LEAN roughness
+    // 5. Dual-Lobe Sun Glint + LEAN Roughness + 3-Layer Sliding Diamond Sparkles
     float alpha_r = roughness * roughness;
     float ndoth = max(dot(N, H), 0.0);
     float denom = ndoth * ndoth * (alpha_r * alpha_r - 1.0) + 1.0;
     float ggx = (alpha_r * alpha_r) / max(3.14159265 * denom * denom, 0.0005);
-    float glint_fade = 1.0 - smoothstep(0.55, 0.92, dist_norm);
-    vec3 sun_spec = u_sun_color * min(ggx * fresnel * 0.28, 1.4) * glint_fade;
+    float sparkle_mask = threeLayerSparkle(v_uv_xy * 0.62, u_time) * pow(max(dot(R, L), 0.0), 6.0) * detail_fade * 1.25;
+    float glint_fade = 1.0 - horizon_fog * 0.55;
+    vec3 sun_spec = u_sun_color * (min(ggx * fresnel * 0.32, 1.15) + pow(ndoth, 36.0) * 0.18 + sparkle_mask) * sun_vis * glint_fade * mix(0.2, 1.4, clamp(u_reflectivity / 1.5, 0.0, 1.0));
 
-    // 6. Jacobian Folding Whitewater Foam (Ultra-Water turb < 1.0) + Lacy Erosion
-    float turb0 = texture(u_disp0, v_uv_xy / 600.0).w;
-    float turb1 = texture(u_disp1, v_uv_xy / 85.0).w;
-    float turb2 = texture(u_disp2, v_uv_xy / 12.0).w;
+    // 6. Feathery Sea Foam (FFT Jacobian Crests + Coastal Surf Rings)
+    float turb0 = texture(u_disp0, v_uv_xy / 160.0).w;
+    float turb1 = texture(u_disp1, v_uv_xy / 36.0).w;
+    float turb2 = texture(u_disp2, v_uv_xy / 9.5).w;
     float turb = min(turb0, min(turb1, turb2));
 
-    float foam_lace = fbm(v_uv_xy * 0.85 + vec2(u_time * 0.12, -u_time * 0.08));
-    float foam_micro = fbm(v_uv_xy * 3.1 - vec2(u_time * 0.2, u_time * 0.14));
-    float lace_mask = smoothstep(0.28, 0.72, foam_lace * 0.65 + foam_micro * 0.35);
+    float foam_noise = fbm(v_uv_xy * 0.34 + vec2(u_time * 0.16, -u_time * 0.12));
+    float soft_froth = organicFoamPattern(v_uv_xy, u_time);
 
-    float jac_foam = smoothstep(0.72, 0.18, turb) * clamp(u_foam_scale, 0.0, 2.5);
-    jac_foam *= mix(0.45, 1.15, lace_mask);
+    float shore_span = clamp(0.16 + u_shore_width * 0.30, 0.04, 1.0);
+    float warped_depth = clamp(water_depth + (foam_noise - 0.5) * 0.16, 0.0, 1.0);
+    float shore_mask = (1.0 - smoothstep(0.0, shore_span, warped_depth)) * smoothstep(0.0, 0.03, water_depth);
+    float wave_wash = smoothstep(0.35, 0.95, sin(warped_depth * 13.0 + u_time * 1.9 + foam_noise * 4.2) * 0.5 + 0.5);
+    float shore_strength = clamp(u_shore_width, 0.0, 3.0);
+    float coastal_foam = clamp(shore_mask * (soft_froth * 0.85 + wave_wash * soft_froth * 0.75) * clamp(shore_strength * 0.62, 0.0, 1.45), 0.0, 0.96);
 
-    // Coastal swash band around island perimeter
-    float band_w = clamp(u_shore_width, 0.0, 4.0) * 0.08;
-    float coastal = smoothstep(band_w, 0.0, shore_dist) * step(0.0, radial - 0.31);
-    float swash = 0.55 + 0.45 * sin(radial * 45.0 - u_time * 2.2 + foam_lace * 4.0);
-    float shore_foam = coastal * swash * lace_mask * clamp(u_foam_scale * 0.7 + 0.35, 0.0, 1.5);
+    float jac_fold = smoothstep(0.88, 0.32, turb);
+    float crest_wave = max(jac_fold, smoothstep(0.18, 0.52, v_elevation));
+    float whitecap_foam = crest_wave * soft_froth * 1.15 * clamp(u_foam_scale, 0.0, 2.5);
+    float web_boost = clamp((u_foam_scale - 0.7) * 0.38, 0.0, 0.80);
+    float open_foam = smoothstep(0.45, 0.82, foam_noise) * soft_froth * web_boost;
 
-    float total_foam = clamp(jac_foam + shore_foam, 0.0, 0.94) * (1.0 - horizon_fog * 0.85);
-    vec3 foam_col = mix(u_shallow_color * 0.7 + 0.3, vec3(0.96, 0.99, 1.0), 0.85) * (max(ambient_base, 0.62) + 0.25 * ndotl);
+    float total_foam = clamp(coastal_foam + whitecap_foam + open_foam, 0.0, 0.94) * (1.0 - horizon_fog * 0.85);
+    vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
 
-    vec3 final_col = mix(surface_col + sun_spec, foam_col, total_foam);
+    vec3 final_col = mix(surface_col + sun_spec, shaded_foam, total_foam);
     final_col = mix(final_col, u_horizon_color, horizon_fog * 0.92);
     final_col = clamp(final_col, vec3(0.0), vec3(0.92));
 
-    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.55, water_depth));
+    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
     alpha = max(alpha, total_foam * 0.94);
     alpha = mix(alpha, 1.0, horizon_fog);
 
@@ -925,9 +965,9 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
         glViewport(0, 0, kFftN, atlas_h);
 
         glUseProgram(st.prog_init);
-        glUniform4f(st.init_uSpecA0, 1.0f, 20.0f * deg2rad, 0.85f, 0.25f);
+        glUniform4f(st.init_uSpecA0, 1.35f, 20.0f * deg2rad, 0.85f, 0.25f);
         glUniform4f(st.init_uSpecB0, wind.first, wind.second, 3.3f, 0.04f);
-        glUniform4f(st.init_uSpecA1, 0.7f, -15.0f * deg2rad, 1.0f, 1.0f);
+        glUniform4f(st.init_uSpecA1, 0.85f, -15.0f * deg2rad, 1.0f, 1.0f);
         glUniform4f(st.init_uSpecB1, swell.first, swell.second, 3.3f, 0.04f);
         glUniform4f(st.init_uLength, kCascadeLengths[0], kCascadeLengths[1], kCascadeLengths[2], kCascadeLengths[3]);
         glUniform4f(st.init_uCut,
@@ -991,7 +1031,7 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
     glUniform1i(st.asm_uIn0, 0);
     glUniform1i(st.asm_uIn1, 1);
     glUniform1i(st.asm_uPrev, 2);
-    glUniform1f(st.asm_uLambda, 0.85f);
+    glUniform1f(st.asm_uLambda, 1.25f);
     glUniform1f(st.asm_uDt, dt);
     glUniform1f(st.asm_uFoamRecovery, 0.70f);
 
