@@ -700,8 +700,9 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                 const std::string assets_str = assets_val ? boost::json::serialize(*assets_val) : "[]";
 
                 std::string load_err;
+                const std::string layer_scene_id = json_get_string(layer, "scene_id");
                 if (!loadDownloadedLayerAssets(
-                        json_get_string(layer, "scene_id"),
+                        layer_scene_id,
                         json_get_int(layer, "revision_number", 1),
                         anchor,
                         manifest_str,
@@ -710,6 +711,15 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                 {
                     controller_.onSceneAssetLoadFailed(load_err);
                     return;
+                }
+                bool ocean_enabled = true;
+                if (const auto* oe = layer.if_contains("ocean_enabled"); oe && oe->is_bool())
+                {
+                    ocean_enabled = oe->as_bool();
+                }
+                if (!ocean_enabled)
+                {
+                    controller_.waterRenderer().removeWaterLayer(layer_scene_id);
                 }
             }
         }
