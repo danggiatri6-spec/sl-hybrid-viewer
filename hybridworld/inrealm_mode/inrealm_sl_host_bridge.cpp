@@ -35,6 +35,9 @@ void setLiveOceanFoamScale(float f);
 void setLiveOceanShoreWidth(float w);
 void setLiveOceanOpacity(float o);
 void setLiveOceanReflectivity(float r);
+void setLiveOceanWaterHue(float h);
+void setLiveOceanSkySync(float s);
+void getLiveOceanColorTuning(float& out_hue, float& out_sky_sync);
 void getLiveOceanTuningSnapshot(
     float& out_wave_h,
     float& out_wave_s,
@@ -653,6 +656,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
                     if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
                     if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
+                    if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
+                    if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
                     if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
                     if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
                     if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
@@ -1219,10 +1224,10 @@ void main()
         sky = mix(sky * sky_dim, cloud_col, cloud_mask * mix(0.82, 0.98, storm_factor));
     }
 
-    // 5. Soft below-horizon mist matching ocean horizon fog for seamless reflections
+    // 5. Seamless below-horizon mist matching ocean horizon fog (no sharp step or dark band!)
     if (dir.z < 0.0)
     {
-        sky = mix(u_horizon_color, u_horizon_color * 0.55, clamp(-dir.z * 3.2, 0.0, 1.0));
+        sky = u_horizon_color;
     }
 
     sky = clamp(sky, vec3(0.0), vec3(0.88));
@@ -1704,6 +1709,16 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) setLiveOceanReflectivity(std::clamp(val, 0.0f, 1.5f));
             return true;
         }
+        if (lower_verb == "water_hue")
+        {
+            if (iss >> val) setLiveOceanWaterHue(std::clamp(val, 0.0f, 1.0f));
+            return true;
+        }
+        if (lower_verb == "water_sky_sync")
+        {
+            if (iss >> val) setLiveOceanSkySync(std::clamp(val, 0.0f, 1.0f));
+            return true;
+        }
         if (lower_verb == "cloud" || verb == "云")
         {
             if (iss >> val) liveEnvState().cloud_density = std::clamp(val, 0.0f, 2.5f);
@@ -1775,6 +1790,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             float wave_h, wave_s, foam, shore, opacity, reflect;
             getLiveOceanTuningSnapshot(wave_h, wave_s, foam, shore, opacity, reflect);
+            float water_hue = 0.25f, water_sky_sync = 0.45f;
+            getLiveOceanColorTuning(water_hue, water_sky_sync);
             const LiveEnvState env = liveEnvState();
             std::string stream_url;
             {
@@ -1791,6 +1808,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["shore"] = shore;
             es["opacity"] = opacity;
             es["reflect"] = reflect;
+            es["water_hue"] = water_hue;
+            es["water_sky_sync"] = water_sky_sync;
             es["cloud"] = env.cloud_density;
             es["sun"] = env.sun_elev;
             es["sun_azim"] = env.sun_azim_deg;

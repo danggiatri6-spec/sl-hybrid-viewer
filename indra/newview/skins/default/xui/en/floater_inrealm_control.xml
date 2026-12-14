@@ -123,27 +123,30 @@
          name="tab_inrealm_ocean"
          width="304">
             <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_water" top="14" width="284">Ocean Tuning (Live)</text>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"  label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"    show_text="true" top="42"  width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"    label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"           show_text="true" top="40"  width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="wave" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"   label_width="96" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"   show_text="true" top="72"  width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"     label_width="96" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"          show_text="true" top="68"  width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="speed" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"   label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"    show_text="true" top="102" width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"           show_text="true" top="96"  width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="foam" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"   label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"   show_text="true" top="132" width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"          show_text="true" top="124" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="shore" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"      label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity" show_text="true" top="162" width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"        label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity"        show_text="true" top="152" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity" label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect" show_text="true" top="192" width="284">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity"   label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect"        show_text="true" top="180" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
             </slider>
-            <button height="26" image_color="0.06 0.52 0.68 1" label="Ultra-Water Spectral Ocean Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_ultra_water_scene" top="230" width="284">
-                <button.commit_callback function="InRealm.Preset" parameter="ultra" />
-            </button>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.25" label="Water Color"    label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_hue"      show_text="true" top="210" width="284">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="Sky Color Sync" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_sky_sync" show_text="true" top="238" width="284">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
+            </slider>
         </panel>
 
         <!-- Tab 3: World Filters -->

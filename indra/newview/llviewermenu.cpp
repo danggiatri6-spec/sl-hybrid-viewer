@@ -10097,15 +10097,6 @@ void initialize_menus()
                     floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(0.90f);
                     floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.65f);
                 }
-                else if (preset == "ultra")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.72f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.15f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(1.45f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_shore")->setValue(1.35f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.94f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(1.05f);
-                }
                 else if (preset == "storm")
                 {
                     floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(1.25f);
