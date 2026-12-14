@@ -881,6 +881,8 @@ bool ensureOceanProgram() {
     glGenVertexArrays(1, &st.fft_vao);
 
     // Clear initial displacement textures so turb = 1.0 (no foam on frame 0)
+    GLfloat prev_clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prev_clear);
     glBindFramebuffer(GL_FRAMEBUFFER, st.fbo_out);
     for (int c = 0; c < kFftCascades; ++c) {
         for (int p = 0; p < 2; ++p) {
@@ -892,6 +894,7 @@ bool ensureOceanProgram() {
             glClear(GL_COLOR_BUFFER_BIT);
         }
     }
+    glClearColor(prev_clear[0], prev_clear[1], prev_clear[2], prev_clear[3]);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
 

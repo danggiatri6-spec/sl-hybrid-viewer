@@ -786,6 +786,11 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                             << " matched=" << found_matching_parcel
                             << " title=" << matched_title << LL_ENDL;
         controller_.onParcelChanged(parcel_uuid, parcel_local_id, found_matching_parcel, matched_title);
+        if (found_matching_parcel && isAgentAvatarValid())
+        {
+            // Trigger clean BOM/baked texture composite on initial parcel entry so head/hands never stay unbaked
+            gAgentAvatarp->forceBakeAllTextures(false);
+        }
 
         // Auto-generate a 1:1 shape-conforming SL land overlay using InRealm's identical terrain texture!
         if (LLViewerRegion* cur_region = gAgent.getRegion())
@@ -2603,6 +2608,7 @@ void renderInRealmWorldFilter(double elapsed_seconds)
     }
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, gGLViewport[0], gGLViewport[1], vp_w, vp_h);
 
+    gGL.flush();
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_FALSE, GL_FALSE);
