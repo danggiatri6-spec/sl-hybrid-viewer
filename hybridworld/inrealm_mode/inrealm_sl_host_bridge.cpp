@@ -1718,7 +1718,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         {
             if (iss >> val)
             {
-                const float vol = std::clamp(val, 0.0f, 1.0f);
+                const float vol = std::clamp(val, 0.0f, 3.0f);
+                gSavedSettings.setBOOL("MuteMusic", vol <= 0.01f ? TRUE : FALSE);
                 gSavedSettings.setF32("AudioLevelMusic", vol);
                 if (gAudiop)
                 {
