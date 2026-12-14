@@ -1714,6 +1714,19 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) setLiveOceanSkySync(std::clamp(val, 0.0f, 1.0f));
             return true;
         }
+        if (lower_verb == "stream_vol" || verb == "音量")
+        {
+            if (iss >> val)
+            {
+                const float vol = std::clamp(val, 0.0f, 1.0f);
+                gSavedSettings.setF32("AudioLevelMusic", vol);
+                if (gAudiop)
+                {
+                    gAudiop->setInternetStreamGain(vol);
+                }
+            }
+            return true;
+        }
         if (lower_verb == "cloud" || verb == "云")
         {
             if (iss >> val) liveEnvState().cloud_density = std::clamp(val, 0.0f, 2.5f);

@@ -255,6 +255,9 @@
             <button height="26" label="Stop Stream" layout="topleft" left="156" name="btn_stream_stop" top="216" width="138">
                 <button.commit_callback function="InRealm.StreamStop" />
             </button>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.60" label="Stream Volume" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_inrealm_stream_vol" show_text="true" top="252" width="284">
+                <slider.commit_callback function="InRealm.Slider" parameter="stream_vol" />
+            </slider>
         </panel>
     </tab_container>
 
