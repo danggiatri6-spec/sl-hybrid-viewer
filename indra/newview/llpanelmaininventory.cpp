@@ -43,6 +43,7 @@
 #include "llfloatersidepanelcontainer.h"
 #include "llfloaterreg.h"
 #include "llmenubutton.h"
+#include "llnotificationsutil.h"
 #include "lloutfitobserver.h"
 #include "llpanelmarketplaceinbox.h"
 #include "llpreviewtexture.h"
@@ -1896,6 +1897,138 @@ void LLPanelMainInventory::onCustomAction(const LLSD& userdata)
     if (command_name == "close_folders")
     {
         closeAllFolders();
+    }
+    if (command_name == "archive_duplicates")
+    {
+        const LLUUID root_id = gInventory.getRootFolderID();
+        if (root_id.isNull())
+        {
+            return;
+        }
+
+        auto move_dupes = [root_id](const LLUUID& archive_cat_id)
+        {
+            if (archive_cat_id.isNull())
+            {
+                return;
+            }
+            std::set<LLUUID> protected_cats;
+            protected_cats.insert(archive_cat_id);
+            protected_cats.insert(gInventory.findCategoryUUIDForType(LLFolderType::FT_TRASH));
+            protected_cats.insert(gInventory.findCategoryUUIDForType(LLFolderType::FT_CURRENT_OUTFIT));
+            protected_cats.insert(gInventory.findCategoryUUIDForType(LLFolderType::FT_MY_OUTFITS));
+            protected_cats.insert(gInventory.findCategoryUUIDForType(LLFolderType::FT_LOST_AND_FOUND));
+            if (gInventory.getLibraryRootFolderID().notNull())
+            {
+                protected_cats.insert(gInventory.getLibraryRootFolderID());
+            }
+
+            std::unordered_map<std::string, std::vector<LLUUID>> groups;
+            std::vector<LLUUID> stack;
+            stack.push_back(root_id);
+            while (!stack.empty())
+            {
+                const LLUUID cat_id = stack.back();
+                stack.pop_back();
+                if (cat_id.isNull() || (cat_id != root_id && protected_cats.count(cat_id)))
+                {
+                    continue;
+                }
+                LLInventoryModel::cat_array_t* cats = nullptr;
+                LLInventoryModel::item_array_t* items = nullptr;
+                gInventory.getDirectDescendentsOf(cat_id, cats, items);
+                if (cats)
+                {
+                    for (const auto& c : *cats)
+                    {
+                        if (c && !protected_cats.count(c->getUUID()))
+                        {
+                            stack.push_back(c->getUUID());
+                        }
+                    }
+                }
+                if (items)
+                {
+                    for (const auto& it : *items)
+                    {
+                        if (!it || it->getIsLinkType() || it->getAssetUUID().isNull())
+                        {
+                            continue;
+                        }
+                        if (get_is_item_worn(it->getUUID()))
+                        {
+                            continue;
+                        }
+                        const std::string key = it->getAssetUUID().asString() + "|" + std::to_string(static_cast<int>(it->getType()));
+                        groups[key].push_back(it->getUUID());
+                    }
+                }
+            }
+
+            S32 moved_count = 0;
+            for (const auto& kv : groups)
+            {
+                const auto& ids = kv.second;
+                if (ids.size() <= 1)
+                {
+                    continue;
+                }
+                // Keep newest creation date copy, move all older duplicates into _Duplicates Archive
+                size_t keep_idx = 0;
+                time_t best_time = 0;
+                for (size_t i = 0; i < ids.size(); ++i)
+                {
+                    if (LLViewerInventoryItem* it = gInventory.getItem(ids[i]))
+                    {
+                        if (i == 0 || it->getCreationDate() > best_time)
+                        {
+                            best_time = it->getCreationDate();
+                            keep_idx = i;
+                        }
+                    }
+                }
+                for (size_t i = 0; i < ids.size(); ++i)
+                {
+                    if (i == keep_idx) continue;
+                    if (LLViewerInventoryItem* it = gInventory.getItem(ids[i]))
+                    {
+                        gInventory.changeItemParent(it, archive_cat_id, FALSE);
+                        ++moved_count;
+                    }
+                }
+            }
+
+            gInventory.notifyObservers();
+            LLSD args;
+            args["MESSAGE"] = (moved_count > 0)
+                ? llformat("InRealm: Moved %d duplicate item(s) to _Duplicates Archive.", moved_count)
+                : "InRealm: No duplicate inventory items found.";
+            LLNotificationsUtil::add("SystemMessageTip", args);
+        };
+
+        LLUUID existing_archive_id;
+        LLInventoryModel::cat_array_t* root_cats = nullptr;
+        LLInventoryModel::item_array_t* root_items = nullptr;
+        gInventory.getDirectDescendentsOf(root_id, root_cats, root_items);
+        if (root_cats)
+        {
+            for (const auto& c : *root_cats)
+            {
+                if (c && c->getName() == "_Duplicates Archive")
+                {
+                    existing_archive_id = c->getUUID();
+                    break;
+                }
+            }
+        }
+        if (existing_archive_id.notNull())
+        {
+            move_dupes(existing_archive_id);
+        }
+        else
+        {
+            gInventory.createNewCategory(root_id, LLFolderType::FT_NONE, "_Duplicates Archive", move_dupes);
+        }
     }
     if (command_name == "empty_trash")
     {

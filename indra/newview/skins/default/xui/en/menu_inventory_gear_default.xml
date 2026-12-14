@@ -111,6 +111,14 @@
          parameter="multi_folder_view" />
     </menu_item_separator>
     <menu_item_call
+     label="Archive Duplicates to _Duplicates Archive"
+     layout="topleft"
+     name="archive_duplicates">
+        <on_click
+         function="Inventory.GearDefault.Custom.Action"
+         parameter="archive_duplicates" />
+    </menu_item_call>
+    <menu_item_call
      label="Empty Lost and Found"
      layout="topleft"
      name="empty_lostnfound">
