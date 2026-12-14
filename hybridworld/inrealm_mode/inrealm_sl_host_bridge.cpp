@@ -1624,6 +1624,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
+    gGL.setColorMask(true, true);
 }
 
 void InRealmSlHostBridge::syncNativeOceanHeight()
@@ -1696,6 +1697,7 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
     gGL.flush();
     gUIProgram.unbind();
     gGL.popMatrix();
+    gGL.setColorMask(true, true);
 }
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
@@ -2610,6 +2612,7 @@ void renderInRealmWorldFilter(double elapsed_seconds)
     glActiveTexture(static_cast<GLenum>(prev_active));
     glBindVertexArray(static_cast<GLuint>(prev_vao));
     glUseProgram(static_cast<GLuint>(prev_prog));
+    gGL.setColorMask(true, true);
 }
 
 } // namespace hybridworld::inrealm

@@ -1197,6 +1197,7 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     gGL.flush();
     gUIProgram.unbind();
     gGL.popMatrix();
+    gGL.setColorMask(true, true);
 }
 
 } // namespace
