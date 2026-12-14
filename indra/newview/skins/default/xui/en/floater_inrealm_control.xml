@@ -182,9 +182,6 @@
             <button height="28" label="Dark"    layout="topleft" left="107" name="btn_filter_dark"    top="112" width="90">
                 <button.commit_callback function="InRealm.Filter" parameter="dark" />
             </button>
-            <button height="28" label="VanGogh" layout="topleft" left="204" name="btn_filter_vangogh" top="112" width="90">
-                <button.commit_callback function="InRealm.Filter" parameter="vangogh" />
-            </button>
 
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.78" label="Filter Strength" label_width="102" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_inrealm_filter_str" show_text="true" top="164" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="filter_strength" />

@@ -287,7 +287,6 @@ void applyWorldFilter(const std::string& name)
     LiveEnvState& env = liveEnvState();
     if (name == "manga")          env.world_filter_mode = 0; // Soft pastel color manga
     else if (name == "inkbw")     env.world_filter_mode = 1; // Classic B&W ink manga
-    else if (name == "vangogh")   env.world_filter_mode = 2; // Van Gogh oil painting
     else if (name == "semi")      env.world_filter_mode = 3; // Semi-realistic
     else if (name == "anime")     env.world_filter_mode = 4; // Shinkai clear anime
     else if (name == "cyberpunk") env.world_filter_mode = 5; // Cyberpunk neon

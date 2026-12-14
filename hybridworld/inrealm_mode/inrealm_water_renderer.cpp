@@ -374,16 +374,17 @@ void main()
     float amp_fade = 1.0 - smoothstep(0.28, 0.85, dist_norm);
     float base_scale = clamp(u_wave_amp / 0.35, 0.0, 2.2);
     float amp_y = base_scale * amp_fade;
-    // Clamp horizontal choppiness & damp 9.5m cascade in coarse far cells so triangles never fold/tear!
-    float amp_xz = min(base_scale, 0.78) * amp_fade;
-    float d2_fade = 1.0 - smoothstep(0.06, 0.25, dist_norm);
+    // Keep horizontal choppiness gentle and fade out high-freq cascades in coarse far cells -> zero triangle folding!
+    float near_detail = 1.0 - smoothstep(0.05, 0.22, dist_norm);
+    float mid_detail  = 1.0 - smoothstep(0.14, 0.48, dist_norm);
+    float amp_xz = min(base_scale, 0.42) * amp_fade * near_detail;
 
     // Sample 3 displaced FFT cascades (L = 160, 36, 9.5); cascade 3 (2.1m) is capillary slope
     vec3 d0 = textureLod(u_disp0, world_xy / 160.0, 0.5).xyz;
-    vec3 d1 = textureLod(u_disp1, world_xy / 36.0,  0.5).xyz;
-    vec3 d2 = textureLod(u_disp2, world_xy / 9.5,   0.5).xyz * d2_fade;
+    vec3 d1 = textureLod(u_disp1, world_xy / 36.0,  0.5).xyz * mid_detail;
+    vec3 d2 = textureLod(u_disp2, world_xy / 9.5,   0.5).xyz * near_detail;
     vec3 d_sum = d0 + d1 + d2;
-    vec3 d = vec3(d_sum.x * amp_xz, d_sum.y * amp_y, d_sum.z * amp_xz);
+    vec3 d = vec3(d_sum.x * amp_xz, clamp(d_sum.y * amp_y, -2.4, 2.8), d_sum.z * amp_xz);
 
     // Ultra-Water disp = (Dx, Dy(up), Dz) -> SL Z-up = (world_xy.x + Dx, world_xy.y + Dz, base_z + Dy)
     vec3 p = vec3(world_xy.x + d.x, world_xy.y + d.z, u_base_z + d.y);
@@ -476,16 +477,18 @@ float organicFoamPattern(vec2 p, float t) {
     return clamp(frothLarge * 0.56 + frothMid * 0.44 + microBubbles * 0.22, 0.0, 1.0);
 }
 
-vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth) {
+vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth, float convergence) {
     float ripple = sin(refractedUv.x * 1.65 + fbm(refractedUv * 0.42) * 3.8 + t * 0.35) * 0.5 + 0.5;
-    vec3 sandCol = mix(vec3(0.42, 0.36, 0.26), vec3(0.54, 0.46, 0.34), ripple);
+    vec3 sandCol = mix(vec3(0.42, 0.36, 0.26), vec3(0.56, 0.48, 0.35), ripple);
     float pebbles = valueNoise(refractedUv * 2.8);
     vec3 bed = mix(sandCol, vec3(0.24, 0.22, 0.20), smoothstep(0.68, 0.88, pebbles) * 0.48);
 
-    float c1 = abs(sin(refractedUv.x * 0.95 + refractedUv.y * 0.72 + t * 1.25 + fbm(refractedUv * 0.45) * 3.2));
-    float c2 = abs(sin(refractedUv.x * 0.72 - refractedUv.y * 1.02 - t * 1.05 + fbm(refractedUv * 0.45 + 4.1) * 3.0));
-    float caustic = pow(1.0 - min(c1, c2), 4.0) * (1.0 - smoothstep(0.0, 0.90, waterDepth));
-    return bed + vec3(0.45, 0.84, 0.82) * caustic * 0.58;
+    // Rich sunlit underwater caustics + wave-slope focusing (differential area)
+    float c1 = abs(sin(refractedUv.x * 1.15 + refractedUv.y * 0.82 + t * 1.35 + fbm(refractedUv * 0.52) * 3.4));
+    float c2 = abs(sin(refractedUv.x * 0.82 - refractedUv.y * 1.18 - t * 1.12 + fbm(refractedUv * 0.52 + 4.1) * 3.2));
+    float caustic = pow(1.0 - min(c1, c2), 3.0) * (1.0 - smoothstep(0.02, 0.92, waterDepth));
+    vec3 caustic_glow = vec3(0.58, 0.96, 0.94) * caustic * 0.95 * convergence;
+    return bed + caustic_glow;
 }
 
 vec3 threeLayerSparkle(vec2 p, float t) {
@@ -575,10 +578,11 @@ void main()
     vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, 0.35, water_depth));
     vec3 water_body = mix(shallow_mix, final_deep, smoothstep(0.18, 0.88, water_depth));
 
-    vec2 refracted_uv = v_uv_xy + slope * (0.42 + water_depth * 0.42);
-    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, water_depth);
-    float seabed_vis = (1.0 - smoothstep(0.04, 0.72, water_depth)) * (1.0 - fresnel * 0.52);
-    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.35), seabed_vis * 0.86);
+    vec2 refracted_uv = v_uv_xy + slope * (0.48 + water_depth * 0.44);
+    float wave_conv = clamp(1.0 / max(0.42, 1.0 + (slope.x + slope.y) * 1.35), 0.55, 2.2);
+    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, water_depth, wave_conv);
+    float seabed_vis = (1.0 - smoothstep(0.04, 0.84, water_depth)) * (1.0 - fresnel * 0.42);
+    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.30), seabed_vis * 0.90);
 
     vec3 sss_dir = normalize(L + N * 0.45);
     float sss_back = pow(clamp(dot(V, -sss_dir), 0.0, 1.0), 3.0);
@@ -1125,8 +1129,8 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     const float cx = water.anchor_position[0];
     const float cy = water.anchor_position[1];
     const float r_inner = std::max(water.size_meters[0], water.size_meters[1]) * 0.95f;
-    const float bed_z_deep = base_z - 5.5f;
-    const float bed_z_shelf = base_z - 2.6f;
+    const float bed_z_deep = base_z - 16.0f;
+    const float bed_z_shelf = base_z - 7.5f;
 
     const LLColor4U sand_col(LLColor4(0.46f, 0.42f, 0.30f, 1.0f));
     const LLColor4U shallow_bed_col(LLColor4(0.24f, 0.38f, 0.36f, 1.0f));
@@ -1241,8 +1245,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
 
     // First draw opaque seabed planes so shallow water shows depth and deep water never exposes void
     for (const auto& water : layers_) {
-        const float ocean_half_x = std::max(water.size_meters[0] * 0.5f, 512.0f);
-        const float ocean_half_y = std::max(water.size_meters[1] * 0.5f, 512.0f);
+        const float ocean_half_x = std::max(water.size_meters[0] * 0.5f, 1536.0f);
+        const float ocean_half_y = std::max(water.size_meters[1] * 0.5f, 1536.0f);
         const float base_z = water.anchor_position[2] + water.local_water_level_offset;
         renderOpaqueSeabed(water, ocean_half_x, ocean_half_y, base_z);
     }
