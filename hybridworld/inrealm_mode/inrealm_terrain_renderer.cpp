@@ -9,6 +9,8 @@
 #include "llviewertexture.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <unordered_map>
 
 namespace hybridworld::inrealm {
 
@@ -113,8 +115,253 @@ BuiltTerrainMesh InRealmTerrainRenderer::buildTerrainMesh(const TerrainLayerSpec
     return out;
 }
 
+namespace {
+
+const char* kTerrainVertexShader = R"GLSL(
+#version 330 core
+
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_normal;
+layout(location = 2) in vec2 a_uv;
+layout(location = 3) in vec3 a_weights;
+
+uniform mat4 u_modelview;
+uniform mat4 u_projection;
+
+out vec3 v_world_pos;
+out vec3 v_normal;
+out vec2 v_uv;
+out vec3 v_weights;
+
+void main()
+{
+    v_world_pos = a_pos;
+    v_normal = normalize(a_normal);
+    v_uv = a_uv;
+    v_weights = a_weights;
+    gl_Position = u_projection * u_modelview * vec4(a_pos, 1.0);
+}
+)GLSL";
+
+const char* kTerrainFragmentShader = R"GLSL(
+#version 330 core
+
+in vec3 v_world_pos;
+in vec3 v_normal;
+in vec2 v_uv;
+in vec3 v_weights;
+
+uniform vec3 u_sun_dir;
+uniform vec3 u_sun_color;
+uniform vec3 u_ambient_color;
+
+out vec4 frag_color;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; ++i) {
+        v += a * vnoise(p);
+        p = rot * p * 2.04 + vec2(13.7, 29.1);
+        a *= 0.5;
+    }
+    return v;
+}
+
+void main()
+{
+    vec2 wp = v_world_pos.xy;
+    vec3 w = max(v_weights, vec3(0.0));
+    float wsum = max(w.x + w.y + w.z, 1e-4);
+    w /= wsum;
+
+    // 1. Procedural Sand (fine quartz grain + gentle wind ripples)
+    float sand_ripple = sin(wp.x * 2.4 + wp.y * 1.1 + fbm(wp * 0.65) * 3.5) * 0.5 + 0.5;
+    float sand_grain  = vnoise(wp * 18.0);
+    vec3 sand_base = mix(vec3(0.68, 0.56, 0.34), vec3(0.82, 0.70, 0.46), sand_ripple * 0.65 + sand_grain * 0.35);
+
+    // 2. Procedural Lush Grass (multi-scale foliage patches + micro blades)
+    float grass_macro = fbm(wp * 0.18);
+    float grass_blade = vnoise(wp * 11.0);
+    float grass_micro = vnoise(wp * 24.0);
+    vec3 grass_a = vec3(0.08, 0.24, 0.05);
+    vec3 grass_b = vec3(0.16, 0.38, 0.09);
+    vec3 grass_base = mix(grass_a, grass_b, grass_macro * 0.7 + grass_blade * 0.3);
+    grass_base *= (0.86 + 0.26 * grass_micro);
+
+    // 3. Procedural Volcanic Rock (strata + sharp ridge cracks)
+    float rock_macro = fbm(wp * 0.32);
+    float rock_crack = abs(vnoise(wp * 2.4) * 2.0 - 1.0);
+    float rock_speck = vnoise(wp * 15.0);
+    vec3 rock_base = mix(vec3(0.11, 0.11, 0.12), vec3(0.24, 0.23, 0.21), rock_macro * 0.7 + rock_speck * 0.3);
+    rock_base *= mix(0.65, 1.08, smoothstep(0.05, 0.45, rock_crack));
+
+    vec3 albedo = sand_base * w.x + grass_base * w.y + rock_base * w.z;
+
+    // Micro-bump normal perturbation matching material grain
+    float bump = (sand_ripple * 0.35 + sand_grain * 0.2) * w.x
+               + (grass_blade * 0.45) * w.y
+               + (rock_crack * 0.65 + rock_speck * 0.25) * w.z;
+    vec3 N = normalize(v_normal + vec3(dFdx(bump) * 0.9, dFdy(bump) * 0.9, 0.0));
+    vec3 L = normalize(u_sun_dir);
+
+    float ndotl = max(dot(N, L), 0.0);
+    float hemi = 0.72 + 0.28 * clamp(N.z, 0.0, 1.0);
+    vec3 lit = albedo * (u_ambient_color * hemi + u_sun_color * ndotl);
+    lit = clamp(lit, vec3(0.0), vec3(0.90));
+
+    frag_color = vec4(lit, 1.0);
+}
+)GLSL";
+
+struct TerrainGpuMesh {
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLuint ebo = 0;
+    GLsizei index_count = 0;
+};
+
+struct TerrainGlState {
+    GLuint program = 0;
+    bool attempted_init = false;
+    GLint u_modelview = -1;
+    GLint u_projection = -1;
+    GLint u_sun_dir = -1;
+    GLint u_sun_color = -1;
+    GLint u_ambient_color = -1;
+    std::unordered_map<std::string, TerrainGpuMesh> meshes;
+};
+
+TerrainGlState& terrainGl() {
+    static TerrainGlState st;
+    return st;
+}
+
+GLuint compileTerrainStage(GLenum type, const char* src, const char* label) {
+    GLuint sh = glCreateShader(type);
+    glShaderSource(sh, 1, &src, nullptr);
+    glCompileShader(sh);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024] = {};
+        glGetShaderInfoLog(sh, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "Terrain shader compile failed (" << label << "): " << log << LL_ENDL;
+        glDeleteShader(sh);
+        return 0;
+    }
+    return sh;
+}
+
+bool ensureTerrainProgram() {
+    TerrainGlState& st = terrainGl();
+    if (st.program != 0) return true;
+    if (st.attempted_init) return false;
+    st.attempted_init = true;
+
+    GLuint vs = compileTerrainStage(GL_VERTEX_SHADER, kTerrainVertexShader, "VS");
+    GLuint fs = compileTerrainStage(GL_FRAGMENT_SHADER, kTerrainFragmentShader, "FS");
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return false;
+    }
+
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024] = {};
+        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "Terrain shader link failed: " << log << LL_ENDL;
+        glDeleteProgram(prog);
+        return false;
+    }
+
+    st.program = prog;
+    st.u_modelview     = glGetUniformLocation(prog, "u_modelview");
+    st.u_projection    = glGetUniformLocation(prog, "u_projection");
+    st.u_sun_dir       = glGetUniformLocation(prog, "u_sun_dir");
+    st.u_sun_color     = glGetUniformLocation(prog, "u_sun_color");
+    st.u_ambient_color = glGetUniformLocation(prog, "u_ambient_color");
+    return true;
+}
+
+void destroyGpuMesh(TerrainGpuMesh& gm) {
+    if (gm.vao) { glDeleteVertexArrays(1, &gm.vao); gm.vao = 0; }
+    if (gm.vbo) { glDeleteBuffers(1, &gm.vbo); gm.vbo = 0; }
+    if (gm.ebo) { glDeleteBuffers(1, &gm.ebo); gm.ebo = 0; }
+    gm.index_count = 0;
+}
+
+void uploadGpuMesh(const BuiltTerrainMesh& mesh) {
+    if (mesh.vertices.empty() || mesh.indices.empty()) return;
+    TerrainGlState& st = terrainGl();
+    auto& gm = st.meshes[mesh.scene_id];
+    destroyGpuMesh(gm);
+
+    GLint prev_vao = 0, prev_ab = 0, prev_eb = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_ab);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_eb);
+
+    glGenVertexArrays(1, &gm.vao);
+    glBindVertexArray(gm.vao);
+
+    glGenBuffers(1, &gm.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, gm.vbo);
+    glBufferData(GL_ARRAY_BUFFER, mesh.vertices.size() * sizeof(TerrainVertex), mesh.vertices.data(), GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<void*>(offsetof(TerrainVertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<void*>(offsetof(TerrainVertex, normal)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<void*>(offsetof(TerrainVertex, uv)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(TerrainVertex), reinterpret_cast<void*>(offsetof(TerrainVertex, material_weights)));
+
+    glGenBuffers(1, &gm.ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gm.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(uint32_t), mesh.indices.data(), GL_STATIC_DRAW);
+    gm.index_count = static_cast<GLsizei>(mesh.indices.size());
+
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_ab));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_eb));
+}
+
+} // namespace
+
 void InRealmTerrainRenderer::upsertLayer(const TerrainLayerSpec& spec) {
     BuiltTerrainMesh mesh = buildTerrainMesh(spec);
+    if (ensureTerrainProgram()) {
+        uploadGpuMesh(mesh);
+    }
     for (auto& existing : built_layers_) {
         if (existing.scene_id == spec.scene_id) {
             existing = std::move(mesh);
@@ -125,6 +372,11 @@ void InRealmTerrainRenderer::upsertLayer(const TerrainLayerSpec& spec) {
 }
 
 void InRealmTerrainRenderer::removeLayer(const std::string& scene_id) {
+    auto it = terrainGl().meshes.find(scene_id);
+    if (it != terrainGl().meshes.end()) {
+        destroyGpuMesh(it->second);
+        terrainGl().meshes.erase(it);
+    }
     built_layers_.erase(
         std::remove_if(built_layers_.begin(), built_layers_.end(),
                        [&](const BuiltTerrainMesh& m) { return m.scene_id == scene_id; }),
@@ -133,46 +385,29 @@ void InRealmTerrainRenderer::removeLayer(const std::string& scene_id) {
 }
 
 void InRealmTerrainRenderer::clearAll() {
+    for (auto& kv : terrainGl().meshes) {
+        destroyGpuMesh(kv.second);
+    }
+    terrainGl().meshes.clear();
     built_layers_.clear();
 }
 
 void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_pos) {
-    if (built_layers_.empty()) {
+    if (built_layers_.empty() || !ensureTerrainProgram()) {
         return;
     }
 
-    if (!gUIProgram.mProgramObject) {
-        return;
-    }
-
-    static bool logged_once = false;
-    if (!logged_once && !built_layers_[0].vertices.empty()) {
-        logged_once = true;
-        const auto& v0 = built_layers_[0].vertices[0];
-        LL_INFOS("InRealm") << "Terrain renderAllLayers: layers=" << built_layers_.size()
-                            << " verts=" << built_layers_[0].vertices.size()
-                            << " indices=" << built_layers_[0].indices.size()
-                            << " v0=(" << v0.position[0] << "," << v0.position[1] << "," << v0.position[2] << ")"
-                            << " cam=(" << camera_pos[0] << "," << camera_pos[1] << "," << camera_pos[2] << ")"
-                            << LL_ENDL;
+    TerrainGlState& st = terrainGl();
+    for (const auto& layer : built_layers_) {
+        if (st.meshes.find(layer.scene_id) == st.meshes.end()) {
+            uploadGpuMesh(layer);
+        }
     }
 
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
-    // Do NOT write alpha channel into mRT->screen: in SL's HDR pipeline alpha stores glow/emissive!
     gGL.setColorMask(true, false);
-
-    gGL.matrixMode(LLRender::MM_MODELVIEW);
-    gGL.pushMatrix();
-    gGL.loadMatrix(gGLModelView);
-
-    gUIProgram.bind();
-    if (LLViewerFetchedTexture::sWhiteImagep.notNull()) {
-        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
-    } else {
-        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
-    }
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
@@ -182,80 +417,47 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         sun_diffuse = LLColor4(sky->getSunDiffuse(), 1.0f);
         ambient = sky->getTotalAmbient();
     }
-
-    // sRGB -> linear albedo conversion so colors stay rich inside SL's HDR linear buffer
-    auto srgbToLinear = [](float c) -> float {
-        return std::pow(std::clamp(c, 0.0f, 1.0f), 2.2f);
-    };
-    const LLVector3 sand_rgb(srgbToLinear(0.84f), srgbToLinear(0.75f), srgbToLinear(0.55f));
-    const LLVector3 grass_rgb(srgbToLinear(0.24f), srgbToLinear(0.52f), srgbToLinear(0.20f));
-    const LLVector3 rock_rgb(srgbToLinear(0.42f), srgbToLinear(0.40f), srgbToLinear(0.38f));
-
-    // Normalize sun direction and derive safe linear lighting (prevents HDR blowout/bloom)
-    LLVector3 sun_dir_norm = sun_dir;
-    if (sun_dir_norm.magVecSquared() > 1e-6f) {
-        sun_dir_norm.normVec();
+    if (sun_dir.magVecSquared() > 1e-6f) {
+        sun_dir.normVec();
     } else {
-        sun_dir_norm.setVec(0.45f, 0.35f, 0.82f);
-        sun_dir_norm.normVec();
-    }
-    const LLColor3 amb_lin(
-        std::clamp(ambient.mV[VRED] * 0.38f, 0.16f, 0.42f),
-        std::clamp(ambient.mV[VGREEN] * 0.38f, 0.16f, 0.42f),
-        std::clamp(ambient.mV[VBLUE] * 0.38f, 0.18f, 0.46f)
-    );
-    const LLColor3 sun_lin(
-        std::clamp(sun_diffuse.mV[VRED] * 0.85f, 0.45f, 0.95f),
-        std::clamp(sun_diffuse.mV[VGREEN] * 0.85f, 0.42f, 0.90f),
-        std::clamp(sun_diffuse.mV[VBLUE] * 0.85f, 0.38f, 0.85f)
-    );
-
-    for (const auto& layer : built_layers_) {
-        if (layer.vertices.empty() || layer.indices.empty()) {
-            continue;
-        }
-
-        // Precompute linear vertex colors with clear directional shading
-        std::vector<LLColor4U> colors(layer.vertices.size());
-        for (size_t i = 0; i < layer.vertices.size(); ++i) {
-            const auto& v = layer.vertices[i];
-            const LLVector3 n(v.normal[0], v.normal[1], v.normal[2]);
-            const float w_sand = v.material_weights[0];
-            const float w_grass = v.material_weights[1];
-            const float w_rock = v.material_weights[2];
-
-            LLVector3 albedo = sand_rgb * w_sand + grass_rgb * w_grass + rock_rgb * w_rock;
-            const float ndotl = llmax(0.0f, n * sun_dir_norm);
-            const float hemi = 0.72f + 0.28f * std::clamp(n.mV[VZ], 0.0f, 1.0f);
-
-            LLColor4 lit(
-                albedo.mV[VX] * (amb_lin.mV[VRED] * hemi + sun_lin.mV[VRED] * ndotl),
-                albedo.mV[VY] * (amb_lin.mV[VGREEN] * hemi + sun_lin.mV[VGREEN] * ndotl),
-                albedo.mV[VZ] * (amb_lin.mV[VBLUE] * hemi + sun_lin.mV[VBLUE] * ndotl),
-                1.0f
-            );
-            lit.mV[VRED]   = std::clamp(lit.mV[VRED], 0.0f, 0.90f);
-            lit.mV[VGREEN] = std::clamp(lit.mV[VGREEN], 0.0f, 0.90f);
-            lit.mV[VBLUE]  = std::clamp(lit.mV[VBLUE], 0.0f, 0.90f);
-            colors[i] = LLColor4U(lit);
-        }
-
-        gGL.begin(LLRender::TRIANGLES);
-        for (size_t i = 0; i + 2 < layer.indices.size(); i += 3) {
-            for (int k = 0; k < 3; ++k) {
-                const uint32_t idx = layer.indices[i + k];
-                const auto& v = layer.vertices[idx];
-                gGL.color4ubv(colors[idx].mV);
-                gGL.texCoord2f(0.5f, 0.5f);
-                gGL.vertex3f(v.position[0], v.position[1], v.position[2]);
-            }
-        }
-        gGL.end();
+        sun_dir.setVec(0.45f, 0.35f, 0.82f);
+        sun_dir.normVec();
     }
 
     gGL.flush();
-    gUIProgram.unbind();
-    gGL.popMatrix();
+    GLint prev_prog = 0, prev_vao = 0, prev_ab = 0, prev_eb = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_ab);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_eb);
+
+    glUseProgram(st.program);
+    glUniformMatrix4fv(st.u_modelview, 1, GL_FALSE, gGLModelView);
+    glUniformMatrix4fv(st.u_projection, 1, GL_FALSE, gGLProjection);
+    glUniform3f(st.u_sun_dir, sun_dir.mV[VX], sun_dir.mV[VY], sun_dir.mV[VZ]);
+    glUniform3f(st.u_sun_color,
+                std::clamp(sun_diffuse.mV[VRED] * 0.85f, 0.45f, 0.95f),
+                std::clamp(sun_diffuse.mV[VGREEN] * 0.85f, 0.42f, 0.90f),
+                std::clamp(sun_diffuse.mV[VBLUE] * 0.85f, 0.38f, 0.85f));
+    glUniform3f(st.u_ambient_color,
+                std::clamp(ambient.mV[VRED] * 0.42f, 0.18f, 0.46f),
+                std::clamp(ambient.mV[VGREEN] * 0.42f, 0.18f, 0.46f),
+                std::clamp(ambient.mV[VBLUE] * 0.42f, 0.20f, 0.50f));
+
+    for (const auto& layer : built_layers_) {
+        auto it = st.meshes.find(layer.scene_id);
+        if (it == st.meshes.end() || it->second.index_count <= 0) {
+            continue;
+        }
+        glBindVertexArray(it->second.vao);
+        glDrawElements(GL_TRIANGLES, it->second.index_count, GL_UNSIGNED_INT, nullptr);
+    }
+
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_ab));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_eb));
+    glUseProgram(static_cast<GLuint>(prev_prog));
+    gGL.setColorMask(true, true);
 }
 
 } // namespace hybridworld::inrealm

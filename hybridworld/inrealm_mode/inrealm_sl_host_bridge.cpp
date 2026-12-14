@@ -11,6 +11,7 @@
 #include "llnotificationsutil.h"
 #include "llparcel.h"
 #include "llrender.h"
+#include "llsurface.h"
 #include "lluri.h"
 #include "llviewercontrol.h"
 #include "llviewerobject.h"
@@ -738,6 +739,91 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                             << " matched=" << found_matching_parcel
                             << " title=" << matched_title << LL_ENDL;
         controller_.onParcelChanged(parcel_uuid, parcel_local_id, found_matching_parcel, matched_title);
+
+        // Auto-generate a 1:1 shape-conforming SL land overlay using InRealm's identical terrain texture!
+        if (LLViewerRegion* cur_region = gAgent.getRegion())
+        {
+            float min_x = 0.0f, min_y = 0.0f, max_x = 256.0f, max_y = 256.0f;
+            if (LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel())
+            {
+                const LLVector3& pmin = parcel->getAABBMin();
+                const LLVector3& pmax = parcel->getAABBMax();
+                if (pmax.mV[VX] > pmin.mV[VX] + 1.0f && pmax.mV[VY] > pmin.mV[VY] + 1.0f)
+                {
+                    min_x = std::clamp(pmin.mV[VX], 0.0f, 256.0f);
+                    min_y = std::clamp(pmin.mV[VY], 0.0f, 256.0f);
+                    max_x = std::clamp(pmax.mV[VX], 0.0f, 256.0f);
+                    max_y = std::clamp(pmax.mV[VY], 0.0f, 256.0f);
+                }
+            }
+
+            constexpr uint32_t kOverlayGrid = 65;
+            const float size_x = std::max(max_x - min_x, 4.0f);
+            const float size_y = std::max(max_y - min_y, 4.0f);
+            const float center_x = 0.5f * (min_x + max_x);
+            const float center_y = 0.5f * (min_y + max_y);
+            const LLVector3 center_agent = cur_region->getPosAgentFromRegion(LLVector3(center_x, center_y, 0.0f));
+            const float water_z = cur_region->getWaterHeight();
+
+            std::vector<float> raw_z(static_cast<size_t>(kOverlayGrid) * kOverlayGrid, 0.0f);
+            float z_min = 1e6f, z_max = -1e6f;
+            LLSurface& land = cur_region->getLand();
+            for (uint32_t gy = 0; gy < kOverlayGrid; ++gy)
+            {
+                const float ry = min_y + size_y * (static_cast<float>(gy) / static_cast<float>(kOverlayGrid - 1));
+                for (uint32_t gx = 0; gx < kOverlayGrid; ++gx)
+                {
+                    const float rx = min_x + size_x * (static_cast<float>(gx) / static_cast<float>(kOverlayGrid - 1));
+                    const float rz = land.resolveHeightRegion(rx, ry);
+                    const float oz = rz + 0.06f; // +6cm clearance avoids Z-fighting with SL native terrain
+                    raw_z[static_cast<size_t>(gy) * kOverlayGrid + gx] = oz;
+                    z_min = std::min(z_min, oz);
+                    z_max = std::max(z_max, oz);
+                }
+            }
+            const float z_span = std::max(z_max - z_min, 0.01f);
+
+            TerrainLayerSpec sl_overlay;
+            sl_overlay.scene_id = "__sl_land_overlay__";
+            sl_overlay.revision_number = 1;
+            sl_overlay.anchor_position = {center_agent.mV[VX], center_agent.mV[VY], 0.0f};
+            sl_overlay.size_meters = {size_x, size_y};
+            sl_overlay.height_range_meters = {z_min, z_min + z_span};
+            sl_overlay.grid_width = kOverlayGrid;
+            sl_overlay.grid_height = kOverlayGrid;
+            sl_overlay.normalized_heights.resize(raw_z.size());
+            sl_overlay.splat_weights.resize(raw_z.size());
+
+            const float step_x = size_x / static_cast<float>(kOverlayGrid - 1);
+            const float step_y = size_y / static_cast<float>(kOverlayGrid - 1);
+            for (uint32_t gy = 0; gy < kOverlayGrid; ++gy)
+            {
+                for (uint32_t gx = 0; gx < kOverlayGrid; ++gx)
+                {
+                    const size_t idx = static_cast<size_t>(gy) * kOverlayGrid + gx;
+                    const float oz = raw_z[idx];
+                    sl_overlay.normalized_heights[idx] = std::clamp((oz - z_min) / z_span, 0.0f, 1.0f);
+
+                    const uint32_t xm = (gx > 0) ? gx - 1 : gx;
+                    const uint32_t xp = (gx + 1 < kOverlayGrid) ? gx + 1 : gx;
+                    const uint32_t ym = (gy > 0) ? gy - 1 : gy;
+                    const uint32_t yp = (gy + 1 < kOverlayGrid) ? gy + 1 : gy;
+                    const float dzdx = (raw_z[gy * kOverlayGrid + xp] - raw_z[gy * kOverlayGrid + xm]) / (static_cast<float>(xp - xm) * step_x);
+                    const float dzdy = (raw_z[yp * kOverlayGrid + gx] - raw_z[ym * kOverlayGrid + gx]) / (static_cast<float>(yp - ym) * step_y);
+                    const float slope = 1.0f - (1.0f / std::sqrt(1.0f + dzdx * dzdx + dzdy * dzdy));
+
+                    const float h_above_water = oz - water_z;
+                    const float rock_w = std::clamp((slope - 0.16f) * 4.5f + std::max(0.0f, h_above_water - 12.0f) * 0.12f, 0.0f, 1.0f);
+                    const float sand_w = std::clamp((1.8f - h_above_water) * 0.55f, 0.0f, 1.0f) * (1.0f - rock_w);
+                    const float grass_w = std::max(0.0f, 1.0f - rock_w - sand_w);
+                    const float wsum = std::max(sand_w + grass_w + rock_w, 1e-5f);
+                    sl_overlay.splat_weights[idx] = {sand_w / wsum, grass_w / wsum, rock_w / wsum};
+                }
+            }
+            controller_.terrainRenderer().upsertLayer(sl_overlay);
+            LL_INFOS("InRealm") << "Generated 1:1 SL land overlay: size=" << size_x << "x" << size_y
+                                << "m, z=[" << z_min << "," << z_max << "]" << LL_ENDL;
+        }
     }
     catch (const std::exception& ex)
     {
