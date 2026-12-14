@@ -12,7 +12,7 @@
     <!-- Always-visible ON / OFF header -->
     <button
      height="26"
-     image_color="0.06 0.68 0.72 1"
+     image_color="0.145 0.133 0.125 1"
      label="InRealm: ON"
      label_color="1 1 1 1"
      layout="topleft"
@@ -39,7 +39,7 @@
 
     <!-- Compact 4-Tab Container (no tall scrolling!) -->
     <tab_container
-     bg_opaque_color="0.16 0.16 0.18 1"
+     bg_opaque_color="0.961 0.945 0.918 1"
      follows="all"
      height="312"
      layout="topleft"
@@ -249,7 +249,7 @@
              name="input_inrealm_stream"
              top="184"
              width="284" />
-            <button height="26" image_color="0.10 0.58 0.44 1" label="Play Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_stream_play" top="216" width="138">
+            <button height="26" image_color="0.145 0.133 0.125 1" label="Play Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_stream_play" top="216" width="138">
                 <button.commit_callback function="InRealm.StreamPlay" />
             </button>
             <button height="26" label="Stop Stream" layout="topleft" left="156" name="btn_stream_stop" top="216" width="138">
@@ -264,7 +264,7 @@
     <!-- Always-visible Save to Scene footer -->
     <button
      height="28"
-     image_color="0.06 0.68 0.72 1"
+     image_color="0.145 0.133 0.125 1"
      label="Save to Scene (Sync All Visitors)"
      label_color="1 1 1 1"
      layout="topleft"
