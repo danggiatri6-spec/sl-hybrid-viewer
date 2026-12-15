@@ -23,6 +23,8 @@ struct LiveOceanTuning {
     float reflectivity = 0.92f;
     float water_hue = 0.25f;       // 0..1: Tropical Turquoise -> Cobalt Blue -> Emerald -> Violet -> Amber
     float sky_color_sync = 0.45f;  // 0..1: how strongly water color adapts to sky mood
+    float glass_sea = 0.0f;        // 0.0 = Standard Ocean, 1.0 = Tropical Glass Sea
+    float seabed_enabled = 1.0f;   // 1.0 = Show procedural seabed (sand/seagrass/coral), 0.0 = Hide seabed
     float deep_rgb[3] = {0.012f, 0.102f, 0.188f};    // web3duvm #031a30
     float shallow_rgb[3] = {0.043f, 0.420f, 0.478f}; // web3duvm #0b6b7a
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
@@ -67,6 +69,22 @@ void setLiveOceanWaterHue(float h) {
 
 void setLiveOceanSkySync(float s) {
     liveOceanTuning().sky_color_sync = std::clamp(s, 0.0f, 1.0f);
+}
+
+void setLiveOceanGlassSea(float g) {
+    liveOceanTuning().glass_sea = std::clamp(g, 0.0f, 1.0f);
+}
+
+float getLiveOceanGlassSea() {
+    return liveOceanTuning().glass_sea;
+}
+
+void setLiveOceanSeabedEnabled(float e) {
+    liveOceanTuning().seabed_enabled = std::clamp(e, 0.0f, 1.0f);
+}
+
+float getLiveOceanSeabedEnabled() {
+    return liveOceanTuning().seabed_enabled;
 }
 
 void getLiveOceanColorTuning(float& out_hue, float& out_sky_sync) {
@@ -421,6 +439,8 @@ uniform float u_opacity;
 uniform float u_reflectivity;
 uniform float u_water_hue;
 uniform float u_sky_sync;
+uniform float u_glass_sea;
+uniform float u_seabed;
 uniform vec3 u_deep_color;
 uniform vec3 u_shallow_color;
 uniform vec3 u_zenith_color;
@@ -479,15 +499,42 @@ float organicFoamPattern(vec2 p, float t) {
 
 vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth, float convergence) {
     float ripple = sin(refractedUv.x * 1.65 + fbm(refractedUv * 0.42) * 3.8 + t * 0.35) * 0.5 + 0.5;
-    vec3 sandCol = mix(vec3(0.42, 0.36, 0.26), vec3(0.56, 0.48, 0.35), ripple);
+    float fine_grain = valueNoise(refractedUv * 7.5);
+    vec3 sandCol = mix(
+        mix(vec3(0.42, 0.36, 0.26), vec3(0.90, 0.86, 0.74), u_glass_sea),
+        mix(vec3(0.56, 0.48, 0.35), vec3(0.98, 0.94, 0.84), u_glass_sea),
+        ripple * 0.78 + fine_grain * 0.22
+    );
     float pebbles = valueNoise(refractedUv * 2.8);
-    vec3 bed = mix(sandCol, vec3(0.24, 0.22, 0.20), smoothstep(0.68, 0.88, pebbles) * 0.48);
+    vec3 bed = mix(sandCol, vec3(0.30, 0.27, 0.23), smoothstep(0.68, 0.88, pebbles) * mix(0.48, 0.20, u_glass_sea));
+
+    if (u_glass_sea > 0.5) {
+        // 1. Swaying seagrass / seaweed meadows in shallow-to-mid lagoon pockets
+        vec2 grass_sway = vec2(sin(t * 1.15 + refractedUv.y * 0.55) * 0.14, cos(t * 0.95 + refractedUv.x * 0.55) * 0.10);
+        float grass_patch = fbm(refractedUv * 0.14 + vec2(1.9, 5.2));
+        float grass_blades = fbm((refractedUv + grass_sway) * 1.35);
+        float grass_mask = smoothstep(0.48, 0.70, grass_patch * 0.70 + grass_blades * 0.30) * smoothstep(0.03, 0.22, waterDepth) * (1.0 - smoothstep(0.72, 0.95, waterDepth));
+        vec3 grass_col = mix(vec3(0.05, 0.21, 0.12), vec3(0.14, 0.36, 0.17), grass_blades);
+        bed = mix(bed, grass_col, grass_mask * 0.82);
+
+        // 2. Multi-toned tropical coral reef clusters (reef rock + pink/ochre/violet corals)
+        float reef_patch = fbm(refractedUv * 0.17 + vec2(3.4, 7.1));
+        float reef_detail = fbm(refractedUv * 0.95);
+        float coral_species = valueNoise(refractedUv * 0.55 + vec2(11.3, 4.7));
+        float coral_mask = smoothstep(0.50, 0.70, reef_patch * 0.68 + reef_detail * 0.32) * smoothstep(0.05, 0.25, waterDepth);
+        vec3 reef_base = mix(vec3(0.24, 0.21, 0.18), vec3(0.42, 0.33, 0.24), reef_detail);
+        vec3 coral_tint = coral_species < 0.35
+            ? vec3(0.74, 0.32, 0.34)   // rose/pink coral
+            : (coral_species < 0.70 ? vec3(0.72, 0.54, 0.22) : vec3(0.46, 0.28, 0.54)); // ochre brain & violet staghorn
+        vec3 coral_col = mix(reef_base, coral_tint, smoothstep(0.46, 0.82, reef_detail) * 0.75);
+        bed = mix(bed, coral_col, coral_mask * 0.90);
+    }
 
     // Rich sunlit underwater caustics + wave-slope focusing (differential area)
     float c1 = abs(sin(refractedUv.x * 1.15 + refractedUv.y * 0.82 + t * 1.35 + fbm(refractedUv * 0.52) * 3.4));
     float c2 = abs(sin(refractedUv.x * 0.82 - refractedUv.y * 1.18 - t * 1.12 + fbm(refractedUv * 0.52 + 4.1) * 3.2));
-    float caustic = pow(1.0 - min(c1, c2), 3.0) * (1.0 - smoothstep(0.02, 0.92, waterDepth));
-    vec3 caustic_glow = vec3(0.58, 0.96, 0.94) * caustic * 0.95 * convergence;
+    float caustic = pow(1.0 - min(c1, c2), 3.0) * (1.0 - smoothstep(0.02, mix(0.92, 0.98, u_glass_sea), waterDepth));
+    vec3 caustic_glow = vec3(0.58, 0.96, 0.94) * caustic * mix(0.95, 1.15, u_glass_sea) * convergence;
     return bed + caustic_glow;
 }
 
@@ -571,18 +618,24 @@ void main()
     vec3 sky_tint_deep = clamp(u_zenith_color * 0.48 + u_horizon_color * 0.30, vec3(0.01), vec3(0.42));
     vec3 sky_tint_shal = clamp(u_horizon_color * 0.68 + u_zenith_color * 0.36, vec3(0.03), vec3(0.82));
     float sync = clamp(u_sky_sync, 0.0, 1.0);
-    vec3 final_deep = mix(custom_deep, sky_tint_deep, sync * 0.72);
-    vec3 final_shal = mix(custom_shallow, sky_tint_shal, sync * 0.65);
+    vec3 final_deep = mix(mix(custom_deep, sky_tint_deep, sync * 0.72), vec3(0.03, 0.24, 0.48), u_glass_sea * 0.75);
+    vec3 final_shal = mix(mix(custom_shallow, sky_tint_shal, sync * 0.65), vec3(0.08, 0.85, 0.82), u_glass_sea * 0.78);
 
-    vec3 coastal_aqua = mix(final_shal * 1.15, vec3(0.08, 0.72, 0.76), 0.35 * (1.0 - sync));
-    vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, 0.35, water_depth));
-    vec3 water_body = mix(shallow_mix, final_deep, smoothstep(0.18, 0.88, water_depth));
+    vec3 coastal_aqua = mix(final_shal * 1.15, mix(vec3(0.08, 0.72, 0.76), vec3(0.12, 0.90, 0.86), u_glass_sea), 0.35 * (1.0 - sync) + u_glass_sea * 0.45);
+    vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, mix(0.35, 0.48, u_glass_sea), water_depth));
+    vec3 water_body = mix(shallow_mix, final_deep, smoothstep(mix(0.18, 0.34, u_glass_sea), mix(0.88, 0.94, u_glass_sea), water_depth));
 
-    vec2 refracted_uv = v_uv_xy + slope * (0.48 + water_depth * 0.44);
-    float wave_conv = clamp(1.0 / max(0.42, 1.0 + (slope.x + slope.y) * 1.35), 0.55, 2.2);
-    vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, water_depth, wave_conv);
-    float seabed_vis = (1.0 - smoothstep(0.04, 0.84, water_depth)) * (1.0 - fresnel * 0.42);
-    water_body = mix(water_body, seabed_col * mix(vec3(1.0), coastal_aqua * 1.35, 0.30), seabed_vis * 0.90);
+    float water_clarity = 1.0 - clamp(u_opacity, 0.15, 1.0);
+    if (u_seabed > 0.5) {
+        vec2 refracted_uv = v_uv_xy + slope * (0.48 + water_depth * 0.44);
+        float wave_conv = clamp(1.0 / max(0.42, 1.0 + (slope.x + slope.y) * 1.35), 0.55, 2.2);
+        vec3 seabed_col = sampleSeabedAndCaustics(refracted_uv, u_time, water_depth, wave_conv);
+        float depth_vis = 1.0 - smoothstep(0.04, mix(0.86, 0.95, max(u_glass_sea, water_clarity * 0.55)), water_depth);
+        float seabed_vis = depth_vis * (1.0 - fresnel * mix(0.42, 0.22, u_glass_sea));
+        float clarity_mix = clamp(seabed_vis * mix(0.68 + water_clarity * 0.30, 0.86 + water_clarity * 0.12, u_glass_sea), 0.0, 0.98);
+        vec3 tint_mod = mix(vec3(1.0), coastal_aqua * 1.24, mix(0.28, 0.14, u_glass_sea) * (1.0 - water_clarity * 0.65));
+        water_body = mix(water_body, seabed_col * tint_mod, clarity_mix);
+    }
 
     vec3 sss_dir = normalize(L + N * 0.45);
     float sss_back = pow(clamp(dot(V, -sss_dir), 0.0, 1.0), 3.0);
@@ -639,7 +692,9 @@ void main()
     final_col = mix(final_col, exact_horizon, horizon_fog);
     final_col = clamp(final_col, vec3(0.0), vec3(0.92));
 
-    float alpha = mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
+    float alpha = (u_seabed > 0.5)
+        ? 1.0
+        : mix(u_opacity * 0.72, u_opacity, smoothstep(0.05, 0.48, water_depth));
     alpha = max(alpha, total_foam * 0.94);
     alpha = mix(alpha, 1.0, horizon_fog);
 
@@ -692,6 +747,8 @@ struct OceanGlState {
     GLint u_reflectivity = -1;
     GLint u_water_hue = -1;
     GLint u_sky_sync = -1;
+    GLint u_glass_sea = -1;
+    GLint u_seabed = -1;
     GLint u_deep_color = -1;
     GLint u_shallow_color = -1;
     GLint u_zenith_color = -1;
@@ -813,6 +870,8 @@ bool ensureOceanProgram() {
     st.u_reflectivity  = glGetUniformLocation(prog, "u_reflectivity");
     st.u_water_hue     = glGetUniformLocation(prog, "u_water_hue");
     st.u_sky_sync      = glGetUniformLocation(prog, "u_sky_sync");
+    st.u_glass_sea     = glGetUniformLocation(prog, "u_glass_sea");
+    st.u_seabed        = glGetUniformLocation(prog, "u_seabed");
     st.u_deep_color    = glGetUniformLocation(prog, "u_deep_color");
     st.u_shallow_color = glGetUniformLocation(prog, "u_shallow_color");
     st.u_zenith_color  = glGetUniformLocation(prog, "u_zenith_color");
@@ -1319,6 +1378,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glUniform1f(st.u_reflectivity, tune.reflectivity);
     glUniform1f(st.u_water_hue, tune.water_hue);
     glUniform1f(st.u_sky_sync, tune.sky_color_sync);
+    glUniform1f(st.u_glass_sea, tune.glass_sea);
+    glUniform1f(st.u_seabed, tune.seabed_enabled);
     glUniform3f(st.u_deep_color, tune.deep_rgb[0], tune.deep_rgb[1], tune.deep_rgb[2]);
     glUniform3f(st.u_shallow_color, tune.shallow_rgb[0], tune.shallow_rgb[1], tune.shallow_rgb[2]);
     glUniform3f(st.u_zenith_color, tune.zenith_rgb[0], tune.zenith_rgb[1], tune.zenith_rgb[2]);

@@ -669,6 +669,15 @@
             <menu_item_call.on_click
              function="InRealm.OpenControls" />
         </menu_item_call>
+        <menu_item_call
+         label="InRealm Scene Builder"
+         layout="topleft"
+         name="InRealm Scene Builder"
+         shortcut="control|shift|B"
+         visible="false">
+            <menu_item_call.on_click
+             function="InRealmBuilder.Toggle" />
+        </menu_item_call>
         <menu_item_check
          label="World map"
          name="World Map"

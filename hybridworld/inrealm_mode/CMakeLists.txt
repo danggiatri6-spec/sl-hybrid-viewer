@@ -1,4 +1,6 @@
 # InRealm Mode Module for Second Life Hybrid Viewer
+include(TinyGLTF)
+
 add_library(hybridworld_inrealm_mode STATIC
     inrealm_mode_types.h
     inrealm_parcel_filter.h
@@ -7,6 +9,8 @@ add_library(hybridworld_inrealm_mode STATIC
     inrealm_terrain_renderer.cpp
     inrealm_water_renderer.h
     inrealm_water_renderer.cpp
+    inrealm_scene_builder.h
+    inrealm_scene_builder.cpp
     inrealm_mode_controller.h
     inrealm_mode_controller.cpp
     inrealm_asset_loader.h
@@ -18,6 +22,7 @@ add_library(hybridworld_inrealm_mode STATIC
 target_include_directories(hybridworld_inrealm_mode
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${TINYGLTF_INCLUDE_DIR}
         ${CMAKE_SOURCE_DIR}/llcommon
         ${CMAKE_SOURCE_DIR}/llcorehttp
         ${CMAKE_SOURCE_DIR}/llimage
@@ -53,3 +58,4 @@ target_link_libraries(hybridworld_inrealm_mode
 )
 
 target_compile_features(hybridworld_inrealm_mode PUBLIC cxx_std_20)
+target_compile_options(hybridworld_inrealm_mode PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)

@@ -54,6 +54,8 @@
 #include "llagentwearables.h"
 #include "llagentpilot.h"
 #include "inrealm_sl_host_bridge.h"
+#include "lllineeditor.h"
+#include "llscrolllistctrl.h"
 #include "llavataractions.h"
 #include "llcompilequeue.h"
 #include "llconsole.h"
@@ -10153,6 +10155,45 @@ void initialize_menus()
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm filter " + filter, 0);
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.WaterStyle",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string style = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm water_style " + style, 0);
+            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (style == "glass")
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.20f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_shore")->setValue(0.45f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.82f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(0.72f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.08f);
+                    if (LLButton* seabed_btn = floater->findChild<LLButton>("btn_water_seabed"))
+                    {
+                        seabed_btn->setLabel(std::string("Seabed: ON"));
+                    }
+                }
+                else
+                {
+                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.48f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_shore")->setValue(1.00f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.94f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(0.92f);
+                    floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.25f);
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SeabedToggle",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm seabed toggle", 0);
+            if (LLButton* btn = dynamic_cast<LLButton*>(ctrl))
+            {
+                const bool turning_off = (btn->getLabelSelected().find("ON") != std::string::npos);
+                btn->setLabel(std::string(turning_off ? "Seabed: OFF" : "Seabed: ON"));
+            }
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Slider",
         [](LLUICtrl* ctrl, const LLSD& param) {
             if (!ctrl) return;
@@ -10191,6 +10232,161 @@ void initialize_menus()
             {
                 hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm " + args, 0);
             }
+        });
+
+    LLFloaterReg::add("inrealm_scene_builder", "floater_inrealm_scene_builder.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto refresh_builder_ui = [](const std::string& status_msg) {
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+        {
+            auto& builder = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
+            {
+                list->deleteAllItems();
+                auto items = builder.itemsSnapshot();
+                int sel = builder.selectedIndex();
+                for (int i = 0; i < static_cast<int>(items.size()); ++i)
+                {
+                    const auto& it = items[i];
+                    std::string tag = it.model_key.empty() ? "[Placeholder] " : "[GLB] ";
+                    LLSD row;
+                    row["id"] = i;
+                    row["columns"][0]["value"] = tag + it.name;
+                    list->addElement(row);
+                }
+                if (sel >= 0 && sel < static_cast<int>(items.size()))
+                {
+                    list->selectNthItem(sel);
+                }
+            }
+            if (!status_msg.empty())
+            {
+                if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
+                {
+                    txt->setText(status_msg);
+                }
+            }
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Toggle",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::toggleInstance("inrealm_scene_builder");
+            refresh_builder_ui("");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Select",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (auto* list = dynamic_cast<LLScrollListCtrl*>(ctrl))
+            {
+                int idx = list->getFirstSelectedIndex();
+                if (idx >= 0)
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().selectIndex(idx);
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            LLFilePicker& picker = LLFilePicker::instance();
+            if (picker.getOpenFile(LLFilePicker::FFLOAD_ALL))
+            {
+                const std::string path = picker.getFirstFile();
+                LLVector3 av = gAgent.getPositionAgent();
+                std::string err;
+                int idx = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().addLocalGlb(
+                    path, {av.mV[VX], av.mV[VY], av.mV[VZ]}, err);
+                refresh_builder_ui(idx >= 0 ? "Loaded GLB!" : ("Error: " + err));
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.AttachGlb",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            LLFilePicker& picker = LLFilePicker::instance();
+            if (picker.getOpenFile(LLFilePicker::FFLOAD_ALL))
+            {
+                const std::string path = picker.getFirstFile();
+                std::string err;
+                bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().attachGlbToSelected(path, err);
+                refresh_builder_ui(ok ? "Attached GLB!" : ("Error: " + err));
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.AddPlaceholder",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            const std::string kind = param.asString();
+            LLVector3 av = gAgent.getPositionAgent();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().addPlaceholder(
+                kind, {av.mV[VX], av.mV[VY], av.mV[VZ]});
+            refresh_builder_ui("Added placeholder: " + kind);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Delete",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().removeSelected();
+            refresh_builder_ui(ok ? "Removed selected object" : "Nothing selected");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.MoveToAvatar",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            LLVector3 av = gAgent.getPositionAgent();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().moveSelectedToWorld(
+                {av.mV[VX], av.mV[VY], av.mV[VZ]});
+            refresh_builder_ui("Moved to avatar position");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Transform",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            std::istringstream iss(param.asString());
+            std::string axis;
+            float val = 0.0f;
+            if (!(iss >> axis >> val)) return;
+            auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
+            else if (axis == "y") b.moveSelected(0.0f, val, 0.0f);
+            else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
+            else if (axis == "yaw") b.rotateSelectedYaw(val);
+            else if (axis == "scale") b.scaleSelected(val);
+            refresh_builder_ui("");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.ExportJson",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            std::string title = "Tropical island #1 Custom";
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
+                {
+                    if (!ed->getText().empty()) title = ed->getText();
+                }
+            }
+            const std::string out_path = "D:\\scene\\saved_scene_layout.json";
+            std::string err;
+            bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().exportLayoutJson(title, out_path, err);
+            refresh_builder_ui(ok ? ("Exported: " + out_path) : ("Export failed: " + err));
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SaveAsScene",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            std::string title = "Tropical island #1 Custom";
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
+                {
+                    if (!ed->getText().empty()) title = ed->getText();
+                }
+            }
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            std::string api_base = bridge->cloudApiBase().empty() ? "http://127.0.0.1:8000" : bridge->cloudApiBase();
+            refresh_builder_ui("Uploading & publishing...");
+            bridge->sceneBuilder().saveAndPublishSceneAsync(
+                api_base,
+                "dev-owner-key-change-me",
+                title,
+                [refresh_builder_ui](bool ok, const std::string& msg) {
+                    refresh_builder_ui(msg);
+                });
         });
 
     // A parameterized event handler used as ctrl-8/9/0 zoom controls below.

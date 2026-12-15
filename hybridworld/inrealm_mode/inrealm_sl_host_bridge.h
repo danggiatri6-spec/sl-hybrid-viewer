@@ -2,6 +2,7 @@
 
 #include "inrealm_asset_loader.h"
 #include "inrealm_mode_controller.h"
+#include "inrealm_scene_builder.h"
 #include "llsingleton.h"
 #include "lluuid.h"
 #include "v3math.h"
@@ -54,6 +55,10 @@ public:
     InRealmModeController& controller() { return controller_; }
     const InRealmModeController& controller() const { return controller_; }
 
+    InRealmSceneBuilder& sceneBuilder() { return scene_builder_; }
+    const InRealmSceneBuilder& sceneBuilder() const { return scene_builder_; }
+    const std::string& cloudApiBase() const { return cloud_api_base_; }
+
 private:
     void fetchAndApplyParcelLayersAsync(
         const std::string& region_name,
@@ -92,6 +97,7 @@ private:
     std::unordered_map<uint64_t, float> saved_region_water_heights_;
 
     InRealmModeController controller_;
+    InRealmSceneBuilder scene_builder_;
 };
 
 } // namespace hybridworld::inrealm

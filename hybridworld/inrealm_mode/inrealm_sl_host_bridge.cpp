@@ -38,6 +38,10 @@ void setLiveOceanOpacity(float o);
 void setLiveOceanReflectivity(float r);
 void setLiveOceanWaterHue(float h);
 void setLiveOceanSkySync(float s);
+void setLiveOceanGlassSea(float g);
+float getLiveOceanGlassSea();
+void setLiveOceanSeabedEnabled(float e);
+float getLiveOceanSeabedEnabled();
 void getLiveOceanColorTuning(float& out_hue, float& out_sky_sync);
 void getLiveOceanTuningSnapshot(
     float& out_wave_h,
@@ -659,6 +663,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
                     if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
                     if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
+                    if (o.if_contains("glass_sea"))       setLiveOceanGlassSea(json_get_float(o, "glass_sea", 0.0f));
+                    if (o.if_contains("seabed"))          setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 1.0f));
                     if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
                     if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
                     if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
@@ -1000,6 +1006,55 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     return false;
                 }
                 controller_.waterRenderer().upsertWaterLayer(water);
+            }
+        }
+
+        // Load GLB models from formatVersion 1 manifests (content.models)
+        scene_builder_.setAnchorPosition(anchor_pos);
+        if (const auto* content_val = manifest.if_contains("content"); content_val && content_val->is_object())
+        {
+            const auto& content_obj = content_val->as_object();
+            if (const auto* models_val = content_obj.if_contains("models"); models_val && models_val->is_array())
+            {
+                scene_builder_.clearCloudModels();
+                for (const auto& m_val : models_val->as_array())
+                {
+                    if (!m_val.is_object()) continue;
+                    const auto& m = m_val.as_object();
+                    const std::string m_id = json_get_string(m, "id", "model");
+                    const std::string m_name = json_get_string(m, "name", m_id);
+                    const std::string m_asset = json_get_string(m, "asset");
+                    auto it = grants_by_path.find(m_asset);
+                    if (it == grants_by_path.end()) continue;
+
+                    std::vector<uint8_t> glb_bytes;
+                    if (!InRealmAssetLoader::downloadAndVerifyGrant(it->second, glb_bytes, out_error))
+                    {
+                        return false;
+                    }
+                    std::array<float, 3> pos{0.0f, 0.0f, 0.0f};
+                    if (const auto* pa = m.if_contains("position"); pa && pa->is_array() && pa->as_array().size() == 3)
+                    {
+                        const auto& arr = pa->as_array();
+                        pos = {json_to_float(arr[0], 0.0f), json_to_float(arr[1], 0.0f), json_to_float(arr[2], 0.0f)};
+                    }
+                    std::array<float, 4> quat{0.0f, 0.0f, 0.0f, 1.0f};
+                    if (const auto* ra = m.if_contains("rotation"); ra && ra->is_array() && ra->as_array().size() == 4)
+                    {
+                        const auto& arr = ra->as_array();
+                        quat = {json_to_float(arr[0], 0.0f), json_to_float(arr[1], 0.0f), json_to_float(arr[2], 0.0f), json_to_float(arr[3], 1.0f)};
+                    }
+                    std::array<float, 3> scl{1.0f, 1.0f, 1.0f};
+                    if (const auto* sa = m.if_contains("scale"); sa && sa->is_array() && sa->as_array().size() == 3)
+                    {
+                        const auto& arr = sa->as_array();
+                        scl = {json_to_float(arr[0], 1.0f), json_to_float(arr[1], 1.0f), json_to_float(arr[2], 1.0f)};
+                    }
+                    if (!scene_builder_.loadCloudModel(m_id, m_name, m_asset, glb_bytes, pos, quat, scl, out_error))
+                    {
+                        return false;
+                    }
+                }
             }
         }
         return true;
@@ -1710,13 +1765,15 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     flushPendingSystemTips();
     const bool active = (controller_.mode() == ViewerRenderMode::InRealmParcelMode);
     updateFloorStreamAudio(elapsed_seconds, active);
+    std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
     if (!active)
     {
+        scene_builder_.renderAll(cam);
         return;
     }
     renderSkyPass(elapsed_seconds, camera_pos_agent);
-    std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
     controller_.terrainRenderer().renderAllLayers(cam);
+    scene_builder_.renderAll(cam);
 }
 
 void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
@@ -1874,6 +1931,47 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) setLiveOceanSkySync(std::clamp(val, 0.0f, 1.0f));
             return true;
         }
+        if (lower_verb == "water_style")
+        {
+            std::string style;
+            if (iss >> style) {
+                for (auto& ch : style) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (style == "glass" || style == "tropical" || style == "1") {
+                    setLiveOceanGlassSea(1.0f);
+                    setLiveOceanSeabedEnabled(1.0f);
+                    setLiveOceanWaveHeight(0.20f);
+                    setLiveOceanShoreWidth(0.45f);
+                    setLiveOceanOpacity(0.82f);
+                    setLiveOceanReflectivity(0.72f);
+                    setLiveOceanWaterHue(0.08f);
+                } else {
+                    setLiveOceanGlassSea(0.0f);
+                    setLiveOceanWaveHeight(0.48f);
+                    setLiveOceanShoreWidth(1.00f);
+                    setLiveOceanOpacity(0.94f);
+                    setLiveOceanReflectivity(0.92f);
+                    setLiveOceanWaterHue(0.25f);
+                }
+            }
+            return true;
+        }
+        if (lower_verb == "seabed" || verb == "海床")
+        {
+            std::string mode;
+            if (iss >> mode) {
+                for (auto& ch : mode) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (mode == "on" || mode == "1" || mode == "true") {
+                    setLiveOceanSeabedEnabled(1.0f);
+                } else if (mode == "off" || mode == "0" || mode == "false") {
+                    setLiveOceanSeabedEnabled(0.0f);
+                } else {
+                    setLiveOceanSeabedEnabled(getLiveOceanSeabedEnabled() > 0.5f ? 0.0f : 1.0f);
+                }
+            } else {
+                setLiveOceanSeabedEnabled(getLiveOceanSeabedEnabled() > 0.5f ? 0.0f : 1.0f);
+            }
+            return true;
+        }
         if (lower_verb == "stream_vol" || verb == "音量")
         {
             if (iss >> val)
@@ -1979,6 +2077,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["reflect"] = reflect;
             es["water_hue"] = water_hue;
             es["water_sky_sync"] = water_sky_sync;
+            es["glass_sea"] = getLiveOceanGlassSea();
+            es["seabed"] = getLiveOceanSeabedEnabled();
             es["cloud"] = env.cloud_density;
             es["sun"] = env.sun_elev;
             es["sun_azim"] = env.sun_azim_deg;
@@ -2632,3 +2732,70 @@ void renderInRealmWorldFilter(double elapsed_seconds)
 }
 
 } // namespace hybridworld::inrealm
+
+#if defined(_MSC_VER) && _MSC_VER < 1943
+extern "C" {
+
+const void* __stdcall __std_search_1(const void* first1, const void* last1, const void* first2, size_t count2) noexcept
+{
+    const auto* f1 = static_cast<const unsigned char*>(first1);
+    const auto* l1 = static_cast<const unsigned char*>(last1);
+    const auto* f2 = static_cast<const unsigned char*>(first2);
+    if (count2 == 0)
+    {
+        return f1;
+    }
+    const size_t len1 = static_cast<size_t>(l1 - f1);
+    if (len1 < count2)
+    {
+        return l1;
+    }
+    const size_t limit = len1 - count2;
+    for (size_t i = 0; i <= limit; ++i)
+    {
+        if (std::memcmp(f1 + i, f2, count2) == 0)
+        {
+            return f1 + i;
+        }
+    }
+    return l1;
+}
+
+size_t __stdcall __std_find_first_of_trivial_pos_1(const void* hay, size_t hay_len, const void* needle, size_t needle_len) noexcept
+{
+    const auto* h = static_cast<const unsigned char*>(hay);
+    const auto* n = static_cast<const unsigned char*>(needle);
+    for (size_t i = 0; i < hay_len; ++i)
+    {
+        const unsigned char c = h[i];
+        for (size_t j = 0; j < needle_len; ++j)
+        {
+            if (c == n[j])
+            {
+                return i;
+            }
+        }
+    }
+    return static_cast<size_t>(-1);
+}
+
+size_t __stdcall __std_find_first_of_trivial_pos_2(const void* hay, size_t hay_len, const void* needle, size_t needle_len) noexcept
+{
+    const auto* h = static_cast<const uint16_t*>(hay);
+    const auto* n = static_cast<const uint16_t*>(needle);
+    for (size_t i = 0; i < hay_len; ++i)
+    {
+        const uint16_t c = h[i];
+        for (size_t j = 0; j < needle_len; ++j)
+        {
+            if (c == n[j])
+            {
+                return i;
+            }
+        }
+    }
+    return static_cast<size_t>(-1);
+}
+
+} // extern "C"
+#endif
