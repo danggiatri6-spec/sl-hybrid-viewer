@@ -10287,12 +10287,9 @@ void initialize_menus()
             {
                 delete_button->setEnabled(builder.isSelectedDeletable());
             }
-            if (!status_msg.empty())
+            if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
             {
-                if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
-                {
-                    txt->setText(status_msg);
-                }
+                txt->setText(status_msg.empty() ? "Ready (Ctrl+Shift+B to toggle)" : status_msg);
             }
         }
     };
