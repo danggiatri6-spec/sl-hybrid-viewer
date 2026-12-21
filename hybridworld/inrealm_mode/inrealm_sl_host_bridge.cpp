@@ -598,6 +598,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
                 std::lock_guard<std::mutex> lock(inventory_mtx_);
                 inventory_items_ = std::move(inventory);
             }
+            if (inventory_updated_callback_) inventory_updated_callback_();
             LL_INFOS("InRealm") << "SL Inventory synchronized: " << inventorySnapshot().size()
                                 << " item(s)" << LL_ENDL;
         }
