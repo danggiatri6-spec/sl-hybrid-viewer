@@ -105,6 +105,7 @@ private:
     void deleteParcelInstanceAsync(const std::string& local_item_id, const std::string& cloud_instance_id);
     std::vector<InRealmInventoryEntry> inventorySnapshot() const;
     void rezInventoryItemAsync(const std::string& inventory_item_id, const std::array<float, 3>& world_position);
+    void refreshInventory() { fetchInventoryAsync(); }
     void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
