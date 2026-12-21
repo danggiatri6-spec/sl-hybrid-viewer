@@ -715,7 +715,8 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                 {
                     scene_builder_.setCloudItemMetadata(
                         instance_id, json_get_string(object, "ownedItemId"),
-                        json_get_bool(object, "allowCopy", true));
+                        json_get_bool(object, "allowCopy", true),
+                        json_get_bool(object, "canModify", true));
                 }
             }
             if (builder_updated_callback_) builder_updated_callback_();
@@ -2152,7 +2153,7 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
 
 void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item)
 {
-    if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty()) return;
+    if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty() || !item.can_modify) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
