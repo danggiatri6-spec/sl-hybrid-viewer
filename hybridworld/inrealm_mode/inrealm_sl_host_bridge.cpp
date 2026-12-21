@@ -683,6 +683,12 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                     LL_WARNS("InRealm") << "Unable to load parcel instance " << instance_id
                                         << ": " << load_error << LL_ENDL;
                 }
+                else
+                {
+                    scene_builder_.setCloudItemMetadata(
+                        instance_id, json_get_string(object, "ownedItemId"),
+                        json_get_bool(object, "allowCopy", true));
+                }
             }
             LL_INFOS("InRealm") << "Loaded " << instances->as_array().size()
                                 << " persisted parcel instance(s)" << LL_ENDL;
@@ -780,6 +786,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     const std::string parcel_uuid = parcel->getID().asString();
     const int32_t parcel_local_id = parcel->getLocalID();
+    active_parcel_uuid_ = parcel_uuid;
 
     if (cloud_api_base_.empty())
     {
@@ -2039,6 +2046,141 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
     controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
     renderWeatherParticles(elapsed_seconds, camera_pos_agent);
+}
+
+
+void InRealmSlHostBridge::copyParcelInstanceAsync(
+    const std::string& source_instance_id,
+    const std::string& local_item_id,
+    const std::array<float, 3>& offset)
+{
+    if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty()) return;
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty()) { scene_builder_.removeItemById(local_item_id); return; }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const std::string parcel_uuid = active_parcel_uuid_;
+    LLCoros::instance().launch("InRealmCopyParcelInstanceCoro",
+        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, identity_headers]() {
+            auto options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(false);
+            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+            headers->append("Content-Type", "application/json");
+            headers->append("Accept", "application/json");
+            boost::json::object payload;
+            payload["offset"] = boost::json::array{offset[0], offset[1], offset[2]};
+            const std::string body_text = boost::json::serialize(payload);
+            auto body = std::make_shared<LLCore::BufferArray>();
+            body->append(body_text.data(), body_text.size());
+            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmCopyParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            LLSD result = adapter->postRawAndSuspend(
+                request,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + source_instance_id + "/copy",
+                body, options, headers);
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                scene_builder_.removeItemById(local_item_id);
+                LL_WARNS("InRealm") << "Persisting parcel copy failed: " << status.toString() << LL_ENDL;
+                return;
+            }
+            const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            try
+            {
+                const auto parsed = boost::json::parse(std::string(reinterpret_cast<const char*>(raw.data()), raw.size()));
+                const auto* instance = parsed.is_object() ? parsed.as_object().if_contains("instance") : nullptr;
+                const std::string cloud_id = instance && instance->is_object()
+                    ? json_get_string(instance->as_object(), "id") : "";
+                if (cloud_id.empty())
+                {
+                    scene_builder_.removeItemById(local_item_id);
+                    LL_WARNS("InRealm") << "Copy response did not contain persisted instance id" << LL_ENDL;
+                    return;
+                }
+                scene_builder_.setCloudInstanceId(local_item_id, cloud_id);
+            }
+            catch (const std::exception& e)
+            {
+                scene_builder_.removeItemById(local_item_id);
+                LL_WARNS("InRealm") << "Invalid parcel copy response: " << e.what() << LL_ENDL;
+            }
+        });
+}
+
+void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item)
+{
+    if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty()) return;
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty()) return;
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const std::string parcel_uuid = active_parcel_uuid_;
+    LLCoros::instance().launch("InRealmUpdateParcelInstanceCoro",
+        [this, api_base, parcel_uuid, item, identity_headers]() {
+            auto options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(false);
+            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmUpdateParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            LLSD body;
+            for (int i = 0; i < 3; ++i)
+            {
+                body["position"].append(item.position[i]);
+                body["rotation"].append(item.rotation_deg[i]);
+                body["scale"].append(item.scale[i]);
+            }
+            auto request = std::make_shared<LLCore::HttpRequest>();
+            LLSD result = adapter->patchAndSuspend(
+                request,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id,
+                body, options, headers);
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                LL_WARNS("InRealm") << "Persisting parcel transform failed for " << item.cloud_instance_id
+                                    << ": " << status.toString() << LL_ENDL;
+            }
+        });
+}
+
+void InRealmSlHostBridge::deleteParcelInstanceAsync(
+    const std::string& local_item_id,
+    const std::string& cloud_instance_id)
+{
+    if (active_parcel_uuid_.empty() || cloud_instance_id.empty()) return;
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty()) return;
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const std::string parcel_uuid = active_parcel_uuid_;
+    LLCoros::instance().launch("InRealmDeleteParcelInstanceCoro",
+        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, identity_headers]() {
+            auto options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(false);
+            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmDeleteParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            auto request = std::make_shared<LLCore::HttpRequest>();
+            LLSD result = adapter->deleteAndSuspend(
+                request,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id,
+                options, headers);
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                LL_WARNS("InRealm") << "Deleting parcel instance failed: " << status.toString() << LL_ENDL;
+                return;
+            }
+            scene_builder_.removeItemById(local_item_id);
+        });
 }
 
 void InRealmSlHostBridge::exitToStandardSlManually()
