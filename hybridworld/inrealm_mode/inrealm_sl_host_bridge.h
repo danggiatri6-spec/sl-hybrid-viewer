@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 class LLViewerObject;
 class LLVOAvatar;
@@ -83,11 +85,17 @@ private:
     );
 
     void updateViewerHudBanner(const InRealmHudBannerState& state);
+    std::vector<std::pair<std::string, std::string>> buildSlIdentityHeaders() const;
+    void fetchInventoryAsync();
+    void fetchParcelInstancesAsync(const std::string& parcel_uuid);
     void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
     std::string gateway_token_;
     LLUUID self_avatar_id_;
+    std::string sl_username_;
+    std::string viewer_secret_;
+    boost::signals2::connection avatar_name_conn_;
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
     boost::signals2::connection parcel_changed_conn_;
