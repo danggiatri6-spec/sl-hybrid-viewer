@@ -54,6 +54,7 @@ struct GlbRenderState {
     GLint u_has_tex = -1;
     GLint u_tex = -1;
     GLint u_sun_dir = -1;
+    std::mutex model_mtx;
     std::unordered_map<std::string, tinygltf::Model> pending_models;
     std::unordered_map<std::string, GlbModelGpu> gpu_models;
 };
@@ -364,7 +365,11 @@ void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& mode
         gpu.bbox_min[0] = gpu.bbox_min[1] = gpu.bbox_min[2] = -0.5f;
         gpu.bbox_max[0] = gpu.bbox_max[1] = gpu.bbox_max[2] = 0.5f;
     }
-    st.gpu_models[key] = std::move(gpu);
+    {
+        std::lock_guard<std::mutex> lock(st.model_mtx);
+        if (st.gpu_models.find(key) == st.gpu_models.end())
+            st.gpu_models.emplace(key, std::move(gpu));
+    }
 }
 
 } // namespace
@@ -391,18 +396,29 @@ bool InRealmSceneBuilder::loadCloudModel(
     const std::array<float, 3>& scl,
     std::string& out_error)
 {
-    tinygltf::TinyGLTF loader;
-    tinygltf::Model model;
-    std::string err, warn;
-    if (!loader.LoadBinaryFromMemory(&model, &err, &warn, glb_bytes.data(), static_cast<unsigned int>(glb_bytes.size()))) {
-        out_error = "GLB parse failed: " + err;
-        return false;
-    }
-
     const std::string key = "cloud:" + cloud_asset_path;
+    auto& st = glbState();
+    bool model_cached = false;
     {
-        auto& st = glbState();
-        st.pending_models[key] = std::move(model);
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        model_cached = st.gpu_models.find(key) != st.gpu_models.end()
+            || st.pending_models.find(key) != st.pending_models.end();
+    }
+    if (!model_cached)
+    {
+        tinygltf::TinyGLTF loader;
+        tinygltf::Model model;
+        std::string err, warn;
+        if (!loader.LoadBinaryFromMemory(&model, &err, &warn, glb_bytes.data(), static_cast<unsigned int>(glb_bytes.size()))) {
+            out_error = "GLB parse failed: " + err;
+            return false;
+        }
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        if (st.gpu_models.find(key) == st.gpu_models.end()
+            && st.pending_models.find(key) == st.pending_models.end())
+        {
+            st.pending_models.emplace(key, std::move(model));
+        }
     }
 
     float yaw_rad = std::atan2(
@@ -655,11 +671,13 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
     }
 
     auto& st = glbState();
-    if (!st.pending_models.empty()) {
-        for (const auto& [k, mdl] : st.pending_models) {
-            uploadPendingModelToGpu(k, mdl);
-        }
-        st.pending_models.clear();
+    std::unordered_map<std::string, tinygltf::Model> pending_models;
+    {
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        pending_models.swap(st.pending_models);
+    }
+    for (const auto& [key, model] : pending_models) {
+        uploadPendingModelToGpu(key, model);
     }
 
     float mv[16], proj[16], vp[16];
@@ -676,8 +694,18 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
         for (size_t idx = 0; idx < items.size(); ++idx) {
             const auto& item = items[idx];
             if (item.model_key.empty()) continue;
-            auto it = st.gpu_models.find(item.model_key);
-            if (it == st.gpu_models.end()) continue;
+            GlbModelGpu gpu_model;
+            bool has_gpu_model = false;
+            {
+                std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+                auto it = st.gpu_models.find(item.model_key);
+                if (it != st.gpu_models.end())
+                {
+                    gpu_model = it->second;
+                    has_gpu_model = true;
+                }
+            }
+            if (!has_gpu_model) continue;
 
             std::array<float, 3> wpos = {
                 anchor[0] + item.position[0],
@@ -691,7 +719,7 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
             glUniformMatrix4fv(st.u_mvp, 1, GL_FALSE, mvp);
             glUniformMatrix4fv(st.u_model, 1, GL_FALSE, model_mat);
 
-            for (const auto& gp : it->second.primitives) {
+            for (const auto& gp : gpu_model.primitives) {
                 glUniform4fv(st.u_base_color, 1, gp.base_color);
                 if (gp.tex_id) {
                     glActiveTexture(GL_TEXTURE0);
