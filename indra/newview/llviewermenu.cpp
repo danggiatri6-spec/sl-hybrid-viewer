@@ -10323,7 +10323,9 @@ void initialize_menus()
         }
     };
 
-    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->setInventoryUpdatedCallback(refresh_inventory_ui);
+    auto* inrealm_bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+    inrealm_bridge->setInventoryUpdatedCallback(refresh_inventory_ui);
+    inrealm_bridge->setBuilderUpdatedCallback([refresh_builder_ui]() { refresh_builder_ui(""); });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Inventory.Toggle",
         [refresh_inventory_ui](LLUICtrl*, const LLSD&) {
