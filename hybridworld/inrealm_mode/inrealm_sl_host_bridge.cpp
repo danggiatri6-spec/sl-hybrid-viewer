@@ -2,6 +2,7 @@
 #include "inrealm_sl_host_bridge.h"
 
 #include "llagent.h"
+#include "llavatarnamecache.h"
 #include "llaudioengine.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
@@ -27,6 +28,11 @@
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <ctime>
+#include <iomanip>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
 
 namespace hybridworld::inrealm {
 
@@ -449,6 +455,242 @@ int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
 
 } // namespace
 
+
+std::vector<std::pair<std::string, std::string>> InRealmSlHostBridge::buildSlIdentityHeaders() const
+{
+    std::vector<std::pair<std::string, std::string>> headers;
+    if (self_avatar_id_.isNull() || sl_username_.empty())
+    {
+        return headers;
+    }
+
+    const std::string avatar_uuid = self_avatar_id_.asString();
+    headers.emplace_back("X-InRealm-SL-Avatar-UUID", avatar_uuid);
+    headers.emplace_back("X-InRealm-SL-Username", sl_username_);
+
+    if (viewer_secret_.empty())
+    {
+        return headers; // Development only; production Cloud rejects unsigned viewer requests.
+    }
+
+    const std::string timestamp = std::to_string(static_cast<long long>(std::time(nullptr)));
+    std::array<unsigned char, 16> nonce_bytes{};
+    if (RAND_bytes(nonce_bytes.data(), static_cast<int>(nonce_bytes.size())) != 1)
+    {
+        LL_WARNS("InRealm") << "Unable to create SL request nonce" << LL_ENDL;
+        return {};
+    }
+    std::ostringstream nonce_stream;
+    nonce_stream << std::hex << std::setfill('0');
+    for (unsigned char byte : nonce_bytes)
+    {
+        nonce_stream << std::setw(2) << static_cast<unsigned int>(byte);
+    }
+    const std::string nonce = nonce_stream.str();
+    const std::string payload = avatar_uuid + "|" + sl_username_ + "|" + timestamp + "|" + nonce;
+
+    unsigned char digest[EVP_MAX_MD_SIZE]{};
+    unsigned int digest_len = 0;
+    if (!HMAC(
+            EVP_sha256(),
+            viewer_secret_.data(),
+            static_cast<int>(viewer_secret_.size()),
+            reinterpret_cast<const unsigned char*>(payload.data()),
+            payload.size(),
+            digest,
+            &digest_len))
+    {
+        LL_WARNS("InRealm") << "Unable to sign SL identity request" << LL_ENDL;
+        return {};
+    }
+
+    std::ostringstream signature;
+    signature << std::hex << std::setfill('0');
+    for (unsigned int i = 0; i < digest_len; ++i)
+    {
+        signature << std::setw(2) << static_cast<unsigned int>(digest[i]);
+    }
+
+    headers.emplace_back("X-InRealm-SL-Timestamp", timestamp);
+    headers.emplace_back("X-InRealm-SL-Signature", signature.str());
+    headers.emplace_back("X-InRealm-SL-Nonce", nonce);
+    return headers;
+}
+
+void InRealmSlHostBridge::fetchInventoryAsync()
+{
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty())
+    {
+        return;
+    }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty())
+    {
+        LL_WARNS("InRealm") << "SL inventory sync skipped: identity headers unavailable" << LL_ENDL;
+        return;
+    }
+
+    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers]() {
+        auto options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+        headers->append("Accept", "application/json");
+
+        auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+            "InRealmInventory", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        auto request = std::make_shared<LLCore::HttpRequest>();
+        auto body = std::make_shared<LLCore::BufferArray>();
+        const std::string empty_json = "{}";
+        body->append(empty_json.data(), empty_json.size());
+        LLSD claim_result = adapter->postRawAndSuspend(
+            request, api_base + "/api/v1/inrealm/sl-claim", body, options, headers);
+        LLSD claim_status = claim_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus claim_http_status =
+            LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(claim_status);
+        if (!claim_http_status)
+        {
+            LL_WARNS("InRealm") << "SL inventory claim failed: " << claim_http_status.toString() << LL_ENDL;
+            return;
+        }
+
+        auto get_request = std::make_shared<LLCore::HttpRequest>();
+        LLSD result = adapter->getRawAndSuspend(
+            get_request, api_base + "/api/v1/inrealm/inventory", options, headers);
+        LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+        if (!status)
+        {
+            LL_WARNS("InRealm") << "SL inventory fetch failed: " << status.toString() << LL_ENDL;
+            return;
+        }
+        const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        const std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
+        try
+        {
+            const auto parsed = boost::json::parse(json);
+            const auto* items = parsed.is_object() ? parsed.as_object().if_contains("items") : nullptr;
+            const size_t count = items && items->is_array() ? items->as_array().size() : 0;
+            LL_INFOS("InRealm") << "SL Inventory synchronized: " << count << " item(s)" << LL_ENDL;
+        }
+        catch (const std::exception& e)
+        {
+            LL_WARNS("InRealm") << "Invalid SL inventory JSON: " << e.what() << LL_ENDL;
+        }
+    });
+}
+
+void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uuid)
+{
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty() || parcel_uuid.empty())
+    {
+        return;
+    }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty())
+    {
+        return;
+    }
+
+    LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers]() {
+        auto options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+        headers->append("Accept", "application/json");
+        auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+            "InRealmParcelInstances", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        auto request = std::make_shared<LLCore::HttpRequest>();
+        const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances";
+        LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
+        LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+        if (!status)
+        {
+            LL_WARNS("InRealm") << "Parcel instance fetch failed: " << status.toString() << LL_ENDL;
+            return;
+        }
+
+        const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        const std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
+        try
+        {
+            const auto parsed = boost::json::parse(json);
+            if (!parsed.is_object()) return;
+            const auto* instances = parsed.as_object().if_contains("instances");
+            if (!instances || !instances->is_array()) return;
+
+            scene_builder_.clearCloudModels();
+            std::unordered_map<std::string, std::vector<uint8_t>> asset_cache;
+            for (const auto& value : instances->as_array())
+            {
+                if (!value.is_object()) continue;
+                const auto& object = value.as_object();
+                const std::string instance_id = json_get_string(object, "id");
+                const std::string asset_id = json_get_string(object, "assetId");
+                const std::string asset_url = json_get_string(object, "assetUrl");
+                const std::string name = json_get_string(object, "name", instance_id);
+                if (instance_id.empty() || asset_id.empty() || asset_url.empty()) continue;
+
+                auto cached = asset_cache.find(asset_id);
+                if (cached == asset_cache.end())
+                {
+                    auto asset_request = std::make_shared<LLCore::HttpRequest>();
+                    auto asset_headers = std::make_shared<LLCore::HttpHeaders>();
+                    asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
+                    LLSD asset_result = adapter->getRawAndSuspend(
+                        asset_request, asset_url, options, asset_headers);
+                    LLSD asset_http_results = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+                    LLCore::HttpStatus asset_status =
+                        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(asset_http_results);
+                    if (!asset_status)
+                    {
+                        LL_WARNS("InRealm") << "GLB download failed for " << asset_id
+                                            << ": " << asset_status.toString() << LL_ENDL;
+                        continue;
+                    }
+                    const LLSD::Binary& bytes = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                    cached = asset_cache.emplace(asset_id, std::vector<uint8_t>(bytes.begin(), bytes.end())).first;
+                }
+
+                std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+                std::array<float, 3> rotation{0.0f, 0.0f, 0.0f};
+                std::array<float, 3> scale{1.0f, 1.0f, 1.0f};
+                auto read_vec3 = [](const boost::json::object& obj, const char* key, std::array<float, 3>& out) {
+                    const auto* val = obj.if_contains(key);
+                    if (!val || !val->is_array() || val->as_array().size() != 3) return;
+                    for (size_t i = 0; i < 3; ++i)
+                    {
+                        if (val->as_array()[i].is_number()) out[i] = static_cast<float>(val->as_array()[i].as_double());
+                    }
+                };
+                read_vec3(object, "position", position);
+                read_vec3(object, "rotation", rotation);
+                read_vec3(object, "scale", scale);
+                const float half_yaw = rotation[2] * 3.1415926535f / 360.0f;
+                const std::array<float, 4> quat{0.0f, 0.0f, std::sin(half_yaw), std::cos(half_yaw)};
+                std::string load_error;
+                if (!scene_builder_.loadCloudModel(
+                        instance_id, name, asset_id, cached->second, position, quat, scale, load_error))
+                {
+                    LL_WARNS("InRealm") << "Unable to load parcel instance " << instance_id
+                                        << ": " << load_error << LL_ENDL;
+                }
+            }
+            LL_INFOS("InRealm") << "Loaded " << instances->as_array().size()
+                                << " persisted parcel instance(s)" << LL_ENDL;
+        }
+        catch (const std::exception& e)
+        {
+            LL_WARNS("InRealm") << "Invalid parcel instances JSON: " << e.what() << LL_ENDL;
+        }
+    });
+}
+
 InRealmSlHostBridge::InRealmSlHostBridge() = default;
 
 void InRealmSlHostBridge::initialize(
@@ -459,6 +701,13 @@ void InRealmSlHostBridge::initialize(
     cloud_api_base_ = cloud_api_base;
     gateway_token_ = gateway_token;
     self_avatar_id_ = self_avatar_id;
+    viewer_secret_ = gSavedSettings.getString("InRealmViewerSecret");
+    if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
+    avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this](const LLUUID&, const LLAvatarName& avatar_name) {
+        sl_username_ = avatar_name.getAccountName();
+        LL_INFOS("InRealm") << "Resolved SL username for cloud bridge: " << sl_username_ << LL_ENDL;
+        fetchInventoryAsync();
+    });
 
     ParcelIsolationConfig cfg = controller_.parcelFilter().config();
     cfg.self_avatar_uuid = self_avatar_id_.asString();
@@ -488,6 +737,7 @@ void InRealmSlHostBridge::initialize(
 void InRealmSlHostBridge::shutdown()
 {
     ++parcel_request_generation_;
+    if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     if (parcel_changed_conn_.connected())
     {
         parcel_changed_conn_.disconnect();
@@ -541,6 +791,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     // so crossing parcel boundaries inside the same region never flickers or drops water.
 
     const std::string region_corner = corner_ss.str();
+    fetchParcelInstancesAsync(parcel_uuid);
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
         [this, region_name, region_corner, parcel_uuid, parcel_local_id]() {
