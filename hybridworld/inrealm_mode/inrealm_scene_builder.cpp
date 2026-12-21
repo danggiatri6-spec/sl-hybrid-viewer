@@ -807,6 +807,9 @@ std::string InRealmSceneBuilder::buildManifestJson(const std::string& scene_id, 
 
     boost::json::array models_arr;
     for (const auto& item : items) {
+        // Parcel-owned inventory instances are persisted through the SL instance API,
+        // not embedded into a Scene Pack revision.
+        if (!item.cloud_instance_id.empty()) continue;
         boost::json::object m;
         m["id"] = item.id;
         m["name"] = item.name;
@@ -824,8 +827,6 @@ std::string InRealmSceneBuilder::buildManifestJson(const std::string& scene_id, 
         float half_yaw = item.rotation_deg[2] * (3.1415926535f / 180.0f) * 0.5f;
         m["rotation"] = boost::json::array{0.0, 0.0, std::sin(half_yaw), std::cos(half_yaw)};
         m["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
-        m["allowCopy"] = item.allow_copy;
-        if (!item.owned_item_id.empty()) m["ownedItemId"] = item.owned_item_id;
         models_arr.push_back(m);
     }
 
