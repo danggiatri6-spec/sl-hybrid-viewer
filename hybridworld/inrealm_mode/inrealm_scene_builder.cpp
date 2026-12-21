@@ -561,6 +561,7 @@ int InRealmSceneBuilder::duplicateSelected(float offset_x, float offset_y, float
     SceneBuilderItem copy = src;
     copy.id = (src.kind.empty() ? "obj" : src.kind) + "_" + std::to_string(next_id_++);
     copy.cloud_instance_id.clear();
+    if (!src.cloud_instance_id.empty()) copy.can_modify = false; // lock optimistic copy until server confirms it
     copy.position[0] += offset_x;
     copy.position[1] += offset_y;
     copy.position[2] += offset_z;
@@ -592,7 +593,7 @@ bool InRealmSceneBuilder::isSelectedDeletable() const {
 
 bool InRealmSceneBuilder::setCloudInstanceId(const std::string& local_item_id, const std::string& cloud_instance_id) {
     std::lock_guard<std::mutex> lk(mtx_);
-    for (auto& item : items_) if (item.id == local_item_id) { item.cloud_instance_id = cloud_instance_id; return true; }
+    for (auto& item : items_) if (item.id == local_item_id) { item.cloud_instance_id = cloud_instance_id; item.can_modify = true; return true; }
     return false;
 }
 
