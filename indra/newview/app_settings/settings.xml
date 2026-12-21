@@ -16858,5 +16858,16 @@
       <key>Value</key>
       <string></string>
     </map>
+    <key>InRealmViewerSecret</key>
+    <map>
+      <key>Comment</key>
+      <string>Development/test SL identity HMAC secret. Configure only in trusted private viewer builds; production secret must not be embedded in distributed clients.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
 </map>
 </llsd>
