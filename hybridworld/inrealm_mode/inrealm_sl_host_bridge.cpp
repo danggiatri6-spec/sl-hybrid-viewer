@@ -2224,6 +2224,7 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
             {
+                if (builder_updated_callback_) builder_updated_callback_();
                 LL_WARNS("InRealm") << "Deleting parcel instance failed: " << status.toString() << LL_ENDL;
                 return;
             }
