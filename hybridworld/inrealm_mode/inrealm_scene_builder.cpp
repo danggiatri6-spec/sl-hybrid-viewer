@@ -399,7 +399,7 @@ bool InRealmSceneBuilder::loadCloudModel(
         return false;
     }
 
-    const std::string key = "cloud:" + id + ":" + cloud_asset_path;
+    const std::string key = "cloud:" + cloud_asset_path;
     {
         auto& st = glbState();
         st.pending_models[key] = std::move(model);
@@ -413,6 +413,7 @@ bool InRealmSceneBuilder::loadCloudModel(
     std::lock_guard<std::mutex> lk(mtx_);
     SceneBuilderItem item;
     item.id = id;
+    item.cloud_instance_id = id;
     item.name = name.empty() ? id : name;
     item.kind = "glb";
     item.cloud_asset_path = cloud_asset_path;
@@ -512,6 +513,84 @@ bool InRealmSceneBuilder::removeSelected() {
     items_.erase(items_.begin() + selected_index_);
     if (items_.empty()) selected_index_ = -1;
     else if (selected_index_ >= static_cast<int>(items_.size())) selected_index_ = static_cast<int>(items_.size()) - 1;
+    return true;
+}
+
+
+namespace {
+std::string siblingGroupKey(const SceneBuilderItem& item) {
+    if (!item.owned_item_id.empty()) return "owned:" + item.owned_item_id;
+    if (!item.model_key.empty()) return "model:" + item.model_key;
+    if (!item.cloud_asset_path.empty()) return "cloud:" + item.cloud_asset_path;
+    if (!item.local_glb_path.empty()) return "local:" + item.local_glb_path;
+    return "kind:" + item.kind;
+}
+}
+
+int InRealmSceneBuilder::duplicateSelected(float offset_x, float offset_y, float offset_z, std::string* out_error) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (selected_index_ < 0 || selected_index_ >= static_cast<int>(items_.size())) {
+        if (out_error) *out_error = "Nothing selected";
+        return -1;
+    }
+    const SceneBuilderItem& src = items_[selected_index_];
+    if (!src.allow_copy) {
+        if (out_error) *out_error = "Item is no-copy";
+        return -1;
+    }
+    SceneBuilderItem copy = src;
+    copy.id = (src.kind.empty() ? "obj" : src.kind) + "_" + std::to_string(next_id_++);
+    copy.cloud_instance_id.clear();
+    copy.position[0] += offset_x;
+    copy.position[1] += offset_y;
+    copy.position[2] += offset_z;
+    items_.push_back(std::move(copy));
+    selected_index_ = static_cast<int>(items_.size()) - 1;
+    return selected_index_;
+}
+
+std::vector<int> InRealmSceneBuilder::siblingIndicesForSelected() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<int> siblings;
+    if (selected_index_ < 0 || selected_index_ >= static_cast<int>(items_.size())) return siblings;
+    const std::string key = siblingGroupKey(items_[selected_index_]);
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        if (siblingGroupKey(items_[i]) == key) siblings.push_back(i);
+    }
+    return siblings;
+}
+
+bool InRealmSceneBuilder::isSelectedCopyable() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].allow_copy;
+}
+
+bool InRealmSceneBuilder::setCloudInstanceId(const std::string& local_item_id, const std::string& cloud_instance_id) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& item : items_) if (item.id == local_item_id) { item.cloud_instance_id = cloud_instance_id; return true; }
+    return false;
+}
+
+bool InRealmSceneBuilder::setCloudItemMetadata(const std::string& local_item_id, const std::string& owned_item_id, bool allow_copy) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& item : items_) if (item.id == local_item_id) { item.owned_item_id = owned_item_id; item.allow_copy = allow_copy; return true; }
+    return false;
+}
+
+bool InRealmSceneBuilder::updateItemTransformById(const std::string& local_item_id, const std::array<float, 3>& position, const std::array<float, 3>& rotation_deg, const std::array<float, 3>& scale) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& item : items_) if (item.id == local_item_id) { item.position = position; item.rotation_deg = rotation_deg; item.scale = scale; return true; }
+    return false;
+}
+
+bool InRealmSceneBuilder::removeItemById(const std::string& local_item_id) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    auto it = std::find_if(items_.begin(), items_.end(), [&](const SceneBuilderItem& item) { return item.id == local_item_id; });
+    if (it == items_.end()) return false;
+    const int removed = static_cast<int>(std::distance(items_.begin(), it));
+    items_.erase(it);
+    if (selected_index_ == removed) selected_index_ = items_.empty() ? -1 : std::min(removed, static_cast<int>(items_.size()) - 1);
+    else if (selected_index_ > removed) --selected_index_;
     return true;
 }
 
@@ -713,6 +792,8 @@ std::string InRealmSceneBuilder::buildManifestJson(const std::string& scene_id, 
         float half_yaw = item.rotation_deg[2] * (3.1415926535f / 180.0f) * 0.5f;
         m["rotation"] = boost::json::array{0.0, 0.0, std::sin(half_yaw), std::cos(half_yaw)};
         m["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
+        m["allowCopy"] = item.allow_copy;
+        if (!item.owned_item_id.empty()) m["ownedItemId"] = item.owned_item_id;
         models_arr.push_back(m);
     }
 
