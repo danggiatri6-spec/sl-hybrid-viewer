@@ -192,6 +192,10 @@ void buildTransformMatrix(
 
 void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& model) {
     auto& st = glbState();
+    {
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        if (st.gpu_models.find(key) != st.gpu_models.end()) return;
+    }
     GlbModelGpu gpu;
     gpu.bbox_min[0] = gpu.bbox_min[1] = gpu.bbox_min[2] = 1e9f;
     gpu.bbox_max[0] = gpu.bbox_max[1] = gpu.bbox_max[2] = -1e9f;
