@@ -2125,19 +2125,21 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+            headers->append("Content-Type", "application/json");
+            headers->append("Accept", "application/json");
+            boost::json::object payload;
+            payload["position"] = boost::json::array{item.position[0], item.position[1], item.position[2]};
+            payload["rotation"] = boost::json::array{item.rotation_deg[0], item.rotation_deg[1], item.rotation_deg[2]};
+            payload["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
+            const std::string body_text = boost::json::serialize(payload);
+            auto body = std::make_shared<LLCore::BufferArray>();
+            body->append(body_text.data(), body_text.size());
+            auto request = std::make_shared<LLCore::HttpRequest>();
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmUpdateParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-            LLSD body;
-            for (int i = 0; i < 3; ++i)
-            {
-                body["position"].append(item.position[i]);
-                body["rotation"].append(item.rotation_deg[i]);
-                body["scale"].append(item.scale[i]);
-            }
-            auto request = std::make_shared<LLCore::HttpRequest>();
-            LLSD result = adapter->patchAndSuspend(
+            LLSD result = adapter->postRawAndSuspend(
                 request,
-                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id + "/transform",
                 body, options, headers);
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
