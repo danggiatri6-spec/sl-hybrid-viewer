@@ -2096,9 +2096,19 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
     const std::string& local_item_id,
     const std::array<float, 3>& offset)
 {
-    if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty()) return;
+    if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty())
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        return;
+    }
     const auto identity_headers = buildSlIdentityHeaders();
-    if (identity_headers.empty()) { scene_builder_.removeItemById(local_item_id); return; }
+    if (identity_headers.empty())
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        return;
+    }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
