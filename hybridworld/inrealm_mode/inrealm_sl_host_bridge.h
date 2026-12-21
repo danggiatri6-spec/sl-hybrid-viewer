@@ -8,6 +8,7 @@
 #include "v3math.h"
 #include <boost/signals2/connection.hpp>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -18,6 +19,17 @@ class LLVOAvatar;
 class LLParcel;
 
 namespace hybridworld::inrealm {
+
+struct InRealmInventoryEntry
+{
+    std::string id;
+    std::string asset_id;
+    std::string asset_url;
+    std::string name;
+    std::string category;
+    bool allow_copy{true};
+    int deployed_count{0};
+};
 
 class InRealmSlHostBridge : public LLSingleton<InRealmSlHostBridge>
 {
@@ -91,6 +103,8 @@ private:
     void copyParcelInstanceAsync(const std::string& source_instance_id, const std::string& local_item_id, const std::array<float, 3>& offset);
     void updateParcelInstanceAsync(const SceneBuilderItem& item);
     void deleteParcelInstanceAsync(const std::string& local_item_id, const std::string& cloud_instance_id);
+    std::vector<InRealmInventoryEntry> inventorySnapshot() const;
+    void rezInventoryItemAsync(const std::string& inventory_item_id, const std::array<float, 3>& world_position);
     void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
@@ -99,6 +113,8 @@ private:
     std::string sl_username_;
     std::string viewer_secret_;
     std::string active_parcel_uuid_;
+    mutable std::mutex inventory_mtx_;
+    std::vector<InRealmInventoryEntry> inventory_items_;
     boost::signals2::connection avatar_name_conn_;
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
