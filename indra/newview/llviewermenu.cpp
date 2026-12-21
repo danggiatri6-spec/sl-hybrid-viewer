@@ -10240,11 +10240,11 @@ void initialize_menus()
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
         {
             auto& builder = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            const auto items = builder.itemsSnapshot();
+            const int sel = builder.selectedIndex();
             if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
             {
                 list->deleteAllItems();
-                auto items = builder.itemsSnapshot();
-                int sel = builder.selectedIndex();
                 for (int i = 0; i < static_cast<int>(items.size()); ++i)
                 {
                     const auto& it = items[i];
