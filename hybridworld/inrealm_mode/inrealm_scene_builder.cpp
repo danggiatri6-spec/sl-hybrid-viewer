@@ -554,7 +554,7 @@ int InRealmSceneBuilder::duplicateSelected(float offset_x, float offset_y, float
         return -1;
     }
     const SceneBuilderItem& src = items_[selected_index_];
-    if (!src.allow_copy) {
+    if (!src.allow_copy || !src.can_modify) {
         if (out_error) *out_error = "Item is no-copy";
         return -1;
     }
@@ -582,7 +582,12 @@ std::vector<int> InRealmSceneBuilder::siblingIndicesForSelected() const {
 
 bool InRealmSceneBuilder::isSelectedCopyable() const {
     std::lock_guard<std::mutex> lk(mtx_);
-    return selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].allow_copy;
+    return selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].allow_copy && items_[selected_index_].can_modify;
+}
+
+bool InRealmSceneBuilder::isSelectedDeletable() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return selected_index_ >= 0 && selected_index_ < static_cast<int>(items_.size()) && items_[selected_index_].can_modify;
 }
 
 bool InRealmSceneBuilder::setCloudInstanceId(const std::string& local_item_id, const std::string& cloud_instance_id) {
@@ -591,9 +596,9 @@ bool InRealmSceneBuilder::setCloudInstanceId(const std::string& local_item_id, c
     return false;
 }
 
-bool InRealmSceneBuilder::setCloudItemMetadata(const std::string& local_item_id, const std::string& owned_item_id, bool allow_copy) {
+bool InRealmSceneBuilder::setCloudItemMetadata(const std::string& local_item_id, const std::string& owned_item_id, bool allow_copy, bool can_modify) {
     std::lock_guard<std::mutex> lk(mtx_);
-    for (auto& item : items_) if (item.id == local_item_id) { item.owned_item_id = owned_item_id; item.allow_copy = allow_copy; return true; }
+    for (auto& item : items_) if (item.id == local_item_id) { item.owned_item_id = owned_item_id; item.allow_copy = allow_copy; item.can_modify = can_modify; return true; }
     return false;
 }
 
