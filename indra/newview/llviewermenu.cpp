@@ -10235,6 +10235,7 @@ void initialize_menus()
         });
 
     LLFloaterReg::add("inrealm_scene_builder", "floater_inrealm_scene_builder.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_inventory", "floater_inrealm_inventory.xml", &LLFloaterReg::build<LLFloater>);
 
     auto refresh_builder_ui = [](const std::string& status_msg) {
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
@@ -10291,6 +10292,71 @@ void initialize_menus()
             }
         }
     };
+
+
+    auto refresh_inventory_ui = [] (const std::string& status_msg) {
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory"))
+        {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            const auto items = bridge->inventorySnapshot();
+            if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_inventory"))
+            {
+                list->deleteAllItems();
+                for (int i = 0; i < static_cast<int>(items.size()); ++i)
+                {
+                    const auto& item = items[i];
+                    LLSD row;
+                    row["id"] = i;
+                    row["columns"][0]["value"] = item.name;
+                    row["columns"][1]["value"] = item.category;
+                    row["columns"][2]["value"] = item.allow_copy ? "Copy" : "No-Copy";
+                    row["columns"][3]["value"] = item.deployed_count;
+                    list->addElement(row);
+                }
+            }
+            if (auto* status = fl->findChild<LLTextBox>("txt_inventory_status"))
+            {
+                status->setText(status_msg.empty()
+                    ? llformat("%d item(s) in SL-linked InRealm Inventory", static_cast<int>(items.size()))
+                    : status_msg);
+            }
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Inventory.Toggle",
+        [refresh_inventory_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::toggleInstance("inrealm_inventory");
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            bridge->refreshInventory();
+            refresh_inventory_ui("Refreshing inventory...");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Refresh",
+        [refresh_inventory_ui](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->refreshInventory();
+            refresh_inventory_ui("Refreshing inventory...");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Rez",
+        [refresh_inventory_ui](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_inrealm_inventory") : nullptr;
+            const int selected = list ? list->getFirstSelectedIndex() : -1;
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            const auto items = bridge->inventorySnapshot();
+            if (selected < 0 || selected >= static_cast<int>(items.size()))
+            {
+                refresh_inventory_ui("Select an inventory item first.");
+                return;
+            }
+            const LLVector3 position = gAgent.getPositionAgent();
+            bridge->rezInventoryItemAsync(items[selected].id,
+                {position.mV[VX], position.mV[VY], position.mV[VZ]});
+            refresh_inventory_ui("Rez request sent to current parcel...");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Close",
+        [](LLUICtrl*, const LLSD&) { LLFloaterReg::hideInstance("inrealm_inventory"); });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Toggle",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
