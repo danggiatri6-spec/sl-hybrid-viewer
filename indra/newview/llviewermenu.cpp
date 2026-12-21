@@ -10259,6 +10259,29 @@ void initialize_menus()
                     list->selectNthItem(sel);
                 }
             }
+            const auto siblings = builder.siblingIndicesForSelected();
+            if (auto* lbl = fl->findChild<LLTextBox>("lbl_sibling_instances"))
+            {
+                lbl->setText(llformat("Same-Item Copies (%d, 0 LI):", static_cast<int>(siblings.size())));
+            }
+            if (auto* combo = fl->findChild<LLComboBox>("combo_same_item_instances"))
+            {
+                combo->removeall();
+                for (int k = 0; k < static_cast<int>(siblings.size()); ++k)
+                {
+                    const int idx = siblings[k];
+                    if (idx < 0 || idx >= static_cast<int>(items.size())) continue;
+                    const auto& it = items[idx];
+                    combo->add(llformat("#%d (%.1f, %.1f, %.1f) %s", k + 1,
+                        it.position[0], it.position[1], it.position[2], it.name.c_str()), LLSD(idx));
+                }
+                combo->setEnabled(!siblings.empty());
+                if (sel >= 0 && !siblings.empty()) combo->setValue(LLSD(sel));
+            }
+            if (auto* copy_button = fl->findChild<LLButton>("btn_copy_item"))
+            {
+                copy_button->setEnabled(builder.isSelectedCopyable());
+            }
             if (!status_msg.empty())
             {
                 if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
@@ -10276,15 +10299,56 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Select",
-        [](LLUICtrl* ctrl, const LLSD&) {
+        [refresh_builder_ui](LLUICtrl* ctrl, const LLSD&) {
             if (auto* list = dynamic_cast<LLScrollListCtrl*>(ctrl))
             {
                 int idx = list->getFirstSelectedIndex();
                 if (idx >= 0)
                 {
                     hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().selectIndex(idx);
+                    refresh_builder_ui("");
                 }
             }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SelectSibling",
+        [refresh_builder_ui](LLUICtrl* ctrl, const LLSD&) {
+            if (auto* combo = dynamic_cast<LLComboBox*>(ctrl))
+            {
+                const int idx = combo->getValue().asInteger();
+                if (idx >= 0)
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().selectIndex(idx);
+                    refresh_builder_ui("Selected same-item instance");
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Copy",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            auto& builder = bridge->sceneBuilder();
+            const auto before = builder.itemsSnapshot();
+            const int selected = builder.selectedIndex();
+            if (selected < 0 || selected >= static_cast<int>(before.size()))
+            {
+                refresh_builder_ui("Nothing selected");
+                return;
+            }
+            const std::string source_cloud_id = before[selected].cloud_instance_id;
+            std::string error;
+            const int copied_index = builder.duplicateSelected(0.5f, 0.0f, 0.0f, &error);
+            if (copied_index < 0)
+            {
+                refresh_builder_ui("Copy failed: " + error);
+                return;
+            }
+            const auto after = builder.itemsSnapshot();
+            if (!source_cloud_id.empty() && copied_index < static_cast<int>(after.size()))
+            {
+                bridge->copyParcelInstanceAsync(source_cloud_id, after[copied_index].id, {0.5f, 0.0f, 0.0f});
+            }
+            refresh_builder_ui("Copy queued (0 LI)");
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
@@ -10324,15 +10388,37 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Delete",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
-            bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().removeSelected();
-            refresh_builder_ui(ok ? "Removed selected object" : "Nothing selected");
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            auto& builder = bridge->sceneBuilder();
+            const auto items = builder.itemsSnapshot();
+            const int selected = builder.selectedIndex();
+            if (selected < 0 || selected >= static_cast<int>(items.size()))
+            {
+                refresh_builder_ui("Nothing selected");
+                return;
+            }
+            const auto item = items[selected];
+            if (!item.cloud_instance_id.empty())
+            {
+                bridge->deleteParcelInstanceAsync(item.id, item.cloud_instance_id);
+                refresh_builder_ui("Delete requested...");
+            }
+            else
+            {
+                const bool ok = builder.removeSelected();
+                refresh_builder_ui(ok ? "Removed selected object" : "Nothing selected");
+            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.MoveToAvatar",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
             LLVector3 av = gAgent.getPositionAgent();
-            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().moveSelectedToWorld(
-                {av.mV[VX], av.mV[VY], av.mV[VZ]});
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            auto& builder = bridge->sceneBuilder();
+            builder.moveSelectedToWorld({av.mV[VX], av.mV[VY], av.mV[VZ]});
+            const auto items = builder.itemsSnapshot();
+            const int selected = builder.selectedIndex();
+            if (selected >= 0 && selected < static_cast<int>(items.size())) bridge->updateParcelInstanceAsync(items[selected]);
             refresh_builder_ui("Moved to avatar position");
         });
 
@@ -10348,6 +10434,10 @@ void initialize_menus()
             else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
             else if (axis == "yaw") b.rotateSelectedYaw(val);
             else if (axis == "scale") b.scaleSelected(val);
+            const auto items = b.itemsSnapshot();
+            const int selected = b.selectedIndex();
+            if (selected >= 0 && selected < static_cast<int>(items.size()))
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->updateParcelInstanceAsync(items[selected]);
             refresh_builder_ui("");
         });
 
