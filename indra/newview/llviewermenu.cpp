@@ -10283,6 +10283,10 @@ void initialize_menus()
             {
                 copy_button->setEnabled(builder.isSelectedCopyable());
             }
+            if (auto* delete_button = fl->findChild<LLButton>("btn_delete_item"))
+            {
+                delete_button->setEnabled(builder.isSelectedDeletable());
+            }
             if (!status_msg.empty())
             {
                 if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
@@ -10468,6 +10472,11 @@ void initialize_menus()
                 return;
             }
             const auto item = items[selected];
+            if (!item.can_modify)
+            {
+                refresh_builder_ui("You cannot modify another avatar's parcel instance.");
+                return;
+            }
             if (!item.cloud_instance_id.empty())
             {
                 bridge->deleteParcelInstanceAsync(item.id, item.cloud_instance_id);
@@ -10485,6 +10494,13 @@ void initialize_menus()
             LLVector3 av = gAgent.getPositionAgent();
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
             auto& builder = bridge->sceneBuilder();
+            const auto before = builder.itemsSnapshot();
+            const int current = builder.selectedIndex();
+            if (current < 0 || current >= static_cast<int>(before.size()) || !before[current].can_modify)
+            {
+                refresh_builder_ui("You cannot move another avatar's parcel instance.");
+                return;
+            }
             builder.moveSelectedToWorld({av.mV[VX], av.mV[VY], av.mV[VZ]});
             const auto items = builder.itemsSnapshot();
             const int selected = builder.selectedIndex();
@@ -10499,6 +10515,13 @@ void initialize_menus()
             float val = 0.0f;
             if (!(iss >> axis >> val)) return;
             auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            const auto before = b.itemsSnapshot();
+            const int current = b.selectedIndex();
+            if (current < 0 || current >= static_cast<int>(before.size()) || !before[current].can_modify)
+            {
+                refresh_builder_ui("You cannot transform another avatar's parcel instance.");
+                return;
+            }
             if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
             else if (axis == "y") b.moveSelected(0.0f, val, 0.0f);
             else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
