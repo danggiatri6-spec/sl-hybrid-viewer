@@ -11,7 +11,6 @@
 #include <functional>
 #include <mutex>
 #include <string>
-#include <boost/signals2/connection.hpp>
 #include <unordered_map>
 #include <utility>
 #include <vector>
