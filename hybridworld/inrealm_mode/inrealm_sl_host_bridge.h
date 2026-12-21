@@ -88,6 +88,9 @@ private:
     std::vector<std::pair<std::string, std::string>> buildSlIdentityHeaders() const;
     void fetchInventoryAsync();
     void fetchParcelInstancesAsync(const std::string& parcel_uuid);
+    void copyParcelInstanceAsync(const std::string& source_instance_id, const std::string& local_item_id, const std::array<float, 3>& offset);
+    void updateParcelInstanceAsync(const SceneBuilderItem& item);
+    void deleteParcelInstanceAsync(const std::string& local_item_id, const std::string& cloud_instance_id);
     void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
@@ -95,6 +98,7 @@ private:
     LLUUID self_avatar_id_;
     std::string sl_username_;
     std::string viewer_secret_;
+    std::string active_parcel_uuid_;
     boost::signals2::connection avatar_name_conn_;
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
