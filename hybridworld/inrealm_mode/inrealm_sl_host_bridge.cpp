@@ -718,6 +718,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                         json_get_bool(object, "allowCopy", true));
                 }
             }
+            if (builder_updated_callback_) builder_updated_callback_();
             LL_INFOS("InRealm") << "Loaded " << instances->as_array().size()
                                 << " persisted parcel instance(s)" << LL_ENDL;
         }
@@ -2119,6 +2120,7 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
             if (!status)
             {
                 scene_builder_.removeItemById(local_item_id);
+                if (builder_updated_callback_) builder_updated_callback_();
                 LL_WARNS("InRealm") << "Persisting parcel copy failed: " << status.toString() << LL_ENDL;
                 return;
             }
@@ -2132,14 +2134,17 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
                 if (cloud_id.empty())
                 {
                     scene_builder_.removeItemById(local_item_id);
+                    if (builder_updated_callback_) builder_updated_callback_();
                     LL_WARNS("InRealm") << "Copy response did not contain persisted instance id" << LL_ENDL;
                     return;
                 }
                 scene_builder_.setCloudInstanceId(local_item_id, cloud_id);
+                if (builder_updated_callback_) builder_updated_callback_();
             }
             catch (const std::exception& e)
             {
                 scene_builder_.removeItemById(local_item_id);
+                if (builder_updated_callback_) builder_updated_callback_();
                 LL_WARNS("InRealm") << "Invalid parcel copy response: " << e.what() << LL_ENDL;
             }
         });
@@ -2216,6 +2221,7 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
                 return;
             }
             scene_builder_.removeItemById(local_item_id);
+            if (builder_updated_callback_) builder_updated_callback_();
         });
 }
 
