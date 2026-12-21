@@ -23,10 +23,10 @@
         <scroll_list.commit_callback function="InRealmBuilder.Select" />
     </scroll_list>
 
-    <button height="24" image_color="0.12 0.56 0.72 1" label="+ Load GLB..." label_color="1 1 1 1" layout="topleft" left="10" name="btn_load_glb" top="144" width="102">
+    <button height="24" image_color="0.12 0.56 0.72 1" label="+ Load GLB..." label_color="1 1 1 1" layout="topleft" left="10" name="btn_load_glb" top="144" width="84">
         <button.commit_callback function="InRealmBuilder.LoadGlb" />
     </button>
-    <button height="24" label="Attach GLB..." layout="topleft" left="118" name="btn_attach_glb" top="144" width="102">
+    <button height="24" label="Attach GLB..." layout="topleft" left="118" name="btn_attach_glb" top="144" width="80">
         <button.commit_callback function="InRealmBuilder.AttachGlb" />
     </button>
     <button height="24" image_color="0.14 0.56 0.36 1" label="Copy" label_color="1 1 1 1" layout="topleft" left="182" name="btn_copy_item" top="144" width="72">
@@ -58,39 +58,39 @@
         <button.commit_callback function="InRealmBuilder.MoveToAvatar" />
     </button>
 
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tx" top="252" width="44">X:</text>
+    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tx" top="298" width="44">X:</text>
     <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_x_m1" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -1" /></button>
     <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_x_m2" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -0.2" /></button>
     <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_x_p2" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 0.2" /></button>
     <button height="22" label="+1m"   layout="topleft" left="264" name="btn_x_p1" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 1" /></button>
 
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_ty" top="278" width="44">Y:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_y_m1" top="276" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_y_m2" top="276" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_y_p2" top="276" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_y_p1" top="276" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 1" /></button>
+    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_ty" top="324" width="44">Y:</text>
+    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_y_m1" top="322" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -1" /></button>
+    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_y_m2" top="322" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -0.2" /></button>
+    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_y_p2" top="322" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 0.2" /></button>
+    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_y_p1" top="322" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 1" /></button>
 
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tz" top="304" width="44">Z:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_z_m1" top="302" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_z_m2" top="302" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_z_p2" top="302" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_z_p1" top="302" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 1" /></button>
+    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tz" top="350" width="44">Z:</text>
+    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_z_m1" top="348" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -1" /></button>
+    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_z_m2" top="348" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -0.2" /></button>
+    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_z_p2" top="348" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 0.2" /></button>
+    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_z_p1" top="348" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 1" /></button>
 
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_rs" top="332" width="44">Rot/S:</text>
-    <button height="22" label="Yaw -15" layout="topleft" left="54"  name="btn_yaw_m" top="330" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw -15" /></button>
-    <button height="22" label="Yaw +15" layout="topleft" left="124" name="btn_yaw_p" top="330" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw 15" /></button>
-    <button height="22" label="Scale -" layout="topleft" left="194" name="btn_scl_m" top="330" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale -0.1" /></button>
-    <button height="22" label="Scale +" layout="topleft" left="264" name="btn_scl_p" top="330" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale 0.1" /></button>
+    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_rs" top="378" width="44">Rot/S:</text>
+    <button height="22" label="Yaw -15" layout="topleft" left="54"  name="btn_yaw_m" top="376" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw -15" /></button>
+    <button height="22" label="Yaw +15" layout="topleft" left="124" name="btn_yaw_p" top="376" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw 15" /></button>
+    <button height="22" label="Scale -" layout="topleft" left="194" name="btn_scl_m" top="376" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale -0.1" /></button>
+    <button height="22" label="Scale +" layout="topleft" left="264" name="btn_scl_p" top="376" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale 0.1" /></button>
 
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_save_title" top="364" width="320">Scene Name:</text>
-    <line_editor follows="left|top" height="24" layout="topleft" left="10" max_length_bytes="128" name="input_scene_title" top="384" width="320">Tropical island #1 Custom</line_editor>
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_save_title" top="410" width="320">Scene Name:</text>
+    <line_editor follows="left|top" height="24" layout="topleft" left="10" max_length_bytes="128" name="input_scene_title" top="430" width="320">Tropical island #1 Custom</line_editor>
 
-    <button height="28" label="Export JSON" layout="topleft" left="10" name="btn_export_json" top="416" width="120">
+    <button height="28" label="Export JSON" layout="topleft" left="10" name="btn_export_json" top="462" width="120">
         <button.commit_callback function="InRealmBuilder.ExportJson" />
     </button>
-    <button height="28" image_color="0.06 0.68 0.72 1" label="Save as Scene" label_color="1 1 1 1" layout="topleft" left="138" name="btn_save_as_scene" top="416" width="192">
+    <button height="28" image_color="0.06 0.68 0.72 1" label="Save as Scene" label_color="1 1 1 1" layout="topleft" left="138" name="btn_save_as_scene" top="462" width="192">
         <button.commit_callback function="InRealmBuilder.SaveAsScene" />
     </button>
 
-    <text follows="left|top" height="26" layout="topleft" left="10" name="txt_builder_status" top="452" width="320">Ready (Ctrl+Shift+B to toggle)</text>
+    <text follows="left|top" height="26" layout="topleft" left="10" name="txt_builder_status" top="498" width="320">Ready (Ctrl+Shift+B to toggle)</text>
 </floater>
