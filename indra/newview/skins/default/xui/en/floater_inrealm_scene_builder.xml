@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="490"
+ height="544"
  layout="topleft"
  name="inrealm_scene_builder"
  save_rect="true"
@@ -29,7 +29,10 @@
     <button height="24" label="Attach GLB..." layout="topleft" left="118" name="btn_attach_glb" top="144" width="102">
         <button.commit_callback function="InRealmBuilder.AttachGlb" />
     </button>
-    <button height="24" image_color="0.68 0.22 0.22 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="226" name="btn_delete_item" top="144" width="104">
+    <button height="24" image_color="0.14 0.56 0.36 1" label="Copy" label_color="1 1 1 1" layout="topleft" left="182" name="btn_copy_item" top="144" width="72">
+        <button.commit_callback function="InRealmBuilder.Copy" />
+    </button>
+    <button height="24" image_color="0.68 0.22 0.22 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="258" name="btn_delete_item" top="144" width="72">
         <button.commit_callback function="InRealmBuilder.Delete" />
     </button>
 
@@ -47,15 +50,19 @@
         <button.commit_callback function="InRealmBuilder.AddPlaceholder" parameter="rock" />
     </button>
 
-    <button height="24" label="Move Selected to Avatar" layout="topleft" left="10" name="btn_move_avatar" top="222" width="320">
+    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="10" name="lbl_sibling_instances" top="222" width="320">Same-Item Copies (0 LI):</text>
+    <combo_box follows="left|top" height="22" layout="topleft" left="10" name="combo_same_item_instances" top="238" width="320">
+        <combo_box.commit_callback function="InRealmBuilder.SelectSibling" />
+    </combo_box>
+    <button height="24" label="Move Selected to Avatar" layout="topleft" left="10" name="btn_move_avatar" top="268" width="320">
         <button.commit_callback function="InRealmBuilder.MoveToAvatar" />
     </button>
 
     <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tx" top="252" width="44">X:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_x_m1" top="250" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_x_m2" top="250" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_x_p2" top="250" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_x_p1" top="250" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 1" /></button>
+    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_x_m1" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -1" /></button>
+    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_x_m2" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -0.2" /></button>
+    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_x_p2" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 0.2" /></button>
+    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_x_p1" top="296" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 1" /></button>
 
     <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_ty" top="278" width="44">Y:</text>
     <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_y_m1" top="276" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -1" /></button>
