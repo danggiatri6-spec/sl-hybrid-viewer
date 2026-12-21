@@ -557,8 +557,11 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         }
 
         auto get_request = std::make_shared<LLCore::HttpRequest>();
+        auto get_headers = std::make_shared<LLCore::HttpHeaders>();
+        for (const auto& entry : this->buildSlIdentityHeaders()) get_headers->append(entry.first, entry.second);
+        get_headers->append("Accept", "application/json");
         LLSD result = adapter->getRawAndSuspend(
-            get_request, api_base + "/api/v1/inrealm/inventory", options, headers);
+            get_request, api_base + "/api/v1/inrealm/inventory", options, get_headers);
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
