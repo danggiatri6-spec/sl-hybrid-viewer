@@ -575,8 +575,31 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         {
             const auto parsed = boost::json::parse(json);
             const auto* items = parsed.is_object() ? parsed.as_object().if_contains("items") : nullptr;
-            const size_t count = items && items->is_array() ? items->as_array().size() : 0;
-            LL_INFOS("InRealm") << "SL Inventory synchronized: " << count << " item(s)" << LL_ENDL;
+            std::vector<InRealmInventoryEntry> inventory;
+            if (items && items->is_array())
+            {
+                for (const auto& value : items->as_array())
+                {
+                    if (!value.is_object()) continue;
+                    const auto& object = value.as_object();
+                    InRealmInventoryEntry entry;
+                    entry.id = json_get_string(object, "id");
+                    entry.asset_id = json_get_string(object, "assetId");
+                    entry.asset_url = json_get_string(object, "assetUrl");
+                    entry.name = json_get_string(object, "name", entry.id);
+                    entry.category = json_get_string(object, "category", "decor");
+                    entry.allow_copy = json_get_bool(object, "allowCopy", true);
+                    if (const auto* deployed = object.if_contains("deployedCount"); deployed && deployed->is_int64())
+                        entry.deployed_count = static_cast<int>(deployed->as_int64());
+                    if (!entry.id.empty() && !entry.asset_url.empty()) inventory.push_back(std::move(entry));
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lock(inventory_mtx_);
+                inventory_items_ = std::move(inventory);
+            }
+            LL_INFOS("InRealm") << "SL Inventory synchronized: " << inventorySnapshot().size()
+                                << " item(s)" << LL_ENDL;
         }
         catch (const std::exception& e)
         {
@@ -2182,6 +2205,63 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
                 return;
             }
             scene_builder_.removeItemById(local_item_id);
+        });
+}
+
+
+std::vector<InRealmInventoryEntry> InRealmSlHostBridge::inventorySnapshot() const
+{
+    std::lock_guard<std::mutex> lock(inventory_mtx_);
+    return inventory_items_;
+}
+
+void InRealmSlHostBridge::rezInventoryItemAsync(
+    const std::string& inventory_item_id,
+    const std::array<float, 3>& world_position)
+{
+    if (active_parcel_uuid_.empty() || inventory_item_id.empty()) return;
+    const auto identity_headers = buildSlIdentityHeaders();
+    if (identity_headers.empty()) return;
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const std::string parcel_uuid = active_parcel_uuid_;
+    const auto anchor = scene_builder_.anchorPosition();
+    const std::array<float, 3> local_position{
+        world_position[0] - anchor[0],
+        world_position[1] - anchor[1],
+        world_position[2] - anchor[2]
+    };
+    LLCoros::instance().launch("InRealmRezInventoryItemCoro",
+        [this, api_base, parcel_uuid, inventory_item_id, local_position, identity_headers]() {
+            auto options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(false);
+            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+            headers->append("Content-Type", "application/json");
+            headers->append("Accept", "application/json");
+            boost::json::object payload;
+            payload["inventory_item_id"] = inventory_item_id;
+            payload["position"] = boost::json::array{local_position[0], local_position[1], local_position[2]};
+            payload["rotation"] = boost::json::array{0.0, 0.0, 0.0};
+            payload["scale"] = boost::json::array{1.0, 1.0, 1.0};
+            const std::string body_text = boost::json::serialize(payload);
+            auto body = std::make_shared<LLCore::BufferArray>();
+            body->append(body_text.data(), body_text.size());
+            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmRezInventoryItem", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            LLSD result = adapter->postRawAndSuspend(
+                request, api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances",
+                body, options, headers);
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                LL_WARNS("InRealm") << "Rez from InRealm Inventory failed: " << status.toString() << LL_ENDL;
+                return;
+            }
+            fetchParcelInstancesAsync(parcel_uuid);
+            fetchInventoryAsync();
         });
 }
 
