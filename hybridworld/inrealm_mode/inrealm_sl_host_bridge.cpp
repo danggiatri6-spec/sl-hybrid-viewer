@@ -737,6 +737,7 @@ void InRealmSlHostBridge::initialize(
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this](const LLUUID&, const LLAvatarName& avatar_name) {
         sl_username_ = avatar_name.getAccountName();
+        LLStringUtil::toLower(sl_username_);
         LL_INFOS("InRealm") << "Resolved SL username for cloud bridge: " << sl_username_ << LL_ENDL;
         fetchInventoryAsync();
     });
@@ -775,6 +776,8 @@ void InRealmSlHostBridge::shutdown()
         parcel_changed_conn_.disconnect();
     }
     initialized_ = false;
+    active_parcel_uuid_.clear();
+    sl_username_.clear();
     water_override_active_ = false;
     for (const auto& kv : saved_region_water_heights_)
     {
@@ -798,6 +801,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
     {
+        active_parcel_uuid_.clear();
         controller_.onParcelChanged("", -1, false, "");
         return;
     }
