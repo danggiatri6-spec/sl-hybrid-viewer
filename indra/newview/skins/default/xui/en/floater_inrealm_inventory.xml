@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="true"
+ height="390"
+ layout="topleft"
+ min_height="300"
+ min_width="420"
+ name="inrealm_inventory"
+ save_rect="true"
+ title="InRealm Inventory"
+ width="560">
+    <text follows="left|top" font="SansSerifBold" height="18" layout="topleft" left="12" name="lbl_inventory_title" top="12" width="530">SL-linked InRealm Items</text>
+    <text follows="left|top" height="30" layout="topleft" left="12" name="lbl_inventory_help" top="34" width="530">Items are associated with your current Second Life avatar. Select an item and Rez it on the current parcel.</text>
+    <scroll_list
+     follows="all"
+     draw_heading="true"
+     height="270"
+     layout="topleft"
+     left="12"
+     multi_select="false"
+     name="list_inrealm_inventory"
+     top="68"
+     width="536">
+        <column label="Item" name="name" width="250" />
+        <column label="Category" name="category" width="100" />
+        <column label="Copy" name="copy" width="80" />
+        <column label="Placed" name="deployed" width="80" />
+    </scroll_list>
+    <button height="26" label="Rez on Parcel" layout="topleft" left="12" name="btn_inventory_rez" top="346" width="120">
+        <button.commit_callback function="InRealmInventory.Rez" />
+    </button>
+    <button height="26" label="Refresh" layout="topleft" left="140" name="btn_inventory_refresh" top="346" width="90">
+        <button.commit_callback function="InRealmInventory.Refresh" />
+    </button>
+    <button height="26" label="Close" layout="topleft" left="458" name="btn_inventory_close" top="346" width="90">
+        <button.commit_callback function="InRealmInventory.Close" />
+    </button>
+    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_inventory_status" top="372" width="536">Loading inventory...</text>
+</floater>
