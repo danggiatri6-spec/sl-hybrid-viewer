@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="544"
+ height="572"
  layout="topleft"
  name="inrealm_scene_builder"
  save_rect="true"
@@ -92,5 +92,6 @@
         <button.commit_callback function="InRealmBuilder.SaveAsScene" />
     </button>
 
-    <text follows="left|top" height="26" layout="topleft" left="10" name="txt_builder_status" top="498" width="320">Ready (Ctrl+Shift+B to toggle)</text>
+    <button height="24" label="SL Inventory..." layout="topleft" left="10" name="btn_open_inventory" top="498" width="120"><button.commit_callback function="InRealm.Inventory.Toggle" /></button>
+    <text follows="left|top" height="26" layout="topleft" left="10" name="txt_builder_status" top="530" width="320">Ready (Ctrl+Shift+B to toggle)</text>
 </floater>
