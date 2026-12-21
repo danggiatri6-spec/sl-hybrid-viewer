@@ -10323,6 +10323,8 @@ void initialize_menus()
         }
     };
 
+    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->setInventoryUpdatedCallback(refresh_inventory_ui);
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Inventory.Toggle",
         [refresh_inventory_ui](LLUICtrl*, const LLSD&) {
             LLFloaterReg::toggleInstance("inrealm_inventory");
