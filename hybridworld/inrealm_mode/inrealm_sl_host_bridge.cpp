@@ -531,8 +531,9 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         LL_WARNS("InRealm") << "SL inventory sync skipped: identity headers unavailable" << LL_ENDL;
         return;
     }
+    const std::string requested_avatar_uuid = self_avatar_id_.asString();
 
-    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers]() {
+    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid]() {
         auto options = std::make_shared<LLCore::HttpOptions>();
         options->setFollowRedirects(false);
         auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -594,6 +595,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
                     if (!entry.id.empty() && !entry.asset_url.empty()) inventory.push_back(std::move(entry));
                 }
             }
+            if (self_avatar_id_.asString() != requested_avatar_uuid) return;
             {
                 std::lock_guard<std::mutex> lock(inventory_mtx_);
                 inventory_items_ = std::move(inventory);
@@ -650,6 +652,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
             if (!parsed.is_object()) return;
             const auto* instances = parsed.as_object().if_contains("instances");
             if (!instances || !instances->is_array()) return;
+            if (active_parcel_uuid_ != parcel_uuid) return;
 
             scene_builder_.clearCloudModels();
             std::unordered_map<std::string, std::vector<uint8_t>> asset_cache;
@@ -661,6 +664,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                 const std::string asset_id = json_get_string(object, "assetId");
                 const std::string asset_url = json_get_string(object, "assetUrl");
                 const std::string name = json_get_string(object, "name", instance_id);
+                if (active_parcel_uuid_ != parcel_uuid) return;
                 if (instance_id.empty() || asset_id.empty() || asset_url.empty()) continue;
 
                 auto cached = asset_cache.find(asset_id);
@@ -734,6 +738,7 @@ void InRealmSlHostBridge::initialize(
     cloud_api_base_ = cloud_api_base;
     gateway_token_ = gateway_token;
     self_avatar_id_ = self_avatar_id;
+    active_parcel_uuid_.clear();
     viewer_secret_ = gSavedSettings.getString("InRealmViewerSecret");
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this](const LLUUID&, const LLAvatarName& avatar_name) {
@@ -741,6 +746,7 @@ void InRealmSlHostBridge::initialize(
         LLStringUtil::toLower(sl_username_);
         LL_INFOS("InRealm") << "Resolved SL username for cloud bridge: " << sl_username_ << LL_ENDL;
         fetchInventoryAsync();
+        if (!active_parcel_uuid_.empty()) fetchParcelInstancesAsync(active_parcel_uuid_);
     });
 
     ParcelIsolationConfig cfg = controller_.parcelFilter().config();
@@ -2284,9 +2290,11 @@ void InRealmSlHostBridge::toggleModeManually()
 {
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
     const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
-    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_);
+    const std::string live_viewer_secret = gSavedSettings.getString("InRealmViewerSecret");
+    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_) || (live_viewer_secret != viewer_secret_);
     cloud_api_base_ = live_api;
     gateway_token_ = live_token;
+    viewer_secret_ = live_viewer_secret;
 
     LL_INFOS("InRealm") << "toggleModeManually called: mode=" << static_cast<int>(controller_.mode())
                         << " has_scene=" << controller_.parcelHasInRealmScene()
