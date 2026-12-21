@@ -687,6 +687,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                     const LLSD::Binary& bytes = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
                     cached = asset_cache.emplace(asset_id, std::vector<uint8_t>(bytes.begin(), bytes.end())).first;
                 }
+                if (active_parcel_uuid_ != parcel_uuid) return;
 
                 std::array<float, 3> position{0.0f, 0.0f, 0.0f};
                 std::array<float, 3> rotation{0.0f, 0.0f, 0.0f};
@@ -811,6 +812,8 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     if (!region || !parcel)
     {
         active_parcel_uuid_.clear();
+        scene_builder_.clearCloudModels();
+        if (builder_updated_callback_) builder_updated_callback_();
         controller_.onParcelChanged("", -1, false, "");
         return;
     }
@@ -823,6 +826,9 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     const std::string parcel_uuid = parcel->getID().asString();
     const int32_t parcel_local_id = parcel->getLocalID();
     active_parcel_uuid_ = parcel_uuid;
+    // Never leave objects from the previous parcel visible while the new parcel sync is pending.
+    scene_builder_.clearCloudModels();
+    if (builder_updated_callback_) builder_updated_callback_();
 
     if (cloud_api_base_.empty())
     {
