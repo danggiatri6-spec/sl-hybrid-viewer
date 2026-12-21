@@ -8,6 +8,7 @@
 #include "v3math.h"
 #include <boost/signals2/connection.hpp>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <boost/signals2/connection.hpp>
@@ -107,6 +108,7 @@ private:
     std::vector<InRealmInventoryEntry> inventorySnapshot() const;
     void rezInventoryItemAsync(const std::string& inventory_item_id, const std::array<float, 3>& world_position);
     void refreshInventory() { fetchInventoryAsync(); }
+    void setInventoryUpdatedCallback(std::function<void()> callback) { inventory_updated_callback_ = std::move(callback); }
     void syncNativeOceanHeight();
 
     std::string cloud_api_base_;
@@ -117,6 +119,7 @@ private:
     std::string active_parcel_uuid_;
     mutable std::mutex inventory_mtx_;
     std::vector<InRealmInventoryEntry> inventory_items_;
+    std::function<void()> inventory_updated_callback_;
     boost::signals2::connection avatar_name_conn_;
     bool initialized_{false};
     uint64_t parcel_request_generation_{0};
