@@ -75,9 +75,9 @@ private:
     std::atomic<uint32_t> mReconnectCount{0};
 
 #ifdef _WIN32
+    // The current socket transport is implemented only on Windows.
+    // Do not declare an unused POSIX member on macOS/Linux (-Werror).
     uintptr_t mSocket = ~uintptr_t(0);
-#else
-    int mSocket = -1;
 #endif
 
     std::thread mWorker;
