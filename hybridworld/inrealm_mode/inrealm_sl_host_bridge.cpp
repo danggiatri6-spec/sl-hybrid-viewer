@@ -823,6 +823,8 @@ void InRealmSlHostBridge::shutdown()
 
 void InRealmSlHostBridge::onAgentParcelChanged()
 {
+    // Invalidate any in-flight scene response immediately, including when no parcel is available.
+    ++parcel_request_generation_;
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
