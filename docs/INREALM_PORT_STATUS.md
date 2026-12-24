@@ -53,3 +53,41 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
   all seven test directories pass.
 - `NOT BUILT` with MSVC / the full Viewer; `NOT RUN` in a live Viewer session.
   No Windows build or two-client acceptance is claimed here.
+
+## Pre-build static preflight (Linden base)
+
+Before attempting a full Windows build, the port was cross-checked against the
+Linden tree without a compiler:
+
+- Verified every header included by the ported modules resolves in-tree (only
+  `rlvactions.h` — optional via `__has_include` — and prebuilt
+  `tinygltf/tiny_gltf.h` are external).
+- Verified every `LL*`/`FS*` identifier used by the ported files exists in the
+  base tree (no Firestorm-only classes remain), and that member calls absent
+  from the base belong to the ported modules themselves or Boost.JSON/tinygltf.
+- Verified every hybridworld source/header added to `indra/newview/CMakeLists.txt`
+  exists on disk, and all files in `hybridworld/{inrealm_mode,companion}` are
+  listed for the build.
+- Verified the native hook APIs exist in this base (`LLFloaterReg::hideInstance`,
+  `LLFloater::getControlGroup()`, `LLFloaterReg::getVisibilityControlName`,
+  `LLPanelAppearanceTab` pure-virtual signatures, `LLToolComp*`/`LLToolBrushLand`/
+  `LLToolFace`/`LLToolSelectLand` singletons, `LLDrawPool::POOL_*`,
+  `SystemMessageTip` notification, `InRealm.ToggleCreatorMode` listener name).
+- Verified the Avatar Catalog panel is registered (`LLPanelInjector`
+  `"avatar_catalog"`) and its XUI tab entry matches the existing tab pattern.
+
+Defects found and fixed by the preflight:
+
+- `CMakeLists.txt` listed the catalog storage files under misspelled names
+  (`llnavatarcatalogstorage.{cpp,h}`), which would fail CMake configure; fixed to
+  `llavatarcatalogstorage.{cpp,h}`.
+- `llviewerdisplay.cpp` called `hybridworld::companion::InRealmCompanionBridge`
+  without including `inrealm_companion_bridge.h`; include added.
+- Ported module `.cpp` files live above `indra/newview` and included
+  `llviewerprecompiledheaders.h`, `llagent.h`, `llviewerregion.h` etc. by bare
+  name; those resolve only inside `indra/newview`. Includes were rewritten to
+  `../../indra/newview/...` (matching the existing `../ll*.h` style used by
+  `indra/newview/hybridworld/`), and one `"inrealm_mode/..."` include in the
+  companion SL adapter was made relative (`../inrealm_mode/...`).
+
+These are static checks only; they reduce but do not replace a real compile.

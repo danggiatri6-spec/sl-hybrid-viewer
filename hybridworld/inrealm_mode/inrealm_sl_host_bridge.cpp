@@ -1,23 +1,23 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_sl_host_bridge.h"
 #include "inrealm_asset_limits_policy.h"
 
-#include "llagent.h"
+#include "../../indra/newview/llagent.h"
 #include "llavatarnamecache.h"
 #include "llstring.h"
 #include "llaudioengine.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
-#include "llenvironment.h"
+#include "../../indra/newview/llenvironment.h"
 #include "lldir.h"
 #include "llgl.h"
 #include "llglslshader.h"
 #include "llnotificationsutil.h"
 #include "llparcel.h"
 #include "llrender.h"
-#include "llsurface.h"
+#include "../../indra/newview/llsurface.h"
 #include "lluri.h"
-#include "llviewercontrol.h"
+#include "../../indra/newview/llviewercontrol.h"
 #include "../companion/inrealm_companion_bridge.h"
 #include "../companion/inrealm_local_transport.h"
 #include "../companion/inrealm_companion_control_policy.h"
@@ -28,13 +28,13 @@
 #include <cstdint>
 #include <fstream>
 #include <filesystem>
-#include "llviewerobject.h"
-#include "llviewerparcelmgr.h"
-#include "llviewerregion.h"
-#include "llviewertexture.h"
-#include "llvoavatar.h"
-#include "llvoavatarself.h"
-#include "llworld.h"
+#include "../../indra/newview/llviewerobject.h"
+#include "../../indra/newview/llviewerparcelmgr.h"
+#include "../../indra/newview/llviewerregion.h"
+#include "../../indra/newview/llviewertexture.h"
+#include "../../indra/newview/llvoavatar.h"
+#include "../../indra/newview/llvoavatarself.h"
+#include "../../indra/newview/llworld.h"
 
 #include <boost/json.hpp>
 #include <deque>
@@ -48,7 +48,7 @@
 #include <openssl/rand.h>
 
 #include "inrealm_scene_pack_policy.h"
-#include "llinrealmcreatorgate.h"
+#include "../../indra/newview/llinrealmcreatorgate.h"
 
 namespace hybridworld::inrealm {
 

@@ -1,16 +1,16 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_companion_sl_adapter.h"
 #include "inrealm_companion_bridge.h"
 #include "inrealm_companion_control_policy.h"
 #include "inrealm_clean_feed_runtime.h"
-#include "inrealm_mode/inrealm_sl_host_bridge.h"
-#include "llagent.h"
-#include "llagentcamera.h"
-#include "llviewerwindow.h"
-#include "llviewerobject.h"
-#include "llviewerobjectlist.h"
-#include "llviewerregion.h"
-#include "lltoolgrab.h"
+#include "../inrealm_mode/inrealm_sl_host_bridge.h"
+#include "../../indra/newview/llagent.h"
+#include "../../indra/newview/llagentcamera.h"
+#include "../../indra/newview/llviewerwindow.h"
+#include "../../indra/newview/llviewerobject.h"
+#include "../../indra/newview/llviewerobjectlist.h"
+#include "../../indra/newview/llviewerregion.h"
+#include "../../indra/newview/lltoolgrab.h"
 #if __has_include("rlvactions.h")
 #include "rlvactions.h"
 #define INREALM_HAVE_RLVA 1
@@ -66,10 +66,10 @@ bool resolveTargetObject(const std::string& object_id, LLViewerObject** out)
     return true;
 }
 }
-#include "llagent.h"
-#include "llagentcamera.h"
-#include "llviewerwindow.h"
-#include "llviewerobject.h"
+#include "../../indra/newview/llagent.h"
+#include "../../indra/newview/llagentcamera.h"
+#include "../../indra/newview/llviewerwindow.h"
+#include "../../indra/newview/llviewerobject.h"
 #include "llfloaterreg.h"
 #include "llfloater.h"
 #include <algorithm>

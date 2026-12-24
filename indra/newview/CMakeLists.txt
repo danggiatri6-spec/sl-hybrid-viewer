@@ -113,7 +113,7 @@ set(viewer_SOURCE_FILES
     ../../hybridworld/companion/inrealm_local_transport.cpp
     ../../hybridworld/companion/inrealm_sidecar_host.cpp
     ../../hybridworld/companion/inrealm_clean_feed_runtime.cpp
-    llnavatarcatalogstorage.cpp
+    llavatarcatalogstorage.cpp
     llpanelavatarcatalog.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
@@ -829,7 +829,7 @@ set(viewer_HEADER_FILES
     ../../hybridworld/companion/inrealm_sidecar_launch_policy.h
     llinrealmauthoringpolicy.h
     llinrealmcreatorgate.h
-    llnavatarcatalogstorage.h
+    llavatarcatalogstorage.h
     llpanelavatarcatalog.h
     ViewerInstall.cmake
     gltfscenemanager.h

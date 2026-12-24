@@ -1,12 +1,12 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_water_renderer.h"
 
 #include "llgl.h"
 #include "llglslshader.h"
 #include "llrender.h"
-#include "llenvironment.h"
+#include "../../indra/newview/llenvironment.h"
 #include "llvertexbuffer.h"
-#include "llviewertexture.h"
+#include "../../indra/newview/llviewertexture.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

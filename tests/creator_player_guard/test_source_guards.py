@@ -150,7 +150,8 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(f"void {name}(" if name in ("applyServerPermission", "reset") else name, vm)
 
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
-        self.assertIn('#include "llinrealmcreatorgate.h"', bridge)
+        # bridge cpp lives outside indra/newview, so it includes the gate header by relative path
+        self.assertIn('llinrealmcreatorgate.h"', bridge)
         fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
         self.assertIn('"/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission"', fetch)
         self.assertIn("getRawAndSuspend(", fetch)

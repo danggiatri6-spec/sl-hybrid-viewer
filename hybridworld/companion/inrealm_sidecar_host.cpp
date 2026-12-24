@@ -1,4 +1,4 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_sidecar_host.h"
 #include "inrealm_local_transport.h"
 #include "inrealm_companion_bridge.h"

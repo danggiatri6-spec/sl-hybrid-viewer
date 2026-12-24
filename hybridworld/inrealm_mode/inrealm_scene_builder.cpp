@@ -1,11 +1,11 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_scene_builder.h"
 #include "inrealm_scene_pack_policy.h"
 #include "inrealm_asset_limits_policy.h"
 
 #include "llcorehttputil.h"
 #include "llcoros.h"
-#include "llenvironment.h"
+#include "../../indra/newview/llenvironment.h"
 #include "llgl.h"
 #include "llrender.h"
 

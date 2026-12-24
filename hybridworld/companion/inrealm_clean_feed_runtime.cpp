@@ -1,9 +1,9 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_clean_feed_runtime.h"
 #include "llerror.h"
 #include "lldir.h"
-#include "llviewerwindow.h"
-#include "llviewercontrol.h"
+#include "../../indra/newview/llviewerwindow.h"
+#include "../../indra/newview/llviewercontrol.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

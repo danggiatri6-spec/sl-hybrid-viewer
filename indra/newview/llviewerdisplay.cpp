@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "../../hybridworld/companion/inrealm_companion_sl_adapter.h"
+#include "../../hybridworld/companion/inrealm_companion_bridge.h"
 #include "../../hybridworld/companion/inrealm_sidecar_host.h"
 #include "../../hybridworld/companion/inrealm_clean_feed_runtime.h"
 #include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"

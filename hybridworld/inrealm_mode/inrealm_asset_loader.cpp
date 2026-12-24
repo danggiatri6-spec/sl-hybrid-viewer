@@ -1,4 +1,4 @@
-#include "llviewerprecompiledheaders.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_asset_loader.h"
 #include "inrealm_asset_limits_policy.h"
 
