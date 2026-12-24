@@ -848,6 +848,15 @@ bool ensureOceanProgram() {
     st.prog_assemble = linkProgram(kQuadVertexShader, kFftAssembleFragShader, "FftAssemble");
 
     if (!st.program || !st.prog_init || !st.prog_evolve || !st.prog_fft || !st.prog_assemble) {
+        // Initialization is all-or-nothing: do not retain the programs that happened
+        // to compile successfully when one of the FFT stages failed.
+        const GLuint partial_programs[] = {
+            st.program, st.prog_init, st.prog_evolve, st.prog_fft, st.prog_assemble
+        };
+        for (GLuint program : partial_programs) {
+            if (program) glDeleteProgram(program);
+        }
+        st.program = st.prog_init = st.prog_evolve = st.prog_fft = st.prog_assemble = 0;
         return false;
     }
 
