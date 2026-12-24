@@ -1327,6 +1327,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
+    GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+    glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
     gGL.flush();
@@ -1410,7 +1412,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buf));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
-    gGL.setColorMask(true, true);
+    gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
 }
 
