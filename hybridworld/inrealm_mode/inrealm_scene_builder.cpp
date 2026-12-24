@@ -196,6 +196,12 @@ void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& mode
         std::lock_guard<std::mutex> cache_lock(st.model_mtx);
         if (st.gpu_models.find(key) != st.gpu_models.end()) return;
     }
+    GLint prev_vao = 0, prev_array_buffer = 0, prev_active_texture = GL_TEXTURE0, prev_texture_2d = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_texture);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_texture_2d);
+
     GlbModelGpu gpu;
     gpu.bbox_min[0] = gpu.bbox_min[1] = gpu.bbox_min[2] = 1e9f;
     gpu.bbox_max[0] = gpu.bbox_max[1] = gpu.bbox_max[2] = -1e9f;
@@ -374,6 +380,13 @@ void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& mode
         if (st.gpu_models.find(key) == st.gpu_models.end())
             st.gpu_models.emplace(key, std::move(gpu));
     }
+
+    // Restore the viewer's bindings; element-array binding is VAO state and is restored
+    // by rebinding the previous VAO.
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_array_buffer));
+    glActiveTexture(static_cast<GLenum>(prev_active_texture));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_texture_2d));
 }
 
 } // namespace
@@ -700,6 +713,13 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
     mat4Mul(proj, mv, vp);
 
     if (ensureGlbShader()) {
+        GLint prev_program = 0, prev_vao = 0, prev_active_texture = GL_TEXTURE0, prev_texture_0 = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prev_program);
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_texture);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_texture_0);
+
         glUseProgram(st.program);
         glUniform3f(st.u_sun_dir, 0.45f, 0.35f, 0.82f);
 
@@ -744,9 +764,12 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
                 glBindVertexArray(gp.vao);
                 glDrawElements(GL_TRIANGLES, gp.index_count, GL_UNSIGNED_INT, nullptr);
             }
-            glBindVertexArray(0);
+            }
         }
-        glUseProgram(0);
+        glBindVertexArray(static_cast<GLuint>(prev_vao));
+        glUseProgram(static_cast<GLuint>(prev_program));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_texture_0));
+        glActiveTexture(static_cast<GLenum>(prev_active_texture));
     }
 
     // Draw placeholder markers + selection highlight box using immediate gGL lines
