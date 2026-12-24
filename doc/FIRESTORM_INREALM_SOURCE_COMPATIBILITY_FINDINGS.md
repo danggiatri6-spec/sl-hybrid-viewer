@@ -203,3 +203,16 @@ The Firestorm 7.2.5 shutdown order was checked directly:
 Important distinction: the teardown API and exact insertion point are prepared/documented in this migration repository, but the Firestorm source patch itself has NOT been applied because the writable Firestorm fork has not been supplied. Do not claim viewer shutdown now calls these functions until that patch is actually applied and built.
 
 Static validation after these edits: all eight changed InRealm C++ headers/sources were fetched back from GitHub; braces, parentheses and brackets balance in every file. This is source-shape validation only, not compilation.
+
+
+### 11. Terrain GL deletion is now deferred to the viewer render pass
+
+A follow-up review found that `removeLayer()` and `clearAll()` could be reached from parcel/mode callbacks, while direct `glDelete*()` requires a current GL context. Terrain deletion was therefore changed:
+- `removeLayer()` and `clearAll()` move retired VAO/VBO/EBO names into a pending-delete queue; they no longer issue GL calls.
+- `processPendingGpuDeletes()` drains that queue from the renderer's render-frame path.
+- `InRealmModeController::renderFrame()` drains pending terrain deletions before checking whether InRealm mode is active, so leaving the mode does not intentionally defer cleanup until re-entry.
+- Final `releaseInRealmTerrainGpuResources()` drains the queue and releases all remaining terrain resources from the explicit shutdown hook.
+
+Integration condition: the eventual Firestorm render hook must call `InRealmModeController::renderFrame()` every viewer frame (including Standard SL mode) while the GL context is current. If the hook is only called while InRealm is active, pending deletes will wait until the next active frame or final shutdown. This call frequency has not yet been verified in a writable Firestorm tree.
+
+Static validation: updated terrain/controller headers and sources were fetched back from GitHub; delimiter checks are pending in the next source-validation pass. No compile or runtime result is claimed.
