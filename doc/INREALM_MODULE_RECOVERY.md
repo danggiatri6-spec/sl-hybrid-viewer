@@ -160,3 +160,34 @@ Firestorm 7.2.5 `indra/newview/llviewerparcelmgr.h` also retains the bridge-used
 The Firestorm CMake file defines `viewer_SOURCE_FILES` near line 88 and has a Firestorm-maintainer insertion marker near the top of the list. This is the appropriate integration area for a later minimal source registration; no CMake edit is made until the missing headers and external symbols are resolved.
 
 This spot-check is deliberately narrow. It does not establish compatibility for HTTP adapter overloads, environment settings, GL state APIs, texture/audio calls, or the remaining viewer methods.
+
+
+## Firestorm 7.2.5 API compatibility pass (HTTP, coroutines, environment)
+
+The earlier HTTP-header path uncertainty is resolved: in the selected Firestorm branch the header is `indra/llmessage/llcorehttputil.h` (not `indra/llcorehttp/llcorehttputil.h`). The matching implementation is `indra/llmessage/llcorehttputil.cpp`.
+
+Verified declarations in Firestorm `Firestorm_7.2.5`:
+
+- `HttpCoroutineAdapter::postRawAndSuspend(request, url, BufferArray::ptr_t, options, headers)` exists.
+- `HttpCoroutineAdapter::getRawAndSuspend(request, url, options, headers)` exists.
+- `HttpCoroutineAdapter::putAndSuspend(request, url, const LLSD&, options, headers)` exists.
+- `HttpCoroutineAdapter::HTTP_RESULTS`, `HTTP_RESULTS_RAW`, and `getStatusFromLLSD(const LLSD&)` exist.
+- `LLCoros::instance().launch(prefix, callable)` exists and accepts the lambda-callable form used by InRealm.
+- `LLCoros::on_main_coro()` exists.
+
+Result: the InRealm HTTP and coroutine call shapes inspected so far are declaration-compatible with this Firestorm baseline. This is not a full semantic/lifetime audit: the bridge launches several lambdas capturing `this`, so shutdown/cancellation ownership still needs explicit review before runtime enablement.
+
+Environment API findings:
+
+- Firestorm `llenvironment.h` exposes `LLEnvironment::instance().getCurrentSky()` and `LLSettingsSky::ptr_t`, matching the bridge's use in `renderSkyPass()`.
+- The header also exposes `getCurrentWater()`, environment setters, and fixed sky/water accessors. No evidence yet shows the bridge directly calls those setter APIs.
+- The bridge intentionally reads the native SL sky's sun direction/diffuse values; it does not replace the native sky. This matches the stated integration policy.
+
+Unresolved dependency findings:
+
+- Repository-scoped search in the Firestorm 7.2.5 codebase did not find definitions for `setLiveOceanWaveHeight` or `renderInRealmWorldFilter`. These are InRealm-specific external functions, not Firestorm APIs.
+- The bridge's ocean/ground-biome declarations therefore remain unresolved in the tracked InRealm source package. The ocean implementation and its render owner must be recovered as source modules; no placeholder stubs should be added.
+- The bridge directly uses raw OpenGL calls for its sky-dome and post-process programs. The presence of Firestorm's GL headers alone does not establish render-pipeline safety; state restoration, context lifetime, shader profile, and hook placement still require integration review.
+- Audio uses `gAudiop->startInternetStream()` / `stopInternetStream()`; declaration and behavior still need a focused API/lifecycle check.
+
+This pass updates the compatibility map only. No headers, CMake entries, render hooks, or runtime code were changed.
