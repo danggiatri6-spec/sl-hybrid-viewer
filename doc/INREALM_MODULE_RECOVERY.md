@@ -232,3 +232,30 @@ Interface consistency checks against the retained implementation files:
 - The water renderer defines the ocean control functions referenced by the retained bridge; the terrain renderer defines `setInRealmGroundBiome()`. These were the major previously unresolved rendering symbols.
 
 Important: this is source recovery, not yet Firestorm integration. The recovered renderer/asset-loader/controller sources have not yet passed a Firestorm 7.2.5 compile/API check. No CMake source registration or viewer render hooks have been added. Do not treat this recovery as a successful build.
+
+
+## Firestorm TinyGLTF integration adjustment
+
+Firestorm 7.2.5 already compiles `indra/newview/gltf/llgltfloader.cpp` into `viewer_SOURCE_FILES`. That translation unit defines `TINYGLTF_IMPLEMENTATION` and the STB implementation macros for the viewer. The InRealm scene builder originally defined `TINYGLTF_IMPLEMENTATION` again and included the legacy bare header path. This would risk duplicate TinyGLTF/STB implementation symbols and does not match Firestorm's include convention.
+
+The migration branch's `inrealm_scene_builder.cpp` was therefore adjusted to:
+- include `tinygltf/tiny_gltf.h`, matching Firestorm's own sources;
+- rely on Firestorm's existing `llgltfloader.cpp` implementation rather than defining `TINYGLTF_IMPLEMENTATION` a second time.
+
+Firestorm's `indra/cmake/TinyGLTF.cmake` configures the prebuilt TinyGLTF dependency, and `indra/newview/CMakeLists.txt` includes `gltf/llgltfloader.cpp` in the viewer source list.
+
+## Next build integration boundary
+
+The recovered source module can now be registered as viewer source files, but the actual Firestorm repository is `FirestormViewer/phoenix-firestorm`, branch `Firestorm_7.2.5`. The linked GitHub connection has read permission but not push permission for that upstream repository. The current working branch remains in `danggiatri6-spec/sl-hybrid-viewer`, which is still based on the legacy viewer tree; it is not a Firestorm source checkout.
+
+Therefore, do not edit the legacy repository's `indra/newview/CMakeLists.txt` as though it were Firestorm's. The Firestorm-side integration patch must be applied in a writable Firestorm fork/checkout. The intended minimal source registration, after copying `hybridworld/inrealm_mode/` to the Firestorm repository root, is to append these seven translation units to Firestorm's `viewer_SOURCE_FILES`:
+
+- `../../hybridworld/inrealm_mode/inrealm_asset_loader.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_mode_controller.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_parcel_filter.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_scene_builder.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_terrain_renderer.cpp`
+- `../../hybridworld/inrealm_mode/inrealm_water_renderer.cpp`
+
+The viewer target already links the principal required libraries (`llaudio`, `llimage`, `llmessage`, `llprimitive`, `llrender`, `llcorehttp`, `llcommon`, and related viewer libraries). This is only the source-list proposal; compile diagnostics must determine whether additional Firestorm-specific adaptation is needed. Runtime hooks are intentionally not part of this first build-registration step.
