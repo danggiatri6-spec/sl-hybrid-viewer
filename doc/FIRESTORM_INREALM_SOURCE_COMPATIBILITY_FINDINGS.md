@@ -128,6 +128,7 @@ Changes applied in `hybridworld/inrealm_mode/inrealm_sl_host_bridge.h/.cpp`:
 - Increment the generation on every initialize and shutdown. Async bridge work captures the generation and exits after each HTTP suspension if shutdown/reinitialization invalidated it.
 - Guarded the delayed `LLAvatarNameCache::get()` callback and the coroutine wrappers for inventory, parcel instances, region scenes, copy/update/delete/rez and anchor commands.
 - The parcel-instance loader checks the lifecycle after its initial fetch and after every per-asset download suspension; inventory checks after both HTTP suspensions.
+- Parcel-instance, copy, delete and Rez responses also verify that the original parcel is still active after suspension, so an old parcel response cannot mutate the newly selected parcel's local scene. Update requests are server-side only and do not mutate local scene state on completion.
 - `onAgentParcelChanged()` now invalidates the prior region-scene request immediately, including the no-region/no-parcel path. This complements the existing request-generation check.
 - The environment-save coroutine does not capture or access the bridge and therefore does not need the bridge lifecycle token.
 
