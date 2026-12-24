@@ -1027,11 +1027,12 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
     const float sim_time = static_cast<float>(std::fmod(elapsed_seconds * std::clamp(speed_scale, 0.1f, 3.0f), static_cast<double>(kFftLoopSeconds)));
 
     // Save SL GL state completely before running offscreen FBO passes
-    GLint prev_fbo = 0, prev_prog = 0, prev_vao = 0, prev_active = 0;
+    GLint prev_draw_fbo = 0, prev_read_fbo = 0, prev_prog = 0, prev_vao = 0, prev_active = 0;
     GLint prev_vp[4] = {0, 0, 0, 0};
     GLint prev_tex[3] = {0, 0, 0};
     GLboolean prev_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prev_draw_fbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read_fbo);
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
@@ -1172,7 +1173,8 @@ void updateFftOcean(double elapsed_seconds, float speed_scale) {
     if (was_scissor) glEnable(GL_SCISSOR_TEST);
     glColorMask(prev_mask[0], prev_mask[1], prev_mask[2], prev_mask[3]);
     glViewport(prev_vp[0], prev_vp[1], prev_vp[2], prev_vp[3]);
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(prev_draw_fbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(prev_read_fbo));
     for (int i = 0; i < 3; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex[i]));
@@ -1326,14 +1328,14 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     OceanGlState& st = oceanGl();
     LLGLState blend_state(GL_BLEND, GL_TRUE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
-    gGL.setSceneBlendType(LLRender::BT_ALPHA);
-    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
     GLint prev_blend_src_rgb = GL_ONE, prev_blend_dst_rgb = GL_ZERO;
     GLint prev_blend_src_alpha = GL_ONE, prev_blend_dst_alpha = GL_ZERO;
     glGetIntegerv(GL_BLEND_SRC_RGB, &prev_blend_src_rgb);
     glGetIntegerv(GL_BLEND_DST_RGB, &prev_blend_dst_rgb);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &prev_blend_src_alpha);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &prev_blend_dst_alpha);
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
     GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
     glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
