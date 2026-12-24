@@ -35,6 +35,7 @@ public:
     void upsertLayer(const TerrainLayerSpec& spec);
     void removeLayer(const std::string& scene_id);
     void clearAll();
+    void processPendingGpuDeletes();
 
     // Invoked during SL Viewer translucent/opaque world render pass using SL native EEP sun/sky lighting
     void renderAllLayers(const std::array<float, 3>& camera_pos);
