@@ -132,6 +132,8 @@ void InRealmModeController::notifyHudChanged() {
 }
 
 void InRealmModeController::renderFrame(double elapsed_seconds, const std::array<float, 3>& camera_pos) {
+    // Drain GL objects retired by parcel/mode callbacks even while InRealm is inactive.
+    terrain_renderer_.processPendingGpuDeletes();
     if (mode_ != ViewerRenderMode::InRealmParcelMode) {
         return;
     }
