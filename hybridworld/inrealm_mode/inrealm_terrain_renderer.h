@@ -7,6 +7,9 @@
 
 namespace hybridworld::inrealm {
 
+// Must be called while the viewer's OpenGL context is current, before GL teardown.
+void releaseInRealmTerrainGpuResources();
+
 struct TerrainVertex {
     std::array<float, 3> position;
     std::array<float, 3> normal;
