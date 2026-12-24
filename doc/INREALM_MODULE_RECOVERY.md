@@ -145,3 +145,18 @@ The two CPP files are not a self-contained feature package. Even after restoring
 - verified Firestorm API compatibility for parcel callbacks, HTTP/coroutine helpers, environment APIs, and rendering state.
 
 No CMake registration or code changes were made as part of this second-pass inspection.
+
+
+## Firestorm 7.2.5 API spot-check
+
+The first Firestorm compatibility spot-check compared the bridge's parcel-change subscription against the selected Firestorm branch:
+
+- InRealm calls `gAgent.addParcelChangedCallback(...)` and stores/disconnects the returned connection.
+- Firestorm 7.2.5 `indra/newview/llagent.h` declares `parcel_changed_callback_t` as `std::function<void()>` and exposes `boost::signals2::connection addParcelChangedCallback(parcel_changed_callback_t)`.
+- Result: this particular parcel-change callback use is API-compatible at the declaration level; do not rewrite it unnecessarily.
+
+Firestorm 7.2.5 `indra/newview/llviewerparcelmgr.h` also retains the bridge-used `LLViewerParcelMgr::getInstance()->getAgentParcel()` accessor.
+
+The Firestorm CMake file defines `viewer_SOURCE_FILES` near line 88 and has a Firestorm-maintainer insertion marker near the top of the list. This is the appropriate integration area for a later minimal source registration; no CMake edit is made until the missing headers and external symbols are resolved.
+
+This spot-check is deliberately narrow. It does not establish compatibility for HTTP adapter overloads, environment settings, GL state APIs, texture/audio calls, or the remaining viewer methods.
