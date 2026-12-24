@@ -912,11 +912,12 @@ bool ensureOceanProgram() {
     st.asm_uFoamRecovery = glGetUniformLocation(st.prog_assemble, "uFoamRecovery");
 
     // Save current GL bindings before creating textures/FBOs/VAOs
-    GLint prev_vao = 0, prev_array_buf = 0, prev_elem_buf = 0, prev_fbo = 0, prev_tex = 0;
+    GLint prev_vao = 0, prev_array_buf = 0, prev_elem_buf = 0, prev_draw_fbo = 0, prev_read_fbo = 0, prev_tex = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
     glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prev_draw_fbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read_fbo);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
 
     // Create 4-cascade FFT textures (256 x 1024 atlas + 256 x 256 mipmapped outputs)
@@ -954,7 +955,8 @@ bool ensureOceanProgram() {
         }
     }
     glClearColor(prev_clear[0], prev_clear[1], prev_clear[2], prev_clear[3]);
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(prev_draw_fbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(prev_read_fbo));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
 
     // Pre-build 192x192 cubic-warped ocean grid [-1, 1]^2 for crisp FFT swells & shore detail
