@@ -161,3 +161,27 @@ Remaining concerns:
 - No Firestorm Windows/MSVC compile has been run. Static delimiter checks passed for the three changed CPP files, but that is not a substitute for compilation.
 
 Recommended next checks: build against the writable Firestorm 7.2.5 fork, then run with GL debug output while toggling InRealm, loading/unloading GLBs and terrain, crossing parcels, resizing the viewport, and shutting down while ocean resources exist.
+
+
+### 9. GPU resource lifetime — partial cleanup improvements; viewer teardown remains unresolved
+
+Changes applied:
+- GLB GPU cache entries are now reconciled against the model keys still referenced by the scene builder's current item snapshot. Unreferenced pending TinyGLTF models are discarded, and unreferenced GPU models are retired outside the cache mutex.
+- Retired GLB models delete their VAOs, VBOs, EBOs and unique texture IDs. Texture IDs are deduplicated because multiple primitives can share one glTF texture.
+- If two uploads race for the same cache key and one loses insertion, the losing upload now deletes its newly allocated GPU objects instead of leaking them.
+- Ocean shader initialization is all-or-nothing. If any FFT/ocean program fails to link, all programs that did link are deleted and the program handles are reset.
+
+Static checks performed after the changes:
+- Re-fetched both changed CPP files from `migration/firestorm-7.2.5`.
+- C++ delimiter-balance checks for braces, parentheses and brackets passed for both files.
+- Confirmed the GLB cache-pruning helper, live-key reconciliation and ocean partial-program cleanup are present in the fetched source.
+
+Still unresolved (do not treat as fixed):
+- GLB cache pruning executes from `InRealmSceneBuilder::renderAll()`; actual call frequency after leaving InRealm must be confirmed in the integrated viewer. If renderAll stops being called, stale cache objects remain until a later render call.
+- Terrain `clearAll()/removeLayer()` currently issue GL deletes directly. Their callers must be proven to execute with the correct GL context current, or these deletes must be queued and drained from a render-context callback.
+- Ocean FFT textures, framebuffers, VAOs, buffers and programs are process-global cached resources. They are reused across scene/parcel changes but currently have no explicit context-current release hook for viewer shutdown/context recreation.
+- GLB and terrain shader programs are also process-global and lack explicit context teardown handling.
+- The correct solution requires a verified Firestorm render-thread/context lifecycle hook. Do not add destructors that issue GL calls: C++ static destruction or renderer destruction may occur after the GL context is gone.
+- No compile, GL debug-context run, context-loss test or viewer shutdown test has been performed.
+
+Next integration task: identify the exact Firestorm callback that runs while the render context is current during viewer shutdown/context recreation, then route all deferred GL deletion through that callback. Until that hook is verified, the changes above are limited cleanup improvements, not a complete GPU lifecycle solution.
