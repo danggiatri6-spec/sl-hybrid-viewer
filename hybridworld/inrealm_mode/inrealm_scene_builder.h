@@ -22,7 +22,6 @@ struct SceneBuilderItem {
     std::string cloud_instance_id;
     std::string owned_item_id;
     bool allow_copy{true};
-    bool can_modify{true};
 };
 
 class InRealmSceneBuilder {
@@ -55,9 +54,8 @@ public:
     int duplicateSelected(float offset_x = 0.5f, float offset_y = 0.0f, float offset_z = 0.0f, std::string* out_error = nullptr);
     std::vector<int> siblingIndicesForSelected() const;
     bool isSelectedCopyable() const;
-    bool isSelectedDeletable() const;
     bool setCloudInstanceId(const std::string& local_item_id, const std::string& cloud_instance_id);
-    bool setCloudItemMetadata(const std::string& local_item_id, const std::string& owned_item_id, bool allow_copy, bool can_modify = true);
+    bool setCloudItemMetadata(const std::string& local_item_id, const std::string& owned_item_id, bool allow_copy, bool allow_copy);
     bool updateItemTransformById(const std::string& local_item_id, const std::array<float, 3>& position, const std::array<float, 3>& rotation_deg, const std::array<float, 3>& scale);
     bool removeItemById(const std::string& local_item_id);
     void selectIndex(int idx);
