@@ -7,9 +7,9 @@
 #include "llgl.h"
 #include "llrender.h"
 
-#define TINYGLTF_IMPLEMENTATION
-#define TINYGLTF_NO_STB_IMAGE_WRITE
-#include "tiny_gltf.h"
+// Reuse Firestorm's single TinyGLTF implementation in llgltfloader.cpp.
+// Defining TINYGLTF_IMPLEMENTATION here would create duplicate implementation symbols.
+#include "tinygltf/tiny_gltf.h"
 
 #include <boost/json.hpp>
 #include <algorithm>
