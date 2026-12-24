@@ -20,6 +20,21 @@ One declaration was removed. The header was fetched again from GitHub and verifi
 
 Fix commit: `bdfaae6b2af9902afe28402375a3eed59c880bc3`.
 
+## Change made in this review
+
+### Synchronized GLB cache access
+
+File: `hybridworld/inrealm_mode/inrealm_scene_builder.cpp`
+
+- `addLocalGlb()` now inserts into `pending_models` under `GlbRenderState::model_mtx`.
+- `attachGlbToSelected()` now validates the selected item before caching, then inserts under the same mutex. This also avoids leaving an orphan pending model when no item is selected.
+- The selection-bounds lookup of `gpu_models` now copies bounds while holding `model_mtx`, rather than reading the map without synchronization.
+- Existing cloud-model insertion, pending-map swap, GPU-map insertion and render lookup paths already use this mutex.
+
+Fix commit: `3edc946bce8beb5c7d08e89e638bc0fd000ac141`.
+
+Source-level verification: all identified `pending_models` / `gpu_models` map accesses in this file were reviewed; the previously unlocked write paths and bounds lookup are now protected. This does not establish that GL resource creation/deletion is safe across contexts or threads.
+
 ## Findings requiring follow-up
 
 ### 1. Coroutine lifetime / shutdown safety — critical
