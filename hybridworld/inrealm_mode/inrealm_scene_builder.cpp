@@ -64,6 +64,23 @@ GlbRenderState& glbState() {
     return st;
 }
 
+void destroyGlbModelGpu(GlbModelGpu& model) {
+    std::unordered_set<GLuint> textures;
+    for (auto& primitive : model.primitives) {
+        if (primitive.vao) glDeleteVertexArrays(1, &primitive.vao);
+        if (primitive.vbo) glDeleteBuffers(1, &primitive.vbo);
+        if (primitive.ebo) glDeleteBuffers(1, &primitive.ebo);
+        if (primitive.tex_id) textures.insert(primitive.tex_id);
+        primitive.vao = primitive.vbo = primitive.ebo = primitive.tex_id = 0;
+        primitive.index_count = 0;
+    }
+    for (GLuint texture : textures) {
+        glDeleteTextures(1, &texture);
+    }
+    model.primitives.clear();
+}
+
+
 const char* kGlbVS = R"GLSL(
 #version 330 core
 layout(location = 0) in vec3 a_pos;
@@ -689,14 +706,41 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
     int sel = -1;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        if (items_.empty()) return;
         items = items_;
         anchor = anchor_pos_;
         sel = selected_index_;
     }
 
+    std::unordered_set<std::string> live_model_keys;
+    for (const auto& item : items) {
+        if (!item.model_key.empty()) live_model_keys.insert(item.model_key);
+    }
+
     auto& st = glbState();
+    std::vector<GlbModelGpu> retired_models;
     std::unordered_map<std::string, tinygltf::Model> pending_models;
+    {
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        for (auto it = st.pending_models.begin(); it != st.pending_models.end();) {
+            if (live_model_keys.find(it->first) == live_model_keys.end()) {
+                it = st.pending_models.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = st.gpu_models.begin(); it != st.gpu_models.end();) {
+            if (live_model_keys.find(it->first) == live_model_keys.end()) {
+                retired_models.push_back(std::move(it->second));
+                it = st.gpu_models.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& retired : retired_models) {
+        destroyGlbModelGpu(retired);
+    }
+    if (items.empty()) return;
     {
         std::lock_guard<std::mutex> cache_lock(st.model_mtx);
         pending_models.swap(st.pending_models);
