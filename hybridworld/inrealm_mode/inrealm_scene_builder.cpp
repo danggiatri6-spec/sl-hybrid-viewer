@@ -393,10 +393,17 @@ void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& mode
         gpu.bbox_min[0] = gpu.bbox_min[1] = gpu.bbox_min[2] = -0.5f;
         gpu.bbox_max[0] = gpu.bbox_max[1] = gpu.bbox_max[2] = 0.5f;
     }
+    bool inserted = false;
     {
         std::lock_guard<std::mutex> lock(st.model_mtx);
-        if (st.gpu_models.find(key) == st.gpu_models.end())
+        if (st.gpu_models.find(key) == st.gpu_models.end()) {
             st.gpu_models.emplace(key, std::move(gpu));
+            inserted = true;
+        }
+    }
+    if (!inserted) {
+        // Another upload won the cache race; dispose of this duplicate GPU allocation.
+        destroyGlbModelGpu(gpu);
     }
 
     // Restore the viewer's bindings; element-array binding is VAO state and is restored
