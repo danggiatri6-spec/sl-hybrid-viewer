@@ -416,6 +416,29 @@ void uploadPendingModelToGpu(const std::string& key, const tinygltf::Model& mode
 
 } // namespace
 
+void releaseInRealmSceneBuilderGpuResources() {
+    auto& st = glbState();
+    std::vector<GlbModelGpu> retired_models;
+    GLuint program = 0;
+    {
+        std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+        st.pending_models.clear();
+        retired_models.reserve(st.gpu_models.size());
+        for (auto& entry : st.gpu_models) {
+            retired_models.push_back(std::move(entry.second));
+        }
+        st.gpu_models.clear();
+        program = st.program;
+        st.program = 0;
+        st.attempted = false;
+        st.u_mvp = st.u_model = st.u_base_color = st.u_has_tex = st.u_tex = st.u_sun_dir = -1;
+    }
+    for (auto& model : retired_models) {
+        destroyGlbModelGpu(model);
+    }
+    if (program) glDeleteProgram(program);
+}
+
 InRealmSceneBuilder::~InRealmSceneBuilder() = default;
 
 void InRealmSceneBuilder::setAnchorPosition(const std::array<float, 3>& anchor) {
