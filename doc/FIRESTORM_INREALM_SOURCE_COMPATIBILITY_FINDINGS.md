@@ -185,3 +185,21 @@ Still unresolved (do not treat as fixed):
 - No compile, GL debug-context run, context-loss test or viewer shutdown test has been performed.
 
 Next integration task: identify the exact Firestorm callback that runs while the render context is current during viewer shutdown/context recreation, then route all deferred GL deletion through that callback. Until that hook is verified, the changes above are limited cleanup improvements, not a complete GPU lifecycle solution.
+
+
+### 10. Explicit GPU teardown API and Firestorm shutdown hook identified
+
+New explicit teardown functions were added:
+- `releaseInRealmSceneBuilderGpuResources()`: clears pending GLB CPU entries, deletes all cached model VAOs/VBOs/EBOs and unique textures, deletes the GLB shader program, and resets shader state.
+- `releaseInRealmTerrainGpuResources()`: deletes terrain mesh VAOs/VBOs/EBOs and the terrain shader program, then resets initialization/uniform state.
+- `releaseInRealmWaterGpuResources()`: deletes all ocean surface/FFT programs, framebuffers, VAOs, VBOs/EBOs and FFT textures, then resets the complete ocean GPU state.
+- `releaseInRealmGpuResources()` in the mode controller aggregates the three calls. The functions are deliberately explicit; no destructor or static destructor issues GL calls.
+
+The Firestorm 7.2.5 shutdown order was checked directly:
+- `LLAppViewer::cleanup()` calls `gViewerWindow->shutdownGL()` before deleting the viewer window.
+- `LLViewerWindow::shutdownGL()` begins at `indra/newview/llviewerwindow.cpp` around line 2647 and performs GL-dependent cleanup before `gGL.shutdown()` around line 2694.
+- The integration checklist now specifies including the InRealm controller header and calling `hybridworld::inrealm::releaseInRealmGpuResources();` at the beginning of `LLViewerWindow::shutdownGL()`, before `gSky.cleanup()` and `gPipeline.cleanup()`.
+
+Important distinction: the teardown API and exact insertion point are prepared/documented in this migration repository, but the Firestorm source patch itself has NOT been applied because the writable Firestorm fork has not been supplied. Do not claim viewer shutdown now calls these functions until that patch is actually applied and built.
+
+Static validation after these edits: all eight changed InRealm C++ headers/sources were fetched back from GitHub; braces, parentheses and brackets balance in every file. This is source-shape validation only, not compilation.
