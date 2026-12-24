@@ -32,8 +32,10 @@
 #endif
 
 #include "llviewermenu.h"
+#include "llappviewer.h"
 #include "llinrealmauthoringpolicy.h"
 #include "llinrealmcreatorgate.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -3416,6 +3418,42 @@ class LLInRealmToggleCreatorMode : public view_listener_t
     bool handleEvent(const LLSD& userdata)
     {
         inrealm_gate::toggleCreatorMode();
+        return true;
+    }
+};
+
+// InRealm Local: pick a ".inrealm" scene pack from disk and open it offline.
+// The pack is imported into the local scene library first (replacing the same
+// scene id if present), so no cloud sign-in or network access is involved.
+class LLInRealmOpenLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        LLFilePickerReplyThread::startPicker(
+            [](const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter, LLFilePicker::ESaveFilter)
+            {
+                if (LLAppViewer::instance()->quitRequested())
+                {
+                    return;
+                }
+                if (!filenames.empty())
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::instance().openLocalScenePackFile(filenames[0]);
+                }
+            },
+            LLFilePicker::FFLOAD_ALL,
+            false);
+        return true;
+    }
+};
+
+// InRealm Local: close the active local scene pack and restore this parcel's
+// cloud scene (if one is configured) or standard Second Life rendering.
+class LLInRealmCloseLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().closeLocalScenePack();
         return true;
     }
 };
@@ -10724,6 +10762,8 @@ void initialize_menus()
 
     view_listener_t::addMenu(new LLFloaterVisible(), "FloaterVisible");
     view_listener_t::addMenu(new LLInRealmToggleCreatorMode(), "InRealm.ToggleCreatorMode");
+    view_listener_t::addMenu(new LLInRealmOpenLocalScene(), "InRealm.OpenLocalScene");
+    view_listener_t::addMenu(new LLInRealmCloseLocalScene(), "InRealm.CloseLocalScene");
     view_listener_t::addMenu(new LLShowSidetrayPanel(), "ShowSidetrayPanel");
     view_listener_t::addMenu(new LLSidetrayPanelVisible(), "SidetrayPanelVisible");
     view_listener_t::addMenu(new LLSomethingSelected(), "SomethingSelected");

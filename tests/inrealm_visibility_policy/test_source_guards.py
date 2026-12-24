@@ -65,7 +65,7 @@ def main():
 
     # Content bounds: terrain range + skirt, water level ± wave pad, model bounds.
     load = extract_body(bridge, "bool InRealmSlHostBridge::loadDownloadedLayerAssets(")
-    assert "InRealmLayerContentBounds* out_content_bounds)" in bridge
+    assert "InRealmLayerContentBounds* out_content_bounds,\n    const std::string& local_asset_root)" in bridge
     assert "terrain.height_range_meters[0] - terrain.skirt_depth_meters" in load
     assert "terrain.height_range_meters[1]" in load
     assert "water.anchor_position[2] + water.local_water_level_offset" in load

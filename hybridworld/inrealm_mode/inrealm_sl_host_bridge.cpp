@@ -601,6 +601,148 @@ int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
     return -1;
 }
 
+
+// Applies a shared InRealm environment tuning block (sky / ocean / aurora / filter)
+// to the live renderer state. Used for cloud layer "env_settings" and for local
+// ".inrealm" manifests that embed the same block.
+void applySharedEnvSettingsObject(const boost::json::object& o)
+{
+    if (o.empty()) return;
+    {
+                    LiveEnvState& env = liveEnvState();
+                    if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
+                    if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
+                    if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
+                    if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
+                    if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
+                    if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
+                    if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
+                    if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
+                    if (o.if_contains("glass_sea"))       setLiveOceanGlassSea(json_get_float(o, "glass_sea", 0.0f));
+                    if (o.if_contains("seabed"))          setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 1.0f));
+                    if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
+                    if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
+                    if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon_elev"))       env.moon_elev = std::clamp(json_get_float(o, "moon_elev", 0.42f), 0.05f, 0.92f);
+                    if (o.if_contains("moon_azim"))       env.moon_azim_deg = std::clamp(json_get_float(o, "moon_azim", 48.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
+                    if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
+                    if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
+                    if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
+                    if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
+                    if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
+                    if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.zenith_rgb[i] = json_to_float(z->as_array()[i], env.zenith_rgb[i]);
+                    }
+                    if (const auto* h = o.if_contains("horizon_rgb"); h && h->is_array() && h->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.horizon_rgb[i] = json_to_float(h->as_array()[i], env.horizon_rgb[i]);
+                    }
+                    if (const auto* s = o.if_contains("sun_rgb"); s && s->is_array() && s->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.sun_rgb[i] = json_to_float(s->as_array()[i], env.sun_rgb[i]);
+                    }
+    }
+    syncEnvToOcean();
+}
+
+// Shared explicit per-layer visibility hints: optional min_z/max_z (region-local Z)
+// and optional footprint_xy polygon. Used by cloud layers and local manifests.
+void parseLayerVisibilityExtensions(const boost::json::object& layer,
+                                    FloorLayerInfo& fl,
+                                    bool& out_explicit_z_valid,
+                                    float& out_explicit_min_z,
+                                    float& out_explicit_max_z)
+{
+    bool explicit_min_z_present = false;
+    bool explicit_max_z_present = false;
+    float explicit_min_z = 0.0f;
+    float explicit_max_z = 0.0f;
+    if (const auto* v = layer.if_contains("min_z"); v && v->is_number())
+    {
+        const float z = json_to_float(*v, 0.0f);
+        if (std::isfinite(z)) { explicit_min_z = z; explicit_min_z_present = true; }
+    }
+    if (const auto* v = layer.if_contains("max_z"); v && v->is_number())
+    {
+        const float z = json_to_float(*v, 0.0f);
+        if (std::isfinite(z)) { explicit_max_z = z; explicit_max_z_present = true; }
+    }
+    out_explicit_min_z = explicit_min_z;
+    out_explicit_max_z = explicit_max_z;
+    out_explicit_z_valid = explicit_min_z_present && explicit_max_z_present && explicit_max_z > explicit_min_z;
+
+    if (const auto* fp = layer.if_contains("footprint_xy"); fp && fp->is_array())
+    {
+        std::vector<std::array<float, 2>> polygon;
+        for (const auto& pt : fp->as_array())
+        {
+            if (!pt.is_array() || pt.as_array().size() < 2) continue;
+            polygon.push_back({json_to_float(pt.as_array()[0], 0.0f), json_to_float(pt.as_array()[1], 0.0f)});
+        }
+        if (visibility::sanitizePolygon(polygon))
+        {
+            fl.polygon_xy_region = std::move(polygon);
+        }
+        else
+        {
+            LL_WARNS("InRealm") << "Ignoring invalid layer footprint_xy (need >=3 finite non-collinear region-local [x,y] points)" << LL_ENDL;
+        }
+    }
+}
+
+// Reads one verified-by-import asset from an installed local ".inrealm" scene
+// directory, enforcing the same per-file byte limits as the cloud download path.
+bool readLocalPackAssetFile(const std::string& root,
+                            const std::string& rel_path,
+                            size_t max_bytes,
+                            std::vector<uint8_t>& out_bytes,
+                            std::string& out_error)
+{
+    out_bytes.clear();
+    if (root.empty() || rel_path.empty() || !local_pack::isSafeAssetPath(rel_path))
+    {
+        out_error = "local scene pack contains an unsafe asset path";
+        return false;
+    }
+    std::error_code ec;
+    const std::filesystem::path full = std::filesystem::path(root) / std::filesystem::path(rel_path);
+    const std::uintmax_t size = std::filesystem::file_size(full, ec);
+    if (ec)
+    {
+        out_error = "local scene asset missing: " + rel_path;
+        return false;
+    }
+    if (size > max_bytes)
+    {
+        out_error = "local scene asset exceeds size limit: " + rel_path;
+        return false;
+    }
+    const size_t size_sz = static_cast<size_t>(size);
+    if (size_sz == 0)
+    {
+        out_bytes.clear();
+        return true;
+    }
+    std::ifstream in(full, std::ios::binary);
+    if (!in)
+    {
+        out_error = "cannot open local scene asset: " + rel_path;
+        return false;
+    }
+    out_bytes.resize(size_sz);
+    in.read(reinterpret_cast<char*>(out_bytes.data()), static_cast<std::streamsize>(size_sz));
+    if (static_cast<size_t>(in.gcount()) != size_sz)
+    {
+        out_bytes.clear();
+        out_error = "failed to read local scene asset: " + rel_path;
+        return false;
+    }
+    return true;
+}
+
+
 } // namespace
 
 
@@ -1061,6 +1203,7 @@ void InRealmSlHostBridge::shutdown()
     }
     initialized_ = false;
     active_parcel_uuid_.clear();
+    clearLocalScenePackState();
     sl_username_.clear();
     inrealm_gate::reset();
     water_override_active_ = false;
@@ -1100,6 +1243,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
         // Left any InRealm parcel: the server build-permission gate no longer applies.
         inrealm_gate::reset();
         clearFloorVisibilityState();
+        clearLocalScenePackState();
         controller_.onParcelChanged("", -1, false, "");
         return;
     }
@@ -1112,6 +1256,22 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     const std::string parcel_uuid = parcel->getID().asString();
     const int32_t parcel_local_id = parcel->getLocalID();
     active_parcel_uuid_ = parcel_uuid;
+
+    // InRealm Local: an offline pack stays authoritative for this session. It needs
+    // no cloud API base, token or InRealm sign-in; cloud scene/instance queries are
+    // skipped and the local layer keeps following the agent's current SL parcel.
+    if (local_pack_active_)
+    {
+        ParcelIsolationConfig local_cfg = controller_.parcelFilter().config();
+        local_cfg.hide_outside_objects = local_pack_hide_outside_;
+        local_cfg.hide_outside_avatars = local_pack_hide_outside_;
+        controller_.parcelFilter().setConfig(local_cfg);
+        controller_.onParcelChanged(parcel_uuid, parcel_local_id, true, "Local: " + local_pack_title_);
+        LL_INFOS("InRealm") << "Local InRealm scene active (id=" << local_pack_scene_id_
+                            << "); skipping cloud query on parcel " << parcel_local_id
+                            << " (" << region_name << ")." << LL_ENDL;
+        return;
+    }
 
     if (cloud_api_base_.empty())
     {
@@ -1246,81 +1406,16 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                 fl.layer_radius_z = std::max(json_get_float(layer, "layer_radius_z", 30.0f), 1.0f);
                 fl.audio_stream_url = json_get_string(layer, "audio_stream_url");
 
-                bool explicit_min_z_present = false;
-                bool explicit_max_z_present = false;
+                bool explicit_z_valid = false;
                 float explicit_min_z = 0.0f;
                 float explicit_max_z = 0.0f;
-                if (const auto* v = layer.if_contains("min_z"); v && v->is_number())
-                {
-                    const float z = json_to_float(*v, 0.0f);
-                    if (std::isfinite(z)) { explicit_min_z = z; explicit_min_z_present = true; }
-                }
-                if (const auto* v = layer.if_contains("max_z"); v && v->is_number())
-                {
-                    const float z = json_to_float(*v, 0.0f);
-                    if (std::isfinite(z)) { explicit_max_z = z; explicit_max_z_present = true; }
-                }
-                const bool explicit_z_valid = explicit_min_z_present && explicit_max_z_present && explicit_max_z > explicit_min_z;
-
-                if (const auto* fp = layer.if_contains("footprint_xy"); fp && fp->is_array())
-                {
-                    std::vector<std::array<float, 2>> polygon;
-                    for (const auto& pt : fp->as_array())
-                    {
-                        if (!pt.is_array() || pt.as_array().size() < 2) continue;
-                        polygon.push_back({json_to_float(pt.as_array()[0], 0.0f), json_to_float(pt.as_array()[1], 0.0f)});
-                    }
-                    if (visibility::sanitizePolygon(polygon))
-                    {
-                        fl.polygon_xy_region = std::move(polygon);
-                    }
-                    else
-                    {
-                        LL_WARNS("InRealm") << "Ignoring invalid layer footprint_xy for parcel " << parcel_uuid
-                                            << " (need >=3 finite non-collinear region-local [x,y] points)" << LL_ENDL;
-                    }
-                }
+                parseLayerVisibilityExtensions(layer, fl, explicit_z_valid, explicit_min_z, explicit_max_z);
                 new_floor_layers.push_back(std::move(fl));
 
                 // Auto-apply persisted shared env_settings so every visitor sees identical sky/ocean/aurora/filter!
                 if (const auto* es = layer.if_contains("env_settings"); es && es->is_object() && !es->as_object().empty())
                 {
-                    const auto& o = es->as_object();
-                    LiveEnvState& env = liveEnvState();
-                    if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
-                    if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
-                    if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
-                    if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
-                    if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
-                    if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
-                    if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
-                    if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
-                    if (o.if_contains("glass_sea"))       setLiveOceanGlassSea(json_get_float(o, "glass_sea", 0.0f));
-                    if (o.if_contains("seabed"))          setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 1.0f));
-                    if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
-                    if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
-                    if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
-                    if (o.if_contains("moon_elev"))       env.moon_elev = std::clamp(json_get_float(o, "moon_elev", 0.42f), 0.05f, 0.92f);
-                    if (o.if_contains("moon_azim"))       env.moon_azim_deg = std::clamp(json_get_float(o, "moon_azim", 48.0f), 0.0f, 360.0f);
-                    if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
-                    if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
-                    if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
-                    if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
-                    if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
-                    if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
-                    if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.zenith_rgb[i] = json_to_float(z->as_array()[i], env.zenith_rgb[i]);
-                    }
-                    if (const auto* h = o.if_contains("horizon_rgb"); h && h->is_array() && h->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.horizon_rgb[i] = json_to_float(h->as_array()[i], env.horizon_rgb[i]);
-                    }
-                    if (const auto* s = o.if_contains("sun_rgb"); s && s->is_array() && s->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.sun_rgb[i] = json_to_float(s->as_array()[i], env.sun_rgb[i]);
-                    }
-                    syncEnvToOcean();
+                    applySharedEnvSettingsObject(es->as_object());
                 }
 
                 // Convert region-local anchor coordinates into Viewer Agent render space
@@ -1554,7 +1649,8 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
     const std::string& manifest_json,
     const std::string& assets_json,
     std::string& out_error,
-    InRealmLayerContentBounds* out_content_bounds)
+    InRealmLayerContentBounds* out_content_bounds,
+    const std::string& local_asset_root)
 {
     try
     {
@@ -1583,6 +1679,34 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             }
         }
 
+        // InRealm Local: bytes come from the installed offline pack directory
+        // (already validated at import time; per-file limits still enforced).
+        // Cloud: bytes come from signed, SHA-256 verified grants.
+        const bool local_mode = !local_asset_root.empty();
+        auto asset_available = [&](const std::string& path) -> bool
+        {
+            if (path.empty()) return false;
+            if (local_mode) return true;
+            return grants_by_path.find(path) != grants_by_path.end();
+        };
+        auto load_verified_asset = [&](const std::string& path,
+                                       std::vector<uint8_t>& out_bytes,
+                                       size_t max_bytes,
+                                       std::string& err) -> bool
+        {
+            if (local_mode)
+            {
+                return readLocalPackAssetFile(local_asset_root, path, max_bytes, out_bytes, err);
+            }
+            auto git = grants_by_path.find(path);
+            if (git == grants_by_path.end())
+            {
+                err = "missing asset grant for " + path;
+                return false;
+            }
+            return InRealmAssetLoader::downloadAndVerifyGrant(git->second, out_bytes, err, max_bytes);
+        };
+
         TerrainLayerSpec terrain;
         terrain.scene_id = scene_id;
         terrain.revision_number = revision_number;
@@ -1605,11 +1729,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             terrain.skirt_depth_meters = json_get_float(t, "skirtDepthMeters", 8.0f);
 
             const std::string hm_path = json_get_string(t, "heightmap");
-            auto hm_it = grants_by_path.find(hm_path);
-            if (hm_it != grants_by_path.end())
+            if (asset_available(hm_path))
             {
                 std::vector<uint8_t> hm_bytes;
-                if (!InRealmAssetLoader::downloadAndVerifyGrant(hm_it->second, hm_bytes, out_error, policy::kMaxHeightmapPngBytes))
+                if (!load_verified_asset(hm_path, hm_bytes, policy::kMaxHeightmapPngBytes, out_error))
                 {
                     return false;
                 }
@@ -1621,21 +1744,17 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             }
 
             const std::string sm_path = json_get_string(t, "splatmap");
-            if (!sm_path.empty())
+            if (asset_available(sm_path))
             {
-                auto sm_it = grants_by_path.find(sm_path);
-                if (sm_it != grants_by_path.end())
+                std::vector<uint8_t> sm_bytes;
+                if (!load_verified_asset(sm_path, sm_bytes, policy::kMaxSplatmapPngBytes, out_error))
                 {
-                    std::vector<uint8_t> sm_bytes;
-                    if (!InRealmAssetLoader::downloadAndVerifyGrant(sm_it->second, sm_bytes, out_error, policy::kMaxSplatmapPngBytes))
-                    {
-                        return false;
-                    }
-                    if (!InRealmAssetLoader::decodeSplatmapPng(
-                            sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, out_error))
-                    {
-                        return false;
-                    }
+                    return false;
+                }
+                if (!InRealmAssetLoader::decodeSplatmapPng(
+                        sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, out_error))
+                {
+                    return false;
                 }
             }
         }
@@ -1657,11 +1776,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
         {
             const std::string water_path(w_val->as_string().c_str(), w_val->as_string().size());
-            auto w_it = grants_by_path.find(water_path);
-            if (w_it != grants_by_path.end())
+            if (asset_available(water_path))
             {
                 std::vector<uint8_t> w_bytes;
-                if (!InRealmAssetLoader::downloadAndVerifyGrant(w_it->second, w_bytes, out_error, policy::kMaxWaterJsonBytes))
+                if (!load_verified_asset(water_path, w_bytes, policy::kMaxWaterJsonBytes, out_error))
                 {
                     return false;
                 }
@@ -1695,11 +1813,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     const std::string m_id = json_get_string(m, "id", "model");
                     const std::string m_name = json_get_string(m, "name", m_id);
                     const std::string m_asset = json_get_string(m, "asset");
-                    auto it = grants_by_path.find(m_asset);
-                    if (it == grants_by_path.end()) continue;
+                    if (!asset_available(m_asset)) continue;
 
                     std::vector<uint8_t> glb_bytes;
-                    if (!InRealmAssetLoader::downloadAndVerifyGrant(it->second, glb_bytes, out_error, policy::kMaxGlbBytes))
+                    if (!load_verified_asset(m_asset, glb_bytes, policy::kMaxGlbBytes, out_error))
                     {
                         return false;
                     }
@@ -2783,6 +2900,362 @@ void InRealmSlHostBridge::toggleModeManually()
     LLNotificationsUtil::add("SystemMessageTip", args);
 }
 
+// ============================================================================
+// InRealm Local: offline ".inrealm" scene packages
+// ============================================================================
+
+std::string InRealmSlHostBridge::localSceneLibraryRoot() const
+{
+    if (!gDirUtilp)
+    {
+        return std::string();
+    }
+    const std::filesystem::path root =
+        std::filesystem::path(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "inrealm_local_scenes"));
+    return root.lexically_normal().string();
+}
+
+void InRealmSlHostBridge::clearLocalScenePackState()
+{
+    local_pack_active_ = false;
+    local_pack_hide_outside_ = true;
+    local_pack_scene_id_.clear();
+    local_pack_title_.clear();
+    local_pack_dir_.clear();
+}
+
+std::string InRealmSlHostBridge::describeLocalSceneLibrary() const
+{
+    std::vector<local_pack::LocalSceneEntry> entries;
+    local_pack::listInstalledScenes(localSceneLibraryRoot(), entries);
+    if (entries.empty())
+    {
+        return "Local InRealm scenes: none installed. Use /inrealm local import <file.inrealm> or Build > Open Local InRealm Scene...";
+    }
+    std::ostringstream ss;
+    ss << "Local InRealm scenes (" << entries.size() << "):";
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        const local_pack::LocalSceneEntry& e = entries[i];
+        ss << (i == 0 ? " " : "; ") << e.scene_id << " (" << e.title << ", "
+           << e.asset_count << " assets, " << (e.total_asset_bytes / 1024) << " KiB)";
+        if (local_pack_active_ && local_pack_scene_id_ == e.scene_id)
+        {
+            ss << " [ACTIVE]";
+        }
+    }
+    return ss.str();
+}
+
+bool InRealmSlHostBridge::importLocalScenePackFile(const std::string& pack_path, std::string& out_message)
+{
+    if (pack_path.empty())
+    {
+        out_message = "InRealm Local: no .inrealm pack path given.";
+        return false;
+    }
+    const std::string library_root = localSceneLibraryRoot();
+    if (library_root.empty())
+    {
+        out_message = "InRealm Local: local scene library directory is unavailable (no user settings dir).";
+        return false;
+    }
+    local_pack::LocalSceneEntry entry;
+    bool replaced = false;
+    std::string err;
+    if (!local_pack::installPack(pack_path, library_root, entry, &replaced, err))
+    {
+        out_message = "InRealm Local: import failed (" + err + "). Existing library unchanged.";
+        return false;
+    }
+    bool reload_failed = false;
+    if (local_pack_active_ && local_pack_scene_id_ == entry.scene_id)
+    {
+        std::string reload_err;
+        if (!loadLocalSceneEntry(entry, reload_err))
+        {
+            reload_failed = true;
+            out_message = "InRealm Local: pack replaced '" + entry.scene_id + "' but reloading it failed (" + reload_err + ").";
+        }
+    }
+    if (!reload_failed)
+    {
+        out_message = std::string("InRealm Local: ") + (replaced ? "updated" : "imported") + " scene '"
+                    + entry.title + "' (" + entry.scene_id + ", " + std::to_string(entry.asset_count)
+                    + " assets, " + std::to_string(entry.total_asset_bytes / 1024) + " KiB).";
+        if (local_pack_active_ && local_pack_scene_id_ == entry.scene_id)
+        {
+            out_message += " Active scene reloaded from the new revision.";
+        }
+    }
+    LL_INFOS("InRealm") << out_message << LL_ENDL;
+    return !reload_failed;
+}
+
+bool InRealmSlHostBridge::removeInstalledLocalScene(const std::string& scene_id, std::string& out_message)
+{
+    if (scene_id.empty())
+    {
+        out_message = "InRealm Local: missing scene id. Usage: /inrealm local remove <scene_id>";
+        return false;
+    }
+    if (local_pack_active_ && local_pack_scene_id_ == scene_id)
+    {
+        // Leave InRealm mode first so no renderer references files about to be deleted.
+        closeLocalScenePack();
+    }
+    std::string err;
+    if (!local_pack::removeInstalledScene(localSceneLibraryRoot(), scene_id, err))
+    {
+        out_message = "InRealm Local: could not remove '" + scene_id + "' (" + err + ").";
+        return false;
+    }
+    out_message = "InRealm Local: removed scene '" + scene_id + "' from the local library.";
+    return true;
+}
+
+bool InRealmSlHostBridge::openLocalScenePackFile(const std::string& pack_path)
+{
+    if (pack_path.empty())
+    {
+        showSystemTipSafe("InRealm Local: no .inrealm pack file selected.");
+        return false;
+    }
+    const std::string library_root = localSceneLibraryRoot();
+    local_pack::LocalSceneEntry entry;
+    bool replaced = false;
+    std::string err;
+    if (!local_pack::installPack(pack_path, library_root, entry, &replaced, err))
+    {
+        showSystemTipSafe("InRealm Local: cannot open pack - " + err);
+        LL_WARNS("InRealm") << "Local pack open failed: " << err << " path=" << pack_path << LL_ENDL;
+        return false;
+    }
+    if (!loadLocalSceneEntry(entry, err))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + entry.title + "' failed to load - " + err);
+        LL_WARNS("InRealm") << "Local pack load failed: " << err << " dir=" << entry.directory << LL_ENDL;
+        return false;
+    }
+    showSystemTipSafe(std::string("InRealm Local: ") + (replaced ? "updated and opened" : "opened")
+                      + " '" + entry.title + "' (" + entry.scene_id + "), offline.");
+    return true;
+}
+
+bool InRealmSlHostBridge::openInstalledLocalScene(const std::string& scene_id)
+{
+    const std::string library_root = localSceneLibraryRoot();
+    local_pack::LocalSceneEntry entry;
+    if (scene_id.empty() || !local_pack::findInstalledScene(library_root, scene_id, entry))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + scene_id + "' is not in the local library. " + describeLocalSceneLibrary());
+        return false;
+    }
+    std::string err;
+    bool was_active = local_pack_active_ && local_pack_scene_id_ == entry.scene_id;
+    if (!loadLocalSceneEntry(entry, err))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + entry.title + "' failed to load - " + err);
+        return false;
+    }
+    showSystemTipSafe(std::string("InRealm Local: ") + (was_active ? "reloaded" : "opened") + " '"
+                      + entry.title + "' (" + entry.scene_id + "), offline.");
+    return true;
+}
+
+bool InRealmSlHostBridge::loadLocalSceneEntry(const local_pack::LocalSceneEntry& entry, std::string& out_error)
+{
+    out_error.clear();
+    LLViewerRegion* region = gAgent.getRegion();
+    LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
+    if (!region || !parcel)
+    {
+        out_error = "not connected to a region/parcel";
+        return false;
+    }
+
+    std::string manifest_json;
+    if (!local_pack::readInstalledManifest(entry, manifest_json, out_error))
+    {
+        return false;
+    }
+    boost::json::object manifest_obj;
+    try
+    {
+        boost::json::value parsed = boost::json::parse(manifest_json);
+        if (!parsed.is_object())
+        {
+            out_error = "local scene manifest is not a JSON object";
+            return false;
+        }
+        manifest_obj = parsed.as_object();
+    }
+    catch (const std::exception& ex)
+    {
+        out_error = std::string("local scene manifest JSON error: ") + ex.what();
+        return false;
+    }
+
+    // Anchor: parcel centre in region-local XY (fallback: agent position), region water height as Z.
+    float anchor_x = 128.0f;
+    float anchor_y = 128.0f;
+    if (LLParcel* active_parcel = parcel)
+    {
+        const LLVector3& pmin = active_parcel->getAABBMin();
+        const LLVector3& pmax = active_parcel->getAABBMax();
+        if (pmax.mV[VX] > pmin.mV[VX] && pmax.mV[VY] > pmin.mV[VY])
+        {
+            anchor_x = 0.5f * (pmin.mV[VX] + pmax.mV[VX]);
+            anchor_y = 0.5f * (pmin.mV[VY] + pmax.mV[VY]);
+        }
+        else
+        {
+            const LLVector3 agent_region = region->getPosRegionFromGlobal(gAgent.getPositionGlobal());
+            anchor_x = agent_region.mV[VX];
+            anchor_y = agent_region.mV[VY];
+        }
+    }
+    anchor_x = std::clamp(anchor_x, 0.0f, 256.0f);
+    anchor_y = std::clamp(anchor_y, 0.0f, 256.0f);
+    const float anchor_z_region = region->getWaterHeight();
+    std::array<float, 3> anchor_region{anchor_x, anchor_y, anchor_z_region};
+    const LLVector3 anchor_agent = region->getPosAgentFromRegion(LLVector3(anchor_x, anchor_y, anchor_z_region));
+    std::array<float, 3> anchor{anchor_agent.mV[VX], anchor_agent.mV[VY], anchor_agent.mV[VZ]};
+
+    boost::json::array assets_arr;
+    for (const auto& a : entry.assets)
+    {
+        boost::json::object o;
+        o["path"] = a.path;
+        o["sha256"] = "";
+        o["url"] = "";
+        o["media_type"] = "";
+        assets_arr.push_back(std::move(o));
+    }
+    const std::string assets_str = boost::json::serialize(assets_arr);
+
+    // Cancel any in-flight cloud parcel response so it cannot overwrite the local scene.
+    ++parcel_request_generation_;
+
+    // Tear down previous scene content (cloud or earlier local revision).
+    controller_.terrainRenderer().clearAll();
+    controller_.waterRenderer().clearAll();
+    clearFloorVisibilityState();
+
+    InRealmLayerContentBounds content_bounds;
+    if (!loadDownloadedLayerAssets(
+            entry.scene_id,
+            1,
+            anchor,
+            manifest_json,
+            assets_str,
+            out_error,
+            &content_bounds,
+            entry.directory))
+    {
+        // Do not leave a half-loaded local scene behind.
+        controller_.terrainRenderer().clearAll();
+        controller_.waterRenderer().clearAll();
+        scene_builder_.clearCloudModels();
+        clearFloorVisibilityState();
+        clearLocalScenePackState();
+        return false;
+    }
+
+    // Optional manifest-root layer fields (same semantics as cloud layer objects).
+    const bool hide_outside = json_get_bool(manifest_obj, "hide_outside_parcel", true);
+    if (const auto* oe = manifest_obj.if_contains("ocean_enabled"); oe && oe->is_bool() && !oe->as_bool())
+    {
+        controller_.waterRenderer().removeWaterLayer(entry.scene_id);
+        setInRealmGroundBiome(0);
+    }
+    if (const auto* es = manifest_obj.if_contains("env_settings"); es && es->is_object() && !es->as_object().empty())
+    {
+        applySharedEnvSettingsObject(es->as_object());
+    }
+
+    FloorLayerInfo fl;
+    fl.anchor_z_region = anchor_z_region;
+    fl.layer_radius_z = std::max(json_get_float(manifest_obj, "layer_radius_z", 30.0f), 1.0f);
+    fl.audio_stream_url = json_get_string(manifest_obj, "audio_stream_url");
+    bool explicit_z_valid = false;
+    float explicit_min_z = 0.0f;
+    float explicit_max_z = 0.0f;
+    parseLayerVisibilityExtensions(manifest_obj, fl, explicit_z_valid, explicit_min_z, explicit_max_z);
+    float derived_min = 0.0f;
+    float derived_max = 0.0f;
+    if (deriveLayerVerticalBounds(fl.anchor_z_region, fl.layer_radius_z,
+                                  explicit_z_valid, explicit_min_z, explicit_max_z,
+                                  content_bounds, derived_min, derived_max))
+    {
+        fl.has_z_bounds = true;
+        fl.min_z_region = derived_min;
+        fl.max_z_region = derived_max;
+    }
+    {
+        std::lock_guard<std::mutex> lock(floorState().mtx);
+        floorState().layers.clear();
+        floorState().layers.push_back(fl);
+        rebuildVisibilitySnapshotLocked(floorState());
+    }
+
+    ParcelIsolationConfig cfg = controller_.parcelFilter().config();
+    cfg.hide_outside_objects = hide_outside;
+    cfg.hide_outside_avatars = hide_outside;
+    controller_.parcelFilter().setConfig(cfg);
+
+    const std::string parcel_uuid = parcel->getID().asString();
+    const int32_t parcel_local_id = parcel->getLocalID();
+    active_parcel_uuid_ = parcel_uuid;
+
+    // Reset parcel-scoped manual opt-out, then mark this parcel as having an active
+    // InRealm scene (title prefixed "Local:") so the viewer enters InRealm mode.
+    controller_.onParcelChanged("", -1, false, "");
+    controller_.onParcelChanged(parcel_uuid, parcel_local_id, true, "Local: " + entry.title);
+    if (isAgentAvatarValid())
+    {
+        gAgentAvatarp->forceBakeAllTextures(false);
+    }
+
+    local_pack_active_ = true;
+    local_pack_hide_outside_ = hide_outside;
+    local_pack_scene_id_ = entry.scene_id;
+    local_pack_title_ = entry.title;
+    local_pack_dir_ = entry.directory;
+
+    LL_INFOS("InRealm") << "Opened local InRealm scene pack id=" << entry.scene_id
+                        << " title=" << entry.title
+                        << " dir=" << entry.directory
+                        << " anchor_region=(" << anchor_region[0] << ", " << anchor_region[1] << ", " << anchor_region[2] << ")"
+                        << " z=[" << (fl.has_z_bounds ? fl.min_z_region : 0.0f) << ", " << (fl.has_z_bounds ? fl.max_z_region : 0.0f) << "]"
+                        << " footprint=" << (fl.polygon_xy_region.empty() ? "parcel" : "polygon")
+                        << " hide_outside=" << (hide_outside ? "true" : "false") << LL_ENDL;
+    return true;
+}
+
+bool InRealmSlHostBridge::closeLocalScenePack()
+{
+    if (!local_pack_active_)
+    {
+        showSystemTipSafe("InRealm Local: no local scene is currently active.");
+        return false;
+    }
+    const std::string closed_title = local_pack_title_;
+    const std::string closed_id = local_pack_scene_id_;
+    ++parcel_request_generation_;
+    clearLocalScenePackState();
+    controller_.terrainRenderer().clearAll();
+    controller_.waterRenderer().clearAll();
+    scene_builder_.clearCloudModels();
+    clearFloorVisibilityState();
+    controller_.onParcelChanged("", -1, false, "");
+    // Restore cloud scene for this parcel if configured, else standard SL state.
+    onAgentParcelChanged();
+    showSystemTipSafe("InRealm Local: closed '" + closed_title + "' (" + closed_id + "). Parcel state restored.");
+    LL_INFOS("InRealm") << "Closed local InRealm scene pack id=" << closed_id << LL_ENDL;
+    return true;
+}
+
 void InRealmSlHostBridge::updateViewerHudBanner(const InRealmHudBannerState& state)
 {
     if (state.show_banner)
@@ -2834,6 +3307,61 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         iss >> verb;
         std::string lower_verb = verb;
         LLStringUtil::toLower(lower_verb);
+
+        if (lower_verb == "local" || verb == "本地")
+        {
+            std::string sub;
+            iss >> sub;
+            LLStringUtil::toLower(sub);
+            std::string rest;
+            std::getline(iss, rest);
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.erase(rest.begin());
+            while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\t' || rest.back() == '\r')) rest.pop_back();
+            const std::string kLocalUsage =
+                "InRealm Local: /inrealm local list | import <pack.inrealm> | open <scene_id|pack.inrealm> | close | remove <scene_id>";
+            if (sub.empty() || sub == "list" || sub == "status" || sub == "help" || sub == "?")
+            {
+                showSystemTipSafe(describeLocalSceneLibrary() + " | " + kLocalUsage);
+                return true;
+            }
+            if (sub == "import")
+            {
+                if (rest.empty()) { showSystemTipSafe("Usage: /inrealm local import <path-to-pack.inrealm>"); return true; }
+                std::string msg;
+                importLocalScenePackFile(rest, msg);
+                showSystemTipSafe(msg);
+                return true;
+            }
+            if (sub == "open")
+            {
+                if (rest.empty()) { showSystemTipSafe("Usage: /inrealm local open <scene_id|path-to-pack.inrealm>"); return true; }
+                std::string lower_rest = rest;
+                LLStringUtil::toLower(lower_rest);
+                if (LLStringUtil::endsWith(lower_rest, ".inrealm"))
+                {
+                    openLocalScenePackFile(rest);
+                }
+                else
+                {
+                    openInstalledLocalScene(rest);
+                }
+                return true;
+            }
+            if (sub == "close" || sub == "exit" || sub == "off" || sub == "stop")
+            {
+                closeLocalScenePack();
+                return true;
+            }
+            if (sub == "remove" || sub == "delete" || sub == "uninstall")
+            {
+                std::string msg;
+                removeInstalledLocalScene(rest, msg);
+                showSystemTipSafe(msg);
+                return true;
+            }
+            showSystemTipSafe(kLocalUsage);
+            return true;
+        }
 
         float val = 0.0f;
         if (lower_verb == "cleanfeed" || lower_verb == "clean")

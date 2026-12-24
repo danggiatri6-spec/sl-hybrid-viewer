@@ -1,6 +1,7 @@
 #pragma once
 
 #include "inrealm_asset_loader.h"
+#include "inrealm_local_scene_pack.h"
 #include "inrealm_mode_controller.h"
 #include "inrealm_scene_builder.h"
 #include "llsingleton.h"
@@ -77,6 +78,21 @@ public:
     void enableInRealmModeManually();
     void toggleModeManually();
 
+    // ---- InRealm Local: offline ".inrealm" scene packages -------------------
+    // Opening a pack imports it into the local library (replacing a previous
+    // revision with the same scene id) and loads it without any cloud API,
+    // gateway token or InRealm sign-in. Closing restores the parcel's cloud /
+    // standard SL state.
+    bool openLocalScenePackFile(const std::string& pack_path);
+    bool openInstalledLocalScene(const std::string& scene_id);
+    bool closeLocalScenePack();
+    bool isLocalScenePackActive() const { return local_pack_active_; }
+    const std::string& activeLocalSceneId() const { return local_pack_scene_id_; }
+    std::string localSceneLibraryRoot() const;
+    std::string describeLocalSceneLibrary() const;
+    bool importLocalScenePackFile(const std::string& pack_path, std::string& out_message);
+    bool removeInstalledLocalScene(const std::string& scene_id, std::string& out_message);
+
 
     InRealmModeController& controller() { return controller_; }
     const InRealmModeController& controller() const { return controller_; }
@@ -106,8 +122,12 @@ private:
         const std::string& manifest_json,
         const std::string& assets_json,
         std::string& out_error,
-        InRealmLayerContentBounds* out_content_bounds = nullptr
+        InRealmLayerContentBounds* out_content_bounds = nullptr,
+        const std::string& local_asset_root = std::string()
     );
+
+    bool loadLocalSceneEntry(const local_pack::LocalSceneEntry& entry, std::string& out_error);
+    void clearLocalScenePackState();
 
     void updateViewerHudBanner(const InRealmHudBannerState& state);
     std::vector<std::pair<std::string, std::string>> buildSlIdentityHeaders() const;
@@ -142,6 +162,13 @@ private:
     uint64_t lifecycle_generation_{0};
     uint64_t parcel_request_generation_{0};
     boost::signals2::connection parcel_changed_conn_;
+
+    // InRealm Local offline scene pack state (main thread only).
+    bool local_pack_active_{false};
+    bool local_pack_hide_outside_{true};
+    std::string local_pack_scene_id_;
+    std::string local_pack_title_;
+    std::string local_pack_dir_;
 
     bool water_override_active_{false};
     float active_water_z_{20.0f};

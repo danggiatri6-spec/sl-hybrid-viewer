@@ -645,6 +645,18 @@
              function="HybridWorld.InRealmLogin" />
         </menu_item_call>
         <menu_item_call
+         label="Open Local InRealm Scene..."
+         name="Open Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.OpenLocalScene" />
+        </menu_item_call>
+        <menu_item_call
+         label="Close Local InRealm Scene"
+         name="Close Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.CloseLocalScene" />
+        </menu_item_call>
+        <menu_item_call
          label="Landmark This Place"
          name="Create Landmark Here">
             <menu_item_call.on_click

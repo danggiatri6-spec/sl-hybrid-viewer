@@ -37,6 +37,7 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
   `tests/companion_remote_transport`, `tests/companion_sidecar_lifecycle`,
   `tests/creator_player_guard`, `tests/inrealm_core_wiring`,
   `tests/scene_publish_guard`, `tests/inrealm_visibility_policy`,
+  `tests/inrealm_local_scene_pack`,
   `docs/contracts/companion-loopback-control-v1.md`.
 
 ## Unified parcel visibility policy (render entry points)
@@ -77,6 +78,56 @@ Tests: `tests/inrealm_visibility_policy` (policy unit tests + source guards for
 the wiring above). Status: `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux;
 `NOT BUILT` with MSVC and `NOT RUN` in a live Viewer session.
 
+## InRealm Local: offline `.inrealm` scene packages
+
+Adds the third product mode (`InRealm Local`) without any cloud API base,
+gateway token or InRealm sign-in. A `.inrealm` pack is a ZIP (`manifest.json`
+plus exactly the referenced assets) matching the backend `inrealm-scene-pack`
+v1/v2 manifest rules; the Viewer re-validates everything at import time.
+
+- `hybridworld/inrealm_mode/inrealm_local_scene_pack.{h,cpp}`: dependency-free
+  (no Boost, only zlib) module with its own strict JSON parser, ZIP reader
+  (stored + raw-deflate, CRC32, rejects ZIP64/encrypted/symlinks/duplicate
+  entries/traversal/absolute paths/unreferenced files/compression bombs/limit
+  overflows), manifest validator for v1 and v2 (model ids/paths, terrain
+  heightmap/splatmap/materials, water, glTF/GLB structure, PNG/JPEG/WebP magic
+  and equirectangular 2:1 environment images, optional layer fields
+  `min_z`/`max_z`/`footprint_xy`/`layer_radius_z`/`audio_stream_url`/
+  `hide_outside_parcel`/`env_settings`), transactional install
+  (`<library_root>/.staging-*` → rename, rollback on failure, replaces an older
+  revision of the same `scene_id`), library listing/lookup/removal under
+  `LL_PATH_USER_SETTINGS/inrealm_local_scenes/<scene_id>/`.
+- Host bridge (`inrealm_sl_host_bridge.{h,cpp}`):
+  `openLocalScenePackFile` / `openInstalledLocalScene` / `closeLocalScenePack`
+  / `importLocalScenePackFile` / `removeInstalledLocalScene` /
+  `describeLocalSceneLibrary`; `loadDownloadedLayerAssets` gained an optional
+  `local_asset_root` so terrain, splatmap, water and GLB models are read from
+  the installed pack with the same per-file byte limits instead of signed HTTP
+  grants. A local scene anchors at the current SL parcel centre with region
+  water height as Z, feeds the same visibility policy (explicit or derived
+  per-layer Z range + footprint polygon) and parcel isolation settings, and
+  enters InRealm mode via `onParcelChanged(..., true, "Local: <title>")`.
+  `onAgentParcelChanged` keeps the local pack authoritative (skipping cloud
+  queries) until closed; `closeLocalScenePack` tears down terrain/water/GLB
+  content and falls back to the cloud scene or standard SL rendering.
+- Chat: `/inrealm local list | import <pack> | open <scene_id|pack> | close |
+  remove <scene_id>` (handled before the cloud-configuration check).
+- Viewer menu: `World > Open Local InRealm Scene...` (file picker
+  `FFLOAD_ALL` → `openLocalScenePackFile`) and `World > Close Local InRealm
+  Scene` (`InRealm.OpenLocalScene` / `InRealm.CloseLocalScene` in
+  `menu_viewer.xml` + `llviewermenu.cpp`).
+
+Tests: `tests/inrealm_local_scene_pack` (47 generated ZIP fixtures: valid v1/v2
+stored + deflate packs, glTF data-URI, replacement revisions, and malicious
+archives — zip slip, absolute path, symlink entry, unreferenced file, missing
+asset, duplicate entry, encrypted, unsupported method, bad CRC, bad GLB/glTF,
+bad PNG/equirect ratio, wrong manifest format/version, unknown terrain field,
+path traversal, non-http(s) audio URL, no content, bad footprint, ratio bomb,
+oversize file/total/manifest, ZIP64 marker, not-a-zip — plus install/list/
+replace/rollback lifecycle unit tests and source guards for offline wiring).
+Status: `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux; `NOT BUILT` with
+MSVC / the full Viewer and `NOT RUN` in a live Viewer session.
+
 ## Adaptation made for the Linden base
 
 - `rlvactions.h` (Firestorm RLVa) is now optional via `__has_include`; touch/sit
@@ -90,7 +141,7 @@ the wiring above). Status: `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux;
 ## Verification status
 
 - `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux (g++ 11, Python 3.12):
-  all eight test directories pass.
+  all nine test directories pass.
 - `NOT BUILT` with MSVC / the full Viewer; `NOT RUN` in a live Viewer session.
   No Windows build or two-client acceptance is claimed here.
 
