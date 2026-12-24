@@ -41,6 +41,7 @@ Firestorm's own README identifies its repository as the official source and reco
 - Initialize the controller/bridge only after the required agent, region, parcel, HTTP and rendering services exist.
 - Attach parcel callbacks only after initialization; disconnect them during shutdown.
 - Wire visibility filtering separately from custom terrain/water and GLB scene rendering.
+- Call `InRealmModeController::renderFrame()` from the viewer render loop every frame while the GL context is current, even when the active mode is Standard SL. The controller drains deferred terrain GL deletions before its InRealm-mode early return.
 - Enable one hook at a time and run login, teleport, parcel crossing, reconnect, mode toggle, inventory, native audio and native-world regression checks.
 
 ## Verified declaration-level compatibility (not full semantic validation)
