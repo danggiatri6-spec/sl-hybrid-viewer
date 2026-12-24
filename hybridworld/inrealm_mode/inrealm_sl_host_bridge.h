@@ -107,6 +107,7 @@ private:
     void setInventoryUpdatedCallback(std::function<void()> callback) { inventory_updated_callback_ = std::move(callback); }
     void setBuilderUpdatedCallback(std::function<void()> callback) { builder_updated_callback_ = std::move(callback); }
     void syncNativeOceanHeight();
+    bool isLifecycleCurrent(uint64_t generation) const;
 
     std::string cloud_api_base_;
     std::string gateway_token_;
@@ -120,6 +121,9 @@ private:
     std::function<void()> builder_updated_callback_;
     boost::signals2::connection avatar_name_conn_;
     bool initialized_{false};
+    // LLCoros fibers are cooperatively resumed on the launching thread. This generation
+    // invalidates suspended work across shutdown/reinitialize without cross-thread access.
+    uint64_t lifecycle_generation_{0};
     uint64_t parcel_request_generation_{0};
     boost::signals2::connection parcel_changed_conn_;
 
