@@ -191,3 +191,22 @@ Unresolved dependency findings:
 - Audio uses `gAudiop->startInternetStream()` / `stopInternetStream()`; declaration and behavior still need a focused API/lifecycle check.
 
 This pass updates the compatibility map only. No headers, CMake entries, render hooks, or runtime code were changed.
+
+
+## Firestorm 7.2.5 API compatibility pass (audio and GL)
+
+Further repository-scoped checks confirm:
+
+- `LLAudioEngine` declares `startInternetStream(const std::string&)` and `stopInternetStream()`; the bridge's direct `gAudiop` calls match those declarations.
+- Firestorm also has a higher-level `LLViewerAudio::startInternetStreamWithAutoFade()` / `stopInternetStreamWithAutoFade()` path used by parcel audio. The InRealm direct calls bypass that fade/parcel-audio coordination layer. This is a behavioral integration risk: entering/leaving a floor audio zone may replace or stop ordinary parcel music, and the final design should coordinate with `LLViewerAudio` rather than assuming the low-level calls are isolated.
+- Firestorm's GL implementation uses and dynamically loads vertex-array entry points such as `glBindVertexArray`, and its viewer code uses `LLGLState`, `LLGLDepthTest`, and `gGL.setColorMask()`. This confirms the relevant GL facilities exist in the baseline, but does not validate InRealm's raw GL state save/restore against Firestorm's render pipeline or supported GL profiles.
+
+Compatibility status now:
+- HTTP adapter declarations: compatible for the inspected overloads.
+- Coroutine launch/main-coro declarations: compatible.
+- Native environment current-sky read: compatible.
+- Low-level audio stream method declarations: compatible; parcel-audio interaction unresolved.
+- Raw GL facility availability: present; render-hook/state correctness unresolved.
+- InRealm ocean/biome/filter implementation symbols: still missing from the inspected tracked feature package and not found by Firestorm code search.
+
+No source code or build files were changed in this pass.
