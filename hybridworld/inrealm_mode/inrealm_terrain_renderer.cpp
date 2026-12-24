@@ -428,6 +428,10 @@ void InRealmTerrainRenderer::clearAll() {
     built_layers_.clear();
 }
 
+void InRealmTerrainRenderer::processPendingGpuDeletes() {
+    drainPendingTerrainDeletes();
+}
+
 void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_pos) {
     // This method is called from the viewer render pass with the GL context current.
     drainPendingTerrainDeletes();
