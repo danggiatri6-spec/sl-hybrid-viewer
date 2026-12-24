@@ -1214,11 +1214,26 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
 
+    LLTexUnit* tex_unit_0 = gGL.getTexUnit(0);
+    const U32 prev_active_tex_unit = gGL.getCurrentTexUnitIndex();
+    const LLTexUnit::eTextureType prev_tex_type = tex_unit_0->getCurrType();
+    const U32 prev_tex_id = tex_unit_0->getCurrTexture();
+    bool prev_tex_has_mips = false;
+    if (prev_tex_type == LLTexUnit::TT_TEXTURE && prev_tex_id != 0) {
+        tex_unit_0->activate();
+        GLint prev_min_filter = GL_LINEAR;
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &prev_min_filter);
+        prev_tex_has_mips = prev_min_filter == GL_NEAREST_MIPMAP_NEAREST ||
+                            prev_min_filter == GL_LINEAR_MIPMAP_NEAREST ||
+                            prev_min_filter == GL_NEAREST_MIPMAP_LINEAR ||
+                            prev_min_filter == GL_LINEAR_MIPMAP_LINEAR;
+    }
+
     gUIProgram.bind();
     if (LLViewerFetchedTexture::sWhiteImagep.notNull()) {
-        gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
+        tex_unit_0->bind(LLViewerFetchedTexture::sWhiteImagep, true);
     } else {
-        gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+        tex_unit_0->unbind(LLTexUnit::TT_TEXTURE);
     }
 
     gGL.begin(LLRender::TRIANGLES);
@@ -1265,6 +1280,12 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
 
     gGL.flush();
     gUIProgram.unbind();
+    if (prev_tex_type == LLTexUnit::TT_NONE) {
+        tex_unit_0->unbind(LLTexUnit::TT_TEXTURE);
+    } else {
+        tex_unit_0->bindManual(prev_tex_type, prev_tex_id, prev_tex_has_mips);
+    }
+    gGL.getTexUnit(prev_active_tex_unit)->activate();
     gGL.popMatrix();
     gGL.matrixMode(prev_matrix_mode);
     gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
