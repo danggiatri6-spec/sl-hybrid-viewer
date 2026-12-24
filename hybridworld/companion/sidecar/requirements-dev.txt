@@ -1,0 +1,3 @@
+-r requirements.txt
+# Used only by tests/cdp_playback_probe.py (Chrome DevTools Protocol client)
+websockets==17.4

@@ -25,6 +25,8 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "../../hybridworld/companion/inrealm_sidecar_host.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 #include "llappviewer.h"
 
@@ -1915,6 +1917,14 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    // Stop Viewer-managed Sidecar processes and remote control before coroutine/event
+    // pumps and static singletons are torn down (prevents orphaned streaming children).
+    hybridworld::companion::InRealmSidecarHost::instance().stopBlocking(6.0);
+    if (hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().shutdown();
+    }
+
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
     if (velopack_is_update_pending())

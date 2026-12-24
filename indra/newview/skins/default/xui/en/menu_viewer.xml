@@ -1141,6 +1141,16 @@ function="World.EnvPreset"
      tear_off="true"
      visible="true">
        <menu_item_check
+         label="Creator Mode"
+         name="Creator Mode">
+         <menu_item_check.on_check
+          function="CheckControl"
+          parameter="InRealmCreatorMode" />
+         <menu_item_check.on_click
+          function="InRealm.ToggleCreatorMode" />
+       </menu_item_check>
+       <menu_item_separator />
+       <menu_item_check
          label="Build"
          name="Show Build Tools"
          shortcut="control|B">

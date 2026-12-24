@@ -122,6 +122,7 @@
 #include "lldonotdisturbnotificationstorage.h"
 #include "llerrorcontrol.h"
 #include "llfloaterreg.h"
+#include "llfloater.h"
 #include "llfocusmgr.h"
 #include "llfloatergridstatus.h"
 #include "llfloaterimsession.h"
@@ -2343,6 +2344,34 @@ bool idle_startup()
         }
 
         do_startup_frame();
+
+        // Player mode must not restore Creator-only tools from a previous session.
+        // The visibility controls are persistent, so clear these before the generic
+        // floater restore pass can instantiate their XUI and backing objects.
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            static const char* creator_floaters[] =
+            {
+                "build",
+                "build_options",
+                "bulk_upload",
+                "gltf_asset_editor",
+                "material_editor",
+                "live_material_editor",
+                "script_colors",
+                "upload_model",
+                "upload_script"
+            };
+
+            for (const char* floater_name : creator_floaters)
+            {
+                const std::string control_name = LLFloaterReg::getVisibilityControlName(floater_name);
+                if (LLFloater::getControlGroup()->controlExists(control_name))
+                {
+                    LLFloater::getControlGroup()->setBOOL(control_name, false);
+                }
+            }
+        }
 
         LLFloaterReg::showInitialVisibleInstances();
 
