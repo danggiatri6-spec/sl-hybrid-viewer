@@ -77,3 +77,71 @@ The implementation additionally relies on externally defined ocean/terrain/envir
 - Windows/MSVC build: not run.
 
 This inventory is a recovery aid, not a build-ready implementation or a claim of migration completion.
+
+
+## Additional dependency findings (second pass)
+
+### Candidate class storage inferred from implementation member access
+
+The scene-builder implementation accesses these member-like identifiers:
+
+- `anchor_pos_`
+- `items_`
+- `mtx_`
+- `next_id_`
+- `obj_`
+- `selected_index_`
+
+This is only a candidate list. Each identifier still needs its exact type, ownership, initialization, and synchronization semantics checked against every access before the class declaration is written.
+
+The host-bridge implementation accesses these class storage identifiers:
+
+- `self_avatar_id_`
+- `sl_username_`
+- `viewer_secret_`
+- `cloud_api_base_`
+- `inventory_mtx_`
+- `inventory_items_`
+- `inventory_updated_callback_`
+- `active_parcel_uuid_`
+- `scene_builder_`
+- `builder_updated_callback_`
+- `gateway_token_`
+- `initialized_`
+- `parcel_changed_conn_`
+- `parcel_request_generation_`
+
+The exact types are not safely inferable from names alone. In particular, the parcel callback connection type and callback signatures must match the Firestorm/LL signal API in the target branch.
+
+### Types defined only inside the host-bridge translation unit
+
+The bridge CPP locally defines helper state/data structures including:
+
+- `FloorLayerInfo`
+- `FloorState`
+- `LiveEnvState`
+- `SkyDomeGlState`
+- `WorldFilterGlState`
+
+These are translation-unit-local implementation details unless call-site inspection proves otherwise; they should not be moved into public headers without a concrete need.
+
+### External rendering/environment symbol dependency list
+
+The bridge declares or calls these cross-module functions:
+
+- Ocean controls: `setLiveOceanWaveHeight`, `setLiveOceanWaveSpeed`, `setLiveOceanFoamScale`, `setLiveOceanShoreWidth`, `setLiveOceanOpacity`, `setLiveOceanReflectivity`, `setLiveOceanWaterHue`, `setLiveOceanSkySync`, `setLiveOceanGlassSea`, `getLiveOceanGlassSea`, `setLiveOceanSeabedEnabled`, `getLiveOceanSeabedEnabled`, `getLiveOceanColorTuning`, `getLiveOceanTuningSnapshot`, `setLiveOceanEnvironment`, `applyLiveOceanPreset`
+- Terrain: `setInRealmGroundBiome`
+- Vertical visibility/audio: `isRegionZWithinVerticalBand`, `isRegionZRangeWithinVerticalBand`, `updateFloorStreamAudio`
+- Render/filter hooks: `renderInRealmWorldFilter`, `shouldRenderSlAvatar`, `shouldRenderSlObject`
+
+The repository tree currently contains only the two InRealm CPP implementation files and the inventory floater XML under the InRealm paths. Therefore the ocean/terrain/filter/visibility symbols need to be classified carefully: some are implemented as local free functions in the bridge CPP, while the live-ocean and ground-biome APIs appear as external declarations whose definitions must be found in the wider viewer source or recovered as separate modules. They must not be stubbed with no-op implementations merely to silence the linker.
+
+### Build implication
+
+The two CPP files are not a self-contained feature package. Even after restoring their headers, they will still require:
+- all external live-ocean/terrain implementations or a deliberately scoped temporary feature gate;
+- a defined owner and call path for the render/filter functions;
+- the shared data contract for scene items, inventory entries, and HUD banner state;
+- verified Firestorm API compatibility for parcel callbacks, HTTP/coroutine helpers, environment APIs, and rendering state.
+
+No CMake registration or code changes were made as part of this second-pass inspection.
