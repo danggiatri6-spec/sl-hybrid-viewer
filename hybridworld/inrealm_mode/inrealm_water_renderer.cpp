@@ -1326,8 +1326,14 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    GLint prev_blend_src_rgb = GL_ONE, prev_blend_dst_rgb = GL_ZERO;
+    GLint prev_blend_src_alpha = GL_ONE, prev_blend_dst_alpha = GL_ZERO;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &prev_blend_src_rgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &prev_blend_dst_rgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prev_blend_src_alpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prev_blend_dst_alpha);
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
-    GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+    GLboolean prev_color_mask = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
     glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
@@ -1413,7 +1419,29 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_elem_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
     gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
-    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    auto toBlendFactor = [](GLint factor) -> LLRender::eBlendFactor {
+        switch (factor) {
+            case GL_ZERO: return LLRender::BF_ZERO;
+            case GL_ONE: return LLRender::BF_ONE;
+            case GL_DST_COLOR: return LLRender::BF_DEST_COLOR;
+            case GL_SRC_COLOR: return LLRender::BF_SOURCE_COLOR;
+            case GL_ONE_MINUS_DST_COLOR: return LLRender::BF_ONE_MINUS_DEST_COLOR;
+            case GL_ONE_MINUS_SRC_COLOR: return LLRender::BF_ONE_MINUS_SOURCE_COLOR;
+            case GL_DST_ALPHA: return LLRender::BF_DEST_ALPHA;
+            case GL_SRC_ALPHA: return LLRender::BF_SOURCE_ALPHA;
+            case GL_ONE_MINUS_DST_ALPHA: return LLRender::BF_ONE_MINUS_DEST_ALPHA;
+            case GL_ONE_MINUS_SRC_ALPHA: return LLRender::BF_ONE_MINUS_SOURCE_ALPHA;
+            default: return LLRender::BF_UNDEF;
+        }
+    };
+    const auto src_rgb = toBlendFactor(prev_blend_src_rgb);
+    const auto dst_rgb = toBlendFactor(prev_blend_dst_rgb);
+    const auto src_alpha = toBlendFactor(prev_blend_src_alpha);
+    const auto dst_alpha = toBlendFactor(prev_blend_dst_alpha);
+    if (src_rgb != LLRender::BF_UNDEF && dst_rgb != LLRender::BF_UNDEF &&
+        src_alpha != LLRender::BF_UNDEF && dst_alpha != LLRender::BF_UNDEF) {
+        gGL.blendFunc(src_rgb, dst_rgb, src_alpha, dst_alpha);
+    }
 }
 
 } // namespace hybridworld::inrealm
