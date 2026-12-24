@@ -469,7 +469,11 @@ int InRealmSceneBuilder::addLocalGlb(const std::string& file_path, const std::ar
     }
 
     const std::string key = "local:" + file_path;
-    glbState().pending_models[key] = std::move(model);
+    {
+        auto& cache = glbState();
+        std::lock_guard<std::mutex> cache_lock(cache.model_mtx);
+        cache.pending_models.insert_or_assign(key, std::move(model));
+    }
 
     std::lock_guard<std::mutex> lk(mtx_);
     SceneBuilderItem item;
@@ -514,12 +518,16 @@ bool InRealmSceneBuilder::attachGlbToSelected(const std::string& file_path, std:
         return false;
     }
     const std::string key = "local:" + file_path;
-    glbState().pending_models[key] = std::move(model);
 
     std::lock_guard<std::mutex> lk(mtx_);
     if (selected_index_ < 0 || selected_index_ >= static_cast<int>(items_.size())) {
         out_error = "No item selected";
         return false;
+    }
+    {
+        auto& cache = glbState();
+        std::lock_guard<std::mutex> cache_lock(cache.model_mtx);
+        cache.pending_models.insert_or_assign(key, std::move(model));
     }
     items_[selected_index_].local_glb_path = file_path;
     items_[selected_index_].model_key = key;
@@ -755,11 +763,24 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
         float bmin[3] = {-0.6f, -0.6f, 0.0f};
         float bmax[3] = {0.6f, 0.6f, 1.8f};
         if (!is_placeholder) {
-            auto it = st.gpu_models.find(item.model_key);
-            if (it != st.gpu_models.end()) {
+            std::array<float, 3> model_bbox_min{};
+            std::array<float, 3> model_bbox_max{};
+            bool has_model_bounds = false;
+            {
+                std::lock_guard<std::mutex> cache_lock(st.model_mtx);
+                auto it = st.gpu_models.find(item.model_key);
+                if (it != st.gpu_models.end()) {
+                    for (int k = 0; k < 3; ++k) {
+                        model_bbox_min[k] = it->second.bbox_min[k];
+                        model_bbox_max[k] = it->second.bbox_max[k];
+                    }
+                    has_model_bounds = true;
+                }
+            }
+            if (has_model_bounds) {
                 for (int k = 0; k < 3; ++k) {
-                    bmin[k] = it->second.bbox_min[k] * item.scale[k];
-                    bmax[k] = it->second.bbox_max[k] * item.scale[k];
+                    bmin[k] = model_bbox_min[k] * item.scale[k];
+                    bmax[k] = model_bbox_max[k] * item.scale[k];
                 }
             }
         }
