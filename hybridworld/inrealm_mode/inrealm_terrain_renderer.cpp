@@ -418,6 +418,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
+    GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+    glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
@@ -469,7 +471,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_ab));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_eb));
     glUseProgram(static_cast<GLuint>(prev_prog));
-    gGL.setColorMask(true, true);
+    gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
 }
 
 void setInRealmGroundBiome(int biome_mode) {
