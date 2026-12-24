@@ -9,6 +9,9 @@
 
 namespace hybridworld::inrealm {
 
+// Must be called while the viewer's OpenGL context is current, before GL teardown.
+void releaseInRealmSceneBuilderGpuResources();
+
 struct SceneBuilderItem {
     std::string id;
     std::string name;
