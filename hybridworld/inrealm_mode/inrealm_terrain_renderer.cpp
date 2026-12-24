@@ -258,6 +258,8 @@ struct TerrainGlState {
     GLint u_biome_mode = -1;
     int biome_mode = 0;
     std::unordered_map<std::string, TerrainGpuMesh> meshes;
+    // GL names retired by non-render callbacks; deleted only on the render thread.
+    std::vector<TerrainGpuMesh> pending_delete;
 };
 
 TerrainGlState& terrainGl() {
@@ -329,6 +331,14 @@ void destroyGpuMesh(TerrainGpuMesh& gm) {
     gm.index_count = 0;
 }
 
+void drainPendingTerrainDeletes() {
+    TerrainGlState& st = terrainGl();
+    for (auto& mesh : st.pending_delete) {
+        destroyGpuMesh(mesh);
+    }
+    st.pending_delete.clear();
+}
+
 void uploadGpuMesh(const BuiltTerrainMesh& mesh) {
     if (mesh.vertices.empty() || mesh.indices.empty()) return;
     TerrainGlState& st = terrainGl();
@@ -370,6 +380,7 @@ void uploadGpuMesh(const BuiltTerrainMesh& mesh) {
 
 void releaseInRealmTerrainGpuResources() {
     TerrainGlState& st = terrainGl();
+    drainPendingTerrainDeletes();
     for (auto& entry : st.meshes) {
         destroyGpuMesh(entry.second);
     }
@@ -395,10 +406,11 @@ void InRealmTerrainRenderer::upsertLayer(const TerrainLayerSpec& spec) {
 }
 
 void InRealmTerrainRenderer::removeLayer(const std::string& scene_id) {
-    auto it = terrainGl().meshes.find(scene_id);
-    if (it != terrainGl().meshes.end()) {
-        destroyGpuMesh(it->second);
-        terrainGl().meshes.erase(it);
+    auto& gpu = terrainGl();
+    auto it = gpu.meshes.find(scene_id);
+    if (it != gpu.meshes.end()) {
+        gpu.pending_delete.push_back(std::move(it->second));
+        gpu.meshes.erase(it);
     }
     built_layers_.erase(
         std::remove_if(built_layers_.begin(), built_layers_.end(),
@@ -408,14 +420,17 @@ void InRealmTerrainRenderer::removeLayer(const std::string& scene_id) {
 }
 
 void InRealmTerrainRenderer::clearAll() {
-    for (auto& kv : terrainGl().meshes) {
-        destroyGpuMesh(kv.second);
+    auto& gpu = terrainGl();
+    for (auto& kv : gpu.meshes) {
+        gpu.pending_delete.push_back(std::move(kv.second));
     }
-    terrainGl().meshes.clear();
+    gpu.meshes.clear();
     built_layers_.clear();
 }
 
 void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_pos) {
+    // This method is called from the viewer render pass with the GL context current.
+    drainPendingTerrainDeletes();
     if (built_layers_.empty() || !ensureTerrainProgram()) {
         return;
     }
