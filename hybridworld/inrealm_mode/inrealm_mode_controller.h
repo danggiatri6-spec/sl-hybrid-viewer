@@ -9,6 +9,9 @@
 
 namespace hybridworld::inrealm {
 
+// Call from LLViewerWindow::shutdownGL() before pipeline/GL teardown, with the GL context current.
+void releaseInRealmGpuResources();
+
 // Coordinates InRealm Mode lifecycle in compliance with Second Life TPV Policy:
 // 1. Auto-activates when entering a parcel bound to an active InRealm Scene (unless user disabled it).
 // 2. Always allows immediate manual exit via HUD button, top menu toggle, or hotkey (`Ctrl+Alt+I`).
