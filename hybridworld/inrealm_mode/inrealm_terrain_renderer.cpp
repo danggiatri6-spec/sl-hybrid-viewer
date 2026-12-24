@@ -368,6 +368,18 @@ void uploadGpuMesh(const BuiltTerrainMesh& mesh) {
 
 } // namespace
 
+void releaseInRealmTerrainGpuResources() {
+    TerrainGlState& st = terrainGl();
+    for (auto& entry : st.meshes) {
+        destroyGpuMesh(entry.second);
+    }
+    st.meshes.clear();
+    if (st.program) glDeleteProgram(st.program);
+    st.program = 0;
+    st.attempted_init = false;
+    st.u_modelview = st.u_projection = st.u_sun_dir = st.u_sun_color = st.u_ambient_color = st.u_biome_mode = -1;
+}
+
 void InRealmTerrainRenderer::upsertLayer(const TerrainLayerSpec& spec) {
     BuiltTerrainMesh mesh = buildTerrainMesh(spec);
     if (ensureTerrainProgram()) {
