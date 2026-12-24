@@ -6,6 +6,9 @@
 
 namespace hybridworld::inrealm {
 
+// Must be called while the viewer's OpenGL context is current, before GL teardown.
+void releaseInRealmWaterGpuResources();
+
 class InRealmWaterRenderer {
 public:
     void upsertWaterLayer(const WaterLayerSpec& spec);
