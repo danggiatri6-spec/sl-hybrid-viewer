@@ -1201,6 +1201,8 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     LLGLState blend_state(GL_BLEND, GL_FALSE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_TRUE, GL_LEQUAL);
+    GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+    glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
     gGL.matrixMode(LLRender::MM_MODELVIEW);
@@ -1259,7 +1261,7 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     gGL.flush();
     gUIProgram.unbind();
     gGL.popMatrix();
-    gGL.setColorMask(true, true);
+    gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
 }
 
 } // namespace
@@ -1333,7 +1335,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &prev_blend_src_alpha);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &prev_blend_dst_alpha);
     // Keep alpha/glow buffer untouched in SL HDR pipeline!
-    GLboolean prev_color_mask = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+    GLboolean prev_color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
     glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
