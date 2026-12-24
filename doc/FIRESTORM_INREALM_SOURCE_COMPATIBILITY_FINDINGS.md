@@ -117,3 +117,24 @@ Required fix:
 - No Firestorm Windows/MSVC build has been run.
 - No runtime or regression tests have been run.
 - The duplicate declaration fix is verified at source level only.
+
+
+### 7. Coroutine and callback lifecycle — partially mitigated, verification still required
+
+Firestorm 7.2.5 `LLCoros::launch()` uses Boost.Fiber `launch::dispatch`: a newly launched fiber runs immediately until it suspends, and the fiber scheduler is associated with the launching thread. `LLCoros::on_main_coro()` distinguishes the main fiber from a fiber; it does not mean a resumed InRealm fiber has migrated to another OS thread. This supports a cooperative, same-thread lifecycle-generation guard for viewer state, provided the bridge entry points and avatar-name callback remain on the viewer thread.
+
+Changes applied in `hybridworld/inrealm_mode/inrealm_sl_host_bridge.h/.cpp`:
+- Added `lifecycle_generation_` and `isLifecycleCurrent()`.
+- Increment the generation on every initialize and shutdown. Async bridge work captures the generation and exits after each HTTP suspension if shutdown/reinitialization invalidated it.
+- Guarded the delayed `LLAvatarNameCache::get()` callback and the coroutine wrappers for inventory, parcel instances, region scenes, copy/update/delete/rez and anchor commands.
+- The parcel-instance loader checks the lifecycle after its initial fetch and after every per-asset download suspension; inventory checks after both HTTP suspensions.
+- `onAgentParcelChanged()` now invalidates the prior region-scene request immediately, including the no-region/no-parcel path. This complements the existing request-generation check.
+- The environment-save coroutine does not capture or access the bridge and therefore does not need the bridge lifecycle token.
+
+Important limits:
+- This is a shutdown/reinitialize stale-work guard, not cancellation of the underlying HTTP request.
+- The bridge is an `LLSingleton`; its `shutdown()` invalidates its operational lifetime but does not destroy the singleton object. Final singleton destruction ordering still needs confirmation against the complete viewer shutdown path (Firestorm's `LLCoros::cleanupSingleton()` explicitly pumps active fibers before other dependent singletons are torn down).
+- The callback delivery thread for `LLAvatarNameCache::get()` was not independently verified in this pass. Confirm it is delivered on the viewer thread before treating the non-atomic generation field as fully thread-safe; if it can run on another thread, marshal it to the main thread or use an appropriate synchronized state.
+- No Windows/MSVC compile or runtime teardown test has been run. This change must be compiled and tested with shutdown during each suspended request, then rapid shutdown/reinitialize and parcel crossing.
+
+Source references inspected: Firestorm `indra/llcommon/llcoros.h/.cpp` on `Firestorm_7.2.5`, especially the `launch()` documentation/implementation and `cleanupSingleton()`.
