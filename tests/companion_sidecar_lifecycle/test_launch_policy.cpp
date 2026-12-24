@@ -1,0 +1,109 @@
+#include "../../hybridworld/companion/inrealm_sidecar_launch_policy.h"
+#include <cassert>
+#include <iostream>
+
+using namespace hybridworld::companion::policy;
+
+static bool containsArg(const std::vector<std::string>& args, const std::string& needle)
+{
+    for (const auto& a : args) if (a.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+int main()
+{
+    SidecarLaunchSpec spec;
+    spec.python_path = "python3";
+    spec.script_path = "/opt/inrealm/sidecar/inrealm_stream_sidecar.py";
+    spec.api_base = "https://api.inrealm.cc";
+    spec.owner_key = "SECRET_OWNER_KEY_MUST_NOT_APPEAR_IN_ARGV";
+    spec.source = "gdigrab";
+    spec.window_title = "My Window & Title; DROP";
+    spec.ready_file = "/tmp/ready.json";
+    spec.discovery_file = "/tmp/disc.json";
+    spec.log_file = "/tmp/sidecar.log";
+
+    std::string reason;
+    assert(validateSidecarLaunchSpec(spec, &reason));
+
+    auto argv_off = buildSidecarArgv(spec, false);
+    assert(!containsArg(argv_off, "SECRET_OWNER_KEY"));
+    assert(!containsArg(argv_off, "--allow-control"));
+    assert(!containsArg(argv_off, "--owner-key"));
+
+    auto argv_on = buildSidecarArgv(spec, true);
+    assert(!containsArg(argv_on, "SECRET_OWNER_KEY"));
+    assert(containsArg(argv_on, "--allow-control"));
+    // port 0 => OS-assigned random loopback port
+    for (size_t i = 0; i + 1 < argv_on.size(); ++i)
+        if (argv_on[i] == "--companion-port") assert(argv_on[i + 1] == "0");
+
+    // Injection or malformed specs rejected
+    SidecarLaunchSpec bad = spec;
+    bad.source = "x11; rm -rf /";
+    assert(!validateSidecarLaunchSpec(bad));
+    bad = spec;
+    bad.api_base = "http://api.inrealm.cc/?x=y z";
+    assert(!validateSidecarLaunchSpec(bad));
+    bad = spec;
+    bad.api_base = "file:///etc/passwd";
+    assert(!validateSidecarLaunchSpec(bad));
+    bad = spec;
+    bad.max_watchers = 99;
+    assert(!validateSidecarLaunchSpec(bad));
+
+    // Windows quoting round-trip rules
+    assert(quoteWindowsArg("plain.exe") == "plain.exe");
+    assert(quoteWindowsArg("C:\\Program Files\\py.exe") == "\"C:\\Program Files\\py.exe\"");
+    assert(quoteWindowsArg("a b\\") == "\"a b\\\\\""); // trailing backslash doubled before closing quote
+    assert(quoteWindowsArg("") == "\"\"");
+    assert(quoteWindowsArg("say \"hi\"") == "\"say \\\"hi\\\"\"");
+
+    // Discovery parsing: valid, wrong host, wrong pid, weak token, malformed JSON
+    const std::string tok = "0123456789abcdefXYZ_";
+    std::string got_tok;
+    uint16_t got_port = 0;
+    std::string valid = "{\"version\": 1, \"host\": \"127.0.0.1\", \"port\": 34567, \"token\": \"" + tok + "\", \"session_id\": \"ss_1\", \"pid\": 4321}";
+    assert(parseCompanionDiscovery(valid, 4321, got_tok, got_port));
+    assert(got_tok == tok && got_port == 34567);
+    assert(!parseCompanionDiscovery(valid, 9999, got_tok, got_port)); // different child pid -> stale file rejected
+
+    std::string wrong_host = valid;
+    wrong_host.replace(wrong_host.find("127.0.0.1"), 9, "0.0.0.0.0.0"); // size differs fine
+    assert(!parseCompanionDiscovery("{\"version\":1,\"host\":\"0.0.0.0\",\"port\":34567,\"token\":\"" + tok + "\",\"pid\":4321}", 4321, got_tok, got_port));
+    assert(!parseCompanionDiscovery("{\"version\":1,\"host\":\"127.0.0.1\",\"port\":0,\"token\":\"" + tok + "\",\"pid\":4321}", 4321, got_tok, got_port));
+    assert(!parseCompanionDiscovery("{\"version\":1,\"host\":\"127.0.0.1\",\"port\":34567,\"token\":\"short\",\"pid\":4321}", 4321, got_tok, got_port));
+    assert(!parseCompanionDiscovery("{\"version\":1,\"host\":\"127.0.0.1\",\"port\":34567,\"token\":\"" + tok + "\",\"pid\":4321} trailing", 4321, got_tok, got_port));
+    assert(!parseCompanionDiscovery("", 4321, got_tok, got_port));
+
+
+    // Frozen sidecar executable mode: no python/script needed, argv[0] is frozen exe, key never in argv.
+    SidecarLaunchSpec frozen;
+    frozen.frozen_exe_path = "C:\\Program Files\\InRealm\\sidecar\\inrealm-stream-sidecar.exe";
+    frozen.api_base = "https://api.inrealm.cc";
+    frozen.owner_key = "SECRET_OWNER_KEY_MUST_NOT_APPEAR_IN_ARGV";
+    frozen.source = "gdigrab";
+    frozen.ready_file = "C:\\Temp\\r.json";
+    frozen.discovery_file = "C:\\Temp\\d.json";
+    frozen.log_file = "C:\\Temp\\s.log";
+    assert(validateSidecarLaunchSpec(frozen, &reason));
+    auto fargv = buildSidecarArgv(frozen, true);
+    assert(fargv.size() >= 3 && fargv[0] == frozen.frozen_exe_path);
+    assert(!containsArg(fargv, "python") && !containsArg(fargv, ".py"));
+    assert(!containsArg(fargv, "SECRET_OWNER_KEY"));
+    assert(buildSidecarPreflightArgv(frozen).back() == "--check-deps");
+    assert(buildSidecarPreflightArgv(frozen)[0] == frozen.frozen_exe_path);
+    assert(buildSidecarPreflightArgv(spec)[0] == "python3");
+    assert(buildSidecarPreflightArgv(spec)[1] == spec.script_path);
+    assert(buildSidecarPreflightArgv(spec)[2] == "--check-deps");
+
+    // sidecarPreflightJsonOk strict token check
+    assert(sidecarPreflightJsonOk("{\"ok\":true,\"missing\":[]}"));
+    assert(sidecarPreflightJsonOk("{\"ok\" : true}"));
+    assert(!sidecarPreflightJsonOk("{\"ok\":false,\"missing\":[\"av\"]}"));
+    assert(!sidecarPreflightJsonOk("{\"ok\":trueish}"));
+    assert(!sidecarPreflightJsonOk("{}"));
+
+    std::cout << "sidecar launch policy tests OK\n";
+    return 0;
+}
