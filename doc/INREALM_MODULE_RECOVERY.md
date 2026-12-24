@@ -210,3 +210,25 @@ Compatibility status now:
 - InRealm ocean/biome/filter implementation symbols: still missing from the inspected tracked feature package and not found by Firestorm code search.
 
 No source code or build files were changed in this pass.
+
+
+## Recovered module sources and interface cross-check (2026-12-24)
+
+The missing interface/source files were located on the existing branch `feat/inrealm2-host-bridge-integration`; they were not actually lost from the repository. The migration branch had been created from `develop`, which contained only the two later `.cpp` files and one inventory floater XML. The source branch contains the matching module family.
+
+Recovered into `migration/firestorm-7.2.5` without changing the existing two implementation files:
+
+- Headers: `inrealm_mode_types.h`, `inrealm_parcel_filter.h`, `inrealm_terrain_renderer.h`, `inrealm_water_renderer.h`, `inrealm_asset_loader.h`, `inrealm_mode_controller.h`, `inrealm_scene_builder.h`, and `inrealm_sl_host_bridge.h`.
+- Implementations: `inrealm_parcel_filter.cpp`, `inrealm_terrain_renderer.cpp`, `inrealm_water_renderer.cpp`, `inrealm_asset_loader.cpp`, and `inrealm_mode_controller.cpp`.
+
+Source provenance for these recovered files is branch `feat/inrealm2-host-bridge-integration` at commit `bd17e32e90f9ddc4a45e2b14a3f5bbd3f7aca945`. The current migration branch's `inrealm_scene_builder.cpp` and `inrealm_sl_host_bridge.cpp` were deliberately retained because they are the selected `develop` versions being migrated.
+
+Interface consistency checks against the retained implementation files:
+
+- All class storage identifiers used by `InRealmSlHostBridge` are present in the recovered bridge header.
+- The retained bridge implementation defines `handleChatCommand(const std::string&, int32_t)`, which was absent from the source-branch header; the restored header was amended to declare it.
+- The retained scene-builder implementation uses the recovered `SceneBuilderItem` and member storage declarations consistently.
+- The recovered scene-builder header declares `isSelectedDeletable()`, but the retained `inrealm_scene_builder.cpp` has no corresponding definition. No use has yet been established. Before enabling this module in the build, either confirm it is intentionally unused and remove the declaration, or recover the matching implementation.
+- The water renderer defines the ocean control functions referenced by the retained bridge; the terrain renderer defines `setInRealmGroundBiome()`. These were the major previously unresolved rendering symbols.
+
+Important: this is source recovery, not yet Firestorm integration. The recovered renderer/asset-loader/controller sources have not yet passed a Firestorm 7.2.5 compile/API check. No CMake source registration or viewer render hooks have been added. Do not treat this recovery as a successful build.
