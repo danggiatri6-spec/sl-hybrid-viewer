@@ -534,8 +534,9 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         return;
     }
     const std::string requested_avatar_uuid = self_avatar_id_.asString();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
 
-    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid]() {
+    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid, lifecycle_generation]() {
         auto options = std::make_shared<LLCore::HttpOptions>();
         options->setFollowRedirects(false);
         auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -550,6 +551,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         body->append(empty_json.data(), empty_json.size());
         LLSD claim_result = adapter->postRawAndSuspend(
             request, api_base + "/api/v1/inrealm/sl-claim", body, options, headers);
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         LLSD claim_status = claim_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus claim_http_status =
             LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(claim_status);
@@ -565,6 +567,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
         get_headers->append("Accept", "application/json");
         LLSD result = adapter->getRawAndSuspend(
             get_request, api_base + "/api/v1/inrealm/inventory", options, get_headers);
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
@@ -627,7 +630,8 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
         return;
     }
 
-    LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers]() {
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers, lifecycle_generation]() {
         auto options = std::make_shared<LLCore::HttpOptions>();
         options->setFollowRedirects(false);
         auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -638,6 +642,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
         auto request = std::make_shared<LLCore::HttpRequest>();
         const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances";
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
@@ -677,6 +682,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                     asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
                     LLSD asset_result = adapter->getRawAndSuspend(
                         asset_request, asset_url, options, asset_headers);
+                    if (!isLifecycleCurrent(lifecycle_generation)) return;
                     LLSD asset_http_results = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
                     LLCore::HttpStatus asset_status =
                         LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(asset_http_results);
@@ -733,18 +739,28 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
 
 InRealmSlHostBridge::InRealmSlHostBridge() = default;
 
+bool InRealmSlHostBridge::isLifecycleCurrent(uint64_t generation) const
+{
+    return initialized_ && lifecycle_generation_ == generation;
+}
+
 void InRealmSlHostBridge::initialize(
     const std::string& cloud_api_base,
     const std::string& gateway_token,
     const LLUUID& self_avatar_id)
 {
+    const bool needs_parcel_connection = !initialized_;
+    ++lifecycle_generation_;
+    initialized_ = true;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     cloud_api_base_ = cloud_api_base;
     gateway_token_ = gateway_token;
     self_avatar_id_ = self_avatar_id;
     active_parcel_uuid_.clear();
     viewer_secret_ = gSavedSettings.getString("InRealmViewerSecret");
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
-    avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this](const LLUUID&, const LLAvatarName& avatar_name) {
+    avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this, lifecycle_generation](const LLUUID&, const LLAvatarName& avatar_name) {
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         sl_username_ = avatar_name.getAccountName();
         LLStringUtil::toLower(sl_username_);
         LL_INFOS("InRealm") << "Resolved SL username for cloud bridge: " << sl_username_ << LL_ENDL;
@@ -766,12 +782,11 @@ void InRealmSlHostBridge::initialize(
                         << " token_set=" << (!gateway_token_.empty())
                         << " self=" << self_avatar_id_ << LL_ENDL;
 
-    if (!initialized_)
+    if (needs_parcel_connection)
     {
         parcel_changed_conn_ = gAgent.addParcelChangedCallback(
             [this]() { this->onAgentParcelChanged(); }
         );
-        initialized_ = true;
     }
 
     onAgentParcelChanged();
@@ -779,6 +794,7 @@ void InRealmSlHostBridge::initialize(
 
 void InRealmSlHostBridge::shutdown()
 {
+    ++lifecycle_generation_;
     ++parcel_request_generation_;
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     if (parcel_changed_conn_.connected())
@@ -839,9 +855,11 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     const std::string region_corner = corner_ss.str();
     fetchParcelInstancesAsync(parcel_uuid);
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
-        [this, region_name, region_corner, parcel_uuid, parcel_local_id]() {
+        [this, region_name, region_corner, parcel_uuid, parcel_local_id, lifecycle_generation]() {
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
         }
     );
@@ -854,6 +872,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     int32_t parcel_local_id)
 {
     const uint64_t req_gen = ++parcel_request_generation_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const bool use_gateway_auth = !gateway_token_.empty();
@@ -876,6 +895,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
     LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
     LLSD result = adapter->getRawAndSuspend(http_request, url, options, headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
     if (req_gen != parcel_request_generation_)
     {
         return;
@@ -2097,8 +2117,9 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch("InRealmCopyParcelInstanceCoro",
-        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, identity_headers]() {
+        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, identity_headers, lifecycle_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -2117,6 +2138,7 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + source_instance_id + "/copy",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2160,8 +2182,9 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch("InRealmUpdateParcelInstanceCoro",
-        [this, api_base, parcel_uuid, item, identity_headers]() {
+        [this, api_base, parcel_uuid, item, identity_headers, lifecycle_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -2182,6 +2205,7 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id + "/transform",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2202,8 +2226,9 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch("InRealmDeleteParcelInstanceCoro",
-        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, identity_headers]() {
+        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, identity_headers, lifecycle_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -2215,6 +2240,7 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id,
                 options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2245,13 +2271,14 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
     const auto anchor = scene_builder_.anchorPosition();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     const std::array<float, 3> local_position{
         world_position[0] - anchor[0],
         world_position[1] - anchor[1],
         world_position[2] - anchor[2]
     };
     LLCoros::instance().launch("InRealmRezInventoryItemCoro",
-        [this, api_base, parcel_uuid, inventory_item_id, local_position, identity_headers]() {
+        [this, api_base, parcel_uuid, inventory_item_id, local_position, identity_headers, lifecycle_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -2272,6 +2299,7 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
             LLSD result = adapter->postRawAndSuspend(
                 request, api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2744,7 +2772,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
     LLCoros::instance().launch(
         "InRealmAnchorCmdCoro",
-        [this, region_name, region_corner, command_payload]() {
+        [this, region_name, region_corner, command_payload, lifecycle_generation = lifecycle_generation_]() {
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             this->applyAnchorChatCommandAsync(region_name, region_corner, command_payload);
         }
     );
@@ -2758,6 +2787,7 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
 {
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     const std::string url = api_base + "/api/v1/sl/anchor-command";
 
     boost::json::object payload;
@@ -2783,6 +2813,7 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
 
     LLSD result = adapter->postRawAndSuspend(http_request, url, raw_body, options, headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
     LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
 
