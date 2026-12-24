@@ -1,6 +1,13 @@
 #include "inrealm_mode_controller.h"
+#include "inrealm_scene_builder.h"
 
 namespace hybridworld::inrealm {
+
+void releaseInRealmGpuResources() {
+    releaseInRealmSceneBuilderGpuResources();
+    releaseInRealmTerrainGpuResources();
+    releaseInRealmWaterGpuResources();
+}
 
 void InRealmModeController::setHudStateCallback(HudStateCallback cb) {
     hud_callback_ = std::move(cb);
