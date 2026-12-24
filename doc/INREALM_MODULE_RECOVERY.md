@@ -228,7 +228,7 @@ Interface consistency checks against the retained implementation files:
 - All class storage identifiers used by `InRealmSlHostBridge` are present in the recovered bridge header.
 - The retained bridge implementation defines `handleChatCommand(const std::string&, int32_t)`, which was absent from the source-branch header; the restored header was amended to declare it.
 - The retained scene-builder implementation uses the recovered `SceneBuilderItem` and member storage declarations consistently.
-- The recovered scene-builder header declares `isSelectedDeletable()`, but the retained `inrealm_scene_builder.cpp` has no corresponding definition. No use has yet been established. Before enabling this module in the build, either confirm it is intentionally unused and remove the declaration, or recover the matching implementation.
+- The recovered scene-builder header initially contained a stale `isSelectedDeletable()` declaration and an extra `can_modify` field/parameter that did not match the retained implementation. These stale declarations were removed; `setCloudItemMetadata()` now has the exact three-argument signature implemented by the retained `.cpp`.
 - The water renderer defines the ocean control functions referenced by the retained bridge; the terrain renderer defines `setInRealmGroundBiome()`. These were the major previously unresolved rendering symbols.
 
 Important: this is source recovery, not yet Firestorm integration. The recovered renderer/asset-loader/controller sources have not yet passed a Firestorm 7.2.5 compile/API check. No CMake source registration or viewer render hooks have been added. Do not treat this recovery as a successful build.
