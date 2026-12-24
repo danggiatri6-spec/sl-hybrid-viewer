@@ -1302,6 +1302,44 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
 
 } // namespace
 
+void releaseInRealmWaterGpuResources() {
+    OceanGlState& st = oceanGl();
+    const GLuint programs[] = { st.program, st.prog_init, st.prog_evolve, st.prog_fft, st.prog_assemble };
+    for (GLuint program : programs) {
+        if (program) glDeleteProgram(program);
+    }
+
+    const GLuint framebuffers[] = { st.fbo_h0, st.fbo_fft, st.fbo_out };
+    glDeleteFramebuffers(3, framebuffers);
+    const GLuint vaos[] = { st.vao, st.fft_vao };
+    glDeleteVertexArrays(2, vaos);
+    const GLuint buffers[] = { st.vbo, st.ebo };
+    glDeleteBuffers(2, buffers);
+
+    std::vector<GLuint> textures;
+    auto add_texture = [&textures](GLuint texture) {
+        if (texture) textures.push_back(texture);
+    };
+    add_texture(st.h0_tex);
+    for (int i = 0; i < 2; ++i) {
+        add_texture(st.ping_tex[i]);
+        add_texture(st.pong_tex[i]);
+    }
+    for (int cascade = 0; cascade < kFftCascades; ++cascade) {
+        for (int ping = 0; ping < 2; ++ping) {
+            add_texture(st.disp_tex[cascade][ping]);
+            add_texture(st.slope_tex[cascade][ping]);
+        }
+    }
+    if (!textures.empty()) {
+        glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
+    }
+
+    // Reset all names, uniform locations and simulation clocks so a later GL
+    // initialization cannot mistake deleted objects for live resources.
+    st = OceanGlState{};
+}
+
 void InRealmWaterRenderer::upsertWaterLayer(const WaterLayerSpec& spec) {
     for (auto& existing : layers_) {
         if (existing.scene_id == spec.scene_id) {
