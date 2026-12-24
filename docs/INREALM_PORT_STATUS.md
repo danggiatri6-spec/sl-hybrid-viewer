@@ -12,7 +12,8 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
 - `hybridworld/inrealm_mode/` — Standard-SL / InRealm parcel mode controller,
   parcel isolation filter (fail-closed), GLB scene builder (bounded local load,
   cloud GLB), terrain + water renderers, asset loader (SHA-256 verify, PNG size
-  caps), scene pack policy, asset limits policy, SL host bridge.
+  caps), scene pack policy, asset limits policy, SL host bridge, unified
+  visibility policy (`inrealm_visibility_policy.*`).
 - `hybridworld/companion/` — mobile web stream Companion: loopback transport,
   Sidecar host (launch/reap/stop, frozen exe support), Clean Feed runtime
   (snapshot/restore/recovery), control policy, SL adapter, and the Python
@@ -35,7 +36,46 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
 - Tests: `tests/companion_clean_feed`, `tests/companion_control_policy`,
   `tests/companion_remote_transport`, `tests/companion_sidecar_lifecycle`,
   `tests/creator_player_guard`, `tests/inrealm_core_wiring`,
-  `tests/scene_publish_guard`, `docs/contracts/companion-loopback-control-v1.md`.
+  `tests/scene_publish_guard`, `tests/inrealm_visibility_policy`,
+  `docs/contracts/companion-loopback-control-v1.md`.
+
+## Unified parcel visibility policy (render entry points)
+
+Replaces the old per-entry fixed vertical band (`anchor_z - 50 .. +80`) with a
+single pure-C++ policy module (`hybridworld/inrealm_mode/inrealm_visibility_policy.*`)
+applied by every render entry point in InRealm mode:
+
+- **Objects** (`shouldRenderObject`): HUD/self always visible; other non-attachment
+  objects must pass `anyLayerContainsPoint` (per-layer Z range + optional XY
+  polygon), then the active SL parcel footprint bitmap (`LLViewerParcelMgr::inAgentParcel`,
+  accurate for irregular/concave parcels) when `hide_outside_objects` is on, then
+  the existing isolation filter.
+- **Avatars** (`shouldRenderAvatar`): self always visible; others use the same
+  unified point policy + parcel footprint bitmap.
+- **Bounds culling** (`shouldRenderObjectBoundsAgent`): keeps fail-closed identity
+  check, then `anyLayerIntersectsBounds`, then a 3x3 probe grid against the parcel
+  bitmap (falls back to the parcel AABB while the overlay is not ready).
+- **Per-layer floor audio**: uses the layer's own footprint + Z range.
+
+Per-layer vertical ranges are derived per layer from that layer's own content:
+terrain `height_range + skirt`, water level ± wave pad, and GLB model bounds from
+`InRealmSceneBuilder::computeWorldBounds` (GPU bounds when uploaded, CPU bounds
+from the pending model otherwise), with -10 m below / +50 m above build headroom.
+Precedence: explicit optional server `min_z`/`max_z` (both valid numbers,
+`max_z > min_z`) > measured content bounds > `layer_radius_z` around the layer's
+own anchor. Optional `footprint_xy` (`[[x,y],...]` region-local polygon, concave
+supported, sanitized via `visibility::sanitizePolygon`) restricts XY without
+replacing the SL parcel shape.
+
+The snapshot of active layers is immutable and shared (`shared_ptr`), rebuilt
+whenever region-scene layers are applied, and cleared on shutdown / leaving the
+parcel. The backend `GET /api/v1/sl/region-scenes` does not send `min_z`,
+`max_z` or `footprint_xy` yet; the viewer treats them as optional and derives
+everything from content when absent.
+
+Tests: `tests/inrealm_visibility_policy` (policy unit tests + source guards for
+the wiring above). Status: `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux;
+`NOT BUILT` with MSVC and `NOT RUN` in a live Viewer session.
 
 ## Adaptation made for the Linden base
 
@@ -50,7 +90,7 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
 ## Verification status
 
 - `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux (g++ 11, Python 3.12):
-  all seven test directories pass.
+  all eight test directories pass.
 - `NOT BUILT` with MSVC / the full Viewer; `NOT RUN` in a live Viewer session.
   No Windows build or two-client acceptance is claimed here.
 

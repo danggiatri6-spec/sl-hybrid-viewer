@@ -32,6 +32,16 @@ struct InRealmInventoryEntry
     int deployed_count{0};
 };
 
+// Vertical extent (region-local Z) of the scene content loaded for one layer:
+// terrain height range + skirt, water level, and GLB model bounds. Used to
+// derive that layer's own visibility range instead of a shared fixed band.
+struct InRealmLayerContentBounds
+{
+    bool valid{false};
+    float min_z{0.0f};
+    float max_z{0.0f};
+};
+
 class InRealmSlHostBridge : public LLSingleton<InRealmSlHostBridge>
 {
     LLSINGLETON(InRealmSlHostBridge);
@@ -95,7 +105,8 @@ private:
         const std::array<float, 3>& anchor_pos,
         const std::string& manifest_json,
         const std::string& assets_json,
-        std::string& out_error
+        std::string& out_error,
+        InRealmLayerContentBounds* out_content_bounds = nullptr
     );
 
     void updateViewerHudBanner(const InRealmHudBannerState& state);

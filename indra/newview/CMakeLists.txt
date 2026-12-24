@@ -105,6 +105,7 @@ set(viewer_SOURCE_FILES
     ../../hybridworld/inrealm_mode/inrealm_parcel_filter.cpp
     ../../hybridworld/inrealm_mode/inrealm_scene_builder.cpp
     ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp
+    ../../hybridworld/inrealm_mode/inrealm_visibility_policy.cpp
     ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.cpp
     ../../hybridworld/inrealm_mode/inrealm_water_renderer.cpp
     ../../hybridworld/companion/inrealm_companion_bridge.cpp
@@ -815,6 +816,7 @@ set(viewer_HEADER_FILES
     ../../hybridworld/inrealm_mode/inrealm_scene_builder.h
     ../../hybridworld/inrealm_mode/inrealm_scene_pack_policy.h
     ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h
+    ../../hybridworld/inrealm_mode/inrealm_visibility_policy.h
     ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.h
     ../../hybridworld/inrealm_mode/inrealm_water_renderer.h
     ../../hybridworld/companion/inrealm_clean_feed_controller.h

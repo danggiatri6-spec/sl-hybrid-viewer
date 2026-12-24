@@ -1,6 +1,7 @@
 #include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_sl_host_bridge.h"
 #include "inrealm_asset_limits_policy.h"
+#include "inrealm_visibility_policy.h"
 
 #include "../../indra/newview/llagent.h"
 #include "llavatarnamecache.h"
@@ -38,6 +39,7 @@
 
 #include <boost/json.hpp>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
@@ -85,12 +87,25 @@ namespace {
 struct FloorLayerInfo {
     float anchor_z_region = 0.0f;
     float layer_radius_z = 30.0f;
+    // Per-layer vertical range (region-local Z). Derived from this layer's own
+    // content (terrain height range + skirt, water level, GLB model bounds), an
+    // explicit server hint (min_z / max_z), or the layer_radius_z fallback.
+    // There is deliberately no shared anchor-relative band across layers.
+    bool has_z_bounds = false;
+    float min_z_region = 0.0f;
+    float max_z_region = 0.0f;
+    // Optional region-local XY footprint polygon; empty = no extra XY limit
+    // beyond the active SL parcel (which may itself be irregular).
+    std::vector<std::array<float, 2>> polygon_xy_region;
     std::string audio_stream_url;
 };
 
 struct FloorState {
     std::mutex mtx;
     std::vector<FloorLayerInfo> layers;
+    // Immutable geometry snapshot for per-frame visibility checks; avoids
+    // taking the mutex while evaluating many objects / avatars.
+    std::shared_ptr<const std::vector<visibility::Layer>> visibility_layers;
     std::string active_stream_url;
     std::string local_override_url;
     double last_audio_check_sec = -1.0;
@@ -102,41 +117,156 @@ FloorState& floorState()
     return st;
 }
 
-bool isRegionZWithinVerticalBand(float z_region)
+visibility::Layer visibilityLayerFromFloor(const FloorLayerInfo& info)
 {
-    std::lock_guard<std::mutex> lock(floorState().mtx);
-    if (floorState().layers.empty())
-    {
-        return true;
-    }
-    // Visible if within [anchor_z - 50m, anchor_z + 80m] of any active InRealm scene layer
-    for (const FloorLayerInfo& l : floorState().layers)
-    {
-        if (z_region >= (l.anchor_z_region - 50.0f) && z_region <= (l.anchor_z_region + 80.0f))
-        {
-            return true;
-        }
-    }
-    return false;
+    visibility::Layer layer;
+    layer.polygon_xy = info.polygon_xy_region;
+    layer.min_z = info.min_z_region;
+    layer.max_z = info.max_z_region;
+    return layer;
 }
 
-bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
+// Rebuilds the immutable visibility snapshot. Caller must hold floorState().mtx.
+void rebuildVisibilitySnapshotLocked(FloorState& fs)
+{
+    auto snapshot = std::make_shared<std::vector<visibility::Layer>>();
+    snapshot->reserve(fs.layers.size());
+    for (const FloorLayerInfo& l : fs.layers)
+    {
+        if (l.has_z_bounds && l.max_z_region > l.min_z_region)
+        {
+            snapshot->push_back(visibilityLayerFromFloor(l));
+        }
+    }
+    fs.visibility_layers = std::move(snapshot);
+}
+
+void clearFloorVisibilityState()
+{
+    FloorState& fs = floorState();
+    std::lock_guard<std::mutex> lock(fs.mtx);
+    fs.layers.clear();
+    rebuildVisibilitySnapshotLocked(fs);
+}
+
+std::shared_ptr<const std::vector<visibility::Layer>> snapshotVisibilityLayers()
 {
     std::lock_guard<std::mutex> lock(floorState().mtx);
-    if (floorState().layers.empty())
+    return floorState().visibility_layers;
+}
+
+bool isRegionPointVisibleInActiveLayers(float x_region, float y_region, float z_region)
+{
+    const auto layers = snapshotVisibilityLayers();
+    if (!layers || layers->empty())
     {
         return true;
     }
-    for (const FloorLayerInfo& l : floorState().layers)
+    return visibility::anyLayerContainsPoint(*layers, x_region, y_region, z_region);
+}
+
+bool isRegionBoundsVisibleInActiveLayers(float min_x_region, float min_y_region, float min_z_region,
+                                         float max_x_region, float max_y_region, float max_z_region)
+{
+    const auto layers = snapshotVisibilityLayers();
+    if (!layers || layers->empty())
     {
-        const float band_min = l.anchor_z_region - 50.0f;
-        const float band_max = l.anchor_z_region + 80.0f;
-        if (max_z_region >= band_min && min_z_region <= band_max)
-        {
-            return true;
-        }
+        return true;
     }
-    return false;
+    return visibility::anyLayerIntersectsBounds(*layers,
+        min_x_region, min_y_region, min_z_region, max_x_region, max_y_region, max_z_region);
+}
+
+// Used by the per-layer floor radio check (runs while holding floorState().mtx).
+bool floorLayerContainsAgent(const FloorLayerInfo& l, float x_region, float y_region, float z_region)
+{
+    if (l.has_z_bounds && l.max_z_region > l.min_z_region)
+    {
+        return visibility::layerContainsPoint(visibilityLayerFromFloor(l), x_region, y_region, z_region);
+    }
+    const float r = std::max(l.layer_radius_z, 1.0f);
+    if (z_region < (l.anchor_z_region - r) || z_region > (l.anchor_z_region + r)) return false;
+    if (l.polygon_xy_region.empty()) return true;
+    return visibility::pointInPolygon(l.polygon_xy_region, x_region, y_region);
+}
+
+// Margin around a layer's own content bounds:
+//   * below: tolerance for terrain skirt / model undersides;
+//   * above: headroom for native SL objects (buildings, attachments) that stand
+//     on the layer's ground or water and are taller than the InRealm content.
+// Unlike the old anchor-50/+80 band these are applied to each layer's measured
+// content extent, so stacked sky layers never share one vertical window.
+constexpr float kLayerBelowContentMarginMeters = 10.0f;
+constexpr float kLayerAboveContentHeadroomMeters = 50.0f;
+
+void includeZRange(InRealmLayerContentBounds& bounds, float lo, float hi)
+{
+    if (!std::isfinite(lo) || !std::isfinite(hi)) return;
+    if (hi < lo) std::swap(lo, hi);
+    if (!bounds.valid)
+    {
+        bounds.valid = true;
+        bounds.min_z = lo;
+        bounds.max_z = hi;
+        return;
+    }
+    bounds.min_z = std::min(bounds.min_z, lo);
+    bounds.max_z = std::max(bounds.max_z, hi);
+}
+
+bool deriveLayerVerticalBounds(float anchor_z_region,
+                               float layer_radius_z,
+                               bool explicit_z_valid,
+                               float explicit_min_z,
+                               float explicit_max_z,
+                               const InRealmLayerContentBounds& content,
+                               float& out_min_z,
+                               float& out_max_z)
+{
+    if (explicit_z_valid && explicit_max_z > explicit_min_z)
+    {
+        out_min_z = explicit_min_z;
+        out_max_z = explicit_max_z;
+        return true;
+    }
+    if (content.valid && content.max_z > content.min_z)
+    {
+        out_min_z = content.min_z - kLayerBelowContentMarginMeters;
+        out_max_z = content.max_z + kLayerAboveContentHeadroomMeters;
+        return true;
+    }
+    // No content measurement and no explicit range: fall back to the layer's
+    // own radius hint around its anchor.
+    const float r = std::max(layer_radius_z, 1.0f);
+    out_min_z = anchor_z_region - r;
+    out_max_z = anchor_z_region + r;
+    return true;
+}
+
+bool agentParcelOverlayReady(LLViewerParcelMgr* pm)
+{
+    if (!pm || !gAgent.getRegion() || !pm->getAgentParcel())
+    {
+        return false;
+    }
+    // The agent is by definition inside its own parcel. If the overlay bitmap
+    // does not contain the agent position yet, it has not arrived / is stale.
+    return pm->inAgentParcel(gAgent.getPositionGlobal());
+}
+
+// Parcel footprint test: accurate bitmap shape (supports irregular / concave
+// parcels) when the SL parcel overlay is ready, otherwise the parcel local-id
+// comparison used by the isolation filter.
+bool isGlobalPosInAgentParcelFootprint(const LLVector3d& pos_global,
+                                       int32_t fallback_parcel_local_id,
+                                       int32_t active_parcel_local_id)
+{
+    LLViewerParcelMgr* pm = LLViewerParcelMgr::getInstance();
+    if (agentParcelOverlayReady(pm))
+    {
+        return pm->inAgentParcel(pos_global);
+    }
+    return active_parcel_local_id >= 0 && fallback_parcel_local_id == active_parcel_local_id;
 }
 
 void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
@@ -170,20 +300,22 @@ void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
     }
 
     LLViewerRegion* cur_region = gAgent.getRegion();
-    const float agent_z = cur_region
-        ? cur_region->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ]
-        : gAgent.getPositionAgent().mV[VZ];
+    const LLVector3 agent_region_pos = cur_region
+        ? cur_region->getPosRegionFromGlobal(gAgent.getPositionGlobal())
+        : gAgent.getPositionAgent();
+    const float agent_x = agent_region_pos.mV[VX];
+    const float agent_y = agent_region_pos.mV[VY];
+    const float agent_z = agent_region_pos.mV[VZ];
     std::string target_url;
     std::string prev_url;
     {
         std::lock_guard<std::mutex> lock(fs.mtx);
         prev_url = fs.active_stream_url;
-        // Always enforce vertical floor band [anchor_z - layer_radius_z, anchor_z + layer_radius_z],
-        // even for a locally started stream override!
+        // Always enforce the layer's own XY footprint + vertical range, even
+        // for a locally started stream override!
         for (const FloorLayerInfo& l : fs.layers)
         {
-            const float r = std::max(l.layer_radius_z, 1.0f);
-            if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
+            if (floorLayerContainsAgent(l, agent_x, agent_y, agent_z))
             {
                 if (!fs.local_override_url.empty())
                 {
@@ -946,6 +1078,7 @@ void InRealmSlHostBridge::shutdown()
     }
     controller_.terrainRenderer().clearAll();
     controller_.waterRenderer().clearAll();
+    clearFloorVisibilityState();
     // Reset mode to Standard SL and disable parcel filter (clears manual opt-out lock via parcel reset).
     controller_.onParcelChanged("", -1, false, "");
 }
@@ -966,6 +1099,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
         active_parcel_uuid_.clear();
         // Left any InRealm parcel: the server build-permission gate no longer applies.
         inrealm_gate::reset();
+        clearFloorVisibilityState();
         controller_.onParcelChanged("", -1, false, "");
         return;
     }
@@ -1103,11 +1237,49 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     anchor[2] = json_to_float(arr[2], 0.0f);
                 }
 
-                // Track region-local anchor Z & floor radio stream for vertical culling (+80/-50m) and audio
+                // Per-layer visibility inputs (region-local coordinates):
+                //  * explicit min_z / max_z when both are valid (authoritative),
+                //  * else derived from this layer's loaded content below,
+                //  * optional footprint_xy polygon (empty = active SL parcel shape).
                 FloorLayerInfo fl;
                 fl.anchor_z_region = anchor[2];
                 fl.layer_radius_z = std::max(json_get_float(layer, "layer_radius_z", 30.0f), 1.0f);
                 fl.audio_stream_url = json_get_string(layer, "audio_stream_url");
+
+                bool explicit_min_z_present = false;
+                bool explicit_max_z_present = false;
+                float explicit_min_z = 0.0f;
+                float explicit_max_z = 0.0f;
+                if (const auto* v = layer.if_contains("min_z"); v && v->is_number())
+                {
+                    const float z = json_to_float(*v, 0.0f);
+                    if (std::isfinite(z)) { explicit_min_z = z; explicit_min_z_present = true; }
+                }
+                if (const auto* v = layer.if_contains("max_z"); v && v->is_number())
+                {
+                    const float z = json_to_float(*v, 0.0f);
+                    if (std::isfinite(z)) { explicit_max_z = z; explicit_max_z_present = true; }
+                }
+                const bool explicit_z_valid = explicit_min_z_present && explicit_max_z_present && explicit_max_z > explicit_min_z;
+
+                if (const auto* fp = layer.if_contains("footprint_xy"); fp && fp->is_array())
+                {
+                    std::vector<std::array<float, 2>> polygon;
+                    for (const auto& pt : fp->as_array())
+                    {
+                        if (!pt.is_array() || pt.as_array().size() < 2) continue;
+                        polygon.push_back({json_to_float(pt.as_array()[0], 0.0f), json_to_float(pt.as_array()[1], 0.0f)});
+                    }
+                    if (visibility::sanitizePolygon(polygon))
+                    {
+                        fl.polygon_xy_region = std::move(polygon);
+                    }
+                    else
+                    {
+                        LL_WARNS("InRealm") << "Ignoring invalid layer footprint_xy for parcel " << parcel_uuid
+                                            << " (need >=3 finite non-collinear region-local [x,y] points)" << LL_ENDL;
+                    }
+                }
                 new_floor_layers.push_back(std::move(fl));
 
                 // Auto-apply persisted shared env_settings so every visitor sees identical sky/ocean/aurora/filter!
@@ -1169,19 +1341,44 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
                 std::string load_err;
                 const std::string layer_scene_id = json_get_string(layer, "scene_id");
+                InRealmLayerContentBounds content_bounds;
                 if (!loadDownloadedLayerAssets(
                         layer_scene_id,
                         json_get_int(layer, "revision_number", 1),
                         anchor,
                         manifest_str,
                         assets_str,
-                        load_err))
+                        load_err,
+                        &content_bounds))
                 {
                     controller_.onSceneAssetLoadFailed(load_err);
                     return;
                 }
                 else
                 {
+                    // Publish this layer's own vertical range: explicit min_z/max_z,
+                    // otherwise measured from the content just loaded (terrain range
+                    // + skirt, water level, GLB model bounds) with build headroom.
+                    if (!new_floor_layers.empty())
+                    {
+                        FloorLayerInfo& applied = new_floor_layers.back();
+                        float derived_min = 0.0f;
+                        float derived_max = 0.0f;
+                        if (deriveLayerVerticalBounds(applied.anchor_z_region, applied.layer_radius_z,
+                                                      explicit_z_valid, explicit_min_z, explicit_max_z,
+                                                      content_bounds, derived_min, derived_max))
+                        {
+                            applied.has_z_bounds = true;
+                            applied.min_z_region = derived_min;
+                            applied.max_z_region = derived_max;
+                        }
+                        LL_INFOS("InRealm") << "Layer visibility range: parcel=" << parcel_uuid
+                                            << " scene=" << layer_scene_id
+                                            << " z=[" << applied.min_z_region << ", " << applied.max_z_region << "]"
+                                            << " footprint=" << (applied.polygon_xy_region.empty() ? "parcel" : "polygon")
+                                            << (explicit_z_valid ? " (explicit)" : " (derived)") << LL_ENDL;
+                    }
+
                     bool ocean_enabled = true;
                     if (const auto* oe = layer.if_contains("ocean_enabled"); oe && oe->is_bool())
                     {
@@ -1241,6 +1438,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         {
             std::lock_guard<std::mutex> lock(floorState().mtx);
             floorState().layers = std::move(new_floor_layers);
+            rebuildVisibilitySnapshotLocked(floorState());
         }
 
         ParcelIsolationConfig cfg = controller_.parcelFilter().config();
@@ -1355,7 +1553,8 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
     const std::array<float, 3>& anchor_pos,
     const std::string& manifest_json,
     const std::string& assets_json,
-    std::string& out_error)
+    std::string& out_error,
+    InRealmLayerContentBounds* out_content_bounds)
 {
     try
     {
@@ -1448,6 +1647,12 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             terrain.normalized_heights = {0.2f, 0.2f, 0.2f, 0.2f};
         }
         controller_.terrainRenderer().upsertLayer(terrain);
+        if (out_content_bounds)
+        {
+            includeZRange(*out_content_bounds,
+                          anchor_pos[2] + terrain.height_range_meters[0] - terrain.skirt_depth_meters,
+                          anchor_pos[2] + terrain.height_range_meters[1]);
+        }
 
         if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
         {
@@ -1466,6 +1671,12 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     return false;
                 }
                 controller_.waterRenderer().upsertWaterLayer(water);
+                if (out_content_bounds)
+                {
+                    const float water_level = water.anchor_position[2] + water.local_water_level_offset;
+                    const float water_pad = std::fabs(water.wave_amplitude) + 0.5f;
+                    includeZRange(*out_content_bounds, water_level - water_pad, water_level + water_pad);
+                }
             }
         }
 
@@ -1517,6 +1728,15 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 }
             }
         }
+        if (out_content_bounds)
+        {
+            std::array<float, 3> model_min{};
+            std::array<float, 3> model_max{};
+            if (scene_builder_.computeWorldBounds(model_min, model_max))
+            {
+                includeZRange(*out_content_bounds, model_min[2], model_max[2]);
+            }
+        }
         return true;
     }
     catch (const std::exception& ex)
@@ -1548,18 +1768,30 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
         return true;
     }
 
-    // Vertical band culling: hide objects >80m above or >50m below active scene anchor_z
-    if (!is_hud_or_attachment && !isRegionZWithinVerticalBand(obj->getPositionRegion().mV[VZ]))
-    {
-        return false;
-    }
-
     int32_t obj_parcel_local_id = -1;
     LLViewerRegion* region = obj->getRegion();
     if (region)
     {
         const LLVector3 pos_region = obj->getPositionRegion();
-        obj_parcel_local_id = getAgentParcelLocalIdAtGlobal(region->getPosGlobalFromRegion(pos_region));
+        const LLVector3d pos_global = region->getPosGlobalFromRegion(pos_region);
+        obj_parcel_local_id = getAgentParcelLocalIdAtGlobal(pos_global);
+
+        if (!is_hud_or_attachment)
+        {
+            // Unified visibility policy: per-layer XY footprint + per-layer Z range.
+            if (!isRegionPointVisibleInActiveLayers(pos_region.mV[VX], pos_region.mV[VY], pos_region.mV[VZ]))
+            {
+                return false;
+            }
+            // Accurate SL parcel shape (irregular / concave parcels) via the
+            // parcel overlay bitmap; falls back to parcel local-id until ready.
+            const ParcelIsolationConfig& pcfg = controller_.parcelFilter().config();
+            if (pcfg.hide_outside_objects
+                && !isGlobalPosInAgentParcelFootprint(pos_global, obj_parcel_local_id, pcfg.active_parcel_local_id))
+            {
+                return false;
+            }
+        }
     }
 
     return controller_.parcelFilter().shouldRenderSlObject(
@@ -1591,18 +1823,41 @@ bool InRealmSlHostBridge::shouldRenderObjectBoundsAgent(const LLVector3& min_age
 
     const LLVector3 rmin = region->getPosRegionFromAgent(min_agent);
     const LLVector3 rmax = region->getPosRegionFromAgent(max_agent);
-    if (!isRegionZRangeWithinVerticalBand(rmin.mV[VZ], rmax.mV[VZ]))
-    {
-        return false;
-    }
-    const LLVector3& pmin = agent_parcel->getAABBMin();
-    const LLVector3& pmax = agent_parcel->getAABBMax();
-
     const float obj_min_x = llmin(rmin.mV[VX], rmax.mV[VX]);
     const float obj_max_x = llmax(rmin.mV[VX], rmax.mV[VX]);
     const float obj_min_y = llmin(rmin.mV[VY], rmax.mV[VY]);
     const float obj_max_y = llmax(rmin.mV[VY], rmax.mV[VY]);
+    const float obj_min_z = llmin(rmin.mV[VZ], rmax.mV[VZ]);
+    const float obj_max_z = llmax(rmin.mV[VZ], rmax.mV[VZ]);
 
+    // Unified visibility policy for bounds: per-layer Z range + footprint polygon.
+    if (!isRegionBoundsVisibleInActiveLayers(obj_min_x, obj_min_y, obj_min_z, obj_max_x, obj_max_y, obj_max_z))
+    {
+        return false;
+    }
+
+    // Parcel footprint: probe the accurate SL parcel bitmap on a 3x3 grid over
+    // the bounds; only fall back to the parcel AABB while the overlay is not ready.
+    LLViewerParcelMgr* pm = LLViewerParcelMgr::getInstance();
+    if (agentParcelOverlayReady(pm))
+    {
+        std::array<std::array<float, 2>, visibility::kRectProbeGrid * visibility::kRectProbeGrid> probes{};
+        visibility::buildRectProbePoints(obj_min_x, obj_min_y, obj_max_x, obj_max_y, probes);
+        const float probe_z = 0.5f * (obj_min_z + obj_max_z);
+        for (const auto& probe : probes)
+        {
+            const LLVector3d probe_global = region->getPosGlobalFromRegion(
+                LLVector3(probe[0], probe[1], probe_z));
+            if (pm->inAgentParcel(probe_global))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const LLVector3& pmin = agent_parcel->getAABBMin();
+    const LLVector3& pmax = agent_parcel->getAABBMax();
     return (obj_max_x >= pmin.mV[VX] && obj_min_x <= pmax.mV[VX] &&
             obj_max_y >= pmin.mV[VY] && obj_min_y <= pmax.mV[VY]);
 }
@@ -1619,17 +1874,25 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
         return true;
     }
 
-    // Vertical band culling: hide avatars >80m above or >50m below active scene anchor_z
-    if (LLViewerRegion* region = gAgent.getRegion())
+    const LLVector3d avatar_global = avatar->getPositionGlobal();
+    LLViewerRegion* region = gAgent.getRegion();
+    const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar_global);
+    if (region)
     {
-        const float av_z_region = region->getPosRegionFromGlobal(avatar->getPositionGlobal()).mV[VZ];
-        if (!isRegionZWithinVerticalBand(av_z_region))
+        const LLVector3 avatar_region = region->getPosRegionFromGlobal(avatar_global);
+        // Unified visibility policy: per-layer XY footprint + per-layer Z range.
+        if (!isRegionPointVisibleInActiveLayers(avatar_region.mV[VX], avatar_region.mV[VY], avatar_region.mV[VZ]))
+        {
+            return false;
+        }
+        const ParcelIsolationConfig& pcfg = controller_.parcelFilter().config();
+        if (pcfg.hide_outside_avatars
+            && !isGlobalPosInAgentParcelFootprint(avatar_global, avatar_parcel_local_id, pcfg.active_parcel_local_id))
         {
             return false;
         }
     }
 
-    const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar->getPositionGlobal());
     return controller_.parcelFilter().shouldRenderSlAvatar(
         avatar->getID().asString(),
         avatar_parcel_local_id,

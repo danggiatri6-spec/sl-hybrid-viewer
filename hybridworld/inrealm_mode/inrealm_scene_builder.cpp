@@ -124,6 +124,144 @@ static bool loadLocalGlbBounded(const std::string& file_path, tinygltf::Model& m
     return true;
 }
 
+// CPU-side model bounds mirroring uploadPendingModelToGpu: node translation +
+// glTF Y-up (x, y, z) -> SL Z-up (x, -z, y). Prefers the accessor min/max
+// metadata and falls back to bounds-checked buffer reads. Returns false when
+// the model has no usable POSITION data (caller uses the default box).
+static bool computeModelBBoxFromCpu(const tinygltf::Model& model, float out_min[3], float out_max[3])
+{
+    bool has_any = false;
+    bool any_primitive_processed = false;
+    float bmin[3] = {1e9f, 1e9f, 1e9f};
+    float bmax[3] = {-1e9f, -1e9f, -1e9f};
+
+    auto include_local_box = [&](const float lmin[3], const float lmax[3], const float t[3]) {
+        for (int cx = 0; cx < 2; ++cx)
+        for (int cy = 0; cy < 2; ++cy)
+        for (int cz = 0; cz < 2; ++cz)
+        {
+            const float wx = (cx ? lmax[0] : lmin[0]) + t[0];
+            const float wy = (cy ? lmax[1] : lmin[1]) + t[1];
+            const float wz = (cz ? lmax[2] : lmin[2]) + t[2];
+            const float sx = wx;
+            const float sy = -wz;
+            const float sz = wy;
+            if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz)) continue;
+            bmin[0] = std::min(bmin[0], sx); bmax[0] = std::max(bmax[0], sx);
+            bmin[1] = std::min(bmin[1], sy); bmax[1] = std::max(bmax[1], sy);
+            bmin[2] = std::min(bmin[2], sz); bmax[2] = std::max(bmax[2], sz);
+            has_any = true;
+        }
+    };
+
+    auto accumulate_mesh = [&](const tinygltf::Mesh& mesh, const float t[3]) {
+        for (const auto& prim : mesh.primitives)
+        {
+            if (prim.mode != TINYGLTF_MODE_TRIANGLES && prim.mode != -1) continue;
+            auto pos_it = prim.attributes.find("POSITION");
+            if (pos_it == prim.attributes.end()) continue;
+            const int acc_idx = pos_it->second;
+            if (acc_idx < 0 || acc_idx >= static_cast<int>(model.accessors.size())) continue;
+            const auto& acc = model.accessors[acc_idx];
+            if (acc.count <= 0) continue;
+
+            float lmin[3] = {0.0f, 0.0f, 0.0f};
+            float lmax[3] = {0.0f, 0.0f, 0.0f};
+            bool got = false;
+            if (acc.minValues.size() >= 3 && acc.maxValues.size() >= 3)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    lmin[k] = static_cast<float>(acc.minValues[k]);
+                    lmax[k] = static_cast<float>(acc.maxValues[k]);
+                }
+                got = std::isfinite(lmin[0]) && std::isfinite(lmin[1]) && std::isfinite(lmin[2])
+                   && std::isfinite(lmax[0]) && std::isfinite(lmax[1]) && std::isfinite(lmax[2])
+                   && lmax[0] >= lmin[0] && lmax[1] >= lmin[1] && lmax[2] >= lmin[2];
+            }
+            if (!got
+                && acc.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT
+                && acc.type == TINYGLTF_TYPE_VEC3
+                && acc.bufferView >= 0 && acc.bufferView < static_cast<int>(model.bufferViews.size()))
+            {
+                const auto& bv = model.bufferViews[acc.bufferView];
+                if (bv.buffer >= 0 && bv.buffer < static_cast<int>(model.buffers.size()))
+                {
+                    const auto& buf = model.buffers[bv.buffer];
+                    const std::size_t stride = acc.ByteStride(bv) ? static_cast<std::size_t>(acc.ByteStride(bv)) : 12;
+                    const std::size_t base = static_cast<std::size_t>(bv.byteOffset) + static_cast<std::size_t>(acc.byteOffset);
+                    const std::size_t count = static_cast<std::size_t>(acc.count);
+                    if (stride >= 12 && base <= buf.data.size()
+                        && count <= (buf.data.size() - base) / stride
+                        && (count - 1) * stride + base + 12 <= buf.data.size())
+                    {
+                        bool first = true;
+                        for (std::size_t i = 0; i < count; ++i)
+                        {
+                            const float* v = reinterpret_cast<const float*>(buf.data.data() + base + i * stride);
+                            if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) continue;
+                            if (first)
+                            {
+                                lmin[0] = lmax[0] = v[0];
+                                lmin[1] = lmax[1] = v[1];
+                                lmin[2] = lmax[2] = v[2];
+                                first = false;
+                            }
+                            else
+                            {
+                                for (int k = 0; k < 3; ++k)
+                                {
+                                    lmin[k] = std::min(lmin[k], v[k]);
+                                    lmax[k] = std::max(lmax[k], v[k]);
+                                }
+                            }
+                        }
+                        got = !first;
+                    }
+                }
+            }
+            if (got)
+            {
+                any_primitive_processed = true;
+                include_local_box(lmin, lmax, t);
+            }
+        }
+    };
+
+    for (const auto& node : model.nodes)
+    {
+        if (node.mesh < 0 || node.mesh >= static_cast<int>(model.meshes.size())) continue;
+        float t[3] = {0.0f, 0.0f, 0.0f};
+        if (node.translation.size() == 3)
+        {
+            t[0] = static_cast<float>(node.translation[0]);
+            t[1] = static_cast<float>(node.translation[1]);
+            t[2] = static_cast<float>(node.translation[2]);
+        }
+        accumulate_mesh(model.meshes[node.mesh], t);
+    }
+    if (!any_primitive_processed)
+    {
+        const float zero[3] = {0.0f, 0.0f, 0.0f};
+        for (const auto& mesh : model.meshes)
+        {
+            accumulate_mesh(mesh, zero);
+        }
+    }
+    if (!has_any)
+    {
+        out_min[0] = out_min[1] = out_min[2] = -0.5f;
+        out_max[0] = out_max[1] = out_max[2] = 0.5f;
+        return false;
+    }
+    for (int k = 0; k < 3; ++k)
+    {
+        out_min[k] = bmin[k];
+        out_max[k] = bmax[k];
+    }
+    return true;
+}
+
 GlbRenderState& glbState() {
     static GlbRenderState st;
     return st;
@@ -797,6 +935,85 @@ void InRealmSceneBuilder::moveSelectedToWorld(const std::array<float, 3>& world_
 std::vector<SceneBuilderItem> InRealmSceneBuilder::itemsSnapshot() const {
     std::lock_guard<std::mutex> lk(mtx_);
     return items_;
+}
+
+bool InRealmSceneBuilder::computeWorldBounds(std::array<float, 3>& out_min, std::array<float, 3>& out_max) const {
+    std::vector<SceneBuilderItem> items;
+    std::array<float, 3> anchor;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        items = items_;
+        anchor = anchor_pos_;
+    }
+    if (items.empty()) return false;
+
+    bool any = false;
+    float wmin[3] = {1e9f, 1e9f, 1e9f};
+    float wmax[3] = {-1e9f, -1e9f, -1e9f};
+
+    auto& st = glbState();
+    std::lock_guard<std::mutex> model_lock(st.model_mtx);
+    for (const auto& item : items)
+    {
+        // Placeholder marker box (matches renderAll's placeholder bounds).
+        float lmin[3] = {-0.5f, -0.5f, 0.0f};
+        float lmax[3] = {0.5f, 0.5f, 1.0f};
+        if (!item.model_key.empty())
+        {
+            auto git = st.gpu_models.find(item.model_key);
+            if (git != st.gpu_models.end())
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    lmin[k] = git->second.bbox_min[k];
+                    lmax[k] = git->second.bbox_max[k];
+                }
+            }
+            else
+            {
+                auto pit = st.pending_models.find(item.model_key);
+                if (pit != st.pending_models.end())
+                {
+                    float pbmin[3];
+                    float pbmax[3];
+                    computeModelBBoxFromCpu(pit->second, pbmin, pbmax);
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        lmin[k] = pbmin[k];
+                        lmax[k] = pbmax[k];
+                    }
+                }
+            }
+        }
+
+        // Same transform convention as buildTransformMatrix: T * Rz(yaw) * S.
+        const float yaw_rad = item.rotation_deg[2] * (3.1415926535f / 180.0f);
+        const float cy = std::cos(yaw_rad);
+        const float sy = std::sin(yaw_rad);
+        for (int ix = 0; ix < 2; ++ix)
+        for (int iy = 0; iy < 2; ++iy)
+        for (int iz = 0; iz < 2; ++iz)
+        {
+            const float lx = (ix ? lmax[0] : lmin[0]) * item.scale[0];
+            const float ly = (iy ? lmax[1] : lmin[1]) * item.scale[1];
+            const float lz = (iz ? lmax[2] : lmin[2]) * item.scale[2];
+            const float wx = anchor[0] + item.position[0] + cy * lx - sy * ly;
+            const float wy = anchor[1] + item.position[1] + sy * lx + cy * ly;
+            const float wz = anchor[2] + item.position[2] + lz;
+            if (!std::isfinite(wx) || !std::isfinite(wy) || !std::isfinite(wz)) continue;
+            wmin[0] = std::min(wmin[0], wx); wmax[0] = std::max(wmax[0], wx);
+            wmin[1] = std::min(wmin[1], wy); wmax[1] = std::max(wmax[1], wy);
+            wmin[2] = std::min(wmin[2], wz); wmax[2] = std::max(wmax[2], wz);
+            any = true;
+        }
+    }
+    if (!any) return false;
+    for (int k = 0; k < 3; ++k)
+    {
+        out_min[k] = wmin[k];
+        out_max[k] = wmax[k];
+    }
+    return true;
 }
 
 void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) {

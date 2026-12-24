@@ -71,6 +71,12 @@ public:
 
     std::vector<SceneBuilderItem> itemsSnapshot() const;
 
+    // World-space AABB of every scene item (anchor + item transform, yaw + scale
+    // only, matching buildTransformMatrix). Uses GPU model bounds when uploaded,
+    // otherwise computes bounds from the pending CPU model; placeholders use
+    // their marker box. Returns false when the scene has no items.
+    bool computeWorldBounds(std::array<float, 3>& out_min, std::array<float, 3>& out_max) const;
+
     // Render all GLB models + placeholders + selected bounding box
     void renderAll(const std::array<float, 3>& camera_pos);
 
