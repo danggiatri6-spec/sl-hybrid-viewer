@@ -1209,6 +1209,7 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     gGL.setColorMask(true, false);
 
+    const LLRender::eMatrixMode prev_matrix_mode = gGL.getMatrixMode();
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
@@ -1265,6 +1266,7 @@ void renderOpaqueSeabed(const WaterLayerSpec& water, float ocean_half_x, float o
     gGL.flush();
     gUIProgram.unbind();
     gGL.popMatrix();
+    gGL.matrixMode(prev_matrix_mode);
     gGL.setColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
 }
 
