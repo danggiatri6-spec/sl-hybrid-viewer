@@ -215,4 +215,4 @@ A follow-up review found that `removeLayer()` and `clearAll()` could be reached 
 
 Integration condition: the eventual Firestorm render hook must call `InRealmModeController::renderFrame()` every viewer frame (including Standard SL mode) while the GL context is current. If the hook is only called while InRealm is active, pending deletes will wait until the next active frame or final shutdown. This call frequency has not yet been verified in a writable Firestorm tree.
 
-Static validation: updated terrain/controller headers and sources were fetched back from GitHub; delimiter checks are pending in the next source-validation pass. No compile or runtime result is claimed.
+Static validation: updated terrain/controller headers and sources were fetched back from GitHub; braces, parentheses and brackets balance in all five checked InRealm C++ files. No compile or runtime result is claimed.
