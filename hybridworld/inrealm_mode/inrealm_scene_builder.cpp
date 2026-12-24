@@ -764,7 +764,6 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& /*camera_pos*/) 
                 glBindVertexArray(gp.vao);
                 glDrawElements(GL_TRIANGLES, gp.index_count, GL_UNSIGNED_INT, nullptr);
             }
-            }
         }
         glBindVertexArray(static_cast<GLuint>(prev_vao));
         glUseProgram(static_cast<GLuint>(prev_program));
