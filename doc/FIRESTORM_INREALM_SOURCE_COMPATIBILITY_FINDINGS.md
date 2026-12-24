@@ -139,3 +139,25 @@ Important limits:
 - No Windows/MSVC compile or runtime teardown test has been run. This change must be compiled and tested with shutdown during each suspended request, then rapid shutdown/reinitialize and parcel crossing.
 
 Source references inspected: Firestorm `indra/llcommon/llcoros.h/.cpp` on `Firestorm_7.2.5`, especially the `launch()` documentation/implementation and `cleanupSingleton()`.
+
+
+### 8. OpenGL state isolation — partially repaired, context lifecycle still open
+
+Changes applied to the InRealm renderers:
+- GLB GPU upload now restores the previously bound VAO, array buffer, active texture unit and that unit's 2D texture binding. GLB drawing restores the previous program, VAO, unit-0 2D texture binding and active texture unit instead of forcing program/VAO zero.
+- Terrain rendering now restores the caller's exact four-channel color write mask instead of unconditionally enabling all channels.
+- The opaque seabed pass restores the caller's color mask and matrix mode. It also snapshots/restores texture unit 0's cached texture type/name (including mip-filter presence) and restores the previously active LL texture unit.
+- Water rendering restores the caller's color mask and blend factors through `gGL.blendFunc()`, keeping the LLRender blend-factor cache in sync rather than resetting to an assumed alpha mode.
+- Ocean FFT initialization and per-frame offscreen passes now save and restore draw and read framebuffer bindings independently. The per-frame pass also restores viewport, color mask, program, VAO, active texture and texture-unit bindings, plus depth/blend/cull/scissor enable states.
+
+Verified against Firestorm 7.2.5 headers/source:
+- `LLTexUnit::getCurrTexture()`, `getCurrType()`, `bindManual()`, `LLRender::getCurrentTexUnitIndex()` and `getTexUnit()` exist.
+- `LLRender::eBlendFactor` exposes the blend factors used by the restore mapping, and `LLRender::blendFunc()` updates the renderer's cached blend factors.
+
+Remaining concerns:
+- GL object creation/deletion still needs an explicit valid-context and teardown policy; restoring bindings does not prove resource destruction is safe during context loss.
+- The seabed pass still relies on Firestorm's UI shader bind/unbind lifecycle; verify this in a live render frame.
+- Render ordering, HDR alpha behavior, FBO completeness and visual output have not been runtime-tested.
+- No Firestorm Windows/MSVC compile has been run. Static delimiter checks passed for the three changed CPP files, but that is not a substitute for compilation.
+
+Recommended next checks: build against the writable Firestorm 7.2.5 fork, then run with GL debug output while toggling InRealm, loading/unloading GLBs and terrain, crossing parcels, resizing the viewport, and shutting down while ocean resources exist.
