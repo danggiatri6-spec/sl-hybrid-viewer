@@ -71,7 +71,7 @@ int main()
     check(canEnterAuthoringMode(false, P::Unknown), "offline: local toggle allowed");
     check(canEnterAuthoringMode(false, P::Denied), "no active gate: stale Denied ignored");
     check(canEnterAuthoringMode(false, P::Allowed), "offline allowed");
-    check(canEnterAuthoringMode(true, P::Unknown), "pending server answer: toggle allowed until denied");
+    check(!canEnterAuthoringMode(true, P::Unknown), "pending server answer: Creator denied until explicitly allowed");
     check(canEnterAuthoringMode(true, P::Allowed), "server allowed: toggle allowed");
     check(!canEnterAuthoringMode(true, P::Denied), "server denied: cannot enter Creator mode");
 
