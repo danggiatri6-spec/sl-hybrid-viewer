@@ -1350,16 +1350,39 @@ void InRealmWaterRenderer::upsertWaterLayer(const WaterLayerSpec& spec) {
     layers_.push_back(spec);
 }
 
+void InRealmWaterRenderer::upsertWaterSystem(const std::string& scene_id,
+                                                    const std::array<float, 3>& anchor_position,
+                                                    const WaterSystemSpec& spec) {
+    for (auto& existing : systems_) {
+        if (existing.scene_id == scene_id) {
+            existing.anchor_position = anchor_position;
+            existing.spec = spec;
+            return;
+        }
+    }
+    WaterSystemInstance instance;
+    instance.scene_id = scene_id;
+    instance.anchor_position = anchor_position;
+    instance.spec = spec;
+    systems_.push_back(std::move(instance));
+}
+
 void InRealmWaterRenderer::removeWaterLayer(const std::string& scene_id) {
     layers_.erase(
         std::remove_if(layers_.begin(), layers_.end(),
                        [&](const WaterLayerSpec& w) { return w.scene_id == scene_id; }),
         layers_.end()
     );
+    systems_.erase(
+        std::remove_if(systems_.begin(), systems_.end(),
+                       [&](const WaterSystemInstance& w) { return w.scene_id == scene_id; }),
+        systems_.end()
+    );
 }
 
 void InRealmWaterRenderer::clearAll() {
     layers_.clear();
+    systems_.clear();
 }
 
 void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos) {
