@@ -3331,9 +3331,10 @@ namespace inrealm_gate
         }
         gSavedSettings.setBOOL("InRealmCreatorMode", false);
 
-        // Leave the active toolset first so camera/tool state is restored
-        // through the viewer's normal Build-mode lifecycle.
-        LLToolMgr::getInstance()->leaveBuildMode();
+        // Close the Build floater and reset edit-camera state using public
+        // Viewer APIs; LLToolMgr has no separate leaveBuildMode() method.
+        LLFloaterReg::hideInstance("build");
+        gAgentCamera.resetView(false);
 
         // Return to the normal selection tool even if Build's floater was
         // already hidden when the mode switch occurred.
