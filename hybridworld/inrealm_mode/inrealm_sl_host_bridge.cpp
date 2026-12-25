@@ -1334,6 +1334,8 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     // skipped and the local layer keeps following the agent's current SL parcel.
     if (local_pack_active_)
     {
+        // Local packs are explicitly offline and do not use cloud parcel ACLs.
+        inrealm_gate::reset();
         ParcelIsolationConfig local_cfg = controller_.parcelFilter().config();
         local_cfg.hide_outside_objects = local_pack_hide_outside_;
         local_cfg.hide_outside_avatars = local_pack_hide_outside_;
