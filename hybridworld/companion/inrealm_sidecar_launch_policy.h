@@ -1,3 +1,11 @@
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
+
 // Pure C++17 launch policy for the Viewer-managed Python Sidecar process.
 // - Builds argument vectors (never shell strings) so Owner keys/tokens cannot be
 //   injected through shell parsing or leaked in `ps` command-line listings.

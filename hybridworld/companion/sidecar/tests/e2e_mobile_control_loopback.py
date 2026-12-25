@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
 """Cross-component E2E for mobile touch control (manual/CI harness, not unittest discover).
 
 Starts real Gateway uvicorn, real Sidecar (lavfi source), real headless Chrome /watch

@@ -1,3 +1,9 @@
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
 """Static source checks that Player guards remain attached to C++ entry points.
 
 This complements test_policy.cpp (which compiles and runs the pure policy).

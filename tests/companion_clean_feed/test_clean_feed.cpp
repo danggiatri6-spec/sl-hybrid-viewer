@@ -1,3 +1,11 @@
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
+
 #include "../../hybridworld/companion/inrealm_clean_feed_controller.h"
 #include "../../hybridworld/companion/inrealm_clean_feed_policy.h"
 #include <cassert>

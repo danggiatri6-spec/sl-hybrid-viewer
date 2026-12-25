@@ -1,3 +1,11 @@
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
+
 // Pure C++17 limits & header-validation policy for InRealm cloud assets.
 // No LL / OpenSSL / tinygltf dependencies -> directly unit-testable with g++.
 #pragma once

@@ -1,3 +1,11 @@
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
+
 #include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_water_renderer.h"
 #include "inrealm_terrain_renderer.h"

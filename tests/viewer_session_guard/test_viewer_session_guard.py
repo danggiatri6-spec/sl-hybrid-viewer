@@ -1,3 +1,9 @@
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
 """Source guards for server-issued viewer session authentication (§九).
 
 The public Viewer must not embed a long-lived shared HMAC secret, must not send

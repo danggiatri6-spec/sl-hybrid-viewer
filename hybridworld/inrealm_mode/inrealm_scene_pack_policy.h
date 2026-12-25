@@ -1,3 +1,11 @@
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
+
 #pragma once
 
 // Pure std C++17 helpers for Scene Pack v1 asset naming and validation.

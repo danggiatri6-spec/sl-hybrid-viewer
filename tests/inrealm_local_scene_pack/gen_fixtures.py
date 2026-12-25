@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
 """Generate .inrealm fixture archives for the local scene pack unit tests.
 
 Builds raw ZIP bytes directly so malformed / hostile archives (zip-slip,
