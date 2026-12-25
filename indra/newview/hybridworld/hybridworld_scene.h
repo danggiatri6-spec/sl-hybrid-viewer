@@ -36,6 +36,8 @@ public:
     float getPackageSpawnYaw() const { return mPackageSpawnYaw; }
     bool hasPackageHeightField() const { return mHasPackageHeightField; }
     const HeightField& getPackageHeightField() const { return mPackageHeightField; }
+    bool hasPackageWaterSystem() const { return !mPackageWaterSystemJson.empty(); }
+    const std::string& getPackageWaterSystemJson() const { return mPackageWaterSystemJson; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -86,6 +88,8 @@ private:
     float mPackageSpawnYaw = 0.0f;
     bool mHasPackageHeightField = false;
     HeightField mPackageHeightField;
+    // Raw, checksum-verified Imago SceneWaterSystemState v1 payload.
+    std::string mPackageWaterSystemJson;
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
