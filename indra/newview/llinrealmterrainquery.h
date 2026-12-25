@@ -16,6 +16,8 @@
 #include <mutex>
 #include <limits>
 #include <utility>
+#include <string>
+#include <string>
 #include <vector>
 
 namespace InRealm
@@ -231,8 +233,275 @@ namespace InRealm
         std::map<std::pair<std::int32_t, std::int32_t>, Chunk> mChunks;
     };
 
+
+    enum class WaterBodyType { Ocean, Lake, Pool, Stream };
+    enum class WaterBoundaryKind { Global, Ellipse, Polygon, RiverSpline };
+
+    struct WaterPoint2D
+    {
+        double x = 0.0;
+        double y = 0.0;
+    };
+
+    // Canonical InRealm frame: X/Y horizontal, Z elevation.
+    struct WaterSplinePoint
+    {
+        double x = 0.0;
+        double y = 0.0;
+        double surface_elevation_z = 0.0;
+        double width_meters = 0.0;
+        double flow_speed_mps = 0.0;
+    };
+
+    struct WaterBodyDefinition
+    {
+        std::string id;
+        WaterBodyType type = WaterBodyType::Ocean;
+        WaterBoundaryKind boundary_kind = WaterBoundaryKind::Global;
+        std::int32_t priority = 0;
+        std::uint64_t version = 0;
+        double surface_elevation_z = 0.0;
+        double center_x = 0.0;
+        double center_y = 0.0;
+        double radius_x = 0.0;
+        double radius_y = 0.0;
+        std::vector<WaterPoint2D> polygon;
+        std::vector<WaterSplinePoint> spline;
+    };
+
+    struct WaterBodySample
+    {
+        std::string id;
+        WaterBodyType type = WaterBodyType::Ocean;
+        std::uint64_t version = 0;
+        double surface_elevation_z = 0.0;
+        double flow_x = 0.0;
+        double flow_y = 0.0;
+        double flow_speed_mps = 0.0;
+    };
+
+    // Overlaps resolve deterministically: highest priority, then smallest
+    // footprint, then lexicographically lowest ID. Terrain remains the sole
+    // authority for seabed elevation and derived water depth.
+    class WaterBodyRegistry
+    {
+    public:
+        bool upsert(const WaterBodyDefinition& body)
+        {
+            if (body.id.empty() || body.id.size() > 96 ||
+                !std::isfinite(body.surface_elevation_z))
+                return false;
+
+            switch (body.boundary_kind)
+            {
+                case WaterBoundaryKind::Global:
+                    break;
+                case WaterBoundaryKind::Ellipse:
+                    if (!std::isfinite(body.center_x) || !std::isfinite(body.center_y) ||
+                        !std::isfinite(body.radius_x) || !std::isfinite(body.radius_y) ||
+                        body.radius_x <= 0.0 || body.radius_y <= 0.0)
+                        return false;
+                    break;
+                case WaterBoundaryKind::Polygon:
+                    if (body.polygon.size() < 3)
+                        return false;
+                    for (const auto& point : body.polygon)
+                        if (!std::isfinite(point.x) || !std::isfinite(point.y))
+                            return false;
+                    if (polygonArea(body.polygon) <= 1.0e-8)
+                        return false;
+                    break;
+                case WaterBoundaryKind::RiverSpline:
+                    if (body.spline.size() < 2)
+                        return false;
+                    for (const auto& point : body.spline)
+                        if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+                            !std::isfinite(point.surface_elevation_z) ||
+                            !std::isfinite(point.width_meters) || point.width_meters <= 0.0 ||
+                            !std::isfinite(point.flow_speed_mps) || point.flow_speed_mps < 0.0)
+                            return false;
+                    break;
+            }
+
+            std::lock_guard<std::mutex> lock(mMutex);
+            mBodies[body.id] = body;
+            return true;
+        }
+
+        bool remove(const std::string& id)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            return mBodies.erase(id) != 0;
+        }
+
+        bool resolveAt(double x, double y, WaterBodySample& out_sample) const
+        {
+            if (!std::isfinite(x) || !std::isfinite(y))
+                return false;
+
+            std::lock_guard<std::mutex> lock(mMutex);
+            bool found = false;
+            double best_area = std::numeric_limits<double>::infinity();
+            std::string best_id;
+            std::int32_t best_priority = std::numeric_limits<std::int32_t>::min();
+
+            for (const auto& entry : mBodies)
+            {
+                const WaterBodyDefinition& body = entry.second;
+                WaterBodySample candidate;
+                if (!sampleBody(body, x, y, candidate))
+                    continue;
+
+                const double area = footprintArea(body);
+                const bool better = !found || body.priority > best_priority ||
+                    (body.priority == best_priority &&
+                     (area < best_area - 1.0e-9 ||
+                      (std::abs(area - best_area) <= 1.0e-9 && body.id < best_id)));
+                if (better)
+                {
+                    found = true;
+                    best_area = area;
+                    best_priority = body.priority;
+                    best_id = body.id;
+                    out_sample = candidate;
+                }
+            }
+            return found;
+        }
+
+    private:
+        static double polygonArea(const std::vector<WaterPoint2D>& points)
+        {
+            double twice_area = 0.0;
+            for (std::size_t i = 0; i < points.size(); ++i)
+            {
+                const auto& a = points[i];
+                const auto& b = points[(i + 1) % points.size()];
+                twice_area += a.x * b.y - b.x * a.y;
+            }
+            return std::abs(twice_area) * 0.5;
+        }
+
+        static double footprintArea(const WaterBodyDefinition& body)
+        {
+            constexpr double pi = 3.14159265358979323846;
+            switch (body.boundary_kind)
+            {
+                case WaterBoundaryKind::Global:
+                    return std::numeric_limits<double>::infinity();
+                case WaterBoundaryKind::Ellipse:
+                    return pi * body.radius_x * body.radius_y;
+                case WaterBoundaryKind::Polygon:
+                    return polygonArea(body.polygon);
+                case WaterBoundaryKind::RiverSpline:
+                {
+                    double area = 0.0;
+                    for (std::size_t i = 0; i + 1 < body.spline.size(); ++i)
+                    {
+                        const auto& a = body.spline[i];
+                        const auto& b = body.spline[i + 1];
+                        area += std::hypot(b.x - a.x, b.y - a.y) *
+                                (a.width_meters + b.width_meters) * 0.5;
+                    }
+                    return area;
+                }
+            }
+            return std::numeric_limits<double>::infinity();
+        }
+
+        static bool pointInPolygon(double x, double y, const std::vector<WaterPoint2D>& points)
+        {
+            bool inside = false;
+            for (std::size_t i = 0, j = points.size() - 1; i < points.size(); j = i++)
+            {
+                const auto& a = points[i];
+                const auto& b = points[j];
+                if ((a.y > y) != (b.y > y))
+                {
+                    const double crossing_x =
+                        (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x;
+                    if (x < crossing_x)
+                        inside = !inside;
+                }
+            }
+            return inside;
+        }
+
+        static bool sampleBody(const WaterBodyDefinition& body, double x, double y,
+                               WaterBodySample& out_sample)
+        {
+            WaterBodySample sample;
+            sample.id = body.id;
+            sample.type = body.type;
+            sample.version = body.version;
+            sample.surface_elevation_z = body.surface_elevation_z;
+
+            switch (body.boundary_kind)
+            {
+                case WaterBoundaryKind::Global:
+                    break;
+                case WaterBoundaryKind::Ellipse:
+                {
+                    const double nx = (x - body.center_x) / body.radius_x;
+                    const double ny = (y - body.center_y) / body.radius_y;
+                    if (nx * nx + ny * ny > 1.0)
+                        return false;
+                    break;
+                }
+                case WaterBoundaryKind::Polygon:
+                    if (!pointInPolygon(x, y, body.polygon))
+                        return false;
+                    break;
+                case WaterBoundaryKind::RiverSpline:
+                {
+                    double best_distance_squared = std::numeric_limits<double>::infinity();
+                    bool inside = false;
+                    for (std::size_t i = 0; i + 1 < body.spline.size(); ++i)
+                    {
+                        const auto& a = body.spline[i];
+                        const auto& b = body.spline[i + 1];
+                        const double dx = b.x - a.x;
+                        const double dy = b.y - a.y;
+                        const double length_squared = dx * dx + dy * dy;
+                        if (length_squared <= 1.0e-12)
+                            continue;
+                        const double u = std::max(0.0, std::min(1.0,
+                            ((x - a.x) * dx + (y - a.y) * dy) / length_squared));
+                        const double ox = x - (a.x + dx * u);
+                        const double oy = y - (a.y + dy * u);
+                        const double distance_squared = ox * ox + oy * oy;
+                        const double width = a.width_meters +
+                            (b.width_meters - a.width_meters) * u;
+                        if (distance_squared < best_distance_squared)
+                        {
+                            best_distance_squared = distance_squared;
+                            inside = distance_squared <= (width * width * 0.25);
+                            const double length = std::sqrt(length_squared);
+                            sample.surface_elevation_z = a.surface_elevation_z +
+                                (b.surface_elevation_z - a.surface_elevation_z) * u;
+                            sample.flow_speed_mps = a.flow_speed_mps +
+                                (b.flow_speed_mps - a.flow_speed_mps) * u;
+                            sample.flow_x = dx / length;
+                            sample.flow_y = dy / length;
+                        }
+                    }
+                    if (!inside)
+                        return false;
+                    break;
+                }
+            }
+
+            out_sample = sample;
+            return true;
+        }
+
+        mutable std::mutex mMutex;
+        std::map<std::string, WaterBodyDefinition> mBodies;
+    };
+
     enum class WaterDepthStatus
     {
+        NoWaterBody,
         OutsideBoundary,
         TerrainUnavailable,
         AboveSurface,
@@ -244,6 +513,8 @@ namespace InRealm
         WaterDepthStatus status = WaterDepthStatus::TerrainUnavailable;
         double depth = 0.0;
         std::uint64_t terrain_version = 0;
+        std::string water_body_id;
+        std::uint64_t water_body_version = 0;
 
         bool isSubmerged() const
         {
