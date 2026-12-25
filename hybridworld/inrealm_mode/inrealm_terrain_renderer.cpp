@@ -17,6 +17,8 @@ namespace hybridworld::inrealm {
 BuiltTerrainMesh InRealmTerrainRenderer::buildTerrainMesh(const TerrainLayerSpec& spec) {
     BuiltTerrainMesh out;
     out.scene_id = spec.scene_id;
+    out.grid_width = spec.grid_width;
+    out.grid_height = spec.grid_height;
 
     if (spec.grid_width < 2 || spec.grid_height < 2 ||
         spec.normalized_heights.size() < static_cast<size_t>(spec.grid_width) * spec.grid_height) {
@@ -403,6 +405,36 @@ void InRealmTerrainRenderer::upsertLayer(const TerrainLayerSpec& spec) {
         }
     }
     built_layers_.push_back(std::move(mesh));
+}
+
+bool InRealmTerrainRenderer::sampleHeightAt(const std::string& scene_id, float world_x, float world_y, float& out_world_z) const {
+    const auto it = std::find_if(built_layers_.begin(), built_layers_.end(),
+        [&](const BuiltTerrainMesh& mesh) { return mesh.scene_id == scene_id; });
+    if (it == built_layers_.end() || it->grid_width < 2 || it->grid_height < 2 ||
+        it->vertices.size() < static_cast<size_t>(it->grid_width) * it->grid_height) return false;
+
+    const TerrainVertex& origin = it->vertices.front();
+    const float dx = it->vertices[1].position[0] - origin.position[0];
+    const float dy = it->vertices[it->grid_width].position[1] - origin.position[1];
+    if (dx <= 0.0f || dy <= 0.0f) return false;
+    const float gx = (world_x - origin.position[0]) / dx;
+    const float gy = (world_y - origin.position[1]) / dy;
+    if (gx < 0.0f || gy < 0.0f || gx > static_cast<float>(it->grid_width - 1) ||
+        gy > static_cast<float>(it->grid_height - 1)) return false;
+
+    const uint32_t x0 = static_cast<uint32_t>(std::floor(gx));
+    const uint32_t y0 = static_cast<uint32_t>(std::floor(gy));
+    const uint32_t x1 = std::min(x0 + 1, it->grid_width - 1);
+    const uint32_t y1 = std::min(y0 + 1, it->grid_height - 1);
+    const float tx = gx - static_cast<float>(x0);
+    const float ty = gy - static_cast<float>(y0);
+    auto height = [&](uint32_t x, uint32_t y) {
+        return it->vertices[static_cast<size_t>(y) * it->grid_width + x].position[2];
+    };
+    const float h0 = height(x0, y0) * (1.0f - tx) + height(x1, y0) * tx;
+    const float h1 = height(x0, y1) * (1.0f - tx) + height(x1, y1) * tx;
+    out_world_z = h0 * (1.0f - ty) + h1 * ty;
+    return std::isfinite(out_world_z);
 }
 
 void InRealmTerrainRenderer::removeLayer(const std::string& scene_id) {
