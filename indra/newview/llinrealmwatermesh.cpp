@@ -237,67 +237,114 @@ bool buildWaterSurfaceMesh(const WaterBodyDefinition& body,
                 error = "river spline point count is invalid";
                 return false;
             }
-            double distance = 0.0;
-            std::vector<WaterPoint2D> normals(body.spline.size());
-            std::vector<double> lengths(body.spline.size() - 1, 0.0);
-            for (std::size_t i = 0; i + 1 < body.spline.size(); ++i)
+            struct RiverSample { double x, y, z, width; };
+            const auto catmull = [](double p0, double p1, double p2, double p3, double t)
             {
-                const auto& a = body.spline[i];
-                const auto& b = body.spline[i + 1];
-                const double dx = b.x - a.x;
-                const double dy = b.y - a.y;
+                const double t2 = t * t;
+                const double t3 = t2 * t;
+                return 0.5 * (2.0 * p1 + (-p0 + p2) * t +
+                    (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                    (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+            };
+            constexpr std::size_t subdivisions = 8;
+            std::vector<RiverSample> samples;
+            samples.reserve((body.spline.size() - 1) * subdivisions + 1);
+            for (std::size_t segment = 0; segment + 1 < body.spline.size(); ++segment)
+            {
+                const auto& p1 = body.spline[segment];
+                const auto& p2 = body.spline[segment + 1];
+                const auto& p0 = body.spline[segment > 0 ? segment - 1 : segment];
+                const auto& p3 = body.spline[std::min(segment + 2, body.spline.size() - 1)];
+                const double values[] = {
+                    p0.x, p0.y, p0.surface_elevation_z, p0.width_meters,
+                    p1.x, p1.y, p1.surface_elevation_z, p1.width_meters,
+                    p2.x, p2.y, p2.surface_elevation_z, p2.width_meters,
+                    p3.x, p3.y, p3.surface_elevation_z, p3.width_meters
+                };
+                if (!std::all_of(std::begin(values), std::end(values),
+                                 [](double value) { return std::isfinite(value); }) ||
+                    p1.width_meters <= 0.0 || p2.width_meters <= 0.0)
+                {
+                    error = "river spline contains invalid control points";
+                    return false;
+                }
+                for (std::size_t step = 0; step < subdivisions; ++step)
+                {
+                    const double t = static_cast<double>(step) / subdivisions;
+                    samples.push_back({
+                        catmull(p0.x, p1.x, p2.x, p3.x, t),
+                        catmull(p0.y, p1.y, p2.y, p3.y, t),
+                        catmull(p0.surface_elevation_z, p1.surface_elevation_z,
+                                p2.surface_elevation_z, p3.surface_elevation_z, t),
+                        std::max(0.05, catmull(p0.width_meters, p1.width_meters,
+                                               p2.width_meters, p3.width_meters, t))
+                    });
+                }
+            }
+            const auto& last = body.spline.back();
+            if (!std::isfinite(last.x) || !std::isfinite(last.y) ||
+                !std::isfinite(last.surface_elevation_z) ||
+                !std::isfinite(last.width_meters) || last.width_meters <= 0.0)
+            {
+                error = "river spline final control point is invalid";
+                return false;
+            }
+            samples.push_back({last.x, last.y, last.surface_elevation_z, last.width_meters});
+            if (samples.size() < 2 || samples.size() > 65529)
+            {
+                error = "river mesh sample count is invalid";
+                return false;
+            }
+
+            std::vector<WaterPoint2D> normals(samples.size());
+            std::vector<double> distances(samples.size(), 0.0);
+            for (std::size_t i = 0; i < samples.size(); ++i)
+            {
+                const std::size_t previous = i > 0 ? i - 1 : i;
+                const std::size_t next = std::min(i + 1, samples.size() - 1);
+                const double dx = samples[next].x - samples[previous].x;
+                const double dy = samples[next].y - samples[previous].y;
                 const double length = std::hypot(dx, dy);
-                if (!std::isfinite(length) || length <= 1.0e-6 ||
-                    !std::isfinite(a.width_meters) || !std::isfinite(b.width_meters) ||
-                    a.width_meters <= 0.0 || b.width_meters <= 0.0 ||
-                    !std::isfinite(a.surface_elevation_z) ||
-                    !std::isfinite(b.surface_elevation_z))
+                if (!std::isfinite(length) || length <= 1.0e-7)
                 {
-                    error = "river spline contains invalid or degenerate segments";
+                    error = "river spline contains a degenerate sampled segment";
                     return false;
                 }
-                lengths[i] = length;
-                const WaterPoint2D normal{dy / length, -dx / length};
-                normals[i].x += normal.x;
-                normals[i].y += normal.y;
-                normals[i + 1].x += normal.x;
-                normals[i + 1].y += normal.y;
-            }
-            for (std::size_t i = 0; i < body.spline.size(); ++i)
-            {
-                const double magnitude = std::hypot(normals[i].x, normals[i].y);
-                if (magnitude <= 1.0e-8)
+                normals[i] = {dy / length, -dx / length};
+                if (i > 0)
                 {
-                    error = "river spline has an unstable join";
-                    return false;
+                    const double segment_length = std::hypot(
+                        samples[i].x - samples[i - 1].x,
+                        samples[i].y - samples[i - 1].y);
+                    distances[i] = distances[i - 1] + segment_length;
                 }
-                normals[i].x /= magnitude;
-                normals[i].y /= magnitude;
             }
-            for (std::size_t i = 0; i < body.spline.size(); ++i)
+
+            for (std::size_t i = 0; i < samples.size(); ++i)
             {
-                const auto& point = body.spline[i];
-                const double half_width = point.width_meters * 0.5;
-                const double miter_dot = i > 0 && i + 1 < body.spline.size()
-                    ? std::max(0.25, std::abs(normals[i].x * (normals[i - 1].x + normals[i + 1].x) +
-                                              normals[i].y * (normals[i - 1].y + normals[i + 1].y)) * 0.5)
-                    : 1.0;
-                const double offset = std::min(half_width / miter_dot, half_width * 2.0);
-                const double z = point.surface_elevation_z;
-                addVertex(out_mesh, point.x + normals[i].x * offset,
-                    point.y + normals[i].y * offset, z, distance / 8.0, 0.0);
-                addVertex(out_mesh, point.x - normals[i].x * offset,
-                    point.y - normals[i].y * offset, z, distance / 8.0, 1.0);
+                const double half_width = samples[i].width * 0.5;
+                double miter_scale = 1.0;
+                if (i > 0 && i + 1 < samples.size())
+                {
+                    const double dot = normals[i].x * normals[i - 1].x +
+                                       normals[i].y * normals[i - 1].y;
+                    miter_scale = std::min(2.0,
+                        1.0 / std::max(0.5, std::sqrt(std::max(0.0, (1.0 + dot) * 0.5))));
+                }
+                const double offset = half_width * miter_scale;
+                addVertex(out_mesh, samples[i].x + normals[i].x * offset,
+                    samples[i].y + normals[i].y * offset, samples[i].z, distances[i] / 8.0, 0.0);
+                addVertex(out_mesh, samples[i].x - normals[i].x * offset,
+                    samples[i].y - normals[i].y * offset, samples[i].z, distances[i] / 8.0, 1.0);
                 if (i > 0)
                 {
                     const std::uint32_t base = static_cast<std::uint32_t>(i * 2);
                     out_mesh.indices.insert(out_mesh.indices.end(),
                         {base - 2, base - 1, base, base - 1, base + 1, base});
                 }
-                if (i < lengths.size())
-                    distance += lengths[i];
             }
             return true;
+        }
         }
     }
     error = "unsupported water boundary kind";
