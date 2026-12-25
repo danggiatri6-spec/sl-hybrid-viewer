@@ -56,7 +56,7 @@ The Viewer water query module supports:
 
 The package loader verifies the water asset digest and safe path, limits its size, parses the versioned runtime payload, and only publishes the parsed registry after the GLB scene has loaded successfully. A failed parse must not replace an already active water registry.
 
-The current registry is a data/query foundation. It is not itself a GPU water renderer, a rigid-body solver, or a complete swim controller. Rendering and Avatar/GLB physics are separate runtime integration steps.
+`HybridWorldScene` now exposes `sampleWaterAt(x, y)` and `queryWaterDepthAt(x, y)`. The latter samples the loaded package heightfield with bilinear interpolation and derives depth from the selected water body. The current registry is a data/query foundation. It is not itself a GPU water renderer, a rigid-body solver, or a complete swim controller. Rendering and Avatar/GLB physics are separate runtime integration steps.
 
 ## Compatibility
 
