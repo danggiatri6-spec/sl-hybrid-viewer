@@ -746,6 +746,8 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         return false;
 
     mPackageWaterBodies = std::move(water_bodies);
+    mPackageWaterMeshes.clear();
+    mPackageWaterMeshGeneration = std::numeric_limits<std::uint64_t>::max();
     mPackageColliders = std::move(colliders);
     mHasPackageGroundZ = true;
     mPackageGroundZ = manifest.ground_z;
