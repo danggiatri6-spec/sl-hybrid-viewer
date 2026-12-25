@@ -373,6 +373,16 @@ namespace InRealm
             return mBodies.size();
         }
 
+        std::vector<WaterBodyDefinition> snapshot() const
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            std::vector<WaterBodyDefinition> bodies;
+            bodies.reserve(mBodies.size());
+            for (const auto& entry : mBodies)
+                bodies.push_back(entry.second);
+            return bodies;
+        }
+
         bool resolveAt(double x, double y, WaterBodySample& out_sample) const
         {
             if (!std::isfinite(x) || !std::isfinite(y))
