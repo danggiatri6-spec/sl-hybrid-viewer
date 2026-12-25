@@ -179,7 +179,17 @@ Unmute.
 - `viewer_manifest.py` packages this folder into `<Viewer install>/sidecar/`.
   `InRealmSidecarHost` prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)`
   (PyInstaller frozen build, no system Python required) or `inrealm_stream_sidecar.py`.
+- `.github/workflows/sidecar-windows-build.yml` builds the Windows x64 frozen
+  executable and publishes the `inrealm-stream-sidecar-windows-x64` Actions artifact.
+  The build smoke-tests the frozen native Python/WebRTC imports with
+  `--check-deps`; it does not open a Gateway session.
+- To include the frozen executable in a Viewer installer, download and extract that
+  artifact, then set `INREALM_SIDECAR_FROZEN_DIR` to the extracted folder while
+  running the Viewer packaging action. Alternatively, place the extracted folder at
+  `<build>/../packages/sidecar-frozen`, which is the manifest's default lookup.
+  The manifest copies the executable into `<Viewer install>/sidecar/`.
+- The frozen executable bundles Python and WebRTC dependencies, **not FFmpeg**.
+  Install FFmpeg separately and set `InRealmStreamFfmpegPath` in Viewer settings.
 - Viewer-side process lifecycle and Companion integration are in
   `feat/inrealm-dualmode-outfit-stream`; this includes the local chat start/stop/status
-  command and main-loop lifecycle ticks. A packaged frozen executable still requires
-  a separately produced PyInstaller bundle via `INREALM_SIDECAR_FROZEN_DIR`.
+  command and main-loop lifecycle ticks.
