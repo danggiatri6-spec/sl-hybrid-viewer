@@ -70,6 +70,24 @@ static void testManifestValidation()
     std::string unsupported = validManifest;
     unsupported.replace(unsupported.find("\"schema_version\": 1"), std::string("\"schema_version\": 1").size(), "\"schema_version\": 2");
     assert(!parseScenePackageManifest(unsupported, manifest, error));
+
+    std::string with_water = validManifest;
+    with_water.insert(with_water.find("  \\"spawn_x\\""),
+        "  \\"water_file\\": \\"water/water.json\\",\\n"
+        "  \\"water_sha256\\": \\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\",\\n");
+    assert(parseScenePackageManifest(with_water, manifest, error));
+    assert(manifest.water_file == "water/water.json");
+    assert(manifest.water_sha256.size() == 64);
+
+    std::string water_without_hash = validManifest;
+    water_without_hash.insert(water_without_hash.find("  \\"spawn_x\\""),
+        "  \\"water_file\\": \\"water/water.json\\",\\n");
+    assert(!parseScenePackageManifest(water_without_hash, manifest, error));
+
+    std::string water_traversal = with_water;
+    water_traversal.replace(water_traversal.find("water/water.json"),
+        std::string("water/water.json").size(), "../water.json");
+    assert(!parseScenePackageManifest(water_traversal, manifest, error));
 }
 
 static void testCollisionCsvValidation()
