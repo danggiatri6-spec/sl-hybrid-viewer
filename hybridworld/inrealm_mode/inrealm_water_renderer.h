@@ -15,6 +15,7 @@ public:
     void upsertWaterSystem(const std::string& scene_id, const std::array<float, 3>& anchor_position,
                            const WaterSystemSpec& spec);
     void removeWaterLayer(const std::string& scene_id);
+    void removeWaterSystem(const std::string& scene_id);
     void clearAll();
 
     // Renders translucent animated water surfaces at each layer's local Z water level
