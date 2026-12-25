@@ -183,10 +183,12 @@ Unmute.
   executable and publishes the `inrealm-stream-sidecar-windows-x64` Actions artifact.
   The build smoke-tests the frozen native Python/WebRTC imports with
   `--check-deps`; it does not open a Gateway session.
-- To include the frozen executable in a Viewer installer, download and extract that
-  artifact, then set `INREALM_SIDECAR_FROZEN_DIR` to the extracted folder while
-  running the Viewer packaging action. Alternatively, place the extracted folder at
-  `<build>/../packages/sidecar-frozen`, which is the manifest's default lookup.
+- To include the frozen executable in a Viewer installer, manually dispatch the
+  repository's `Build` workflow and provide the successful Sidecar workflow run ID
+  in the optional `sidecar_run_id` input. The Windows build job downloads that run's
+  artifact and sets `INREALM_SIDECAR_FROZEN_DIR` automatically. For manual local
+  packaging, set that environment variable to the extracted artifact folder, or place
+  it at `<build>/../packages/sidecar-frozen` (the manifest's default lookup).
   The manifest copies the executable into `<Viewer install>/sidecar/`.
 - The frozen executable bundles Python and WebRTC dependencies, **not FFmpeg**.
   Install FFmpeg separately and set `InRealmStreamFfmpegPath` in Viewer settings.
