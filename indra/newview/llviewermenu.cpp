@@ -6706,7 +6706,7 @@ void handle_object_delete()
 
 void handle_force_delete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
