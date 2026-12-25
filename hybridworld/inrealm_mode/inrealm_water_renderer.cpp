@@ -1,5 +1,6 @@
 #include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_water_renderer.h"
+#include "inrealm_terrain_renderer.h"
 
 #include "llgl.h"
 #include "llglslshader.h"
@@ -1461,6 +1462,75 @@ void renderLocalLakeSurfaces(const std::vector<WaterSystemInstance>& systems) {
                         static_cast<GLenum>(prev_src_alpha), static_cast<GLenum>(prev_dst_alpha));
 }
 
+void renderLocalRiverSurfaces(const std::vector<WaterSystemInstance>& systems,
+                              const InRealmTerrainRenderer* terrain) {
+    if (!terrain) return;
+    bool has_river = false;
+    for (const auto& system : systems) {
+        for (const auto& river : system.spec.rivers) {
+            if (river.points.size() >= 2) { has_river = true; break; }
+        }
+        if (has_river) break;
+    }
+    if (!has_river) return;
+
+    LLGLState blend_state(GL_BLEND, GL_TRUE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    for (const auto& system : systems) {
+        for (const auto& river : system.spec.rivers) {
+            const size_t count = river.points.size();
+            if (count < 2) continue;
+            std::vector<std::array<float, 3>> left(count), right(count);
+            std::vector<float> heights(count, 0.0f);
+            bool valid = true;
+            for (size_t i = 0; i < count; ++i) {
+                const auto& p = river.points[i];
+                const auto& prev = river.points[i == 0 ? 0 : i - 1];
+                const auto& next = river.points[i + 1 < count ? i + 1 : count - 1];
+                float tx = next.x - prev.x;
+                float tz = next.z - prev.z;
+                float len = std::hypot(tx, tz);
+                if (len < 1e-4f) { valid = false; break; }
+                tx /= len; tz /= len;
+                float nx = -tz, nz = tx;
+                const float half_width = river.width_meters * 0.5f;
+                const float denom = std::max(0.35f, std::fabs(nx) + std::fabs(nz));
+                const float miter = std::min(half_width / denom, half_width * 2.0f);
+                float h = 0.0f;
+                if (!terrain->sampleHeightAt(system.scene_id,
+                        system.anchor_position[0] + p.x,
+                        system.anchor_position[1] + p.z, h)) {
+                    valid = false;
+                    break;
+                }
+                heights[i] = h + 0.035f;
+                left[i] = {system.anchor_position[0] + p.x + nx * miter,
+                           system.anchor_position[1] + p.z + nz * miter, heights[i]};
+                right[i] = {system.anchor_position[0] + p.x - nx * miter,
+                            system.anchor_position[1] + p.z - nz * miter, heights[i]};
+            }
+            if (!valid) continue;
+            const auto& color = river.material.shallow_color;
+            const float alpha = std::clamp(river.material.opacity, 0.05f, 1.0f);
+            gGL.color4f(color[0], color[1], color[2], alpha);
+            gGL.begin(LLRender::TRIANGLES);
+            for (size_t i = 0; i + 1 < count; ++i) {
+                const auto& l0 = left[i]; const auto& r0 = right[i];
+                const auto& l1 = left[i + 1]; const auto& r1 = right[i + 1];
+                gGL.vertex3f(l0[0], l0[1], l0[2]);
+                gGL.vertex3f(r0[0], r0[1], r0[2]);
+                gGL.vertex3f(l1[0], l1[1], l1[2]);
+                gGL.vertex3f(r0[0], r0[1], r0[2]);
+                gGL.vertex3f(r1[0], r1[1], r1[2]);
+                gGL.vertex3f(l1[0], l1[1], l1[2]);
+            }
+            gGL.end();
+        }
+    }
+}
+
 } // namespace
 
 void InRealmWaterRenderer::upsertWaterLayer(const WaterLayerSpec& spec) {
@@ -1507,7 +1577,8 @@ void InRealmWaterRenderer::removeWaterSystem(const std::string& scene_id) {
 }
 
 bool InRealmWaterRenderer::sampleWaterAt(const std::string& scene_id, float local_x, float local_z,
-                                                   WaterSurfaceHit& out_hit) const {
+                                                   WaterSurfaceHit& out_hit,
+                                                   const InRealmTerrainRenderer* terrain) const {
     const auto system_it = std::find_if(systems_.begin(), systems_.end(),
         [&](const WaterSystemInstance& item) { return item.scene_id == scene_id; });
     if (system_it == systems_.end()) return false;
@@ -1576,7 +1647,11 @@ bool InRealmWaterRenderer::sampleWaterAt(const std::string& scene_id, float loca
         if (contains && (!found || system.ocean_level_meters >= best.surface_level_meters)) {
             best.type = WaterSurfaceHit::Type::River;
             best.body_id = river.id;
-            best.surface_level_meters = system.ocean_level_meters;
+            float terrain_height = 0.0f;
+            if (!terrain || !terrain->sampleHeightAt(scene_id,
+                    system_it->anchor_position[0] + local_x,
+                    system_it->anchor_position[1] + local_z, terrain_height)) continue;
+            best.surface_level_meters = terrain_height - system_it->anchor_position[2];
             best.flow_speed = river.flow_speed;
             found = true;
         }
@@ -1590,9 +1665,11 @@ void InRealmWaterRenderer::clearAll() {
     systems_.clear();
 }
 
-void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos) {
+void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos,
+                                             const InRealmTerrainRenderer* terrain) {
     if (layers_.empty()) {
         renderLocalLakeSurfaces(systems_);
+        renderLocalRiverSurfaces(systems_, terrain);
         return;
     }
 
@@ -1621,6 +1698,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
 
     if (!ensureOceanProgram()) {
         renderLocalLakeSurfaces(systems_);
+        renderLocalRiverSurfaces(systems_, terrain);
         return;
     }
 
@@ -1748,6 +1826,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         src_alpha != LLRender::BF_UNDEF && dst_alpha != LLRender::BF_UNDEF) {
         gGL.blendFunc(src_rgb, dst_rgb, src_alpha, dst_alpha);
     }    renderLocalLakeSurfaces(systems_);
+    renderLocalRiverSurfaces(systems_, terrain);
 }
 
 } // namespace hybridworld::inrealm
