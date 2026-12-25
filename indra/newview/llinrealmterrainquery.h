@@ -320,6 +320,13 @@ namespace InRealm
                             !std::isfinite(point.width_meters) || point.width_meters <= 0.0 ||
                             !std::isfinite(point.flow_speed_mps) || point.flow_speed_mps < 0.0)
                             return false;
+                    if (std::none_of(body.spline.begin(), body.spline.end() - 1,
+                        [&body, index = std::size_t{0}](const WaterSplinePoint&) mutable {
+                            const auto& a = body.spline[index];
+                            const auto& b = body.spline[++index];
+                            return std::hypot(b.x - a.x, b.y - a.y) > 1.0e-6;
+                        }))
+                        return false;
                     break;
             }
 
@@ -454,8 +461,7 @@ namespace InRealm
                     break;
                 case WaterBoundaryKind::RiverSpline:
                 {
-                    double best_distance_squared = std::numeric_limits<double>::infinity();
-                    bool inside = false;
+                    double best_width_normalized_distance = std::numeric_limits<double>::infinity();
                     for (std::size_t i = 0; i + 1 < body.spline.size(); ++i)
                     {
                         const auto& a = body.spline[i];
@@ -469,13 +475,13 @@ namespace InRealm
                             ((x - a.x) * dx + (y - a.y) * dy) / length_squared));
                         const double ox = x - (a.x + dx * u);
                         const double oy = y - (a.y + dy * u);
-                        const double distance_squared = ox * ox + oy * oy;
+                        const double distance = std::hypot(ox, oy);
                         const double width = a.width_meters +
                             (b.width_meters - a.width_meters) * u;
-                        if (distance_squared < best_distance_squared)
+                        const double normalized_distance = distance / (width * 0.5);
+                        if (normalized_distance < best_width_normalized_distance)
                         {
-                            best_distance_squared = distance_squared;
-                            inside = distance_squared <= (width * width * 0.25);
+                            best_width_normalized_distance = normalized_distance;
                             const double length = std::sqrt(length_squared);
                             sample.surface_elevation_z = a.surface_elevation_z +
                                 (b.surface_elevation_z - a.surface_elevation_z) * u;
@@ -485,7 +491,7 @@ namespace InRealm
                             sample.flow_y = dy / length;
                         }
                     }
-                    if (!inside)
+                    if (best_width_normalized_distance > 1.0)
                         return false;
                     break;
                 }
