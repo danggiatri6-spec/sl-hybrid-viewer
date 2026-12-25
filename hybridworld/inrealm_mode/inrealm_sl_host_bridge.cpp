@@ -3233,6 +3233,91 @@ bool InRealmSlHostBridge::loadLocalSceneEntry(const local_pack::LocalSceneEntry&
     return true;
 }
 
+std::string InRealmSlHostBridge::defaultLocalExportDirectory() const
+{
+    if (!gDirUtilp)
+    {
+        return std::string();
+    }
+    const std::filesystem::path dir =
+        std::filesystem::path(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "inrealm_exports"));
+    return dir.lexically_normal().string();
+}
+
+bool InRealmSlHostBridge::exportLocalScenePackToFile(const std::string& title, const std::string& out_path, std::string& out_message)
+{
+    out_message.clear();
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        out_message = "Local InRealm export requires Creator mode (Player mode is read-only).";
+        showSystemTipSafe("InRealm Local: " + out_message);
+        return false;
+    }
+    std::string clean_title = title;
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+    if (clean_title.empty())
+    {
+        LLViewerRegion* region = gAgent.getRegion();
+        clean_title = region ? (region->getName() + " Scene") : "Untitled Scene";
+    }
+    std::string path = out_path;
+    while (!path.empty() && (path.front() == ' ' || path.front() == '\t')) path.erase(path.begin());
+    while (!path.empty() && (path.back() == ' ' || path.back() == '\t' || path.back() == '\r' || path.back() == '\n')) path.pop_back();
+    if (path.empty())
+    {
+        out_message = "export path is empty.";
+        showSystemTipSafe("InRealm Local: " + out_message);
+        return false;
+    }
+    std::string lower_path = path;
+    LLStringUtil::toLower(lower_path);
+    if (!LLStringUtil::endsWith(lower_path, ".inrealm"))
+    {
+        path += ".inrealm";
+    }
+    std::string err;
+    if (!scene_builder_.exportLocalPack(clean_title, path, err))
+    {
+        out_message = "local export failed: " + err;
+        showSystemTipSafe("InRealm Local: " + out_message);
+        LL_WARNS("InRealm") << "Local export failed: " << err << " path=" << path << LL_ENDL;
+        return false;
+    }
+    const std::string scene_id = InRealmSceneBuilder::localPackSceneIdForTitle(clean_title);
+    out_message = "exported local scene '" + clean_title + "' (" + scene_id + ") -> " + path
+                + " | open offline: World > Open Local InRealm Scene... or /inrealm local open " + path;
+    showSystemTipSafe("InRealm Local: saved " + path);
+    LL_INFOS("InRealm") << "Local export OK: " << out_message << LL_ENDL;
+    return true;
+}
+
+void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
+{
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        showSystemTipSafe("InRealm: scene publishing requires Creator mode (Player mode is read-only).");
+        return;
+    }
+    std::string clean_title = title;
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+    LLViewerRegion* region = gAgent.getRegion();
+    if (clean_title.empty() && region)
+    {
+        clean_title = region->getName() + " Scene";
+    }
+    const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
+    const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
+    // Surfaces success only after backend confirms PATCH + revision + publish + GET verification.
+    scene_builder_.saveAndPublishSceneAsync(
+        api_base, owner_key, clean_title,
+        [](bool ok, const std::string& msg) {
+            (void)ok;
+            showSystemTipSafe("InRealm: " + msg);
+        });
+}
+
 bool InRealmSlHostBridge::closeLocalScenePack()
 {
     if (!local_pack_active_)
@@ -3789,6 +3874,32 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
             return true;
         }
+        if (lower_verb == "export_local" || lower_verb == "save_local")
+        {
+            // Local export only: writes a ".inrealm" pack to the cross-platform
+            // user export directory. No cloud API base, token or owner key used.
+            std::string title;
+            std::getline(iss, title);
+            while (!title.empty() && title.front() == ' ') title.erase(title.begin());
+            std::string clean_title = title;
+            while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+            if (clean_title.empty())
+            {
+                LLViewerRegion* region = gAgent.getRegion();
+                clean_title = region ? (region->getName() + " Scene") : "Untitled Scene";
+            }
+            const std::string export_dir = defaultLocalExportDirectory();
+            if (export_dir.empty())
+            {
+                showSystemTipSafe("InRealm Local: export directory is unavailable (no user settings dir).");
+                return true;
+            }
+            const std::string out_path = (std::filesystem::path(export_dir) /
+                (InRealmSceneBuilder::localPackSceneIdForTitle(clean_title) + ".inrealm")).string();
+            std::string export_msg;
+            exportLocalScenePackToFile(clean_title, out_path, export_msg);
+            return true;
+        }
         if (lower_verb == "save_scene")
         {
             if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
@@ -3806,10 +3917,14 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
             const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
+            // Only surfaces success after the backend confirmed scene status,
+            // revision and manifest on a verification GET; otherwise shows the
+            // exact failure reason (HTTP status + server detail).
             scene_builder_.saveAndPublishSceneAsync(
                 api_base, owner_key, title,
                 [](bool ok, const std::string& msg) {
-                    showSystemTipSafe(std::string("InRealm: ") + (ok ? "" : "save failed - ") + msg);
+                    (void)ok;
+                    showSystemTipSafe("InRealm: " + msg);
                 });
             return true;
         }

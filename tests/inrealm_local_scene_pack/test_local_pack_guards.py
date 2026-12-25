@@ -223,6 +223,86 @@ def main() -> int:
     check("../../hybridworld/inrealm_mode/inrealm_local_scene_pack.h" in cmake,
           "CMakeLists.txt must list inrealm_local_scene_pack.h")
 
+    # ---- Local export (Creator save, separated from cloud publish) --------
+    check("writePackFile" in module_h and "LocalPackFile" in module_h, "module header missing writePackFile / LocalPackFile")
+    for tok in ("0x04034b50u", "0x02014b50u", "0x06054b50u", "crc32(", "validatePackFile(tmp.string()", "fs::rename(tmp, out"):
+        check(tok in module_cpp, f"pack writer missing: {tok}")
+
+    builder_h = read("hybridworld/inrealm_mode/inrealm_scene_builder.h")
+    builder_cpp = read("hybridworld/inrealm_mode/inrealm_scene_builder.cpp")
+    check("exportLocalPack" in builder_h, "scene builder header missing exportLocalPack")
+    check("localPackSceneIdForTitle" in builder_h, "scene builder header missing localPackSceneIdForTitle")
+    export_body = func_body(builder_cpp, "bool InRealmSceneBuilder::exportLocalPack(")
+    for tok in (
+        "localPackSceneIdForTitle(clean_title)",
+        "buildManifestJson(scene_id, clean_title)",
+        "local_pack::writePackFile(out_path, manifest_json, files, out_error)",
+        "isValidModelAssetPath(asset_rel)",
+    ):
+        check(tok in export_body, f"exportLocalPack missing: {tok}")
+    for forbidden in ("cloud_api_base", "gateway_token", "InRealmOwnerApiKey", "saveAndPublishSceneAsync", "LLCore", "LLCoros", "/api/v1/"):
+        check(forbidden not in export_body, f"exportLocalPack must stay offline; found {forbidden}")
+
+    check("exportLocalScenePackToFile" in header and "publishCurrentSceneToCloud" in header and "defaultLocalExportDirectory" in header,
+          "bridge header missing export/publish separation methods")
+    export_bridge = func_body(bridge, "bool InRealmSlHostBridge::exportLocalScenePackToFile(")
+    for tok in (
+        'gSavedSettings.getBOOL("InRealmCreatorMode")',
+        'LLStringUtil::endsWith(lower_path, ".inrealm")',
+        "scene_builder_.exportLocalPack(clean_title, path, err)",
+        'showSystemTipSafe("InRealm Local: saved " + path)',
+    ):
+        check(tok in export_bridge, f"exportLocalScenePackToFile missing: {tok}")
+    for forbidden in ("cloud_api_base_", "gateway_token_", "InRealmOwnerApiKey", "saveAndPublishSceneAsync", "LLCore", "LLCoros"):
+        check(forbidden not in export_bridge, f"exportLocalScenePackToFile must stay offline; found {forbidden}")
+
+    default_dir_body = func_body(bridge, "std::string InRealmSlHostBridge::defaultLocalExportDirectory() const")
+    check("LL_PATH_USER_SETTINGS" in default_dir_body and "inrealm_exports" in default_dir_body,
+          "default export directory must use LL_PATH_USER_SETTINGS/inrealm_exports")
+
+    publish_bridge = func_body(bridge, "void InRealmSlHostBridge::publishCurrentSceneToCloud(")
+    for tok in (
+        'gSavedSettings.getBOOL("InRealmCreatorMode")',
+        'gSavedSettings.getString("InRealmCloudApiBase")',
+        'gSavedSettings.getString("InRealmOwnerApiKey")',
+        "saveAndPublishSceneAsync(",
+    ):
+        check(tok in publish_bridge, f"publishCurrentSceneToCloud missing: {tok}")
+    # Chat export_local block must precede save_scene/cloud config and not publish.
+    export_cmd_pos = chat_body.find('lower_verb == "export_local"')
+    save_scene_pos = chat_body.find('lower_verb == "save_scene"')
+    check(export_cmd_pos > 0 and save_scene_pos > export_cmd_pos, "export_local chat command missing or misplaced")
+    export_chat_block = chat_body[export_cmd_pos:save_scene_pos if save_scene_pos > export_cmd_pos else export_cmd_pos + 1200]
+    for forbidden in ("InRealmOwnerApiKey", "saveAndPublishSceneAsync", "InRealmGatewayToken"):
+        check(forbidden not in export_chat_block, f"export_local must stay separate from cloud publish; found {forbidden}")
+    check("defaultLocalExportDirectory()" in export_chat_block and "exportLocalScenePackToFile(" in export_chat_block,
+          "export_local chat command must use cross-platform export directory and local export")
+
+    # No hardcoded Windows save directories in the save/export code paths.
+    for rel, src in (("bridge", bridge), ("scene_builder", builder_cpp), ("llviewermenu", menu_cpp)):
+        for bad in ('"C:\\', '"C:/', "/Users/", "\\\\Users\\\\", "AppData"):
+            check(bad not in src, f"{rel} contains hardcoded path token {bad}")
+
+    # Menus for export + publish.
+    for tok in (
+        'label="Export Local InRealm Scene..."',
+        'function="InRealm.ExportLocalScene"',
+        'label="Publish InRealm Scene to Cloud..."',
+        'function="InRealm.PublishScene"',
+    ):
+        check(tok in menu_xml, f"menu_viewer.xml missing: {tok}")
+    for tok in (
+        "class LLInRealmExportLocalScene",
+        "class LLInRealmPublishScene",
+        "LLFilePicker::FFSAVE_ALL",
+        "localPackSceneIdForTitle(title)",
+        "exportLocalScenePackToFile(title, filenames[0], msg)",
+        "publishCurrentSceneToCloud(\"\")",
+        'view_listener_t::addMenu(new LLInRealmExportLocalScene(), "InRealm.ExportLocalScene")',
+        'view_listener_t::addMenu(new LLInRealmPublishScene(), "InRealm.PublishScene")',
+    ):
+        check(tok in menu_cpp, f"llviewermenu.cpp missing: {tok}")
+
     if FAILURES:
         print(f"InRealm local scene pack source guards FAILED: {len(FAILURES)}")
         for f in FAILURES:

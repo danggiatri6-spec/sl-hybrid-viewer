@@ -391,6 +391,91 @@ void testInstallLifecycle(const fs::path& fix_dir, const fs::path& lib_root) {
     CHECK(listed.empty());
 }
 
+
+void testWritePack(const fs::path& lib_root) {
+    const fs::path out_dir = lib_root / "exports";
+    std::string err;
+
+    // Minimal valid GLB 2.0 (JSON chunk only) and 8x8 PNG (for terrain heightmap).
+    const std::vector<uint8_t> glb = [&]() {
+        std::string json = "{\"asset\":{\"version\":\"2.0\"}}";
+        while (json.size() % 4 != 0) json.push_back(' ');
+        std::vector<uint8_t> out = {'g', 'l', 'T', 'F'};
+        auto put32 = [&out](uint32_t v) {
+            out.push_back(v & 0xFF); out.push_back((v >> 8) & 0xFF);
+            out.push_back((v >> 16) & 0xFF); out.push_back((v >> 24) & 0xFF);
+        };
+        put32(2);
+        put32(static_cast<uint32_t>(12 + 8 + json.size()));
+        put32(static_cast<uint32_t>(json.size()));
+        put32(0x4E4F534A);
+        out.insert(out.end(), json.begin(), json.end());
+        return out;
+    }();
+    const std::vector<uint8_t> png = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                                      0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
+                                      0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x08};
+
+    // ---- v1: manifest + one GLB model.
+    const std::string v1_manifest = R"JSON({"format":"inrealm-scene-pack","formatVersion":1,"scene":{"id":"export_v1","title":"Export V1"},"content":{"models":[{"id":"m1","name":"M1","asset":"assets/models/m1.glb","position":[1,2,3],"rotation":[0,0,0,1],"scale":[1,1,1]}]}})JSON";
+    const std::string pack1 = (out_dir / "nested" / "export_v1.inrealm").string();
+    CHECK(writePackFile(pack1, v1_manifest, {{"assets/models/m1.glb", glb}}, err));
+    {
+        LocalScenePack parsed;
+        CHECK(validatePackFile(pack1, parsed, err));
+        CHECK(parsed.format_version == 1 && parsed.scene_id == "export_v1" && parsed.title == "Export V1");
+        CHECK(parsed.assets.size() == 1 && parsed.assets[0].path == "assets/models/m1.glb");
+        CHECK(parsed.assets[0].size == glb.size());
+        // Round-trip: install the exported pack and verify the extracted bytes.
+        LocalSceneEntry entry;
+        bool replaced = true;
+        CHECK(installPack(pack1, (lib_root / "written_lib").string(), entry, &replaced, err));
+        CHECK(!replaced && entry.scene_id == "export_v1" && entry.asset_count == 1);
+        CHECK(readFileBytes(fs::path(entry.directory) / "assets" / "models" / "m1.glb") == glb);
+        CHECK(!fs::exists(pack1 + ".writing"));
+    }
+
+    // ---- v2: terrain heightmap only.
+    const std::string v2_manifest = R"JSON({"format":"inrealm-scene-pack","formatVersion":2,"scene":{"id":"export_v2","title":"Export V2"},"terrain":{"heightmap":"terrain/heightmap.png","splatmap":"","sizeMeters":[128,128],"heightRangeMeters":[-4,28],"skirtDepthMeters":8}})JSON";
+    const std::string pack2 = (out_dir / "export_v2.inrealm").string();
+    CHECK(writePackFile(pack2, v2_manifest, {{"terrain/heightmap.png", png}}, err));
+    {
+        LocalScenePack parsed;
+        CHECK(validatePackFile(pack2, parsed, err));
+        CHECK(parsed.format_version == 2 && parsed.assets.size() == 1 && parsed.assets[0].path == "terrain/heightmap.png");
+    }
+
+    // ---- Overwriting an existing export (same path) must succeed and replace content.
+    const std::string v1_manifest_b = R"JSON({"format":"inrealm-scene-pack","formatVersion":1,"scene":{"id":"export_v1","title":"Export V1 Revised"},"content":{"models":[{"id":"m1","name":"M1","asset":"assets/models/m1.glb"},{"id":"m2","name":"M2","asset":"assets/models/m2.glb"}]}})JSON";
+    const std::vector<uint8_t> glb2 = glb;
+    CHECK(writePackFile(pack1, v1_manifest_b, {{"assets/models/m1.glb", glb}, {"assets/models/m2.glb", glb2}}, err));
+    {
+        LocalScenePack parsed;
+        CHECK(validatePackFile(pack1, parsed, err));
+        CHECK(parsed.title == "Export V1 Revised" && parsed.assets.size() == 2);
+    }
+
+    // ---- Writer validation failures.
+    const std::string bad_out = (out_dir / "bad.inrealm").string();
+    CHECK(!writePackFile("", v1_manifest, {{"assets/models/m1.glb", glb}}, err));
+    CHECK_ERR(err, "output path is empty");
+    CHECK(!writePackFile(bad_out, "{not json", {{"assets/models/m1.glb", glb}}, err));
+    CHECK(!writePackFile(bad_out, v1_manifest, {}, err));
+    CHECK_ERR(err, "missing asset");
+    CHECK(!writePackFile(bad_out, v1_manifest, {{"assets/models/m1.glb", glb}, {"assets/models/extra.glb", glb}}, err));
+    CHECK_ERR(err, "does not reference");
+    CHECK(!writePackFile(bad_out, v1_manifest, {{"assets/models/m1.glb", glb}, {"assets/models/m1.glb", glb}}, err));
+    CHECK_ERR(err, "duplicate asset");
+    CHECK(!writePackFile(bad_out, v1_manifest, {{"../escape.glb", glb}}, err));
+    CHECK_ERR(err, "unsafe asset path");
+    CHECK(!writePackFile(bad_out, v1_manifest, {{"assets/models/m1.glb", {1, 2, 3, 4}}}, err));
+    CHECK(!writePackFile(bad_out, R"({"format":"wrong","formatVersion":1,"scene":{"id":"a","title":"b"},"content":{"models":[]}})", {}, err));
+    CHECK(!writePackFile(bad_out, std::string(kMaxManifestBytes + 1, ' '), {}, err));
+    CHECK_ERR(err, "1 MiB");
+    CHECK(!fs::exists(bad_out));
+    CHECK(!fs::exists(bad_out + ".writing"));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -406,6 +491,7 @@ int main(int argc, char** argv) {
     testAssetValidation();
     testFixtures(fix_dir);
     testInstallLifecycle(fix_dir, lib_root);
+    testWritePack(lib_root);
 
     if (g_failures != 0) {
         std::printf("InRealm local scene pack tests FAILED: %d failures\n", g_failures);

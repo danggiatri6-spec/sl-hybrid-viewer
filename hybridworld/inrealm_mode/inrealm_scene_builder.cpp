@@ -2,6 +2,7 @@
 #include "inrealm_scene_builder.h"
 #include "inrealm_scene_pack_policy.h"
 #include "inrealm_asset_limits_policy.h"
+#include "inrealm_local_scene_pack.h"
 
 #include "llcorehttputil.h"
 #include "llcoros.h"
@@ -14,12 +15,14 @@
 #include "tinygltf/tiny_gltf.h"
 
 #include <boost/json.hpp>
+#include <openssl/evp.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -1264,6 +1267,150 @@ bool InRealmSceneBuilder::exportLayoutJson(const std::string& title, const std::
     }
 }
 
+// SHA-256 hex digest of raw bytes (OpenSSL EVP), used to confirm uploaded GLB
+// digests echoed by the backend before a revision is created.
+static std::string sha256HexOfBytes(const std::vector<char>& data, bool& out_ok)
+{
+    out_ok = false;
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+    if (!ctx)
+    {
+        return std::string();
+    }
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int digest_len = 0;
+    const bool fine =
+        EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1 &&
+        (data.empty() || EVP_DigestUpdate(ctx, data.data(), data.size()) == 1) &&
+        EVP_DigestFinal_ex(ctx, digest, &digest_len) == 1 &&
+        digest_len == 32;
+    EVP_MD_CTX_free(ctx);
+    if (!fine)
+    {
+        return std::string();
+    }
+    static const char* kHex = "0123456789abcdef";
+    std::string out;
+    out.reserve(64);
+    for (unsigned int i = 0; i < digest_len; ++i)
+    {
+        out.push_back(kHex[digest[i] >> 4]);
+        out.push_back(kHex[digest[i] & 0x0F]);
+    }
+    out_ok = true;
+    return out;
+}
+
+std::string InRealmSceneBuilder::localPackSceneIdForTitle(const std::string& title)
+{
+    std::string base;
+    bool last_underscore = false;
+    const size_t max_base = 64 - 6; // "local_" prefix
+    for (unsigned char c : title)
+    {
+        char out = 0;
+        if (c >= 'a' && c <= 'z') out = static_cast<char>(c);
+        else if (c >= 'A' && c <= 'Z') out = static_cast<char>(c - 'A' + 'a');
+        else if ((c >= '0' && c <= '9') || c == '_' || c == '-') out = static_cast<char>(c);
+        else out = '_';
+        if (out == '_')
+        {
+            if (base.empty() || last_underscore) continue;
+            last_underscore = true;
+        }
+        else
+        {
+            last_underscore = false;
+        }
+        base.push_back(out);
+        if (base.size() >= max_base) break;
+    }
+    while (!base.empty() && base.back() == '_') base.pop_back();
+    if (base.empty()) base = "scene";
+    return "local_" + base;
+}
+
+bool InRealmSceneBuilder::exportLocalPack(const std::string& title, const std::string& out_path, std::string& out_error) const
+{
+    using namespace scene_pack;
+    out_error.clear();
+    if (out_path.empty())
+    {
+        out_error = "export path is empty";
+        return false;
+    }
+    auto items = itemsSnapshot();
+    if (items.empty())
+    {
+        out_error = "Cannot export an empty scene. Add at least one GLB model first.";
+        return false;
+    }
+
+    std::string clean_title = truncateUtf8Codepoints(title, 160);
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+    if (isAllWhitespace(clean_title)) clean_title = "Untitled Scene";
+    const std::string scene_id = localPackSceneIdForTitle(clean_title);
+
+    // Every item must have a readable local GLB; cloud-only or placeholder items
+    // cannot be bundled into an offline pack.
+    std::map<std::string, std::string> local_path_by_asset;
+    for (const auto& item : items)
+    {
+        if (item.local_glb_path.empty())
+        {
+            if (item.cloud_asset_path.empty())
+            {
+                out_error = "Item " + item.id + " (" + item.kind + ") is a placeholder without a GLB asset and cannot be exported.";
+            }
+            else
+            {
+                out_error = "Item " + item.id + " only has cloud asset " + item.cloud_asset_path + " without a local GLB source; attach a local GLB before exporting.";
+            }
+            return false;
+        }
+        const std::string asset_rel = modelAssetPathForLocalPath(item.local_glb_path);
+        if (!isValidModelAssetPath(asset_rel))
+        {
+            out_error = "Item " + item.id + " has an unsupported local GLB file name (cannot map to assets/models/*.glb).";
+            return false;
+        }
+        if (!local_path_by_asset.count(asset_rel))
+        {
+            std::ifstream probe(item.local_glb_path, std::ios::binary);
+            if (!probe.good())
+            {
+                out_error = "Local GLB file is not readable: " + item.local_glb_path;
+                return false;
+            }
+            local_path_by_asset[asset_rel] = item.local_glb_path;
+        }
+    }
+
+    const std::string manifest_json = buildManifestJson(scene_id, clean_title);
+    std::vector<local_pack::LocalPackFile> files;
+    files.reserve(local_path_by_asset.size());
+    for (const auto& kv : local_path_by_asset)
+    {
+        std::ifstream ifs(kv.second, std::ios::binary);
+        if (!ifs)
+        {
+            out_error = "Local GLB file is not readable: " + kv.second;
+            return false;
+        }
+        local_pack::LocalPackFile f;
+        f.path = kv.first;
+        f.data.assign(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+        if (!ifs.good() && !ifs.eof())
+        {
+            out_error = "Failed to read local GLB: " + kv.second;
+            return false;
+        }
+        files.push_back(std::move(f));
+    }
+    return local_pack::writePackFile(out_path, manifest_json, files, out_error);
+}
+
 void InRealmSceneBuilder::saveAndPublishSceneAsync(
     const std::string& cloud_api_base,
     const std::string& api_key,
@@ -1278,12 +1425,18 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         if (callback) callback(false, msg);
     };
 
-    if (api_base.empty() || api_key.empty()) {
-        fail_early("Configure InRealmCloudApiBase and a session InRealmOwnerApiKey before publishing.");
+    // Cloud publish needs an explicit API base and a provisioned per-owner API key
+    // (POST /api/v1/admin/owners). No shared/development key exists.
+    if (api_base.empty()) {
+        fail_early("Publish failed: InRealmCloudApiBase is not configured.");
+        return;
+    }
+    if (api_key.empty()) {
+        fail_early("Publish failed: InRealmOwnerApiKey is empty. Provision an owner credential (POST /api/v1/admin/owners) and paste the api_key into session setting InRealmOwnerApiKey.");
         return;
     }
     if (items.empty()) {
-        fail_early("Cannot publish an empty scene. Add at least one GLB model first.");
+        fail_early("Publish failed: cannot publish an empty scene. Add at least one GLB model first.");
         return;
     }
 
@@ -1291,28 +1444,37 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
     std::unordered_map<std::string, bool> local_paths;
     for (const auto& item : items) {
         if (!item.local_glb_path.empty()) {
+            const std::string rel_check = modelAssetPathForLocalPath(item.local_glb_path);
+            if (!isValidModelAssetPath(rel_check)) {
+                fail_early("Publish failed: item " + item.id + " has an unsupported local GLB file name (cannot map to assets/models/*.glb).");
+                return;
+            }
             if (!local_paths.count(item.local_glb_path)) {
                 std::ifstream probe(item.local_glb_path, std::ios::binary);
                 if (!probe.good()) {
-                    fail_early("Local GLB file is not readable: " + item.local_glb_path);
+                    fail_early("Publish failed: local GLB file is not readable: " + item.local_glb_path);
                     return;
                 }
                 local_paths[item.local_glb_path] = true;
             }
         } else if (!item.cloud_asset_path.empty()) {
-            fail_early("Item " + item.id + " uses cloud asset " + item.cloud_asset_path +
+            fail_early("Publish failed: item " + item.id + " uses cloud asset " + item.cloud_asset_path +
                        " without a local GLB source; attach a local GLB before publishing a new scene.");
             return;
         } else {
-            fail_early("Placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be published to Scene Pack v1.");
+            fail_early("Publish failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be published to Scene Pack v1.");
             return;
         }
     }
 
     std::string clean_title = truncateUtf8Codepoints(title, 160);
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
     if (isAllWhitespace(clean_title)) clean_title = "Untitled Scene";
+    const size_t expected_model_count = items.size();
 
-    LLCoros::instance().launch("InRealmSaveAsSceneCoro", [api_base, api_key, clean_title, local_paths, callback]() {
+    LLCoros::instance().launch("InRealmSaveAsSceneCoro",
+        [api_base, api_key, clean_title, local_paths, expected_model_count, callback]() {
         LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
             std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSceneBuilderSave", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
@@ -1330,18 +1492,46 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             opt->setTransferTimeout(180);
             return opt;
         };
-        auto failStep = [&](const std::string& label, const LLSD& res) {
+        auto rawBodyString = [](const LLSD& res) -> std::string {
+            const std::string rk = LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW;
+            if (!res.isMap() || !res.has(rk) || !res[rk].isBinary()) return "";
+            const LLSD::Binary& bin = res[rk].asBinary();
+            return std::string(reinterpret_cast<const char*>(bin.data()), bin.size());
+        };
+        auto extractErrorDetail = [&](const std::string& body) -> std::string {
+            std::string trimmed = body;
+            while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == '\r' || trimmed.back() == ' ')) trimmed.pop_back();
+            if (trimmed.empty()) return "";
+            try {
+                boost::json::value v = boost::json::parse(trimmed);
+                if (v.is_object()) {
+                    const boost::json::object& o = v.as_object();
+                    if (const auto* d = o.if_contains("detail")) {
+                        if (d->is_string()) {
+                            auto s = d->as_string();
+                            return std::string(s.c_str(), s.size());
+                        }
+                        return boost::json::serialize(*d);
+                    }
+                }
+            } catch (...) {}
+            if (trimmed.size() > 300) trimmed = trimmed.substr(0, 300) + "...";
+            return trimmed;
+        };
+        auto describeHttpFailure = [&](const LLSD& res) -> std::string {
             const std::string hk = LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS;
-            std::string detail;
+            std::string status_text = "no HTTP status";
             if (res.isMap() && res.has(hk) && res[hk].isMap()) {
                 LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(res[hk]);
-                detail = st.toString();
-                if (res[hk].has("error_body")) {
-                    std::string body = res[hk]["error_body"].asString();
-                    if (!body.empty()) detail = body.size() > 300 ? body.substr(0, 300) + "..." : body;
-                }
+                status_text = st.toString();
             }
-            if (callback) callback(false, label + " failed: " + detail);
+            std::string body;
+            if (res.isMap() && res.has(hk) && res[hk].isMap() && res[hk].has("error_body")) {
+                body = res[hk]["error_body"].asString();
+            }
+            if (body.empty()) body = rawBodyString(res);
+            const std::string detail = extractErrorDetail(body);
+            return detail.empty() ? status_text : (status_text + ": " + detail);
         };
         auto httpOk = [](const LLSD& res) -> bool {
             const std::string hk = LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS;
@@ -1351,19 +1541,42 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             return res[hk].has(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_SUCCESS) &&
                    res[hk][LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_SUCCESS].asBoolean();
         };
-        auto rawBodyString = [](const LLSD& res) -> std::string {
-            const std::string rk = LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW;
-            if (!res.isMap() || !res.has(rk) || !res[rk].isBinary()) return "";
-            const LLSD::Binary& bin = res[rk].asBinary();
-            return std::string(reinterpret_cast<const char*>(bin.data()), bin.size());
-        };
         auto toBuffer = [](const std::string& text) {
             LLCore::BufferArray::ptr_t buf(new LLCore::BufferArray());
             if (!text.empty()) buf->append(text.data(), text.size());
             return buf;
         };
+        auto parseObject = [](const std::string& body, boost::json::object& out) -> bool {
+            try {
+                boost::json::value v = boost::json::parse(body);
+                if (!v.is_object()) return false;
+                out = v.as_object();
+                return true;
+            } catch (...) {
+                return false;
+            }
+        };
+        auto jstr = [](const boost::json::object& o, const char* key) -> std::string {
+            const auto* v = o.if_contains(key);
+            if (!v || !v->is_string()) return std::string();
+            auto s = v->as_string();
+            return std::string(s.c_str(), s.size());
+        };
+        auto jint = [](const boost::json::object& o, const char* key, long long def) -> long long {
+            const auto* v = o.if_contains(key);
+            if (!v) return def;
+            if (v->is_int64()) return v->as_int64();
+            if (v->is_uint64()) return static_cast<long long>(v->as_uint64());
+            return def;
+        };
+        auto failStep = [&](const std::string& label, const LLSD& res) {
+            if (callback) callback(false, label + " failed: " + describeHttpFailure(res));
+        };
+        auto failMsg = [&](const std::string& msg) {
+            if (callback) callback(false, msg);
+        };
 
-        // 1. POST /api/v1/scenes (Owner API key required)
+        // 1. POST /api/v1/scenes — create the draft (provisioned Owner API key required).
         boost::json::object create_body;
         create_body["title"] = clean_title;
         create_body["visibility"] = "unlisted";
@@ -1378,22 +1591,39 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             return;
         }
         std::string scene_id;
-        try {
-            auto v = boost::json::parse(rawBodyString(res1));
-            if (v.is_object()) {
-                const boost::json::value* idv = v.as_object().if_contains("id");
-                if (idv && idv->is_string()) {
-                    auto s = idv->as_string();
-                    scene_id.assign(s.c_str(), s.size());
-                }
-            }
-        } catch (...) {}
+        {
+            boost::json::object o1;
+            if (parseObject(rawBodyString(res1), o1)) scene_id = jstr(o1, "id");
+        }
         if (scene_id.empty()) {
-            if (callback) callback(false, "Create scene failed: response did not contain a valid scene id");
+            failMsg("Create scene failed: response did not contain a valid scene id (" + extractErrorDetail(rawBodyString(res1)) + ")");
             return;
         }
 
-        // 2. Upload each unique local GLB via raw multipart POST (BufferArray, never LLSD XML).
+        // 2. Real HTTP PATCH /api/v1/scenes/{id} — sync scene metadata (title / visibility).
+        //    Uses requestPatch with a verbatim JSON body (no method-override headers).
+        boost::json::object patch_body;
+        patch_body["title"] = clean_title;
+        patch_body["visibility"] = "unlisted";
+        LLSD res_patch = adapter->patchRawAndSuspend(
+            std::make_shared<LLCore::HttpRequest>(),
+            api_base + "/api/v1/scenes/" + scene_id,
+            toBuffer(boost::json::serialize(patch_body)),
+            makeOptions(),
+            makeHeaders("application/json"));
+        if (!httpOk(res_patch)) {
+            failStep("Update scene metadata (PATCH)", res_patch);
+            return;
+        }
+        {
+            boost::json::object op;
+            if (!parseObject(rawBodyString(res_patch), op) || jstr(op, "id") != scene_id || jstr(op, "title") != clean_title) {
+                failMsg("Update scene metadata (PATCH) failed: server did not confirm id/title for " + scene_id);
+                return;
+            }
+        }
+
+        // 3. Upload each unique local GLB via raw multipart POST and confirm the server digest.
         for (const auto& kv : local_paths) {
             const std::string& local_path = kv.first;
             const std::string asset_rel = modelAssetPathForLocalPath(local_path);
@@ -1401,10 +1631,16 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
 
             std::ifstream ifs(local_path, std::ios::binary);
             if (!ifs) {
-                if (callback) callback(false, "GLB file became unreadable during upload: " + local_path);
+                failMsg("Upload " + fname + " failed: local GLB file became unreadable during upload (" + local_path + ")");
                 return;
             }
             std::vector<char> bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            bool hash_ok = false;
+            const std::string local_sha256 = sha256HexOfBytes(bytes, hash_ok);
+            if (!hash_ok) {
+                failMsg("Upload " + fname + " failed: could not compute local SHA-256 digest.");
+                return;
+            }
 
             const std::string boundary = "----InRealmBoundary7MA4YWxkTrZu0gW";
             const std::string head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fname + "\"\r\nContent-Type: model/gltf-binary\r\n\r\n";
@@ -1425,19 +1661,34 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
                 failStep("Upload " + fname, res_up);
                 return;
             }
+            {
+                boost::json::object ou;
+                const bool parsed_ok = parseObject(rawBodyString(res_up), ou);
+                const std::string server_sha = parsed_ok ? jstr(ou, "sha256") : std::string();
+                const std::string server_path = parsed_ok ? jstr(ou, "asset_path") : std::string();
+                if (!parsed_ok || server_sha.empty() || server_path != asset_rel) {
+                    failMsg("Upload " + fname + " failed: server response is missing asset confirmation.");
+                    return;
+                }
+                if (server_sha != local_sha256) {
+                    failMsg("Upload " + fname + " failed: SHA-256 mismatch (local " + local_sha256.substr(0, 12) +
+                            "..., server " + server_sha.substr(0, 12) + "...).");
+                    return;
+                }
+            }
         }
 
-        // 3. POST /api/v1/scenes/{id}/revisions with schema-clean manifest
+        // 4. POST /api/v1/scenes/{id}/revisions with the schema-clean manifest.
         const std::string manifest_str = buildManifestJson(scene_id, clean_title);
         boost::json::value manifest_val;
         try {
             manifest_val = boost::json::parse(manifest_str);
         } catch (const std::exception& e) {
-            if (callback) callback(false, std::string("Internal manifest JSON error: ") + e.what());
+            failMsg(std::string("Create scene revision failed: internal manifest JSON error: ") + e.what());
             return;
         }
         if (!manifest_val.is_object()) {
-            if (callback) callback(false, "Internal manifest JSON is not an object");
+            failMsg("Create scene revision failed: internal manifest JSON is not an object.");
             return;
         }
         boost::json::object rev_obj;
@@ -1453,19 +1704,23 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             return;
         }
         long long revision_number = 0;
-        try {
-            auto v3 = boost::json::parse(rawBodyString(res3));
-            if (v3.is_object()) {
-                const boost::json::value* rv = v3.as_object().if_contains("revision_number");
-                if (rv && rv->is_int64()) revision_number = rv->as_int64();
+        {
+            boost::json::object orv;
+            if (parseObject(rawBodyString(res3), orv)) {
+                revision_number = jint(orv, "revision_number", 0);
+                const std::string rev_scene = jstr(orv, "scene_id");
+                if (!rev_scene.empty() && rev_scene != scene_id) {
+                    failMsg("Create scene revision failed: response belongs to scene " + rev_scene + ", expected " + scene_id);
+                    return;
+                }
             }
-        } catch (...) {}
+        }
         if (revision_number < 1) {
-            if (callback) callback(false, "Create scene revision failed: missing revision_number in response");
+            failMsg("Create scene revision failed: response did not contain a valid revision_number.");
             return;
         }
 
-        // 4. Publish via explicit POST action route (no X-HTTP-Method-Override).
+        // 5. Publish the saved revision: explicit POST action route (no PATCH override).
         LLSD res4 = adapter->postRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
             api_base + "/api/v1/scenes/" + scene_id + "/publish",
@@ -1476,21 +1731,98 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             failStep("Publish scene", res4);
             return;
         }
-        bool published_ok = false;
-        try {
-            auto v4 = boost::json::parse(rawBodyString(res4));
-            if (v4.is_object()) {
-                const boost::json::value* sv = v4.as_object().if_contains("status");
-                published_ok = sv && sv->is_string() && sv->as_string() == "published";
+        {
+            boost::json::object opub;
+            if (!parseObject(rawBodyString(res4), opub)) {
+                failMsg("Publish scene failed: response was not a JSON scene object.");
+                return;
             }
-        } catch (...) {}
-        if (!published_ok) {
-            if (callback) callback(false, "Publish scene failed: server did not confirm status=published");
+            const std::string st = jstr(opub, "status");
+            const long long cur_rev = jint(opub, "current_revision", -1);
+            if (st != "published" || cur_rev != revision_number || jstr(opub, "id") != scene_id) {
+                failMsg("Publish scene failed: server replied status='" + st + "', current_revision=" +
+                        std::to_string(cur_rev) + " (expected status='published', current_revision=" +
+                        std::to_string(revision_number) + ").");
+                return;
+            }
+        }
+
+        // 6. Confirm the server actually persisted the published state: GET the scene.
+        LLSD res_get = adapter->getRawAndSuspend(
+            std::make_shared<LLCore::HttpRequest>(),
+            api_base + "/api/v1/scenes/" + scene_id,
+            makeOptions(),
+            makeHeaders("application/json"));
+        if (!httpOk(res_get)) {
+            failStep("Verify saved scene (GET)", res_get);
             return;
+        }
+        {
+            boost::json::object og;
+            if (!parseObject(rawBodyString(res_get), og)) {
+                failMsg("Verify saved scene failed: GET response was not a JSON scene object.");
+                return;
+            }
+            const std::string st = jstr(og, "status");
+            const long long cur_rev = jint(og, "current_revision", -1);
+            const std::string saved_title = jstr(og, "title");
+            if (jstr(og, "id") != scene_id || st != "published" || cur_rev != revision_number) {
+                failMsg("Verify saved scene failed: server reports status='" + st + "', current_revision=" +
+                        std::to_string(cur_rev) + " (expected published / " + std::to_string(revision_number) + ").");
+                return;
+            }
+            if (saved_title != clean_title) {
+                failMsg("Verify saved scene failed: server title '" + saved_title + "' does not match '" + clean_title + "'.");
+                return;
+            }
+        }
+
+        // 7. Confirm the published revision content is persisted: GET the revision and
+        //    compare its manifest model count with what this scene contains.
+        LLSD res_rev = adapter->getRawAndSuspend(
+            std::make_shared<LLCore::HttpRequest>(),
+            api_base + "/api/v1/scenes/" + scene_id + "/revisions/" + std::to_string(revision_number),
+            makeOptions(),
+            makeHeaders("application/json"));
+        if (!httpOk(res_rev)) {
+            failStep("Verify saved revision (GET)", res_rev);
+            return;
+        }
+        {
+            boost::json::object orv;
+            if (!parseObject(rawBodyString(res_rev), orv)) {
+                failMsg("Verify saved revision failed: GET response was not a JSON revision object.");
+                return;
+            }
+            if (jint(orv, "revision_number", -1) != revision_number || jstr(orv, "scene_id") != scene_id) {
+                failMsg("Verify saved revision failed: server returned a different revision/scene.");
+                return;
+            }
+            size_t server_models = 0;
+            bool manifest_ok = false;
+            const auto* mv = orv.if_contains("manifest");
+            if (mv && mv->is_object()) {
+                const boost::json::object& mo = mv->as_object();
+                const std::string fmt = jstr(mo, "format");
+                const long long ver = jint(mo, "formatVersion", 0);
+                const auto* cv = mo.if_contains("content");
+                const auto* models_v = (cv && cv->is_object()) ? cv->as_object().if_contains("models") : nullptr;
+                if (fmt == "inrealm-scene-pack" && ver == 1 && models_v && models_v->is_array()) {
+                    server_models = models_v->as_array().size();
+                    manifest_ok = true;
+                }
+            }
+            if (!manifest_ok || server_models != expected_model_count) {
+                failMsg("Verify saved revision failed: server manifest does not match (models=" +
+                        std::to_string(server_models) + ", expected " + std::to_string(expected_model_count) + ").");
+                return;
+            }
         }
 
         if (callback) {
-            callback(true, "Saved & Published: " + scene_id + " (revision " + std::to_string(revision_number) + ")");
+            callback(true, "Saved & Published: " + scene_id + " (revision " + std::to_string(revision_number) +
+                           ", " + std::to_string(expected_model_count) + " model" +
+                           (expected_model_count == 1 ? "" : "s") + " verified on server)");
         }
     });
 }

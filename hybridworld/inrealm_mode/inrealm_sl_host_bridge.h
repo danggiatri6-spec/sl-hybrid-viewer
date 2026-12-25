@@ -93,6 +93,17 @@ public:
     bool importLocalScenePackFile(const std::string& pack_path, std::string& out_message);
     bool removeInstalledLocalScene(const std::string& scene_id, std::string& out_message);
 
+    // ---- Creator save flows: local export is separate from cloud publish --------
+    // Export the current Creator scene as an offline ".inrealm" pack. Purely
+    // local: no cloud API base, owner key or network; requires Creator mode.
+    bool exportLocalScenePackToFile(const std::string& title, const std::string& out_path, std::string& out_message);
+    // Cross-platform default export directory (LL_PATH_USER_SETTINGS/inrealm_exports).
+    std::string defaultLocalExportDirectory() const;
+    // Publish the current Creator scene to InRealm Cloud using the configured
+    // per-owner credential (InRealmOwnerApiKey); success is reported only after
+    // the server confirms the persisted scene/revision.
+    void publishCurrentSceneToCloud(const std::string& title);
+
 
     InRealmModeController& controller() { return controller_; }
     const InRealmModeController& controller() const { return controller_; }

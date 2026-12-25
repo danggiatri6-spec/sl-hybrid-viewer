@@ -657,6 +657,18 @@
              function="InRealm.CloseLocalScene" />
         </menu_item_call>
         <menu_item_call
+         label="Export Local InRealm Scene..."
+         name="Export Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.ExportLocalScene" />
+        </menu_item_call>
+        <menu_item_call
+         label="Publish InRealm Scene to Cloud..."
+         name="Publish InRealm Scene to Cloud">
+            <menu_item_call.on_click
+             function="InRealm.PublishScene" />
+        </menu_item_call>
+        <menu_item_call
          label="Landmark This Place"
          name="Create Landmark Here">
             <menu_item_call.on_click

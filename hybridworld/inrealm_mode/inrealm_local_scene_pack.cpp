@@ -15,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 namespace hybridworld::inrealm::local_pack {
@@ -1373,6 +1374,248 @@ bool writeBytesToFile(const fs::path& path, const std::vector<uint8_t>& bytes, s
 // ===========================================================================
 // Public API
 // ===========================================================================
+
+
+// ===========================================================================
+// Local pack writer (Creator "Export Local InRealm Scene" / .inrealm export)
+// ===========================================================================
+
+bool writePackFile(const std::string& out_path,
+                   const std::string& manifest_json,
+                   const std::vector<LocalPackFile>& files,
+                   std::string& out_error) {
+    out_error.clear();
+    if (out_path.empty()) {
+        out_error = "output path is empty";
+        return false;
+    }
+    if (manifest_json.empty()) {
+        out_error = "manifest JSON is empty";
+        return false;
+    }
+    if (manifest_json.size() > kMaxManifestBytes) {
+        out_error = "manifest.json exceeds the 1 MiB limit";
+        return false;
+    }
+    LocalScenePack pack;
+    if (!parseManifestJson(manifest_json, pack, out_error)) return false;
+
+    std::unordered_map<std::string, const std::vector<uint8_t>*> by_path;
+    for (const auto& f : files) {
+        if (!isSafeAssetPath(f.path)) {
+            out_error = "unsafe asset path in export: " + f.path;
+            return false;
+        }
+        if (f.path == kManifestName) {
+            out_error = "asset list must not contain manifest.json";
+            return false;
+        }
+        if (by_path.find(f.path) != by_path.end()) {
+            out_error = "duplicate asset in export: " + f.path;
+            return false;
+        }
+        if (static_cast<uint64_t>(f.data.size()) > kMaxFileBytes) {
+            out_error = "asset exceeds the 64 MiB limit: " + f.path;
+            return false;
+        }
+        by_path[f.path] = &f.data;
+    }
+    if (pack.assets.size() + 1 > kMaxFiles) {
+        out_error = "pack contains too many files";
+        return false;
+    }
+
+    std::vector<std::pair<std::string, const std::vector<uint8_t>*>> ordered;
+    ordered.reserve(pack.assets.size());
+    uint64_t total_bytes = manifest_json.size();
+    for (const auto& a : pack.assets) {
+        auto it = by_path.find(a.path);
+        if (it == by_path.end()) {
+            out_error = "manifest references missing asset: " + a.path;
+            return false;
+        }
+        if (!validateAssetBytes(a.path, *it->second, out_error)) return false;
+        total_bytes += it->second->size();
+        if (total_bytes > kMaxTotalBytes) {
+            out_error = "pack exceeds the 256 MiB total limit";
+            return false;
+        }
+        ordered.emplace_back(a.path, it->second);
+    }
+    if (by_path.size() != ordered.size()) {
+        out_error = "export contains asset files the manifest does not reference";
+        return false;
+    }
+
+    // DOS timestamp for ZIP headers (local time, cross-platform).
+    const std::time_t now = std::time(nullptr);
+    std::tm tm_buf{};
+#if defined(_WIN32)
+    localtime_s(&tm_buf, &now);
+#else
+    localtime_r(&now, &tm_buf);
+#endif
+    const uint16_t dos_time = static_cast<uint16_t>(
+        ((tm_buf.tm_hour & 0x1F) << 11) | ((tm_buf.tm_min & 0x3F) << 5) | ((tm_buf.tm_sec / 2) & 0x1F));
+    const int year = std::max(tm_buf.tm_year + 1900, 1980);
+    const uint16_t dos_date = static_cast<uint16_t>(
+        (((year - 1980) & 0x7F) << 9) | (((tm_buf.tm_mon + 1) & 0x0F) << 5) | (tm_buf.tm_mday & 0x1F));
+
+    struct OutEntry {
+        std::string name;
+        const uint8_t* data;
+        size_t size;
+        uint32_t crc;
+        uint32_t local_offset;
+    };
+    std::vector<OutEntry> entries;
+    entries.reserve(ordered.size() + 1);
+    std::vector<uint8_t> archive;
+    archive.reserve(static_cast<size_t>(total_bytes) + 512 + ordered.size() * 128);
+
+    auto appendBytes = [&archive](const void* p, size_t n) {
+        if (n == 0) return;
+        const uint8_t* b = static_cast<const uint8_t*>(p);
+        archive.insert(archive.end(), b, b + n);
+    };
+    auto appendLe16 = [&archive](uint16_t v) {
+        archive.push_back(static_cast<uint8_t>(v & 0xFF));
+        archive.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    };
+    auto appendLe32 = [&archive](uint32_t v) {
+        archive.push_back(static_cast<uint8_t>(v & 0xFF));
+        archive.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+        archive.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+        archive.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+    };
+
+    auto addStoredEntry = [&](const std::string& name, const uint8_t* data, size_t size) -> bool {
+        if (name.size() > kMaxStoredNameBytes) {
+            out_error = "file name is too long for the pack: " + name;
+            return false;
+        }
+        if (archive.size() > 0xFFFFFFFFull || size > 0xFFFFFFFFull) {
+            out_error = "pack is too large for a non-ZIP64 archive";
+            return false;
+        }
+        const uint32_t crc = static_cast<uint32_t>(
+            crc32(0L, size > 0 ? reinterpret_cast<const Bytef*>(data) : reinterpret_cast<const Bytef*>(""), static_cast<uInt>(size)));
+        OutEntry e;
+        e.name = name;
+        e.data = data;
+        e.size = size;
+        e.crc = crc;
+        e.local_offset = static_cast<uint32_t>(archive.size());
+        entries.push_back(e);
+
+        appendLe32(0x04034b50u);              // local file header signature
+        appendLe16(20);                       // version needed to extract (2.0)
+        appendLe16(0);                        // general purpose bit flag
+        appendLe16(0);                        // compression method: stored
+        appendLe16(dos_time);
+        appendLe16(dos_date);
+        appendLe32(crc);
+        appendLe32(static_cast<uint32_t>(size));  // compressed size
+        appendLe32(static_cast<uint32_t>(size));  // uncompressed size
+        appendLe16(static_cast<uint16_t>(name.size()));
+        appendLe16(0);                        // extra field length
+        appendBytes(name.data(), name.size());
+        appendBytes(data, size);
+        return true;
+    };
+
+    if (!addStoredEntry(kManifestName, reinterpret_cast<const uint8_t*>(manifest_json.data()), manifest_json.size())) {
+        return false;
+    }
+    for (const auto& kv : ordered) {
+        const std::vector<uint8_t>& bytes = *kv.second;
+        const uint8_t* ptr = bytes.empty() ? reinterpret_cast<const uint8_t*>("") : bytes.data();
+        if (!addStoredEntry(kv.first, ptr, bytes.size())) return false;
+    }
+
+    const uint32_t cd_offset = static_cast<uint32_t>(archive.size());
+    for (const auto& e : entries) {
+        appendLe32(0x02014b50u);              // central directory header signature
+        appendLe16(20);                       // version made by
+        appendLe16(20);                       // version needed to extract
+        appendLe16(0);                        // general purpose bit flag
+        appendLe16(0);                        // compression method: stored
+        appendLe16(dos_time);
+        appendLe16(dos_date);
+        appendLe32(e.crc);
+        appendLe32(static_cast<uint32_t>(e.size));
+        appendLe32(static_cast<uint32_t>(e.size));
+        appendLe16(static_cast<uint16_t>(e.name.size()));
+        appendLe16(0);                        // extra field length
+        appendLe16(0);                        // file comment length
+        appendLe16(0);                        // disk number start
+        appendLe16(0);                        // internal file attributes
+        appendLe32(0);                        // external file attributes
+        appendLe32(e.local_offset);
+        appendBytes(e.name.data(), e.name.size());
+    }
+    const uint32_t cd_size = static_cast<uint32_t>(archive.size()) - cd_offset;
+    appendLe32(0x06054b50u);                  // end of central directory signature
+    appendLe16(0);                            // number of this disk
+    appendLe16(0);                            // disk with central directory
+    appendLe16(static_cast<uint16_t>(entries.size()));
+    appendLe16(static_cast<uint16_t>(entries.size()));
+    appendLe32(cd_size);
+    appendLe32(cd_offset);
+    appendLe16(0);                            // comment length
+
+    const fs::path out(out_path);
+    std::error_code ec;
+    if (out.has_parent_path()) {
+        fs::create_directories(out.parent_path(), ec);
+        if (ec) {
+            out_error = "cannot create output directory: " + ec.message();
+            return false;
+        }
+    }
+    fs::path tmp = out;
+    tmp += ".writing";
+    fs::remove(tmp, ec);
+    ec.clear();
+    {
+        std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+        if (!ofs) {
+            out_error = "cannot open output file for writing: " + out_path;
+            return false;
+        }
+        ofs.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));
+        ofs.flush();
+        if (!ofs.good()) {
+            out_error = "failed while writing archive: " + out_path;
+            ofs.close();
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    // Self-check: the produced archive must pass the same validation used at import.
+    LocalScenePack check;
+    std::string check_err;
+    if (!validatePackFile(tmp.string(), check, check_err)) {
+        out_error = "written archive failed self-validation: " + check_err;
+        fs::remove(tmp, ec);
+        return false;
+    }
+    ec.clear();
+    fs::rename(tmp, out, ec);
+    if (ec) {
+        // Windows rename does not replace an existing destination.
+        std::error_code ec2;
+        fs::remove(out, ec2);
+        ec.clear();
+        fs::rename(tmp, out, ec);
+        if (ec) {
+            out_error = "cannot move archive into place: " + ec.message();
+            fs::remove(tmp, ec2);
+            return false;
+        }
+    }
+    return true;
+}
 
 std::string joinLibraryPath(const std::string& library_root, const std::string& child) {
     if (library_root.empty()) return child;

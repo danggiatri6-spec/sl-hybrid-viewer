@@ -3458,6 +3458,51 @@ class LLInRealmCloseLocalScene : public view_listener_t
     }
 };
 
+// InRealm Creator local export: save the current builder scene as a ".inrealm"
+// pack via the cross-platform save dialog. Purely local (no cloud, no owner key).
+class LLInRealmExportLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        std::string title = "Untitled Scene";
+        if (LLViewerRegion* region = gAgent.getRegion())
+        {
+            title = region->getName() + " Scene";
+        }
+        const std::string proposed_name =
+            hybridworld::inrealm::InRealmSceneBuilder::localPackSceneIdForTitle(title) + ".inrealm";
+        LLFilePickerReplyThread::startPicker(
+            [title](const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter, LLFilePicker::ESaveFilter)
+            {
+                if (LLAppViewer::instance()->quitRequested())
+                {
+                    return;
+                }
+                if (filenames.empty())
+                {
+                    return;
+                }
+                std::string msg;
+                hybridworld::inrealm::InRealmSlHostBridge::instance().exportLocalScenePackToFile(title, filenames[0], msg);
+            },
+            LLFilePicker::FFSAVE_ALL,
+            proposed_name);
+        return true;
+    }
+};
+
+// InRealm Creator cloud publish: uses the configured provisioned owner
+// credential (InRealmOwnerApiKey) and shows the exact failure reason if any step
+// (PATCH, upload, revision, publish, verification GET) fails.
+class LLInRealmPublishScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().publishCurrentSceneToCloud("");
+        return true;
+    }
+};
+
 
 
 class LLObjectBuild : public view_listener_t
@@ -10764,6 +10809,8 @@ void initialize_menus()
     view_listener_t::addMenu(new LLInRealmToggleCreatorMode(), "InRealm.ToggleCreatorMode");
     view_listener_t::addMenu(new LLInRealmOpenLocalScene(), "InRealm.OpenLocalScene");
     view_listener_t::addMenu(new LLInRealmCloseLocalScene(), "InRealm.CloseLocalScene");
+    view_listener_t::addMenu(new LLInRealmExportLocalScene(), "InRealm.ExportLocalScene");
+    view_listener_t::addMenu(new LLInRealmPublishScene(), "InRealm.PublishScene");
     view_listener_t::addMenu(new LLShowSidetrayPanel(), "ShowSidetrayPanel");
     view_listener_t::addMenu(new LLSidetrayPanelVisible(), "SidetrayPanelVisible");
     view_listener_t::addMenu(new LLSomethingSelected(), "SomethingSelected");

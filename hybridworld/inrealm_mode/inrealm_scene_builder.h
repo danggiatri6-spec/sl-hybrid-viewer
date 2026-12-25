@@ -86,6 +86,13 @@ public:
     // Export layout JSON locally
     bool exportLayoutJson(const std::string& title, const std::string& out_path, std::string& out_error) const;
 
+    // Export the current builder content as a local ".inrealm" scene pack
+    // (Creator local save; purely local, no cloud API, owner key or network).
+    // The scene id is derived deterministically from the title so re-exporting
+    // and importing replaces the same local scene in the library.
+    bool exportLocalPack(const std::string& title, const std::string& out_path, std::string& out_error) const;
+    static std::string localPackSceneIdForTitle(const std::string& title);
+
     // Upload local GLBs + manifest & publish to InRealm2 backend
     void saveAndPublishSceneAsync(
         const std::string& cloud_api_base,

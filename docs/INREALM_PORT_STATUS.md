@@ -128,6 +128,81 @@ replace/rollback lifecycle unit tests and source guards for offline wiring).
 Status: `IMPLEMENTED + UNIT/SOURCE-GUARD TESTED` on Linux; `NOT BUILT` with
 MSVC / the full Viewer and `NOT RUN` in a live Viewer session.
 
+## Creator save & publish integrity (§八)
+
+Goal: Creator save/publish must use real authentication, real HTTP verbs,
+verify the server actually persisted the scene, keep local export separate from
+cloud publishing, and never report success on failure.
+
+Backend (`inrealm2back`, local commit `85e84a4`, full pytest 253 passed /
+5 skipped):
+
+- Removed the hardcoded development owner key (`dev-owner-key-change-me`) and
+  the static-key compatibility branch. `security.require_owner` now accepts
+  only per-owner credentials provisioned via `POST /api/v1/admin/owners`
+  (stored as SHA-256 hashes in `owner_credentials`); missing / unknown /
+  revoked keys return 401.
+- `scripts/run_local.sh` no longer exports a dev owner key; it generates
+  `$INREALM_DATA_DIR/dev_provisioning_key` (0600) and exports
+  `INREALM_PROVISIONING_KEY`. `scripts/seed_demo.py` provisions a per-owner key
+  and confirms the publish with a follow-up GET.
+- Added `tests/test_owner_auth_hardening.py`; updated
+  `test_gateway_heartbeat.py` and `test_rezzer_preset_sync.py` to use
+  provisioned owner keys.
+
+Viewer:
+
+- `indra/llmessage/llcorehttputil.{h,cpp}`: added
+  `HttpCoroutineAdapter::patchRawAndSuspend(request, url, rawbody, options,
+  headers)` sending verbatim JSON via a real HTTP PATCH
+  (`request->requestPatch(...)` + `HttpCoroRawHandler`).
+- `InRealmSceneBuilder::saveAndPublishSceneAsync` rewritten:
+  1. preflight (API base / owner key present, non-empty scene, readable local
+     GLB, valid asset path, rejects placeholder / cloud-only items);
+  2. `POST /api/v1/scenes` → scene id;
+  3. real `PATCH /api/v1/scenes/{id}` (`title`, `visibility`) + response check;
+  4. per-unique-GLB multipart upload, local SHA-256 verified against the
+     server-returned `sha256` and `asset_path`;
+  5. `POST /revisions` → `revision_number` / `scene_id` check;
+  6. `POST /publish` → `status == "published"`, `current_revision`, `id` check;
+  7. confirmation `GET /api/v1/scenes/{id}` (status / current_revision / title)
+     and `GET /api/v1/scenes/{id}/revisions/{n}` (`format ==
+     "inrealm-scene-pack"`, `formatVersion == 1`, model count matches);
+  8. only after all checks pass is success reported. Every failure message
+     starts with `Publish failed:` (or the failing step) and includes HTTP
+     status + server detail. Chat `save_scene` shows the message verbatim via
+     `showSystemTipSafe("InRealm: " + msg)`.
+- Local export is fully separated from cloud publish:
+  - `inrealm_local_scene_pack.{h,cpp}`: `LocalPackFile` + `writePackFile(...)`
+    (stored-only ZIP writer: local headers + central directory + EOCD, zlib
+    CRC32, cross-platform local time; re-validates manifest and every asset,
+    rejects unsafe/duplicate/unreferenced files and oversize inputs; writes
+    `<out>.writing`, self-validates with `validatePackFile`, then renames into
+    place).
+  - `InRealmSceneBuilder::exportLocalPack(title, out_path, out_error)` and
+    `localPackSceneIdForTitle(title)`: deterministic `local_<slug>` scene id so
+    re-export + re-import replaces the same local library scene; rejects empty
+    scenes, placeholders and cloud-only items; no cloud API base, owner key or
+    network.
+  - Host bridge: `exportLocalScenePackToFile(title, out_path, out_message)`
+    (Creator-mode gated, appends `.inrealm`, offline), cross-platform default
+    directory `LL_PATH_USER_SETTINGS/inrealm_exports/` via
+    `defaultLocalExportDirectory()`, and `publishCurrentSceneToCloud(title)`
+    (Creator-mode gated, uses `InRealmCloudApiBase` + `InRealmOwnerApiKey`).
+  - Chat: `/inrealm export_local [title]` (local only, default export directory).
+  - Menu: `World > Export Local InRealm Scene...` (`InRealm.ExportLocalScene`,
+    cross-platform save dialog `LLFilePicker::FFSAVE_ALL` with proposed
+    `<scene_id>.inrealm`) and `World > Publish InRealm Scene to Cloud...`
+    (`InRealm.PublishScene`).
+
+Tests: `tests/scene_publish_guard` (6 source-guard tests: real PATCH, raw JSON
+body, upload SHA-256 verification, confirmation GETs, success only after
+verification, no dev owner key) and `tests/inrealm_local_scene_pack` (ZIP writer
+round-trip/overwrite/failure unit tests + guards for export, menu, chat and
+offline separation). All nine suites pass on Linux. Status: `IMPLEMENTED +
+UNIT/SOURCE-GUARD TESTED` on Linux; full Viewer `NOT BUILT`, `NOT RUN` in a
+live Viewer session; backend covered by pytest but not re-deployed.
+
 ## Adaptation made for the Linden base
 
 - `rlvactions.h` (Firestorm RLVa) is now optional via `__has_include`; touch/sit

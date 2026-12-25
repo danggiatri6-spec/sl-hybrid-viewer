@@ -108,6 +108,23 @@ bool removeInstalledScene(const std::string& library_root, const std::string& sc
 // Read the installed manifest.json text for a library entry.
 bool readInstalledManifest(const LocalSceneEntry& entry, std::string& out_manifest_json, std::string& out_error);
 
+// One asset file supplied to writePackFile (relative pack path + raw bytes).
+struct LocalPackFile {
+    std::string path;
+    std::vector<uint8_t> data;
+};
+
+// Create a .inrealm ZIP archive locally (stored entries + CRC32) from manifest
+// JSON and exactly the asset files it references. The manifest and every asset
+// are validated with the same rules as installPack (so a written pack can be
+// re-imported by installPack / opened via InRealm Local), and the written
+// archive is re-validated with validatePackFile before it is atomically moved
+// into place. No cloud, network or owner credential is involved.
+bool writePackFile(const std::string& out_path,
+                   const std::string& manifest_json,
+                   const std::vector<LocalPackFile>& files,
+                   std::string& out_error);
+
 // Library root directory used by the Viewer when a settings path is given.
 // (Pure string join; does not create directories.)
 std::string joinLibraryPath(const std::string& library_root, const std::string& child);
