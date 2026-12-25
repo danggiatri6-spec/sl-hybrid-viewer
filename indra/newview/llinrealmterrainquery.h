@@ -285,6 +285,7 @@ namespace InRealm
         WaterPoint3D waterfall_bottom;
         double waterfall_width_meters = 0.0;
         double waterfall_flow_speed_mps = 0.0;
+        double waterfall_drop_height_meters = 0.0;
         bool waterfall_mist_enabled = false;
     };
 
@@ -336,6 +337,7 @@ namespace InRealm
                         !std::isfinite(body.waterfall_bottom.y) || !std::isfinite(body.waterfall_bottom.z) ||
                         !std::isfinite(body.waterfall_width_meters) || body.waterfall_width_meters <= 0.0 ||
                         !std::isfinite(body.waterfall_flow_speed_mps) || body.waterfall_flow_speed_mps < 0.0 ||
+                        !std::isfinite(body.waterfall_drop_height_meters) || body.waterfall_drop_height_meters <= 0.0 ||
                         body.waterfall_top.z <= body.waterfall_bottom.z ||
                         std::hypot(body.waterfall_bottom.x - body.waterfall_top.x,
                                    body.waterfall_bottom.y - body.waterfall_top.y) >
@@ -471,7 +473,7 @@ namespace InRealm
                     return polygonArea(body.polygon);
                 case WaterBoundaryKind::WaterfallCurtain:
                     return body.waterfall_width_meters *
-                        std::max(0.01, body.waterfall_top.z - body.waterfall_bottom.z);
+                        std::max(0.01, body.waterfall_drop_height_meters);
                 case WaterBoundaryKind::RiverSpline:
                 {
                     double area = 0.0;
