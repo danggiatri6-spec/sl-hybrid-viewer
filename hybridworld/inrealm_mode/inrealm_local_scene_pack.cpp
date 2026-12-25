@@ -38,7 +38,7 @@ namespace fs = std::filesystem;
 // ===========================================================================
 
 struct JsonValue {
-    enum class Type { Null, Bool, Number, String, Array, Object };
+    enum class Type { Null, Boolean, Number, String, Array, Object };
     Type type = Type::Null;
     bool boolean = false;
     double number = 0.0;
@@ -100,8 +100,8 @@ private:
             out.type = JsonValue::Type::String;
             return parseString(out.string);
         }
-        if (c == 't' && matchLiteral("true")) { out.type = JsonValue::Type::Bool; out.boolean = true; return true; }
-        if (c == 'f' && matchLiteral("false")) { out.type = JsonValue::Type::Bool; out.boolean = false; return true; }
+        if (c == 't' && matchLiteral("true")) { out.type = JsonValue::Type::Boolean; out.boolean = true; return true; }
+        if (c == 'f' && matchLiteral("false")) { out.type = JsonValue::Type::Boolean; out.boolean = false; return true; }
         if (c == 'n' && matchLiteral("null")) { out.type = JsonValue::Type::Null; return true; }
         if (c == '-' || (c >= '0' && c <= '9')) return parseNumber(out);
         return fail("unexpected character in JSON");
@@ -492,11 +492,11 @@ bool validateEnvironmentObject(const JsonValue& env, bool allow_sky_env, std::se
                          "environment", err)) {
         return false;
     }
-    if (const JsonValue* v = env.find("useSlNativeSky"); v && v->type != JsonValue::Type::Bool) {
+    if (const JsonValue* v = env.find("useSlNativeSky"); v && v->type != JsonValue::Type::Boolean) {
         err = "environment.useSlNativeSky must be a boolean";
         return false;
     }
-    if (const JsonValue* v = env.find("useSlNativeLighting"); v && v->type != JsonValue::Type::Bool) {
+    if (const JsonValue* v = env.find("useSlNativeLighting"); v && v->type != JsonValue::Type::Boolean) {
         err = "environment.useSlNativeLighting must be a boolean";
         return false;
     }
@@ -575,7 +575,7 @@ bool validateTerrainObject(const JsonValue& terrain, std::set<std::string>& refs
         }
     }
     if (const JsonValue* elc = terrain.find("enableLocalCollision")) {
-        if (elc->type != JsonValue::Type::Bool) {
+        if (elc->type != JsonValue::Type::Boolean) {
             err = "terrain.enableLocalCollision must be a boolean";
             return false;
         }
@@ -628,11 +628,11 @@ bool validateOptionalLayerFields(const JsonValue& root, std::string& err) {
             return false;
         }
     }
-    if (const JsonValue* v = root.find("hide_outside_parcel"); v && v->type != JsonValue::Type::Bool) {
+    if (const JsonValue* v = root.find("hide_outside_parcel"); v && v->type != JsonValue::Type::Boolean) {
         err = "hide_outside_parcel must be a boolean";
         return false;
     }
-    if (const JsonValue* v = root.find("ocean_enabled"); v && v->type != JsonValue::Type::Bool) {
+    if (const JsonValue* v = root.find("ocean_enabled"); v && v->type != JsonValue::Type::Boolean) {
         err = "ocean_enabled must be a boolean";
         return false;
     }
@@ -1446,7 +1446,7 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         parsed.ocean_level_meters = static_cast<float>(legacy_level->number);
         parsed.ocean_material.wave_amplitude = static_cast<float>(legacy_wave->number);
         if (const JsonValue* legacy_enabled = root.find("enabled")) {
-            if (legacy_enabled->type != JsonValue::Type::Bool) { out_error = "legacy water enabled must be boolean"; return false; }
+            if (legacy_enabled->type != JsonValue::Type::Boolean) { out_error = "legacy water enabled must be boolean"; return false; }
             parsed.ocean_enabled = legacy_enabled->boolean;
         }
         if (const JsonValue* color = root.find("shallowColor")) {
@@ -1468,7 +1468,7 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         return false;
     }
     const JsonValue* enabled = ocean->find("enabled");
-    if (!enabled || enabled->type != JsonValue::Type::Bool ||
+    if (!enabled || enabled->type != JsonValue::Type::Boolean ||
         !read_number(ocean->find("levelMeters"), parsed.ocean_level_meters, "ocean.levelMeters") ||
         !read_color(ocean->find("shallowColor"), parsed.ocean_material.shallow_color, "ocean.shallowColor", out_error) ||
         !read_color(ocean->find("deepColor"), parsed.ocean_material.deep_color, "ocean.deepColor", out_error) ||
@@ -1479,7 +1479,7 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
     }
     parsed.ocean_enabled = enabled->boolean;
     const JsonValue* horizon_fog = ocean->find("horizonFog");
-    if (!horizon_fog || horizon_fog->type != JsonValue::Type::Bool) {
+    if (!horizon_fog || horizon_fog->type != JsonValue::Type::Boolean) {
         out_error = "ocean.horizonFog must be boolean";
         return false;
     }
