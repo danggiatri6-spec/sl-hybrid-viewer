@@ -204,6 +204,31 @@ void testAssetValidation() {
     CHECK_ERR(err, "external URI");
 }
 
+void testWaterJsonParsing() {
+    const std::string water = R"JSON({
+      "enabled": true, "levelY": 20, "shallowColor": "#2dd4bf", "deepColor": "#0f766e",
+      "ocean": {"enabled": true, "levelMeters": 20, "shallowColor": "#2dd4bf",
+        "deepColor": "#0f766e", "waveAmplitude": 0.8, "waveFrequency": 2.5, "horizonFog": true},
+      "lakes": [{"id":"lake_a","center":{"x":10,"z":20},"radiusMeters":30,
+        "elevationMeters": 22.5,"rippleStrength":0.3,
+        "boundaryPoints":[{"x":0,"z":0},{"x":20,"z":0},{"x":15,"z":18},{"x":2,"z":16}]}],
+      "streams": [{"id":"river_a","points":[{"x":-10,"z":0},{"x":0,"z":2},{"x":10,"z":5}],
+        "widthMeters":4.5,"flowSpeed":1.8,"foamIntensity":0.4}]
+    })JSON";
+    WaterSystemSpec parsed;
+    std::string err;
+    CHECK(parseWaterJson(water, parsed, err));
+    CHECK(parsed.ocean_enabled && parsed.ocean_level_meters == 20.0f);
+    CHECK(parsed.lakes.size() == 1 && parsed.lakes[0].boundary_points.size() == 4);
+    CHECK(parsed.lakes[0].boundary_points[2].x == 15.0f);
+    CHECK(parsed.rivers.size() == 1 && parsed.rivers[0].points.size() == 3);
+    CHECK(parsed.rivers[0].width_meters == 4.5f && parsed.rivers[0].flow_speed == 1.8f);
+
+    CHECK(!parseWaterJson(R"({"ocean":{},"lakes":[],"streams":[]})", parsed, err));
+    CHECK(!parseWaterJson(R"({"ocean":{"enabled":true,"levelMeters":0,"shallowColor":"#fff","deepColor":"#000","waveAmplitude":1,"waveFrequency":1,"horizonFog":true},"lakes":[],"streams":[]})", parsed, err));
+    CHECK(!parseWaterJson(R"({"ocean":{"enabled":true,"levelMeters":0,"shallowColor":"#ffffff","deepColor":"#000000","waveAmplitude":1,"waveFrequency":1,"horizonFog":true},"lakes":[{"id":"x","center":{"x":0,"z":0},"radiusMeters":2,"elevationMeters":0,"rippleStrength":0.1,"boundaryPoints":[{"x":0,"z":0},{"x":1,"z":0}]}],"streams":[]})", parsed, err));
+}
+
 void testFixtures(const fs::path& fix_dir) {
     struct Expect { bool ok; const char* error; };
     const std::map<std::string, Expect> expectations = {
@@ -489,6 +514,7 @@ int main(int argc, char** argv) {
     testSafePaths();
     testManifestParsing();
     testAssetValidation();
+    testWaterJsonParsing();
     testFixtures(fix_dir);
     testInstallLifecycle(fix_dir, lib_root);
     testWritePack(lib_root);
