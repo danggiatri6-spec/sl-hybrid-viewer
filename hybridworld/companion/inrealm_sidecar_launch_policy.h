@@ -25,6 +25,7 @@ struct SidecarLaunchSpec
     std::string source{"lavfi"};
     std::string display;
     std::string window_title;
+    std::string window_handle; // native Windows HWND encoded as 0x... for gdigrab
     std::string ffmpeg_path; // optional absolute path to bundled/system FFmpeg
     std::string ready_file;
     std::string discovery_file;
@@ -79,6 +80,16 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
         return fail("invalid preset");
     if (!isValidSidecarSource(s.source))
         return fail("invalid source");
+    if (!s.window_handle.empty())
+    {
+        if (s.window_handle.size() > 32 || containsControlOrSpace(s.window_handle, false))
+            return fail("invalid window_handle");
+        for (const char c : s.window_handle)
+        {
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == 'x' || c == 'X'))
+                return fail("window_handle must be hexadecimal");
+        }
+    }
     if (!s.ffmpeg_path.empty() && containsControlOrSpace(s.ffmpeg_path, true))
         return fail("invalid ffmpeg_path");
     if (s.max_watchers < 1 || s.max_watchers > 4)
@@ -106,6 +117,7 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
     };
     if (!s.display.empty()) { args.push_back("--display"); args.push_back(s.display); }
     if (!s.window_title.empty()) { args.push_back("--window-title"); args.push_back(s.window_title); }
+    if (!s.window_handle.empty()) { args.push_back("--window-hwnd"); args.push_back(s.window_handle); }
     if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
     if (allow_control)
     {
