@@ -29,6 +29,51 @@
 
 namespace hybridworld
 {
+namespace
+{
+class PackageHeightFieldProvider final : public InRealm::TerrainProvider
+{
+public:
+    explicit PackageHeightFieldProvider(const HeightField& field) : mField(field) {}
+
+    InRealm::TerrainSample sampleAt(double scene_x, double scene_y) const override
+    {
+        if (mField.width < 2 || mField.height < 2 ||
+            mField.samples.size() != static_cast<size_t>(mField.width) * mField.height ||
+            !std::isfinite(mField.origin_x) || !std::isfinite(mField.origin_y) ||
+            !std::isfinite(mField.cell_size) || mField.cell_size <= 0.0f ||
+            !std::isfinite(scene_x) || !std::isfinite(scene_y))
+            return InRealm::TerrainSample::unavailable();
+
+        double gx = (scene_x - mField.origin_x) / mField.cell_size;
+        double gy = (scene_y - mField.origin_y) / mField.cell_size;
+        const double max_x = static_cast<double>(mField.width - 1);
+        const double max_y = static_cast<double>(mField.height - 1);
+        constexpr double epsilon = 1.0e-8;
+        if (gx < -epsilon || gy < -epsilon || gx > max_x + epsilon || gy > max_y + epsilon)
+            return InRealm::TerrainSample::unavailable();
+
+        gx = std::max(0.0, std::min(gx, max_x));
+        gy = std::max(0.0, std::min(gy, max_y));
+        const uint32_t x0 = std::min(static_cast<uint32_t>(std::floor(gx)), mField.width - 2);
+        const uint32_t y0 = std::min(static_cast<uint32_t>(std::floor(gy)), mField.height - 2);
+        const uint32_t x1 = x0 + 1;
+        const uint32_t y1 = y0 + 1;
+        const double tx = gx - x0;
+        const double ty = gy - y0;
+        const auto at = [this](uint32_t x, uint32_t y) {
+            return static_cast<double>(mField.samples[static_cast<size_t>(y) * mField.width + x]);
+        };
+        const double lower = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
+        const double upper = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
+        return InRealm::TerrainSample::loaded(lower + (upper - lower) * ty, 1);
+    }
+
+private:
+    const HeightField& mField;
+};
+} // namespace
+
 #ifndef HYBRIDWORLD_STANDALONE
 struct HybridWorldGpuMesh
 {
@@ -709,6 +754,29 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     mHasPackageHeightField = !height_field.samples.empty();
     mPackageHeightField = std::move(height_field);
     return true;
+}
+
+bool HybridWorldScene::sampleWaterAt(
+    double scene_x,
+    double scene_y,
+    InRealm::WaterBodySample& out_sample) const
+{
+    return mPackageWaterBodies &&
+        mPackageWaterBodies->resolveAt(scene_x, scene_y, out_sample);
+}
+
+InRealm::WaterDepthResult HybridWorldScene::queryWaterDepthAt(
+    double scene_x,
+    double scene_y) const
+{
+    if (!mPackageWaterBodies)
+    {
+        InRealm::WaterDepthResult result;
+        result.status = InRealm::WaterDepthStatus::NoWaterBody;
+        return result;
+    }
+    const PackageHeightFieldProvider terrain(mPackageHeightField);
+    return InRealm::queryWaterDepth(*mPackageWaterBodies, terrain, scene_x, scene_y);
 }
 
 bool HybridWorldScene::loadScene(const std::string& file_path, bool convert_y_up_to_z_up, std::string& out_error)
