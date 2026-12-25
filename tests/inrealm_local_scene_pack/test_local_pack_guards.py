@@ -69,12 +69,20 @@ def main() -> int:
         "findInstalledScene",
         "removeInstalledScene",
         "readInstalledManifest",
+        "parseWaterJson",
+        "readInstalledWaterSystem",
     ):
         check(sym in module_h, f"module header missing {sym}")
     for sym in ("kPackFormat", "kMaxArchiveBytes", "kMaxManifestBytes", "kMaxFileBytes", "kMaxTotalBytes", "kMaxFiles"):
         check(sym in module_h, f"module header missing limit {sym}")
     check("inrealm-scene-pack" in module_h, "module header must define the inrealm-scene-pack format id")
     check("manifest.json" in module_h, "module header must define manifest.json")
+    check("WaterSystemSpec" in module_h, "module header must expose parsed water runtime data")
+    check("boundaryPoints" in module_cpp and "streams" in module_cpp, "water parser must support lake polygons and river splines")
+    check("upsertWaterSystem" in read("hybridworld/inrealm_mode/inrealm_water_renderer.h"),
+          "water renderer must accept parsed scene water systems")
+    check("upsertWaterSystem(scene_id, anchor_pos, water_system)" in bridge,
+          "scene asset loader must connect parsed water systems to renderer")
     for guard in ("ZIP64", "isSafeAssetPath", "CRC", "inflateInit2"):
         check(guard in module_cpp, f"module implementation missing guard token {guard}")
 
