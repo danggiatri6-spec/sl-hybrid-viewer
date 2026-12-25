@@ -972,6 +972,10 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
         inrealm_gate::reset();
         return;
     }
+    // A cloud parcel is gated until the server proves it is unmanaged or
+    // explicitly grants this avatar build permission. This also covers the
+    // period before the viewer session has finished verification.
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
     {
