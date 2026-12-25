@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "lltoolmgr.h"
 
@@ -257,7 +258,7 @@ LLToolset* LLToolMgr::getCurrentToolset()
 
 void LLToolMgr::setCurrentTool( LLTool* tool )
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode") && is_inrealm_authoring_tool(tool))
+    if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
     {
         tool = LLToolPie::getInstance();
     }
@@ -534,7 +535,7 @@ void LLToolset::addTool(LLTool* tool)
 
 void LLToolset::selectTool(LLTool* tool)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode") && is_inrealm_authoring_tool(tool))
+    if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
     {
         tool = LLToolPie::getInstance();
     }
@@ -549,7 +550,7 @@ void LLToolset::selectToolByIndex( S32 index )
     LLTool *tool = (index >= 0 && index < (S32)mToolList.size()) ? mToolList[index] : NULL;
     if (tool)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode") && is_inrealm_authoring_tool(tool))
+        if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
         {
             tool = LLToolPie::getInstance();
         }
