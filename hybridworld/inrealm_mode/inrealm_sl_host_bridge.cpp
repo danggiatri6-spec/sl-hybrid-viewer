@@ -19,6 +19,7 @@
 #include "../../indra/newview/llsurface.h"
 #include "lluri.h"
 #include "../../indra/newview/llviewercontrol.h"
+#include "../../indra/newview/llviewerwindow.h"
 #include "../companion/inrealm_companion_bridge.h"
 #include "../companion/inrealm_local_transport.h"
 #include "../companion/inrealm_companion_control_policy.h"
@@ -3892,6 +3893,18 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 spec.source = source;
                 spec.preset = preset;
                 spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle");
+#ifdef _WIN32
+                // Capture the actual Viewer HWND by identity, not the whole desktop
+                // and not a fragile localized/title-bar string.
+                if (source == "gdigrab" && spec.window_title.empty()
+                    && gViewerWindow && gViewerWindow->getPlatformWindow())
+                {
+                    std::ostringstream native_hwnd;
+                    native_hwnd << "0x" << std::hex
+                        << reinterpret_cast<std::uintptr_t>(gViewerWindow->getPlatformWindow());
+                    spec.window_handle = native_hwnd.str();
+                }
+#endif
                 spec.ffmpeg_path = gSavedSettings.getString("InRealmStreamFfmpegPath");
                 spec.max_watchers = 4;
                 spec.ready_file = base_tmp + "-ready.json";
