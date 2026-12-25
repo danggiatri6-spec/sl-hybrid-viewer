@@ -192,6 +192,7 @@ class CaptureSpec:
     x: int = 0
     y: int = 0
     window_title: str = ""
+    window_handle: str = ""
     ffmpeg: str = "ffmpeg"
 
 
@@ -265,7 +266,7 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
             *common_out,
         ]
     if spec.source == "gdigrab":
-        target = f"title={spec.window_title}" if spec.window_title else "desktop"
+        target = f"hwnd={spec.window_handle}" if spec.window_handle else (f"title={spec.window_title}" if spec.window_title else "desktop")
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), "-i", target,
@@ -543,7 +544,7 @@ class PeerSession:
         base = self.sidecar.capture
         spec = CaptureSpec(
             source=base.source, width=w, height=h, fps=fps, display=base.display,
-            x=base.x, y=base.y, window_title=base.window_title, ffmpeg=base.ffmpeg,
+            x=base.x, y=base.y, window_title=base.window_title, window_handle=base.window_handle, ffmpeg=base.ffmpeg,
         )
         return ScreenCaptureTrack(spec)
 
@@ -893,7 +894,7 @@ class StreamSidecar:
         self.capture = CaptureSpec(
             source=source, width=width, height=height, fps=fps,
             display=args.display or os.environ.get("DISPLAY", ":0"),
-            x=args.x, y=args.y, window_title=args.window_title or "", ffmpeg=args.ffmpeg,
+            x=args.x, y=args.y, window_title=args.window_title or "", window_handle=args.window_hwnd or "", ffmpeg=args.ffmpeg,
         )
         self.audio_spec: AudioSpec | None = None
         if args.audio != "none":
@@ -1228,6 +1229,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--x", type=int, default=0)
     parser.add_argument("--y", type=int, default=0)
     parser.add_argument("--window-title", default="", help="gdigrab: capture only the window with this title")
+    parser.add_argument("--window-hwnd", default="", help="gdigrab: capture only the native Windows window handle (hex or decimal)")
     parser.add_argument("--audio", choices=["none", "lavfi", "pulse", "alsa", "dshow"], default="none",
                         help="Optional audio capture source (lavfi is a self-test tone)")
     parser.add_argument("--audio-device", default="", help="Device name for pulse/alsa/dshow audio capture")
