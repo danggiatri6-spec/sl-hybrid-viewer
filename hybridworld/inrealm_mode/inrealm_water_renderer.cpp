@@ -1373,6 +1373,9 @@ void InRealmWaterRenderer::removeWaterLayer(const std::string& scene_id) {
                        [&](const WaterLayerSpec& w) { return w.scene_id == scene_id; }),
         layers_.end()
     );
+}
+
+void InRealmWaterRenderer::removeWaterSystem(const std::string& scene_id) {
     systems_.erase(
         std::remove_if(systems_.begin(), systems_.end(),
                        [&](const WaterSystemInstance& w) { return w.scene_id == scene_id; }),
