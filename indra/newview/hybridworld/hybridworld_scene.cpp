@@ -665,10 +665,33 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
     }
 
+    auto water_bodies = std::make_shared<InRealm::WaterBodyRegistry>();
+    if (!manifest.water_file.empty())
+    {
+        std::string water_path;
+        if (!resolveScenePackagePath(package_root, manifest.water_file, water_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(water_path, manifest.water_sha256, out_error))
+            return false;
+        std::ifstream water_stream(water_path, std::ios::binary | std::ios::ate);
+        if (!water_stream.is_open())
+        { out_error = "Failed to open scene water runtime data"; return false; }
+        const std::streamsize water_size = water_stream.tellg();
+        if (water_size <= 0 || water_size > 16 * 1024 * 1024)
+        { out_error = "Scene water runtime data exceeds the 16 MiB limit or is empty"; return false; }
+        water_stream.seekg(0, std::ios::beg);
+        std::string water_json(static_cast<size_t>(water_size), '\\0');
+        if (!water_stream.read(&water_json[0], water_size))
+        { out_error = "Failed to read scene water runtime data"; return false; }
+        if (!InRealm::parseWaterRuntimeJson(water_json, *water_bodies, out_error))
+            return false;
+    }
+
     const bool y_up = manifest.coordinate_system == "gltf_y_up";
     if (!loadScene(scene_path, y_up, out_error))
         return false;
 
+    mPackageWaterBodies = std::move(water_bodies);
     mPackageColliders = std::move(colliders);
     mHasPackageGroundZ = true;
     mPackageGroundZ = manifest.ground_z;
@@ -773,6 +796,7 @@ void HybridWorldScene::unloadScene()
     mPackageSpawnYaw = 0.0f;
     mHasPackageHeightField = false;
     mPackageHeightField = HeightField{};
+    mPackageWaterBodies = std::make_shared<InRealm::WaterBodyRegistry>();
     mLoaded = false;
 }
 
