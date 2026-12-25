@@ -41,6 +41,7 @@
 #include "llfolderview.h"
 #include "llviewercontrol.h"
 #include "llinrealmauthoringpolicy.h"
+#include "llinrealmcreatorgate.h"
 #include "llconsole.h"
 #include "llinventorydefines.h"
 #include "llinventoryfunctions.h"
@@ -1892,7 +1893,7 @@ void menu_create_inventory_item(LLInventoryPanel* panel, LLUUID dest_id, const L
 {
     std::string type_name = userdata.asString();
     if (!inrealm_authoring::canPerformAuthoring(
-            gSavedSettings.getBOOL("InRealmCreatorMode"),
+            inrealm_gate::isCreatorModeActive(),
             inrealm_authoring::isInventoryAuthoringType(type_name)))
     {
         return;
