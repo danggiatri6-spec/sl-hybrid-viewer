@@ -108,6 +108,8 @@ def main() -> int:
     # 11. Packaged sidecar lookup next to Viewer executable and chat locked to local channel 0.
     assert "getExecutableDir()" in stream_body and "inrealm-stream-sidecar" in stream_body
     assert 'spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle")' in stream_body
+    assert 'spec.ffmpeg_path = gSavedSettings.getString("InRealmStreamFfmpegPath")' in stream_body
+    assert "InRealmStreamFfmpegPath" in (ROOT / "indra/newview/app_settings/settings.xml").read_text()
     assert "InRealmStreamWindowTitle" in (ROOT / "indra/newview/app_settings/settings.xml").read_text()
     host_header = (ROOT / "hybridworld/companion/inrealm_sidecar_host.h").read_text()
     host_source = (ROOT / "hybridworld/companion/inrealm_sidecar_host.cpp").read_text()
