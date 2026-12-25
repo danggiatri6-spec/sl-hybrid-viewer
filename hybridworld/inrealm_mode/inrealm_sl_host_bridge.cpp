@@ -866,6 +866,9 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    // Until the server proves this parcel is unmanaged or explicitly grants
+    // build access, keep Creator mode closed for the active cloud parcel.
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
     {
@@ -995,8 +998,8 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
         {
-            // Fail open for the local UI toggle (the server still rejects writes);
-            // keep whatever permission state we had rather than guessing.
+            // Fail closed: an unavailable permission service must not grant
+            // Creator mode on a cloud-managed parcel. Keep Unknown + active gate.
             LL_WARNS("InRealm") << "Parcel build-permission fetch failed: " << status.toString() << LL_ENDL;
             return;
         }
@@ -1357,7 +1360,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     const std::string region_corner = corner_ss.str();
     // Reset the previous parcel's answer immediately; the fresh response decides.
-    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, false);
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     fetchParcelInstancesAsync(parcel_uuid);
     fetchParcelBuildPermissionAsync(parcel_uuid);
     const uint64_t lifecycle_generation = lifecycle_generation_;
