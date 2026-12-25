@@ -1480,17 +1480,39 @@ void renderLocalRiverSurfaces(const std::vector<WaterSystemInstance>& systems,
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
     for (const auto& system : systems) {
         for (const auto& river : system.spec.rivers) {
-            const size_t count = river.points.size();
+            if (river.points.size() < 2) continue;
+
+            // Subdivide long control-point spans so the water strip follows terrain
+            // undulations instead of forming long, elevated chords over valleys.
+            std::vector<std::array<float, 2>> centerline;
+            centerline.reserve(std::min<size_t>(river.points.size() * 8, 8192));
+            constexpr float kMaxSampleSpacing = 2.0f;
+            constexpr size_t kMaxRiverSamples = 8192;
+            centerline.push_back({river.points.front().x, river.points.front().z});
+            for (size_t segment = 1; segment < river.points.size(); ++segment) {
+                const auto& a = river.points[segment - 1];
+                const auto& b = river.points[segment];
+                const float dx = b.x - a.x;
+                const float dz = b.z - a.z;
+                const float length = std::hypot(dx, dz);
+                const size_t steps = std::max<size_t>(1,
+                    static_cast<size_t>(std::ceil(length / kMaxSampleSpacing)));
+                if (centerline.size() + steps > kMaxRiverSamples) break;
+                for (size_t step = 1; step <= steps; ++step) {
+                    const float t = static_cast<float>(step) / static_cast<float>(steps);
+                    centerline.push_back({a.x + dx * t, a.z + dz * t});
+                }
+            }
+            const size_t count = centerline.size();
             if (count < 2) continue;
             std::vector<std::array<float, 3>> left(count), right(count);
-            std::vector<float> heights(count, 0.0f);
             bool valid = true;
             for (size_t i = 0; i < count; ++i) {
-                const auto& p = river.points[i];
-                const auto& prev = river.points[i == 0 ? 0 : i - 1];
-                const auto& next = river.points[i + 1 < count ? i + 1 : count - 1];
-                float tx = next.x - prev.x;
-                float tz = next.z - prev.z;
+                const auto& p = centerline[i];
+                const auto& prev = centerline[i == 0 ? 0 : i - 1];
+                const auto& next = centerline[i + 1 < count ? i + 1 : count - 1];
+                float tx = next[0] - prev[0];
+                float tz = next[1] - prev[1];
                 float len = std::hypot(tx, tz);
                 if (len < 1e-4f) { valid = false; break; }
                 tx /= len; tz /= len;
@@ -1500,16 +1522,16 @@ void renderLocalRiverSurfaces(const std::vector<WaterSystemInstance>& systems,
                 const float miter = std::min(half_width / denom, half_width * 2.0f);
                 float h = 0.0f;
                 if (!terrain->sampleHeightAt(system.scene_id,
-                        system.anchor_position[0] + p.x,
-                        system.anchor_position[1] + p.z, h)) {
+                        system.anchor_position[0] + p[0],
+                        system.anchor_position[1] + p[1], h)) {
                     valid = false;
                     break;
                 }
-                heights[i] = h + 0.035f;
-                left[i] = {system.anchor_position[0] + p.x + nx * miter,
-                           system.anchor_position[1] + p.z + nz * miter, heights[i]};
-                right[i] = {system.anchor_position[0] + p.x - nx * miter,
-                            system.anchor_position[1] + p.z - nz * miter, heights[i]};
+                const float surface_z = h + 0.035f;
+                left[i] = {system.anchor_position[0] + p[0] + nx * miter,
+                           system.anchor_position[1] + p[1] + nz * miter, surface_z};
+                right[i] = {system.anchor_position[0] + p[0] - nx * miter,
+                            system.anchor_position[1] + p[1] - nz * miter, surface_z};
             }
             if (!valid) continue;
             const auto& color = river.material.shallow_color;
