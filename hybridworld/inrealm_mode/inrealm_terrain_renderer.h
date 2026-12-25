@@ -19,6 +19,8 @@ struct TerrainVertex {
 
 struct BuiltTerrainMesh {
     std::string scene_id;
+    uint32_t grid_width{0};
+    uint32_t grid_height{0};
     std::vector<TerrainVertex> vertices;
     std::vector<uint32_t> indices;
 };
@@ -33,6 +35,7 @@ public:
     static BuiltTerrainMesh buildTerrainMesh(const TerrainLayerSpec& spec);
 
     void upsertLayer(const TerrainLayerSpec& spec);
+    bool sampleHeightAt(const std::string& scene_id, float world_x, float world_y, float& out_world_z) const;
     void removeLayer(const std::string& scene_id);
     void clearAll();
     void processPendingGpuDeletes();
