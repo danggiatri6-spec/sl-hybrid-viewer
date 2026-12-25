@@ -19,6 +19,7 @@
 #include "linden_common.h"
 #include "../test/lltut.h"
 #include "../llinrealmterrainquery.h"
+#include "../llinrealmwatermesh.h"
 
 #include <limits>
 
@@ -534,6 +535,88 @@ namespace tut
         ensure("duplicate ID error is explicit", error.find("duplicate water body ID") != std::string::npos);
         ensure_equals("invalid duplicate set does not partially populate registry",
             registry.size(), static_cast<std::size_t>(0));
+    }
+
+
+    template<> template<>
+    void inrealmterrainquery_object::test<27>()
+    {
+        InRealm::WaterBodyDefinition lake;
+        lake.id = "lake-ellipse";
+        lake.type = InRealm::WaterBodyType::Lake;
+        lake.boundary_kind = InRealm::WaterBoundaryKind::Ellipse;
+        lake.center_x = 10.0;
+        lake.center_y = 20.0;
+        lake.radius_x = 8.0;
+        lake.radius_y = 4.0;
+        lake.surface_elevation_z = 6.5;
+        InRealm::WaterSurfaceMesh mesh;
+        InRealm::WaterMeshBuildOptions options;
+        std::string error;
+        ensure("ellipse mesh builds", InRealm::buildWaterSurfaceMesh(lake, mesh, options, error));
+        ensure_equals("ellipse center plus ring vertices", mesh.vertices.size(), static_cast<std::size_t>(97));
+        ensure_equals("ellipse fan triangle indices", mesh.indices.size(), static_cast<std::size_t>(96 * 3));
+        ensure_equals("ellipse water elevation", mesh.vertices.front().z, 6.5);
+        ensure_equals("ellipse mesh identity", mesh.body_id, std::string("lake-ellipse"));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<28>()
+    {
+        InRealm::WaterBodyDefinition lake;
+        lake.id = "irregular-lake";
+        lake.type = InRealm::WaterBodyType::Lake;
+        lake.boundary_kind = InRealm::WaterBoundaryKind::Polygon;
+        lake.surface_elevation_z = 3.0;
+        lake.polygon = {{0, 0}, {6, 0}, {6, 2}, {3, 1}, {0, 2}};
+        InRealm::WaterSurfaceMesh mesh;
+        InRealm::WaterMeshBuildOptions options;
+        std::string error;
+        ensure("concave polygon mesh builds", InRealm::buildWaterSurfaceMesh(lake, mesh, options, error));
+        ensure_equals("polygon preserves authored boundary vertices", mesh.vertices.size(), static_cast<std::size_t>(5));
+        ensure_equals("concave polygon triangulates to n-2 triangles", mesh.indices.size(), static_cast<std::size_t>(9));
+        ensure("polygon indices stay in range",
+            std::all_of(mesh.indices.begin(), mesh.indices.end(),
+                [&mesh](std::uint32_t index) { return index < mesh.vertices.size(); }));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<29>()
+    {
+        InRealm::WaterBodyDefinition river;
+        river.id = "river-ribbon";
+        river.type = InRealm::WaterBodyType::Stream;
+        river.boundary_kind = InRealm::WaterBoundaryKind::RiverSpline;
+        river.spline = {
+            {0.0, 0.0, 5.0, 4.0, 1.0},
+            {10.0, 0.0, 4.5, 6.0, 2.0},
+            {15.0, 8.0, 4.0, 5.0, 2.5}
+        };
+        InRealm::WaterSurfaceMesh mesh;
+        InRealm::WaterMeshBuildOptions options;
+        std::string error;
+        ensure("river ribbon mesh builds", InRealm::buildWaterSurfaceMesh(river, mesh, options, error));
+        ensure_equals("two vertices per spline station", mesh.vertices.size(), static_cast<std::size_t>(6));
+        ensure_equals("two triangles per spline segment", mesh.indices.size(), static_cast<std::size_t>(12));
+        ensure("river mesh preserves per-station elevation",
+            mesh.vertices[0].z == 5.0 && mesh.vertices[2].z == 4.5 && mesh.vertices[4].z == 4.0);
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<30>()
+    {
+        InRealm::WaterBodyDefinition invalid;
+        invalid.id = "invalid-polygon";
+        invalid.type = InRealm::WaterBodyType::Lake;
+        invalid.boundary_kind = InRealm::WaterBoundaryKind::Polygon;
+        invalid.polygon = {{0, 0}, {1, 1}, {2, 2}};
+        InRealm::WaterSurfaceMesh mesh;
+        InRealm::WaterMeshBuildOptions options;
+        std::string error;
+        ensure("degenerate polygon is rejected",
+            !InRealm::buildWaterSurfaceMesh(invalid, mesh, options, error));
+        ensure("mesh remains empty after failed build", mesh.empty());
+        ensure("failure provides a diagnostic", !error.empty());
     }
 
 }
