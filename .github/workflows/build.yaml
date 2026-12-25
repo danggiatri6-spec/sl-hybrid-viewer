@@ -10,6 +10,10 @@ on:
           - velopack
           - nsis
         default: 'velopack'
+      sidecar_run_id:
+        description: 'Optional successful Windows Sidecar build run ID; embeds the frozen InRealm Sidecar in the Windows Viewer package'
+        type: string
+        required: false
   pull_request:
   push:
     branches: ["main", "release/*", "project/*"]
@@ -118,6 +122,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
+      - name: Download frozen InRealm Sidecar artifact
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.sidecar_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: inrealm-stream-sidecar-windows-x64
+          run-id: ${{ inputs.sidecar_run_id }}
+          github-token: ${{ github.token }}
+          path: packages/sidecar-frozen
+
       - name: Linux Disk Cleanup
         if: matrix.build_variant == 'Viewer' && runner.os == 'Linux'
         run: |
@@ -205,6 +218,7 @@ jobs:
         env:
           AUTOBUILD_VCS_BRANCH: ${{ steps.which-branch.outputs.branch }}
           RUNNER_OS: ${{ runner.os }}
+          INREALM_SIDECAR_FROZEN_DIR: ${{ runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.sidecar_run_id != '' && format('{0}/packages/sidecar-frozen', github.workspace) || '' }}
         run: |
           # set up things the viewer's build.sh script expects
           set -x
