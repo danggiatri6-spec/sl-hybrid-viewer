@@ -45,6 +45,18 @@ int main()
     for (size_t i = 0; i + 1 < argv_on.size(); ++i)
         if (argv_on[i] == "--companion-port") assert(argv_on[i + 1] == "0");
 
+    // Native HWND targeting is passed as a separate argv value.
+    SidecarLaunchSpec hwnd_spec = spec;
+    hwnd_spec.window_title.clear();
+    hwnd_spec.window_handle = "0x1a2b3c";
+    assert(validateSidecarLaunchSpec(hwnd_spec));
+    auto hwnd_argv = buildSidecarArgv(hwnd_spec, false);
+    assert(containsArg(hwnd_argv, "--window-hwnd"));
+    assert(containsArg(hwnd_argv, "0x1a2b3c"));
+    SidecarLaunchSpec bad_hwnd = hwnd_spec;
+    bad_hwnd.window_handle = "0x1234;cmd";
+    assert(!validateSidecarLaunchSpec(bad_hwnd));
+
     // Injection or malformed specs rejected
     SidecarLaunchSpec bad = spec;
     bad.source = "x11; rm -rf /";
