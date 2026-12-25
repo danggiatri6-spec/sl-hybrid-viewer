@@ -28,6 +28,7 @@ public:
     SidecarHostState state() const { return state_; }
     bool isControlAttached() const { return control_attached_; }
     std::string statusSummary() const;
+    std::string watchUrl() const; // one-shot public watch URL only; never exposes publisher credentials
     std::string lastErrorSummary() const { return last_error_summary_; }
 
     ~InRealmSidecarHost();
