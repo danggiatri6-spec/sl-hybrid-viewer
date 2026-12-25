@@ -2018,16 +2018,16 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                         if (const auto* enabled = ocean_object->if_contains("enabled"); enabled && enabled->is_bool())
                             ocean_enabled = enabled->as_bool();
 
-                        // The current Viewer water renderer supports the ocean
-                        // surface. Lakes and streams remain explicit unsupported
-                        // v2 features until their own geometry/render paths exist.
+                        // Local lake polygons and terrain-following river ribbons are
+                        // rendered by the local water-system path below the ocean layer.
+                        // Keep these fields recognized here for diagnostics without
+                        // downgrading valid Scene Pack v2 water to ocean-only behavior.
                         const auto* lakes = water_object.if_contains("lakes");
                         const auto* streams = water_object.if_contains("streams");
-                        if ((lakes && lakes->is_array() && !lakes->as_array().empty()) ||
-                            (streams && streams->is_array() && !streams->as_array().empty()))
+                        if ((lakes && !lakes->is_array()) || (streams && !streams->is_array()))
                         {
-                            LL_WARNS("InRealm") << "Scene Pack v2 contains lakes/streams; current Viewer renders ocean only"
-                                                << LL_ENDL;
+                            out_error = "water.lakes and water.streams must be arrays";
+                            return false;
                         }
                     }
                 }
