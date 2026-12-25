@@ -19,6 +19,7 @@ int main()
     spec.owner_key = "SECRET_OWNER_KEY_MUST_NOT_APPEAR_IN_ARGV";
     spec.source = "gdigrab";
     spec.window_title = "My Window & Title; DROP";
+    spec.ffmpeg_path = "C:\\Program Files\\InRealm\\ffmpeg.exe";
     spec.ready_file = "/tmp/ready.json";
     spec.discovery_file = "/tmp/disc.json";
     spec.log_file = "/tmp/sidecar.log";
@@ -38,6 +39,8 @@ int main()
     // preserving spaces and shell metacharacters without shell interpretation.
     assert(containsArg(argv_on, "--window-title"));
     assert(containsArg(argv_on, "My Window & Title; DROP"));
+    assert(containsArg(argv_on, "--ffmpeg"));
+    assert(containsArg(argv_on, "C:\\Program Files\\InRealm\\ffmpeg.exe"));
     // port 0 => OS-assigned random loopback port
     for (size_t i = 0; i + 1 < argv_on.size(); ++i)
         if (argv_on[i] == "--companion-port") assert(argv_on[i + 1] == "0");
@@ -95,11 +98,12 @@ int main()
     assert(fargv.size() >= 3 && fargv[0] == frozen.frozen_exe_path);
     assert(!containsArg(fargv, "python") && !containsArg(fargv, ".py"));
     assert(!containsArg(fargv, "SECRET_OWNER_KEY"));
-    assert(buildSidecarPreflightArgv(frozen).back() == "--check-deps");
+    assert(buildSidecarPreflightArgv(frozen)[1] == "--check-deps");
     assert(buildSidecarPreflightArgv(frozen)[0] == frozen.frozen_exe_path);
     assert(buildSidecarPreflightArgv(spec)[0] == "python3");
     assert(buildSidecarPreflightArgv(spec)[1] == spec.script_path);
     assert(buildSidecarPreflightArgv(spec)[2] == "--check-deps");
+    assert(containsArg(buildSidecarPreflightArgv(spec), "C:\\Program Files\\InRealm\\ffmpeg.exe"));
 
     // sidecarPreflightJsonOk strict token check
     assert(sidecarPreflightJsonOk("{\"ok\":true,\"missing\":[]}"));
