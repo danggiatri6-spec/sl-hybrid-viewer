@@ -3772,7 +3772,13 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             if (sub == "status" || sub.empty())
             {
-                showSystemTipSafe(std::string("InRealm stream Sidecar: ") + sidecar_host.statusSummary());
+                std::string status = std::string("InRealm stream Sidecar: ") + sidecar_host.statusSummary();
+                const std::string watch_url = sidecar_host.watchUrl();
+                if (!watch_url.empty())
+                {
+                    status += " | Watch link: " + watch_url;
+                }
+                showSystemTipSafe(status);
                 return true;
             }
             if (sub == "on" || sub == "start")
