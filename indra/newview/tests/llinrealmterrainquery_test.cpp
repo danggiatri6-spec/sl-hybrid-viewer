@@ -269,4 +269,140 @@ namespace tut
     }
 
 
+
+    template<> template<>
+    void inrealmterrainquery_object::test<17>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition lake;
+        lake.id = "lake-a";
+        lake.type = InRealm::WaterBodyType::Lake;
+        lake.boundary_kind = InRealm::WaterBoundaryKind::Ellipse;
+        lake.center_x = 10.0;
+        lake.center_y = -4.0;
+        lake.radius_x = 8.0;
+        lake.radius_y = 3.0;
+        lake.surface_elevation_z = 6.5;
+        lake.version = 12;
+        ensure("valid lake ellipse registers", registry.upsert(lake));
+        InRealm::WaterBodySample sample;
+        ensure("point inside lake resolves", registry.resolveAt(12.0, -4.0, sample));
+        ensure_equals("lake ID preserved", sample.id, std::string("lake-a"));
+        ensure_equals("lake surface elevation preserved", sample.surface_elevation_z, 6.5);
+        ensure_equals("lake version preserved", sample.version, static_cast<std::uint64_t>(12));
+        ensure("point outside lake ellipse does not resolve",
+            !registry.resolveAt(19.0, -4.0, sample));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<18>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition stream;
+        stream.id = "stream-main";
+        stream.type = InRealm::WaterBodyType::Stream;
+        stream.boundary_kind = InRealm::WaterBoundaryKind::RiverSpline;
+        stream.spline = {
+            {0.0, 0.0, 4.0, 6.0, 1.0},
+            {10.0, 0.0, 2.0, 4.0, 3.0}
+        };
+        ensure("valid stream spline registers", registry.upsert(stream));
+        InRealm::WaterBodySample sample;
+        ensure("point within stream width resolves", registry.resolveAt(5.0, 1.0, sample));
+        ensure_equals("stream surface interpolates along spline", sample.surface_elevation_z, 3.0);
+        ensure_equals("stream flow speed interpolates along spline", sample.flow_speed_mps, 2.0);
+        ensure_equals("stream direction follows spline", sample.flow_x, 1.0);
+        ensure_equals("stream direction has no lateral component", sample.flow_y, 0.0);
+        ensure("point outside stream width does not resolve",
+            !registry.resolveAt(5.0, 4.0, sample));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<19>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition ocean;
+        ocean.id = "ocean";
+        ocean.type = InRealm::WaterBodyType::Ocean;
+        ocean.boundary_kind = InRealm::WaterBoundaryKind::Global;
+        ocean.priority = 0;
+        ensure("global ocean registers", registry.upsert(ocean));
+        InRealm::WaterBodyDefinition lake;
+        lake.id = "lake-priority";
+        lake.type = InRealm::WaterBodyType::Lake;
+        lake.boundary_kind = InRealm::WaterBoundaryKind::Ellipse;
+        lake.radius_x = 5.0;
+        lake.radius_y = 5.0;
+        lake.priority = 10;
+        lake.surface_elevation_z = 8.0;
+        ensure("higher priority lake registers", registry.upsert(lake));
+        InRealm::WaterBodySample sample;
+        ensure("overlapping body resolves", registry.resolveAt(0.0, 0.0, sample));
+        ensure_equals("higher priority local body wins", sample.id, std::string("lake-priority"));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<20>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition large;
+        large.id = "large";
+        large.boundary_kind = InRealm::WaterBoundaryKind::Ellipse;
+        large.radius_x = 10.0;
+        large.radius_y = 10.0;
+        large.priority = 5;
+        ensure("large body registers", registry.upsert(large));
+        InRealm::WaterBodyDefinition small = large;
+        small.id = "small";
+        small.radius_x = 2.0;
+        small.radius_y = 2.0;
+        ensure("small body registers", registry.upsert(small));
+        InRealm::WaterBodySample sample;
+        ensure("overlap point resolves", registry.resolveAt(0.0, 0.0, sample));
+        ensure_equals("smaller footprint wins equal priority", sample.id, std::string("small"));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<21>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition invalid;
+        invalid.id = "bad-stream";
+        invalid.boundary_kind = InRealm::WaterBoundaryKind::RiverSpline;
+        invalid.spline = {
+            {0.0, 0.0, 0.0, 0.0, 1.0},
+            {5.0, 0.0, 0.0, 2.0, 1.0}
+        };
+        ensure("zero-width river segment rejected", !registry.upsert(invalid));
+        InRealm::WaterBodySample sample;
+        ensure("invalid water body is not visible", !registry.resolveAt(1.0, 0.0, sample));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<22>()
+    {
+        InRealm::WaterBodyRegistry water_bodies;
+        InRealm::WaterBodyDefinition lake;
+        lake.id = "deep-lake";
+        lake.type = InRealm::WaterBodyType::Lake;
+        lake.boundary_kind = InRealm::WaterBoundaryKind::Ellipse;
+        lake.radius_x = 20.0;
+        lake.radius_y = 20.0;
+        lake.surface_elevation_z = 5.0;
+        lake.version = 4;
+        ensure("lake registers for derived depth query", water_bodies.upsert(lake));
+        InRealm::HeightfieldTerrainProvider terrain(10.0);
+        const std::vector<double> seabed(9, -15.0);
+        ensure("seabed chunk loads", terrain.loadChunk(0, 0, 3, 5.0, seabed, 51));
+        const InRealm::WaterDepthResult result =
+            InRealm::queryWaterDepth(water_bodies, terrain, 5.0, 5.0);
+        ensure("water body query reports submerged terrain", result.isSubmerged());
+        ensure_equals("depth derives from registered surface and seabed", result.depth, 20.0);
+        ensure_equals("water body identity propagated", result.water_body_id, std::string("deep-lake"));
+        ensure_equals("water body version propagated", result.water_body_version,
+            static_cast<std::uint64_t>(4));
+        ensure_equals("terrain version propagated", result.terrain_version,
+            static_cast<std::uint64_t>(51));
+    }
+
 }
