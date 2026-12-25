@@ -3975,7 +3975,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             if (sub == "on" || sub == "start")
             {
-                int port = gSavedSettings.getInteger("InRealmCompanionPort");
+                int port = gSavedSettings.getS32("InRealmCompanionPort");
                 std::string token = gSavedSettings.getString("InRealmCompanionToken");
                 int explicit_port = 0;
                 std::string arg;
