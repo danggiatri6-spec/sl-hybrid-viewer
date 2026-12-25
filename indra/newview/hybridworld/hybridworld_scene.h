@@ -4,8 +4,10 @@
 #include "hybridworld_object.h"
 #include "hybridworld_scene_package.h"
 #include "../llinrealmterrainquery.h"
+#include "../llinrealmwatermesh.h"
 #include "hybridworld_types.h"
 #include <map>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -92,6 +94,8 @@ private:
     HeightField mPackageHeightField;
     std::shared_ptr<InRealm::WaterBodyRegistry> mPackageWaterBodies =
         std::make_shared<InRealm::WaterBodyRegistry>();
+    std::vector<InRealm::WaterSurfaceMesh> mPackageWaterMeshes;
+    std::uint64_t mPackageWaterMeshGeneration = std::numeric_limits<std::uint64_t>::max();
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
