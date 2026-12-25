@@ -51,6 +51,7 @@ The Viewer water query module supports:
 - polygon boundaries for future irregular lakes;
 - river spline boundaries with per-point elevation, width and flow speed;
 - deterministic overlap resolution: higher priority, then smaller footprint, then lexicographically lower ID;
+- bounded input sizes: at most 1024 bodies, 4096 polygon points per body and 8192 river spline points per body;
 - water depth derived from the shared terrain sample, never from an authored maximum-depth value.
 
 The package loader verifies the water asset digest and safe path, limits its size, parses the versioned runtime payload, and only publishes the parsed registry after the GLB scene has loaded successfully. A failed parse must not replace an already active water registry.
