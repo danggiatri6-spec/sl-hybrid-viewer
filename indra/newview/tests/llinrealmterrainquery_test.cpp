@@ -405,4 +405,16 @@ namespace tut
             static_cast<std::uint64_t>(51));
     }
 
+
+    template<> template<>
+    void inrealmterrainquery_object::test<23>()
+    {
+        const InRealm::WaterPoint3D gltf_point{12.0, 7.5, -4.0};
+        const InRealm::WaterPoint3D realm_point =
+            InRealm::convertGltfYUpToInRealmZUp(gltf_point);
+        ensure_equals("water X coordinate preserved", realm_point.x, 12.0);
+        ensure_equals("GLTF depth maps to InRealm horizontal Y", realm_point.y, 4.0);
+        ensure_equals("GLTF Y elevation maps to InRealm Z", realm_point.z, 7.5);
+    }
+
 }
