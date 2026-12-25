@@ -665,6 +665,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
     }
 
+#ifndef HYBRIDWORLD_STANDALONE
     auto water_bodies = std::make_shared<InRealm::WaterBodyRegistry>();
     if (!manifest.water_file.empty())
     {
@@ -686,6 +687,14 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (!InRealm::parseWaterRuntimeJson(water_json, *water_bodies, out_error))
             return false;
     }
+#else
+    if (!manifest.water_file.empty())
+    {
+        out_error = "Water runtime parsing is available in the full Viewer build only";
+        return false;
+    }
+    auto water_bodies = std::make_shared<InRealm::WaterBodyRegistry>();
+#endif
 
     const bool y_up = manifest.coordinate_system == "gltf_y_up";
     if (!loadScene(scene_path, y_up, out_error))
