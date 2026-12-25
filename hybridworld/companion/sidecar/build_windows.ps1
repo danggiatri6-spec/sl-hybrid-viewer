@@ -11,14 +11,18 @@ try {
     & $Python -m pip install -r requirements.txt
     & $Python -m pip install -r requirements-build.txt
 
-    & $Python -m unittest discover -s tests -p "test_*.py" -v
-    if ($LASTEXITCODE -ne 0) { throw "Sidecar unit tests failed ($LASTEXITCODE)." }
-
     $FfmpegCommand = Get-Command $Ffmpeg -ErrorAction Stop
     $FfmpegPath = $FfmpegCommand.Source
     if (-not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
         throw "FFmpeg executable not found: $FfmpegPath"
     }
+    # The unit tests and dependency preflight resolve "ffmpeg" through PATH.
+    # imageio-ffmpeg supplies a test binary in the workflow; make its directory
+    # visible to those checks without adding it to the distributed package.
+    $env:PATH = (Split-Path -Parent $FfmpegPath) + ";" + $env:PATH
+
+    & $Python -m unittest discover -s tests -p "test_*.py" -v
+    if ($LASTEXITCODE -ne 0) { throw "Sidecar unit tests failed ($LASTEXITCODE)." }
 
     $Entry = Join-Path $Here "inrealm_stream_sidecar.py"
     $PyInstallerArgs = @(
