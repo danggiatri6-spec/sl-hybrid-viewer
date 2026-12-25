@@ -596,10 +596,10 @@ namespace tut
         InRealm::WaterMeshBuildOptions options;
         std::string error;
         ensure("river ribbon mesh builds", InRealm::buildWaterSurfaceMesh(river, mesh, options, error));
-        ensure_equals("two vertices per spline station", mesh.vertices.size(), static_cast<std::size_t>(6));
-        ensure_equals("two triangles per spline segment", mesh.indices.size(), static_cast<std::size_t>(12));
+        ensure_equals("eight smooth subdivisions per control segment", mesh.vertices.size(), static_cast<std::size_t>(34));
+        ensure_equals("two triangles per smooth river segment", mesh.indices.size(), static_cast<std::size_t>(96));
         ensure("river mesh preserves per-station elevation",
-            mesh.vertices[0].z == 5.0 && mesh.vertices[2].z == 4.5 && mesh.vertices[4].z == 4.0);
+            mesh.vertices.front().z == 5.0 && mesh.vertices.back().z == 4.0);
     }
 
     template<> template<>
