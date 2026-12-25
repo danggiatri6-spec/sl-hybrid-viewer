@@ -149,6 +149,7 @@ struct WaterCollisionShapeSpec {
 
 struct WaterSystemSpec {
     bool ocean_enabled{true};
+    bool ocean_horizon_fog{true};
     float ocean_level_meters{0.0f};
     WaterSurfaceMaterialSpec ocean_material;
     std::vector<LakeWaterBodySpec> lakes;
