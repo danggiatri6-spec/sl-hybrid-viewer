@@ -1,0 +1,47 @@
+name: InRealm Windows Sidecar frozen build
+
+on:
+  push:
+    branches:
+      - feat/inrealm-dualmode-outfit-stream
+    paths:
+      - "hybridworld/companion/sidecar/**"
+      - ".github/workflows/sidecar-windows-build.yml"
+  pull_request:
+    paths:
+      - "hybridworld/companion/sidecar/**"
+      - ".github/workflows/sidecar-windows-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: |
+            hybridworld/companion/sidecar/requirements.txt
+            hybridworld/companion/sidecar/requirements-build.txt
+      - name: Install FFmpeg for frozen preflight
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          $ff = Get-Command ffmpeg -ErrorAction Stop
+          Write-Host "FFmpeg: $($ff.Source)"
+      - name: Build and smoke-test frozen Sidecar
+        shell: pwsh
+        run: |
+          ./hybridworld/companion/sidecar/build_windows.ps1 -Python python -Ffmpeg ffmpeg
+      - name: Upload Windows Sidecar package
+        uses: actions/upload-artifact@v4
+        with:
+          name: inrealm-stream-sidecar-windows-x64
+          path: hybridworld/companion/sidecar/dist/inrealm-sidecar-package/
+          if-no-files-found: error
+          retention-days: 30
