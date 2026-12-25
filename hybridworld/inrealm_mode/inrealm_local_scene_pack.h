@@ -115,8 +115,6 @@ bool readInstalledManifest(const LocalSceneEntry& entry, std::string& out_manife
 // runtime data. Coordinates remain metres in the Imago X/Z plane.
 bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::string& out_error);
 
-// Read and parse the water asset referenced by an installed v2 manifest.
-bool readInstalledWaterSystem(const LocalSceneEntry& entry, WaterSystemSpec& out, std::string& out_error);
 
 // One asset file supplied to writePackFile (relative pack path + raw bytes).
 struct LocalPackFile {
