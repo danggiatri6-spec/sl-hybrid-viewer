@@ -51,7 +51,7 @@ namespace inrealm_authoring
         return !server_gate_active || permission == ServerBuildPermission::Allowed;
     }
 
-    // Whether a Denied answer should force-exit an already enabled Creator mode.
+    // Whether a denied or unresolved active parcel permission should force-exit Creator mode.
     inline bool shouldForceExitAuthoring(bool creator_mode_enabled, bool server_gate_active, ServerBuildPermission permission)
     {
         return creator_mode_enabled && server_gate_active && permission != ServerBuildPermission::Allowed;
