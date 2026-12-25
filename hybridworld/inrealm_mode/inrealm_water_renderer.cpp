@@ -1620,6 +1620,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     }
 
     if (!ensureOceanProgram()) {
+        renderLocalLakeSurfaces(systems_);
         return;
     }
 
