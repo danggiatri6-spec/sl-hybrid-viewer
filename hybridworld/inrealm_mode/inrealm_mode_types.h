@@ -157,6 +157,12 @@ struct WaterSystemSpec {
     std::vector<WaterfallBodySpec> waterfalls;
 };
 
+struct WaterSystemInstance {
+    std::string scene_id;
+    std::array<float, 3> anchor_position{0.0f, 0.0f, 0.0f};
+    WaterSystemSpec spec;
+};
+
 // Visual-only local Water Layer (supports multiple independent water levels across sky layers)
 struct WaterLayerSpec {
     std::string scene_id;
