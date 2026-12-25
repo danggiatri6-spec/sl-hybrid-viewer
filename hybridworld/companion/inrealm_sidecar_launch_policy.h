@@ -82,6 +82,7 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
         return fail("invalid source");
     if (!s.window_handle.empty())
     {
+        if (s.source != "gdigrab") return fail("window_handle requires gdigrab");
         if (s.window_handle.size() > 32 || containsControlOrSpace(s.window_handle, false))
             return fail("invalid window_handle");
         for (const char c : s.window_handle)
