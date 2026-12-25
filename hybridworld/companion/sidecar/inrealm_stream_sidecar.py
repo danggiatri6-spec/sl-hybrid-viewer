@@ -255,6 +255,8 @@ def resolve_preset(preset: str, size_override: str | None, fps_override: int | N
 
 def build_capture_command(spec: CaptureSpec) -> list[str]:
     """Build the ffmpeg command that emits raw yuv420p frames on stdout."""
+    if spec.window_handle and spec.source != "gdigrab":
+        raise ValueError("--window-hwnd is supported only with the Windows gdigrab source")
     w, h, fps = spec.width, spec.height, spec.fps
     common_out = ["-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
     if spec.source == "x11":
