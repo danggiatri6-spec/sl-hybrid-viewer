@@ -1482,19 +1482,19 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
     const size_t expected_model_count = items.size();
 
     LLCoros::instance().launch("InRealmSaveAsSceneCoro",
-        [api_base, api_key, clean_title, local_paths, expected_model_count, callback]() {
+        [this, api_base, api_key, clean_title, local_paths, expected_model_count, callback]() {
         LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
             std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSceneBuilderSave", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
         auto makeHeaders = [&](const std::string& ct) {
-            LLCore::HttpHeaders::ptr_t h = std::make_shared<LLCore::HttpHeaders>();
+            LLCore::HttpHeaders::ptr_t h = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             h->append("Content-Type", ct);
             h->append("Accept", "application/json");
             h->append("X-API-Key", api_key);
             return h;
         };
         auto makeOptions = []() {
-            LLCore::HttpOptions::ptr_t opt = std::make_shared<LLCore::HttpOptions>();
+            LLCore::HttpOptions::ptr_t opt = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             opt->setFollowRedirects(false);
             opt->setTimeout(120);
             opt->setTransferTimeout(180);
@@ -1589,7 +1589,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         create_body["title"] = clean_title;
         create_body["visibility"] = "unlisted";
         LLSD res1 = adapter->postRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes",
             toBuffer(boost::json::serialize(create_body)),
             makeOptions(),
@@ -1614,7 +1614,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         patch_body["title"] = clean_title;
         patch_body["visibility"] = "unlisted";
         LLSD res_patch = adapter->patchRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes/" + scene_id,
             toBuffer(boost::json::serialize(patch_body)),
             makeOptions(),
@@ -1660,7 +1660,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             mp->append(tail.data(), tail.size());
 
             LLSD res_up = adapter->postRawAndSuspend(
-                std::make_shared<LLCore::HttpRequest>(),
+                LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
                 api_base + "/api/v1/scenes/" + scene_id + "/assets/" + asset_rel,
                 mp,
                 makeOptions(),
@@ -1702,7 +1702,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         boost::json::object rev_obj;
         rev_obj["manifest"] = std::move(manifest_val);
         LLSD res3 = adapter->postRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes/" + scene_id + "/revisions",
             toBuffer(boost::json::serialize(rev_obj)),
             makeOptions(),
@@ -1730,7 +1730,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
 
         // 5. Publish the saved revision: explicit POST action route (no PATCH override).
         LLSD res4 = adapter->postRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes/" + scene_id + "/publish",
             toBuffer("{}"),
             makeOptions(),
@@ -1757,7 +1757,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
 
         // 6. Confirm the server actually persisted the published state: GET the scene.
         LLSD res_get = adapter->getRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes/" + scene_id,
             makeOptions(),
             makeHeaders("application/json"));
@@ -1788,7 +1788,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         // 7. Confirm the published revision content is persisted: GET the revision and
         //    compare its manifest model count with what this scene contains.
         LLSD res_rev = adapter->getRawAndSuspend(
-            std::make_shared<LLCore::HttpRequest>(),
+            LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest()),
             api_base + "/api/v1/scenes/" + scene_id + "/revisions/" + std::to_string(revision_number),
             makeOptions(),
             makeHeaders("application/json"));
