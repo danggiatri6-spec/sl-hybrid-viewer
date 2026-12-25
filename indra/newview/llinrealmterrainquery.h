@@ -237,6 +237,21 @@ namespace InRealm
     enum class WaterBodyType { Ocean, Lake, Pool, Stream };
     enum class WaterBoundaryKind { Global, Ellipse, Polygon, RiverSpline };
 
+
+    struct WaterPoint3D
+    {
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+    };
+
+    // Match the Viewer GLTF conversion exactly: (x, y, z) Y-up becomes
+    // (x, -z, y) in the canonical InRealm Z-up scene frame.
+    inline WaterPoint3D convertGltfYUpToInRealmZUp(const WaterPoint3D& point)
+    {
+        return {point.x, -point.z, point.y};
+    }
+
     struct WaterPoint2D
     {
         double x = 0.0;
