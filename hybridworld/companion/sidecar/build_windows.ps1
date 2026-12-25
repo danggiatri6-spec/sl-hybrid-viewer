@@ -16,10 +16,17 @@ try {
     if (-not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
         throw "FFmpeg executable not found: $FfmpegPath"
     }
-    # The unit tests and dependency preflight resolve "ffmpeg" through PATH.
-    # imageio-ffmpeg supplies a test binary in the workflow; make its directory
-    # visible to those checks without adding it to the distributed package.
-    $env:PATH = (Split-Path -Parent $FfmpegPath) + ";" + $env:PATH
+    # Normalize the imageio-ffmpeg versioned filename to ffmpeg.exe so
+    # shutil.which("ffmpeg") behaves the same on developer PCs and CI runners.
+    # This test copy is not included in the Viewer Sidecar package.
+    $FfmpegTestDir = Join-Path $env:TEMP "inrealm-sidecar-ffmpeg"
+    New-Item -ItemType Directory -Force -Path $FfmpegTestDir | Out-Null
+    $FfmpegTestPath = Join-Path $FfmpegTestDir "ffmpeg.exe"
+    if ((Resolve-Path -LiteralPath $FfmpegPath).Path -ne $FfmpegTestPath) {
+        Copy-Item -LiteralPath $FfmpegPath -Destination $FfmpegTestPath -Force
+    }
+    $FfmpegPath = $FfmpegTestPath
+    $env:PATH = $FfmpegTestDir + ";" + $env:PATH
 
     & $Python -m unittest discover -s tests -p "test_*.py" -v
     if ($LASTEXITCODE -ne 0) { throw "Sidecar unit tests failed ($LASTEXITCODE)." }
