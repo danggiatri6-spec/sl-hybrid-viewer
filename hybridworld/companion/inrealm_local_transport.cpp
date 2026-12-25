@@ -50,14 +50,6 @@ std::shared_ptr<LLCore::HttpHeaders> makeAuthHeaders(const std::string& token, b
     return headers;
 }
 
-bool statusIs200(const LLSD& result)
-{
-    const LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
-    const LLCore::HttpStatus status =
-        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
-    return static_cast<bool>(status) && status.toULong() == 200;
-}
-
 LLCore::HttpStatus getHttpStatus(const LLSD& result)
 {
     return LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
