@@ -83,6 +83,7 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    llinrealmterrainquery.cpp
     gltfscenemanager.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
@@ -2444,6 +2445,7 @@ if (LL_TESTS)
   # This creates a separate test project per file listed.
   include(LLAddBuildTest)
   SET(viewer_TEST_SOURCE_FILES
+    llinrealmterrainquery.cpp
     llagentaccess.cpp
     llchatservicehistorycore.cpp
     llconversationlog.cpp
@@ -2456,6 +2458,13 @@ if (LL_TESTS)
 #    llvocache.cpp
     llworldmap.cpp
     llworldmipmap.cpp
+  )
+
+  set_source_files_properties(
+    llinrealmterrainquery.cpp
+    PROPERTIES
+    LL_TEST_ADDITIONAL_SOURCE_FILES
+    tests/llinrealmterrainquery_test.cpp
   )
 
   set_source_files_properties(
