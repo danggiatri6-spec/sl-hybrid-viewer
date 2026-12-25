@@ -109,6 +109,11 @@ def main() -> int:
     assert "getExecutableDir()" in stream_body and "inrealm-stream-sidecar" in stream_body
     assert 'spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle")' in stream_body
     assert "InRealmStreamWindowTitle" in (ROOT / "indra/newview/app_settings/settings.xml").read_text()
+    host_header = (ROOT / "hybridworld/companion/inrealm_sidecar_host.h").read_text()
+    host_source = (ROOT / "hybridworld/companion/inrealm_sidecar_host.cpp").read_text()
+    assert "std::string watchUrl() const" in host_header
+    assert 'if (url.size() > 2048' in host_source and 'url.rfind("https://", 0)' in host_source
+    assert "Watch link: " in stream_body
     chat_body = extract_body(
         (ROOT / "hybridworld/companion/inrealm_companion_sl_adapter.cpp").read_text(),
         "void InRealmCompanionSlAdapter::sendChat(")
