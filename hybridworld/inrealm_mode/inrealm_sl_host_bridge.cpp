@@ -1830,7 +1830,34 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             out_error = "Invalid manifest/assets JSON payload";
             return false;
         }
-        const auto& manifest = manifest_val.as_object();
+        boost::json::object normalized_manifest;
+        const boost::json::object& bootstrap_manifest = manifest_val.as_object();
+        const boost::json::object* manifest_object = &bootstrap_manifest;
+        if (json_get_int(bootstrap_manifest, "formatVersion", 1) == 2)
+        {
+            // Cloud Scene Pack v2 stores the terrain document under
+            // sceneDocument. Keep the existing renderer contract internally.
+            const auto* scene_document_value = bootstrap_manifest.if_contains("sceneDocument");
+            if (!scene_document_value || !scene_document_value->is_object())
+            {
+                out_error = "Scene Pack v2 manifest is missing sceneDocument";
+                return false;
+            }
+            const auto& scene_document = scene_document_value->as_object();
+            const auto* terrain_value = scene_document.if_contains("terrain");
+            if (!terrain_value || !terrain_value->is_object())
+            {
+                out_error = "Scene Pack v2 sceneDocument is missing terrain";
+                return false;
+            }
+            normalized_manifest["terrain"] = *terrain_value;
+            if (const auto* water_value = scene_document.if_contains("water"))
+            {
+                normalized_manifest["water"] = *water_value;
+            }
+            manifest_object = &normalized_manifest;
+        }
+        const auto& manifest = *manifest_object;
 
         std::unordered_map<std::string, SignedAssetGrant> grants_by_path;
         for (const auto& a_val : assets_val.as_array())
@@ -1885,10 +1912,18 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         if (const auto* t_val = manifest.if_contains("terrain"); t_val && t_val->is_object())
         {
             const auto& t = t_val->as_object();
-            if (const auto* sz = t.if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
+            if (const auto* sz = t.if_contains("sizeMeters"); sz)
             {
-                const auto& arr = sz->as_array();
-                terrain.size_meters = {json_to_float(arr[0], 128.0f), json_to_float(arr[1], 128.0f)};
+                if (sz->is_array() && sz->as_array().size() == 2)
+                {
+                    const auto& arr = sz->as_array();
+                    terrain.size_meters = {json_to_float(arr[0], 128.0f), json_to_float(arr[1], 128.0f)};
+                }
+                else if (sz->is_number())
+                {
+                    const float size = json_to_float(*sz, 256.0f);
+                    terrain.size_meters = {size, size};
+                }
             }
             if (const auto* hr = t.if_contains("heightRangeMeters"); hr && hr->is_array() && hr->as_array().size() == 2)
             {
