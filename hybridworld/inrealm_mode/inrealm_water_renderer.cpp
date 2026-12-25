@@ -1825,7 +1825,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     if (src_rgb != LLRender::BF_UNDEF && dst_rgb != LLRender::BF_UNDEF &&
         src_alpha != LLRender::BF_UNDEF && dst_alpha != LLRender::BF_UNDEF) {
         gGL.blendFunc(src_rgb, dst_rgb, src_alpha, dst_alpha);
-    }    renderLocalLakeSurfaces(systems_);
+    }
+    renderLocalLakeSurfaces(systems_);
     renderLocalRiverSurfaces(systems_, terrain);
 }
 
