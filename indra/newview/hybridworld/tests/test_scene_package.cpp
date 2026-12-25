@@ -155,6 +155,7 @@ static void testScenePackageLoadBindsCollision()
     fs::create_directories(root / "scene");
     fs::create_directories(root / "collision");
     fs::create_directories(root / "terrain");
+    fs::create_directories(root / "environment");
 
     // Minimal valid GLB v2 JSON-only asset for the standalone scene loader.
     {
@@ -178,7 +179,13 @@ static void testScenePackageLoadBindsCollision()
         << "-2,-2,0,2,2,0,0\n"
         << "3,-1,0,4,1,2,0\n";
     std::ofstream(root / "terrain" / "height.csv") << "2,2,0,0,1\n0,1\n2,3\n";
-    std::ofstream(root / "scene_manifest.json") << validManifest << "\n";
+    const std::string water_json = "{\\"version\\":1,\\"lakes\\":[],\\"streams\\":[],\\"waterfalls\\":[],\\"waterfallSlopeThresholdDeg\\":45,\\"waterfallMinDropMeters\\":1.5}";
+    std::ofstream(root / "environment" / "water_system.json", std::ios::binary) << water_json;
+    std::string water_manifest = validManifest;
+    water_manifest.insert(water_manifest.find("  \\"spawn_x\\""),
+        "  \\"water_system_file\\": \\"environment/water_system.json\\",\\n"
+        "  \\"water_system_sha256\\": \\"4ffbd0d59993ca77d00f16a4c7928b5f74f3e68e60423feebe28ee8038cfc7d6\\",\\n");
+    std::ofstream(root / "scene_manifest.json") << water_manifest << "\\n";
 
     HybridWorldScene scene;
     std::string error;
@@ -191,11 +198,14 @@ static void testScenePackageLoadBindsCollision()
     assert(std::abs(scene.getPackageSpawnYaw() - 1.25f) < 0.0001f);
     assert(scene.hasPackageHeightField());
     assert(scene.getPackageHeightField().samples.size() == 4);
+    assert(scene.hasPackageWaterSystem());
+    assert(scene.getPackageWaterSystemJson() == water_json);
 
     scene.unloadScene();
     assert(!scene.isLoaded());
     assert(scene.getPackageColliders().empty());
     assert(scene.getPackageSpawnYaw() == 0.0f);
+    assert(!scene.hasPackageWaterSystem());
 
     const std::string external_json = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"../../outside.png\"}]}  ";
     {
