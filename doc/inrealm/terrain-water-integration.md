@@ -9,7 +9,7 @@
 Add InRealm's independent terrain and water-volume semantics to the Hybrid Viewer without breaking native Second Life rendering or movement.
 
 The InRealm scene must support:
-- one XYZ scene coordinate frame;
+- one canonical right-handed XYZ scene coordinate frame: X/Y horizontal, Z elevation;
 - terrain at positive and negative elevations;
 - land, seabed and underground surfaces through one terrain query/collision authority;
 - a continuous ocean surface whose depth is derived from terrain elevation;
@@ -110,6 +110,7 @@ Do not assume that an SL region's fixed water plane or the current `LLVOWater` 2
 - Do not convert InRealm terrain heights to SL region height queries.
 - Preserve negative terrain elevations through package loading, collision, rendering and serialization.
 - All terrain, water and movement queries must declare their coordinate frame in names/types or API documentation.
+- GLTF/Three.js Y-up asset and water-stamp data must be converted once at the import boundary with the same transform as the GLB (`x, y, z` → `x, -z, y`); scene-local terrain/water queries then remain X/Y-horizontal, Z-up. Never convert water positions a second time.
 
 ## 6. Versioning and multiplayer
 
@@ -142,9 +143,11 @@ The first scene-local query primitive is now present:
 - Chunk samples are rejected when dimensions, spacing or elevation values are invalid; unloaded chunks remain explicitly unavailable.
 - Replacing a seabed chunk changes the derived water-depth result and exposes the new terrain version without changing water-body configuration.
 - Negative elevations are valid values; non-finite elevations are rejected.
-- `queryWaterDepth` derives depth from the water surface and the shared terrain sample. No maximum-depth field is stored.
+- `WaterBodyRegistry` supports global, elliptical, polygon and river-spline boundaries; overlapping bodies resolve by priority, then smallest footprint, then ID.
+- River-spline samples interpolate surface elevation and flow speed/direction along the selected segment.
+- `queryWaterDepth` resolves a water body, derives depth from its base surface and the shared terrain sample, and carries both water-body and terrain versions. No maximum-depth field is stored.
 - Water-boundary exclusion and unavailable terrain are represented explicitly.
-- Sixteen TUT cases are registered for query semantics, provider forwarding, chunk loading/unloading, bilinear interpolation, negative chunk coordinates, chunk-edge selection, invalid data rejection, version replacement and water-depth refresh after seabed edits.
+- Twenty-two TUT cases are registered and wired into the Viewer test target (the TUT source is included as an additional source file). They cover query semantics, provider forwarding, chunk loading/unloading, bilinear interpolation, negative chunk coordinates, chunk-edge selection, invalid data rejection, version replacement, lake/stream boundaries, deterministic overlap resolution and water-depth refresh after seabed edits.
 
 This is a deliberately small query/value layer. It is not yet connected to scene chunk loading, collision, avatar movement, water rendering, or network replication. The tests are registered in CMake but still require a successful Viewer build/test run.
 
