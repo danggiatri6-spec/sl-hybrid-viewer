@@ -56,9 +56,16 @@ def main() -> int:
     # 6. CMake, frame tick, shutdown & LLAppViewer::cleanup all wired.
     cmake = (ROOT / "indra/newview/CMakeLists.txt").read_text()
     assert "../../hybridworld/companion/inrealm_sidecar_host.cpp" in cmake
-    display = (ROOT / "indra/newview/llviewerdisplay.cpp").read_text()
-    assert "InRealmSidecarHost::instance().processFrameTick()" in display
     app = (ROOT / "indra/newview/llappviewer.cpp").read_text()
+    assert "InRealmSidecarHost::instance().processFrameTick()" in app
+    assert "InRealmCompanionSlAdapter::processFrameTick()" in app
+    assert "InRealmCleanFeedRuntime::instance().processFrameTick()" in app
+    # All three lifecycle ticks must run from the main-loop idle section,
+    # after idle() and before the coroutine timeout is resumed.
+    idle_pos = app.find("                    idle();")
+    sidecar_pos = app.find("InRealmSidecarHost::instance().processFrameTick()", idle_pos)
+    resume_pos = app.find('LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df resumeMainloopTimeout")', idle_pos)
+    assert idle_pos != -1 and idle_pos < sidecar_pos < resume_pos
     cleanup = extract_body(app, "bool LLAppViewer::cleanup()")
     pos_sidecar = cleanup.find("InRealmSidecarHost::instance().stopBlocking")
     pos_pumps = cleanup.find("LLEventPumps::instance().reset")
