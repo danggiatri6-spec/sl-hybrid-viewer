@@ -37,7 +37,7 @@ namespace inrealm_authoring
     // Server-computed parcel build permission (GET /api/v1/inrealm/parcels/{id}/build-permission).
     enum class ServerBuildPermission
     {
-        Unknown = 0, // not yet answered, offline, or parcel changed: local toggle governs
+        Unknown = 0, // pending or failed lookup while a managed parcel may be active: deny Creator
         Allowed = 1, // server says this avatar can build on the active InRealm parcel
         Denied = 2   // server says this avatar is a Player here: Creator mode must stay off
     };
@@ -45,10 +45,10 @@ namespace inrealm_authoring
     // Viewer can work offline / standalone without InRealm cloud: when no server
     // gate applies (cloud not configured or no active InRealm parcel), the local
     // Creator toggle behaves exactly like a stock Firestorm build entitlement.
-    // When the gate applies, only an explicit Denied blocks entering Creator mode.
+    // When the gate applies, only an explicit Allowed permits Creator mode.
     inline bool canEnterAuthoringMode(bool server_gate_active, ServerBuildPermission permission)
     {
-        return !server_gate_active || permission != ServerBuildPermission::Denied;
+        return !server_gate_active || permission == ServerBuildPermission::Allowed;
     }
 
     // Whether a Denied answer should force-exit an already enabled Creator mode.
