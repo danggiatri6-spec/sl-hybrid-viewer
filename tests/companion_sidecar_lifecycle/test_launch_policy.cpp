@@ -34,6 +34,10 @@ int main()
     auto argv_on = buildSidecarArgv(spec, true);
     assert(!containsArg(argv_on, "SECRET_OWNER_KEY"));
     assert(containsArg(argv_on, "--allow-control"));
+    // Explicit window-title targeting is forwarded as a separate argv item,
+    // preserving spaces and shell metacharacters without shell interpretation.
+    assert(containsArg(argv_on, "--window-title"));
+    assert(containsArg(argv_on, "My Window & Title; DROP"));
     // port 0 => OS-assigned random loopback port
     for (size_t i = 0; i + 1 < argv_on.size(); ++i)
         if (argv_on[i] == "--companion-port") assert(argv_on[i + 1] == "0");
