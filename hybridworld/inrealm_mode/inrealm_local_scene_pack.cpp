@@ -752,6 +752,7 @@ bool validateManifestValue(const JsonValue& root, LocalScenePack& out, std::set<
                     return false;
                 }
                 refs.insert(water->string);
+                out.water_asset_path = water->string;
                 has_water = true;
             }
         }
@@ -1375,6 +1376,166 @@ bool writeBytesToFile(const fs::path& path, const std::vector<uint8_t>& bytes, s
 // Public API
 // ===========================================================================
 
+
+bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::string& out_error) {
+    out_error.clear();
+    if (water_json.empty() || water_json.size() > 4ull * 1024 * 1024) {
+        out_error = "water JSON is empty or exceeds the 4 MiB limit";
+        return false;
+    }
+    JsonValue root;
+    std::string json_error;
+    if (!parseJsonText(water_json.data(), water_json.size(), root, json_error)) {
+        out_error = "water/water.json is invalid: " + json_error;
+        return false;
+    }
+    if (!onlyAllowedKeys(root, {"enabled", "levelY", "shallowColor", "deepColor", "ocean", "lakes", "streams"},
+                         "water document", out_error)) return false;
+
+    WaterSystemSpec parsed;
+    auto read_color = [](const JsonValue* value, std::array<float, 4>& color, const char* label, std::string& err) {
+        if (!value || value->type != JsonValue::Type::String || value->string.size() != 7 || value->string[0] != '#') {
+            err = std::string(label) + " must be a #RRGGBB color";
+            return false;
+        }
+        auto hex = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        for (int i = 0; i < 3; ++i) {
+            const int hi = hex(value->string[1 + i * 2]);
+            const int lo = hex(value->string[2 + i * 2]);
+            if (hi < 0 || lo < 0) { err = std::string(label) + " contains invalid hex digits"; return false; }
+            color[static_cast<size_t>(i)] = static_cast<float>(hi * 16 + lo) / 255.0f;
+        }
+        return true;
+    };
+    auto read_number = [&](const JsonValue* v, float& dst, const char* label) {
+        if (!isNumber(v) || std::fabs(v->number) > 1000000.0) {
+            out_error = std::string(label) + " must be a finite number within +/- 1,000,000";
+            return false;
+        }
+        dst = static_cast<float>(v->number);
+        return true;
+    };
+    const JsonValue* ocean = root.find("ocean");
+    const JsonValue* lakes = root.find("lakes");
+    const JsonValue* streams = root.find("streams");
+    if (!ocean || !lakes || !streams ||
+        !onlyAllowedKeys(*ocean, {"enabled", "levelMeters", "shallowColor", "deepColor",
+                                  "waveAmplitude", "waveFrequency", "horizonFog"}, "water.ocean", out_error)) {
+        if (out_error.empty()) out_error = "water document requires ocean, lakes, and streams";
+        return false;
+    }
+    const JsonValue* enabled = ocean->find("enabled");
+    if (!enabled || enabled->type != JsonValue::Type::Bool ||
+        !read_number(ocean->find("levelMeters"), parsed.ocean_level_meters, "ocean.levelMeters") ||
+        !read_color(ocean->find("shallowColor"), parsed.ocean_material.shallow_color, "ocean.shallowColor", out_error) ||
+        !read_color(ocean->find("deepColor"), parsed.ocean_material.deep_color, "ocean.deepColor", out_error) ||
+        !read_number(ocean->find("waveAmplitude"), parsed.ocean_material.wave_amplitude, "ocean.waveAmplitude") ||
+        !read_number(ocean->find("waveFrequency"), parsed.ocean_material.wave_frequency, "ocean.waveFrequency")) {
+        if (out_error.empty()) out_error = "water.ocean.enabled must be boolean";
+        return false;
+    }
+    parsed.ocean_enabled = enabled->boolean;
+    if (parsed.ocean_material.wave_amplitude < 0.0f || parsed.ocean_material.wave_amplitude > 20.0f ||
+        parsed.ocean_material.wave_frequency < 0.0f || parsed.ocean_material.wave_frequency > 100.0f) {
+        out_error = "ocean wave parameters are outside supported limits";
+        return false;
+    }
+    if (lakes->type != JsonValue::Type::Array || lakes->array.size() > 512 ||
+        streams->type != JsonValue::Type::Array || streams->array.size() > 512) {
+        out_error = "water lakes/streams must be arrays with at most 512 entries";
+        return false;
+    }
+    auto read_point2 = [&](const JsonValue& value, WaterPoint2D& point, const char* label) {
+        if (!onlyAllowedKeys(value, {"x", "z"}, label, out_error)) return false;
+        return read_number(value.find("x"), point.x, label) && read_number(value.find("z"), point.z, label);
+    };
+    for (size_t i = 0; i < lakes->array.size(); ++i) {
+        const JsonValue& item = lakes->array[i];
+        const std::string label = "water.lakes[" + std::to_string(i) + "]";
+        if (!onlyAllowedKeys(item, {"id", "center", "radiusMeters", "elevationMeters", "rippleStrength", "boundaryPoints"},
+                             label.c_str(), out_error)) return false;
+        const JsonValue* id = item.find("id");
+        const JsonValue* center = item.find("center");
+        LakeWaterBodySpec lake;
+        if (!id || id->type != JsonValue::Type::String || id->string.empty() || id->string.size() > 128 ||
+            !center || !read_point2(*center, lake.center, (label + ".center").c_str()) ||
+            !read_number(item.find("radiusMeters"), lake.radius_meters, (label + ".radiusMeters").c_str()) ||
+            !read_number(item.find("elevationMeters"), lake.elevation_meters, (label + ".elevationMeters").c_str()) ||
+            !read_number(item.find("rippleStrength"), lake.ripple_strength, (label + ".rippleStrength").c_str())) return false;
+        if (lake.radius_meters <= 0.0f || lake.radius_meters > 100000.0f ||
+            lake.ripple_strength < 0.0f || lake.ripple_strength > 1.0f) {
+            out_error = label + " radius/rippleStrength is outside supported limits";
+            return false;
+        }
+        lake.id = id->string;
+        lake.name = lake.id;
+        if (const JsonValue* boundary = item.find("boundaryPoints")) {
+            if (boundary->type != JsonValue::Type::Array || boundary->array.size() < 3 || boundary->array.size() > 256) {
+                out_error = label + ".boundaryPoints must contain 3..256 points";
+                return false;
+            }
+            for (const auto& point_value : boundary->array) {
+                WaterPoint2D point;
+                if (!read_point2(point_value, point, (label + ".boundaryPoints[]").c_str())) return false;
+                lake.boundary_points.push_back(point);
+            }
+        }
+        parsed.lakes.push_back(std::move(lake));
+    }
+    for (size_t i = 0; i < streams->array.size(); ++i) {
+        const JsonValue& item = streams->array[i];
+        const std::string label = "water.streams[" + std::to_string(i) + "]";
+        if (!onlyAllowedKeys(item, {"id", "points", "widthMeters", "flowSpeed", "foamIntensity"},
+                             label.c_str(), out_error)) return false;
+        const JsonValue* id = item.find("id");
+        const JsonValue* points = item.find("points");
+        RiverWaterBodySpec river;
+        if (!id || id->type != JsonValue::Type::String || id->string.empty() || id->string.size() > 128 ||
+            !points || points->type != JsonValue::Type::Array || points->array.size() < 3 || points->array.size() > 256 ||
+            !read_number(item.find("widthMeters"), river.width_meters, (label + ".widthMeters").c_str()) ||
+            !read_number(item.find("flowSpeed"), river.flow_speed, (label + ".flowSpeed").c_str()) ||
+            !read_number(item.find("foamIntensity"), river.foam_intensity, (label + ".foamIntensity").c_str())) return false;
+        if (river.width_meters <= 0.0f || river.width_meters > 10000.0f ||
+            river.flow_speed < 0.0f || river.flow_speed > 100.0f ||
+            river.foam_intensity < 0.0f || river.foam_intensity > 1.0f) {
+            out_error = label + " width/flow/foam values are outside supported limits";
+            return false;
+        }
+        river.id = id->string;
+        river.name = river.id;
+        for (const auto& point_value : points->array) {
+            WaterPoint2D point;
+            if (!read_point2(point_value, point, (label + ".points[]").c_str())) return false;
+            river.points.push_back(point);
+        }
+        parsed.rivers.push_back(std::move(river));
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+bool readInstalledWaterSystem(const LocalSceneEntry& entry, WaterSystemSpec& out, std::string& out_error) {
+    std::string manifest;
+    if (!readInstalledManifest(entry, manifest, out_error)) return false;
+    LocalScenePack pack;
+    if (!parseManifestJson(manifest, pack, out_error)) return false;
+    if (pack.water_asset_path.empty()) {
+        out = WaterSystemSpec{};
+        out.ocean_enabled = false;
+        return true;
+    }
+    const fs::path root(entry.directory);
+    const fs::path asset = root / fs::path(pack.water_asset_path);
+    std::vector<uint8_t> bytes;
+    if (!readBoundedFile(asset.string(), 4ull * 1024 * 1024, bytes, out_error)) return false;
+    const std::string json(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return parseWaterJson(json, out, out_error);
+}
 
 // ===========================================================================
 // Local pack writer (Creator "Export Local InRealm Scene" / .inrealm export)
