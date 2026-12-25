@@ -639,6 +639,36 @@
      name="World"
      tear_off="true">
         <menu_item_call
+         label="Sign In to InRealm..."
+         name="InRealm Sign In">
+            <menu_item_call.on_click
+             function="HybridWorld.InRealmLogin" />
+        </menu_item_call>
+        <menu_item_call
+         label="Open Local InRealm Scene..."
+         name="Open Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.OpenLocalScene" />
+        </menu_item_call>
+        <menu_item_call
+         label="Close Local InRealm Scene"
+         name="Close Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.CloseLocalScene" />
+        </menu_item_call>
+        <menu_item_call
+         label="Export Local InRealm Scene..."
+         name="Export Local InRealm Scene">
+            <menu_item_call.on_click
+             function="InRealm.ExportLocalScene" />
+        </menu_item_call>
+        <menu_item_call
+         label="Publish InRealm Scene to Cloud..."
+         name="Publish InRealm Scene to Cloud">
+            <menu_item_call.on_click
+             function="InRealm.PublishScene" />
+        </menu_item_call>
+        <menu_item_call
          label="Landmark This Place"
          name="Create Landmark Here">
             <menu_item_call.on_click
@@ -1134,6 +1164,16 @@ function="World.EnvPreset"
      name="BuildTools"
      tear_off="true"
      visible="true">
+       <menu_item_check
+         label="Creator Mode"
+         name="Creator Mode">
+         <menu_item_check.on_check
+          function="CheckControl"
+          parameter="InRealmCreatorMode" />
+         <menu_item_check.on_click
+          function="InRealm.ToggleCreatorMode" />
+       </menu_item_check>
+       <menu_item_separator />
        <menu_item_check
          label="Build"
          name="Show Build Tools"

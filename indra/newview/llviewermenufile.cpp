@@ -54,6 +54,7 @@
 #include "lltinygltfhelper.h"
 #include "lltoast.h"
 #include "llviewercontrol.h"    // gSavedSettings
+#include "llinrealmauthoringpolicy.h"
 #include "llviewertexturelist.h"
 #include "lluictrlfactory.h"
 #include "llviewerinventory.h"
@@ -91,7 +92,7 @@ class LLFileEnableUpload : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        return true;
+        return gSavedSettings.getBOOL("InRealmCreatorMode");
     }
 };
 
@@ -99,6 +100,10 @@ class LLFileEnableUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         LLFloaterModelPreview* fmp = (LLFloaterModelPreview*) LLFloaterReg::findInstance("upload_model");
         if (fmp && !fmp->isDead() && fmp->isModelLoading())
         {
@@ -113,6 +118,10 @@ class LLFileEnableUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgent.getRegionCapability("UpdateMaterialAgentInventory").empty())
         {
             return false;
@@ -491,6 +500,11 @@ void upload_single_file(
     LLFilePicker::ELoadFilter type,
     const LLUUID& dest)
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     std::string filename = filenames[0];
     if (!check_file_extension(filename, type)) return;
 
@@ -838,6 +852,11 @@ bool get_bulk_upload_expected_cost(
 
 void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_2k, const LLUUID& dest, const std::string& local_dir = "")
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     S32 expected_upload_cost;
     S32 expected_upload_count;
     S32 bvh_count;
@@ -886,6 +905,11 @@ void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_
 
 void upload_bulk(const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter type, bool allow_2k, const LLUUID& dest)
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     // TODO:
     // Check user balance for entire cost
     // Charge user entire cost
@@ -913,6 +937,10 @@ class LLFileUploadImage : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -926,6 +954,10 @@ class LLFileUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (LLConvexDecomposition::isFunctional())
         {
             LLFloaterModelPreview::showModelPreview();
@@ -951,6 +983,10 @@ class LLFileUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         LLMaterialEditor::importMaterial();
         return true;
     }
@@ -960,6 +996,10 @@ class LLFileUploadSound : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -973,6 +1013,10 @@ class LLFileUploadAnim : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -986,6 +1030,10 @@ class LLFileUploadBulk : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -999,6 +1047,10 @@ class LLFileUploadBulkFolder : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -1430,7 +1482,7 @@ void upload_new_resource(
 {
     if(gDisconnected)
     {
-        return ;
+        return;
     }
 
 //     uploadInfo->setAssetType(assetType);

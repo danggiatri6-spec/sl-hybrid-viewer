@@ -1,3 +1,25 @@
+/**
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, SL Hybrid Viewer contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #include "hybridworld_character_controller.h"
 
 #include <algorithm>
@@ -22,6 +44,41 @@ void HybridWorldCharacterController::reset(const HWVec3& spawn_pos, float yaw_ra
     mFlyToggleWasDown = false;
     mMotionState = MotionState::Idle;
 }
+
+void HybridWorldCharacterController::restoreCheckpoint(
+    const HybridTransform& pose,
+    const HWVec3& velocity,
+    bool grounded)
+{
+    const HWQuat& q = pose.rotation;
+    const float norm_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!std::isfinite(norm_sq) || norm_sq < 1e-8f ||
+        !std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) ||
+        !std::isfinite(pose.position.z) || !std::isfinite(velocity.x) ||
+        !std::isfinite(velocity.y) || !std::isfinite(velocity.z))
+    {
+        reset(pose.position);
+        return;
+    }
+
+    const float inverse_norm = 1.0f / std::sqrt(norm_sq);
+    const float x = q.x * inverse_norm;
+    const float y = q.y * inverse_norm;
+    const float z = q.z * inverse_norm;
+    const float w = q.w * inverse_norm;
+
+    mFixedStepAccumulator = 0.0f;
+    mPosition = pose.position;
+    mVelocity = velocity;
+    mYawRad = std::atan2(2.0f * (w * z + x * y),
+                         1.0f - 2.0f * (y * y + z * z));
+    mGrounded = grounded;
+    mFlying = false;
+    mJumpWasDown = false;
+    mFlyToggleWasDown = false;
+    mMotionState = grounded ? MotionState::Idle : MotionState::Fall;
+}
+
 
 void HybridWorldCharacterController::setColliders(std::vector<AABBCollider> colliders)
 {

@@ -720,6 +720,11 @@ bool LLSelectMgr::removeObjectFromSelections(const LLUUID &id)
 
 bool LLSelectMgr::linkObjects()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return true;
+    }
+
     if (!LLSelectMgr::getInstance()->selectGetAllRootsValid())
     {
         LLNotificationsUtil::add("UnableToLinkWhileDownloading");
@@ -779,6 +784,11 @@ bool LLSelectMgr::linkObjects()
 
 bool LLSelectMgr::unlinkObjects()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return true;
+    }
+
     S32 min_objects_for_confirm = gSavedSettings.getS32("MinObjectsForUnlinkConfirm");
     S32 unlink_object_count = mSelectedObjects->getObjectCount(); // clears out nodes with NULL objects
     if (unlink_object_count >= min_objects_for_confirm
@@ -795,6 +805,11 @@ bool LLSelectMgr::unlinkObjects()
 
 void LLSelectMgr::confirmUnlinkObjects(const LLSD& notification, const LLSD& response)
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
     // if Cancel pressed
     if (option == 1)
@@ -4155,6 +4170,11 @@ bool LLSelectMgr::selectGetPermissions(LLPermissions& result_perm)
 
 void LLSelectMgr::selectDelete()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     S32 deleteable_count = 0;
 
     bool locked_but_deleteable_object = false;
@@ -4303,6 +4323,11 @@ bool LLSelectMgr::confirmDelete(const LLSD& notification, const LLSD& response, 
 
 void LLSelectMgr::selectForceDelete()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     sendListToRegions(
         "ObjectDelete",
         packDeleteHeader,
@@ -5191,6 +5216,11 @@ void LLSelectMgr::sendDropAttachment()
 
 void LLSelectMgr::sendLink()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     if (!mSelectedObjects->getNumNodes())
     {
         return;
@@ -5207,6 +5237,11 @@ void LLSelectMgr::sendLink()
 
 void LLSelectMgr::sendDelink()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     if (!mSelectedObjects->getNumNodes())
     {
         return;
@@ -7757,6 +7792,11 @@ void LLSelectMgr::redo()
 //-----------------------------------------------------------------------------
 bool LLSelectMgr::canDoDelete() const
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return false;
+    }
+
     bool can_delete = false;
     // This function is "logically const" - it does not change state in
     // a way visible outside the selection manager.
@@ -7780,6 +7820,11 @@ bool LLSelectMgr::canDoDelete() const
 //-----------------------------------------------------------------------------
 void LLSelectMgr::doDelete()
 {
+    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    {
+        return;
+    }
+
     selectDelete();
 }
 

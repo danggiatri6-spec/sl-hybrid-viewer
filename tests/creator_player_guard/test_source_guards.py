@@ -1,0 +1,186 @@
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
+"""Static source checks that Player guards remain attached to C++ entry points.
+
+This complements test_policy.cpp (which compiles and runs the pure policy).
+It does NOT substitute for an MSVC build or live Viewer session test.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NEWVIEW = ROOT / "indra" / "newview"
+
+
+def read(name: str) -> str:
+    return (NEWVIEW / name).read_text(encoding="utf-8")
+
+
+def body_from(text: str, start_pos: int) -> str:
+    brace = text.index("{", start_pos)
+    depth = 0
+    for i in range(brace, len(text)):
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace : i + 1]
+    raise AssertionError("Unbalanced braces in extracted body")
+
+
+def func_body(text: str, signature: str) -> str:
+    idx = text.index(signature)
+    return body_from(text, idx)
+
+
+def class_body(text: str, cls_name: str) -> str:
+    idx = text.index(f"class {cls_name} ")
+    return body_from(text, idx)
+
+
+GUARD = 'gSavedSettings.getBOOL("InRealmCreatorMode")'
+
+
+class SourceGuardTests(unittest.TestCase):
+    def test_creator_mode_defaults_to_player(self) -> None:
+        settings = (NEWVIEW / "app_settings" / "settings.xml").read_text(encoding="utf-8")
+        m = re.search(r"<key>InRealmCreatorMode</key>.*?<key>Value</key>\s*<integer>(\d+)</integer>", settings, re.S)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "0")
+
+    def test_menufile_upload_listeners_and_picker_callbacks_guarded(self) -> None:
+        s = read("llviewermenufile.cpp")
+        self.assertIn('return gSavedSettings.getBOOL("InRealmCreatorMode");', class_body(s, "LLFileEnableUpload"))
+        for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
+            self.assertIn(GUARD, class_body(s, cls))
+        for cls in (
+            "LLFileUploadImage", "LLFileUploadModel", "LLFileUploadMaterial",
+            "LLFileUploadSound", "LLFileUploadAnim", "LLFileUploadBulk", "LLFileUploadBulkFolder",
+        ):
+            self.assertIn(GUARD, class_body(s, cls), cls)
+        self.assertIn(GUARD, func_body(s, "void upload_single_file(\n"))
+        self.assertIn(GUARD, func_body(s, "void upload_bulk(const std::vector<std::string>& filtered_filenames"))
+        self.assertIn(GUARD, func_body(s, "void upload_bulk(const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter"))
+
+    def test_inventory_upload_and_create_item_guarded(self) -> None:
+        inv_fn = read("llinventoryfunctions.cpp")
+        self.assertIn("isUploadLocationAction(action)", func_body(inv_fn, "void LLInventoryAction::fileUploadLocation("))
+        inv_item = read("llviewerinventory.cpp")
+        self.assertIn("isInventoryAuthoringType(type_name)", func_body(inv_item, "void menu_create_inventory_item(LLInventoryPanel* panel, LLUUID dest_id"))
+
+    def test_model_preview_and_material_editor_entry_points_guarded(self) -> None:
+        mp = read("llfloatermodelpreview.cpp")
+        for sig in ("void LLFloaterModelPreview::showModelPreview(", "void LLFloaterModelPreview::loadHighLodModel()", "void LLFloaterModelPreview::onOpen("):
+            self.assertIn(GUARD, func_body(mp, sig))
+        self.assertIn("closeFloater();", func_body(mp, "void LLFloaterModelPreview::onOpen("))
+
+        me_h = read("llmaterialeditor.h")
+        self.assertIn("void onOpen(const LLSD& key) override;", me_h)
+        me = read("llmaterialeditor.cpp")
+        for sig in (
+            "void LLMaterialEditor::onOpen(",
+            "void LLMaterialEditor::importMaterial(",
+            "void LLMaterialEditor::loadLive()",
+            "void LLMaterialEditor::applyToSelection()",
+            "void LLMaterialEditor::loadMaterialFromFile(",
+            "void LLMaterialEditor::uploadMaterialFromModel(",
+        ):
+            self.assertIn(GUARD, func_body(me, sig), sig)
+        for sig in ("bool LLMaterialEditor::canModifyObjectsMaterial()", "bool LLMaterialEditor::canSaveObjectsMaterial()", "bool LLMaterialEditor::capabilitiesAvailable()"):
+            body = func_body(me, sig)
+            self.assertIn(GUARD, body)
+            self.assertIn("return false;", body)
+
+    def test_selectmgr_link_unlink_and_delete_guarded_at_central_level(self) -> None:
+        sel = read("llselectmgr.cpp")
+        for sig in (
+            "bool LLSelectMgr::linkObjects()", "bool LLSelectMgr::unlinkObjects()",
+            "void LLSelectMgr::confirmUnlinkObjects(", "void LLSelectMgr::sendLink()", "void LLSelectMgr::sendDelink()",
+            "void LLSelectMgr::selectForceDelete()", "void LLSelectMgr::selectDelete()", "void LLSelectMgr::doDelete()",
+        ):
+            self.assertIn(GUARD, func_body(sel, sig), sig)
+        can_del = func_body(sel, "bool LLSelectMgr::canDoDelete() const")
+        self.assertIn(GUARD, can_del)
+        self.assertIn("return false;", can_del)
+
+    def test_view_menu_delete_and_toolmgr_central_guards(self) -> None:
+        vm = read("llviewermenu.cpp")
+        self.assertIn(GUARD, func_body(vm, "void handle_object_delete()\n{"))
+        self.assertIn(GUARD, func_body(vm, "void handle_force_delete()\n{"))
+        self.assertIn("return false;", func_body(vm, "bool enable_object_delete()\n{"))
+        # No stray guard inside class LLMenuParcelObserver (regression guard).
+        self.assertNotIn(GUARD, class_body(vm, "LLMenuParcelObserver"))
+        for sig in ("void handle_link_objects()", "void handle_unlink_objects()"):
+            self.assertIn(GUARD, func_body(vm, sig))
+
+        tm = read("lltoolmgr.cpp")
+        helper = body_from(tm, tm.index("bool is_inrealm_authoring_tool(const LLTool* tool)"))
+        for tool_cls in ("LLToolCompTranslate", "LLToolCompScale", "LLToolCompRotate", "LLToolCompCreate", "LLToolBrushLand", "LLToolFace", "LLToolSelectLand"):
+            self.assertIn(f"{tool_cls}::getInstance()", helper)
+        self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolset::selectTool(LLTool* tool)"))
+        self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolset::selectToolByIndex("))
+        self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolMgr::setCurrentTool("))
+
+    def test_policy_header_included_where_used(self) -> None:
+        for name in ("llviewermenufile.cpp", "llinventoryfunctions.cpp", "llviewerinventory.cpp"):
+            self.assertIn('#include "llinrealmauthoringpolicy.h"', read(name), name)
+
+    def test_creator_to_player_teardown_retained(self) -> None:
+        vm = read("llviewermenu.cpp")
+        teardown = func_body(vm, "void forcePlayerMode()\n    {")
+        self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', teardown)
+        self.assertIn("leaveBuildMode();", teardown)
+        self.assertIn("LLToolPie::getInstance()", teardown)
+        self.assertIn('LLFloaterReg::hideInstance(floater_name);', teardown)
+        toggle = class_body(vm, "LLInRealmToggleCreatorMode")
+        self.assertIn("inrealm_gate::toggleCreatorMode()", toggle)
+
+    def test_server_build_permission_gate_wired(self) -> None:
+        vm = read("llviewermenu.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', vm)
+        gate_toggle = func_body(vm, "void toggleCreatorMode()\n    {")
+        self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", gate_toggle)
+        gate_apply = func_body(vm, "void applyServerPermission(")
+        self.assertIn("shouldForceExitAuthoring(", gate_apply)
+        self.assertIn("forcePlayerMode();", gate_apply)
+        for name in ("applyServerPermission", "reset", "serverPermission", "serverGateActive"):
+            self.assertIn(f"void {name}(" if name in ("applyServerPermission", "reset") else name, vm)
+
+        bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
+        # bridge cpp lives outside indra/newview, so it includes the gate header by relative path
+        self.assertIn('llinrealmcreatorgate.h"', bridge)
+        fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
+        self.assertIn('"/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission"', fetch)
+        self.assertIn("getRawAndSuspend(", fetch)
+        self.assertIn("active_parcel_uuid_ != parcel_uuid", fetch)
+        self.assertIn("isLifecycleCurrent(lifecycle_generation)", fetch)
+        self.assertIn("inrealm_gate::applyServerPermission(", fetch)
+        self.assertIn("ServerBuildPermission::Denied", fetch)
+        self.assertIn("ServerBuildPermission::Allowed", fetch)
+        self.assertIn('json_get_bool(object, "managed", false)', fetch)
+        self.assertIn("managed);", fetch)
+        self.assertIn("inrealm_gate::reset();", fetch)  # offline path
+        change = func_body(bridge, "void InRealmSlHostBridge::onAgentParcelChanged()")
+        self.assertIn("fetchParcelBuildPermissionAsync(parcel_uuid)", change)
+        self.assertIn("ServerBuildPermission::Unknown, false", change)
+        self.assertIn("inrealm_gate::reset();", change)
+        init_body = func_body(bridge, "void InRealmSlHostBridge::initialize(")
+        self.assertIn("fetchParcelBuildPermissionAsync(active_parcel_uuid_)", init_body)
+        shutdown_body = func_body(bridge, "void InRealmSlHostBridge::shutdown()")
+        self.assertIn("inrealm_gate::reset();", shutdown_body)
+        header = (ROOT / "indra" / "newview" / "llinrealmcreatorgate.h").read_text(encoding="utf-8")
+        self.assertIn("void applyServerPermission(", header)
+        self.assertIn("void toggleCreatorMode();", header)
+
+
+if __name__ == "__main__":
+    unittest.main()

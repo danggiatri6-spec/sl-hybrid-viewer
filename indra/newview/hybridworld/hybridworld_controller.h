@@ -1,3 +1,25 @@
+/**
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * Second Life Viewer Source Code
+ * Copyright (C) 2026, SL Hybrid Viewer contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation;
+ * version 2.1 of the License only.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ *
+ * $/LicenseInfo$
+ */
+
 #pragma once
 
 #include "hybridworld_character_controller.h"
@@ -7,6 +29,7 @@
 #include "hybridworld_presentation_adapter.h"
 #include "hybridworld_render_adapter.h"
 #include "hybridworld_runtime_api.h"
+#include "hybridworld_scene_package_downloader.h"
 #include "hybridworld_runtime_session.h"
 #include "hybridworld_runtime_websocket.h"
 #include "hybridworld_scene.h"
@@ -15,9 +38,12 @@
 #include "hybridworld_space_transform.h"
 #include "hybridworld_sync_client.h"
 #include <chrono>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
-#include <unordered_map>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace hybridworld
 {
@@ -36,6 +62,9 @@ public:
     // realm_spawn is expressed in scene-local InRealm units.
     struct EntryContext
     {
+        // False for standalone InRealm sessions. When true, this snapshot is
+        // used only for optional SL presentation bridging, never locomotion.
+        bool has_sl_anchor = true;
         HybridTransform sl_anchor;
         HybridTransform realm_spawn;
         float world_to_sl_scale = 1.0f;
@@ -82,7 +111,14 @@ public:
 
     bool configureRuntimeApi(const std::string& https_origin);
     bool isRuntimeApiConfigured() const;
+    bool isRuntimeEntityEditingReady() const;
     std::vector<HybridWorldRuntimeApi::Result> pollRuntimeApiResults();
+
+    // Scene Origin is deployment-trusted configuration, never read from package metadata.
+    bool configureSceneDelivery(const std::string& trusted_https_origin,
+                                const std::filesystem::path& cache_root);
+    std::uint64_t requestScenePackageDownload(bool pre_entry = false);
+    bool isPreEntryScenePackageReady() const { return mPreEntryScenePackageReady; }
 
     std::uint64_t requestDeviceAuthorization();
     std::uint64_t pollDeviceAuthorization(const std::string& device_code);
@@ -95,6 +131,16 @@ public:
                                            bool grounded);
     std::uint64_t requestWorldResume();
     std::uint64_t requestWorldLeave();
+    std::uint64_t requestRuntimeEntityList();
+    std::uint64_t requestCreateEntity(const HybridWorldObject& object);
+    std::uint64_t requestUpdateEntityTransform(const std::string& entity_id,
+                                               std::uint64_t base_revision,
+                                               const HybridWorldObjectTransform& transform);
+    std::uint64_t requestUpdateEntityMaterial(const HybridWorldObject& object,
+                                              std::uint64_t base_revision,
+                                              const HybridWorldMaterial& material);
+    std::uint64_t requestDeleteEntity(const std::string& entity_id,
+                                      std::uint64_t base_revision);
 
     HybridWorldAuthTokens& runtimeAuthTokens() { return mRuntimeAuthTokens; }
     const HybridWorldAuthTokens& runtimeAuthTokens() const { return mRuntimeAuthTokens; }
@@ -118,14 +164,22 @@ private:
         EnterWorld,
         Checkpoint,
         ResumeWorld,
-        LeaveWorld
+        LeaveWorld,
+        ListEntities,
+        CreateEntity,
+        UpdateEntity,
+        DeleteEntity,
+        SceneDownloadGrant
     };
 
     std::uint64_t trackRuntimeRequest(std::uint64_t request_id, RuntimeRequestKind kind);
+    std::uint64_t trackRuntimeEntityRequest(std::uint64_t request_id, RuntimeRequestKind kind);
     void applyRuntimeApiResult(const HybridWorldRuntimeApi::Result& result, RuntimeRequestKind kind);
     bool connectRuntimeRealtime();
     void disconnectRuntimeRealtime();
     void pollRuntimeRealtime(const std::string& self_avatar_id);
+    void applyRuntimeEntityEvent(const std::string& message);
+    void pollScenePackageDownload();
 
     HybridWorldController();
 
@@ -136,17 +190,36 @@ private:
     std::unique_ptr<ILocomotionProvider> mLocomotionProvider;
     std::unique_ptr<ISyncProvider> mSyncProvider;
     std::unique_ptr<HybridWorldRuntimeApi> mRuntimeApi;
+    std::unique_ptr<HybridWorldScenePackageDownloader> mScenePackageDownloader;
+    std::string mTrustedSceneOrigin;
+    std::filesystem::path mScenePackageCacheRoot;
+    std::uint64_t mSceneGrantRequestId = 0;
+    std::string mPendingSceneGrantWorldId;
+    std::string mPendingSceneGrantPackageId;
+    std::string mDownloadingSceneWorldId;
+    std::string mDownloadingScenePackageId;
+    bool mSceneDownloadPreEntry = false;
+    bool mPreEntryScenePackageReady = false;
     std::unique_ptr<HybridWorldRuntimeWebSocketClient> mRuntimeWebSocket;
     std::uint64_t mRuntimeRealtimeSequence = 0;
     std::uint64_t mRuntimeLastAvatarSendMs = 0;
     std::uint64_t mRuntimeLastHeartbeatMs = 0;
+    std::uint64_t mRuntimeLastCheckpointMs = 0;
     bool mRuntimeRealtimeEverConnected = false;
     bool mRuntimeResumePending = false;
+    bool mRuntimeLeavePending = false;
+    bool mRuntimeLeaveRequestPending = false;
+    std::chrono::system_clock::time_point mRuntimeLeaveRetryAt{};
     std::chrono::system_clock::time_point mRuntimeResumeRetryAt{};
+    std::chrono::system_clock::time_point mRuntimeTokenRefreshRetryAt{};
     HybridWorldAuthTokens mRuntimeAuthTokens;
     HybridWorldDeviceAuthorization mDeviceAuthorization;
     HybridWorldRuntimeSession mRuntimeSession;
     std::unordered_map<std::uint64_t, RuntimeRequestKind> mRuntimeRequestKinds;
+    std::unordered_map<std::uint64_t, std::string> mRuntimeEntityRequestInstances;
+    bool mRuntimeEntitiesLoading = false;
+    std::chrono::system_clock::time_point mRuntimeEntitySnapshotRetryAt{};
+    std::vector<std::string> mPendingEntityEvents;
     uint64_t mOutgoingSeq = 0;
     HybridWorldSpaceTransform mSpaceTransform;
     HybridWorldCameraRig mCameraRig;

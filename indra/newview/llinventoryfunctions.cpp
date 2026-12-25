@@ -29,6 +29,7 @@
 #include <utility> // for std::pair<>
 
 #include "llinventoryfunctions.h"
+#include "llinrealmauthoringpolicy.h"
 
 // library includes
 #include "llagent.h"
@@ -3847,6 +3848,12 @@ void LLInventoryAction::removeItemFromDND(LLFolderView* root)
 
 void LLInventoryAction::fileUploadLocation(const LLUUID& dest_id, const std::string& action)
 {
+    if (!inrealm_authoring::canPerformAuthoring(
+            gSavedSettings.getBOOL("InRealmCreatorMode"),
+            inrealm_authoring::isUploadLocationAction(action)))
+    {
+        return;
+    }
     if (action == "def_model")
     {
         gSavedPerAccountSettings.setString("ModelUploadFolder", dest_id.asString());

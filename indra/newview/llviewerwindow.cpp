@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
+#include "../../hybridworld/inrealm_mode/inrealm_mode_controller.h"
 
 
 // system library includes
@@ -2664,6 +2665,9 @@ void LLViewerWindow::shutdownViews()
 
 void LLViewerWindow::shutdownGL()
 {
+    // Release InRealm-owned GL objects while the viewer context is still current.
+    hybridworld::inrealm::releaseInRealmGpuResources();
+
     //--------------------------------------------------------
     // Shutdown GL cleanly.  Order is very important here.
     //--------------------------------------------------------

@@ -122,6 +122,7 @@
 #include "lldonotdisturbnotificationstorage.h"
 #include "llerrorcontrol.h"
 #include "llfloaterreg.h"
+#include "llfloater.h"
 #include "llfocusmgr.h"
 #include "llfloatergridstatus.h"
 #include "llfloaterimsession.h"
@@ -2344,6 +2345,34 @@ bool idle_startup()
 
         do_startup_frame();
 
+        // Player mode must not restore Creator-only tools from a previous session.
+        // The visibility controls are persistent, so clear these before the generic
+        // floater restore pass can instantiate their XUI and backing objects.
+        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        {
+            static const char* creator_floaters[] =
+            {
+                "build",
+                "build_options",
+                "bulk_upload",
+                "gltf_asset_editor",
+                "material_editor",
+                "live_material_editor",
+                "script_colors",
+                "upload_model",
+                "upload_script"
+            };
+
+            for (const char* floater_name : creator_floaters)
+            {
+                const std::string control_name = LLFloaterReg::getVisibilityControlName(floater_name);
+                if (LLFloater::getControlGroup()->controlExists(control_name))
+                {
+                    LLFloater::getControlGroup()->setBOOL(control_name, false);
+                }
+            }
+        }
+
         LLFloaterReg::showInitialVisibleInstances();
 
         LLFloaterGridStatus::getInstance()->startGridStatusTimer();
@@ -2693,16 +2722,12 @@ bool idle_startup()
         // (or clears their settings....)
         if (gSavedSettings.getBOOL("FirstLoginThisInstall"))
         {
-            LLFloater* avatar_welcome_pack_floater = LLFloaterReg::findInstance("avatar_welcome_pack");
-            if (avatar_welcome_pack_floater != nullptr)
-            {
-                // There is a (very - 1 in ~50 times) hard to repro bug where the login
-                // page is not hidden when the AWP floater is presented. This (agressive)
-                // approach to always close it seems like the best fix for now.
-                LLPanelLogin::closePanel();
-
-                avatar_welcome_pack_floater->setVisible(true);
-            }
+            // The Welcome Pack floater may not have been created yet. findInstance()
+            // only looks up an existing floater and silently skips first-login display
+            // when no instance exists. showInstance() creates it when necessary.
+            // Close the login panel first to avoid it remaining above the Welcome Pack.
+            LLPanelLogin::closePanel();
+            LLFloaterReg::showInstance("avatar_welcome_pack");
         }
 
         //// We're successfully logged in.

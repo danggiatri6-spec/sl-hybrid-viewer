@@ -40,6 +40,7 @@
 #include "llfloatersidepanelcontainer.h"
 #include "llfolderview.h"
 #include "llviewercontrol.h"
+#include "llinrealmauthoringpolicy.h"
 #include "llconsole.h"
 #include "llinventorydefines.h"
 #include "llinventoryfunctions.h"
@@ -1890,6 +1891,13 @@ void menu_create_inventory_item(LLInventoryPanel* panel, LLFolderBridge *bridge,
 void menu_create_inventory_item(LLInventoryPanel* panel, LLUUID dest_id, const LLSD& userdata, const LLUUID& default_parent_uuid, std::function<void(const LLUUID&)> created_cb)
 {
     std::string type_name = userdata.asString();
+    if (!inrealm_authoring::canPerformAuthoring(
+            gSavedSettings.getBOOL("InRealmCreatorMode"),
+            inrealm_authoring::isInventoryAuthoringType(type_name)))
+    {
+        return;
+    }
+
 
     if (("inbox" == type_name) || ("category" == type_name) || ("current" == type_name) || ("outfit" == type_name) || ("my_otfts" == type_name))
     {

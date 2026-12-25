@@ -1027,10 +1027,11 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
     {
         if (mRegionp)
         {
-            // Region changes are an independent HybridWorld exit path. Drain
-            // held keys and transient Agent locomotion before the router unlocks
-            // native SL input, just as the explicit UI exit path does.
-            if (hybridworld::HybridWorldController::instance().isActive())
+            // An SL region change ends only an SL-anchored bridge session.
+            // Standalone InRealm sessions own their coordinates and must survive
+            // SL teleports/region lifecycle changes without touching local motion.
+            auto& hybrid_controller = hybridworld::HybridWorldController::instance();
+            if (hybrid_controller.isActive() && hybrid_controller.hasSpaceTransform())
             {
                 if (gKeyboard)
                 {
@@ -1038,8 +1039,8 @@ void LLAgent::setRegion(LLViewerRegion *regionp)
                     gKeyboard->resetKeys();
                 }
                 clearHybridWorldLocomotionState();
+                hybrid_controller.onTeleportOrRegionChange();
             }
-            hybridworld::HybridWorldController::instance().onTeleportOrRegionChange();
         }
 
         LL_INFOS("AgentLocation","Teleport") << "Moving agent into region: handle " << regionp->getHandle()
@@ -1565,6 +1566,26 @@ U32 LLAgent::getControlFlags()
 //-----------------------------------------------------------------------------
 void LLAgent::setControlFlags(U32 mask)
 {
+    // Central safety interlock: while HybridWorld owns locomotion, no caller
+    // (keyboard, remapped binding, controller, autopilot, or UI floater) may
+    // add SL movement/fly/sit control bits to the Agent packet.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        constexpr U32 SL_LOCOMOTION_FLAGS =
+            AGENT_CONTROL_AT_POS | AGENT_CONTROL_AT_NEG |
+            AGENT_CONTROL_LEFT_POS | AGENT_CONTROL_LEFT_NEG |
+            AGENT_CONTROL_UP_POS | AGENT_CONTROL_UP_NEG |
+            AGENT_CONTROL_PITCH_POS | AGENT_CONTROL_PITCH_NEG |
+            AGENT_CONTROL_YAW_POS | AGENT_CONTROL_YAW_NEG |
+            AGENT_CONTROL_FAST_AT | AGENT_CONTROL_FAST_LEFT |
+            AGENT_CONTROL_FAST_UP | AGENT_CONTROL_STAND_UP |
+            AGENT_CONTROL_SIT_ON_GROUND | AGENT_CONTROL_NUDGE_AT_POS |
+            AGENT_CONTROL_NUDGE_AT_NEG | AGENT_CONTROL_NUDGE_LEFT_POS |
+            AGENT_CONTROL_NUDGE_LEFT_NEG | AGENT_CONTROL_NUDGE_UP_POS |
+            AGENT_CONTROL_NUDGE_UP_NEG | AGENT_CONTROL_TURN_LEFT |
+            AGENT_CONTROL_TURN_RIGHT | AGENT_CONTROL_FLY;
+        mask &= ~SL_LOCOMOTION_FLAGS;
+    }
     mControlFlags |= mask;
 }
 
@@ -1711,6 +1732,18 @@ void LLAgent::startAutoPilotGlobal(
     F32 rot_threshold,
     bool allow_flying)
 {
+    // HybridWorld owns locomotion while active. Do not start SL click-to-walk,
+    // sit, follow, or other autopilot movement in either anchored or standalone
+    // sessions; report failure to callers that supplied a completion callback.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (finish_callback)
+        {
+            finish_callback(false, callback_data);
+        }
+        return;
+    }
+
     if (!isAgentAvatarValid())
     {
         return;
@@ -1903,6 +1936,17 @@ void LLAgent::stopAutoPilot(bool user_cancel)
 //-----------------------------------------------------------------------------
 void LLAgent::autoPilot(F32 *delta_yaw)
 {
+    // Also terminate any autopilot that was already active when HybridWorld
+    // became active; no SL Agent movement may continue in the local realm.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (mAutoPilot)
+        {
+            stopAutoPilot(true);
+        }
+        return;
+    }
+
     if (mAutoPilot)
     {
         if (!mLeaderID.isNull())

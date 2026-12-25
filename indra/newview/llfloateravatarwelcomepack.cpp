@@ -51,14 +51,33 @@ LLFloaterAvatarWelcomePack::~LLFloaterAvatarWelcomePack()
 bool LLFloaterAvatarWelcomePack::postBuild()
 {
     mAvatarPicker = findChild<LLMediaCtrl>("avatar_picker_contents");
-    if (mAvatarPicker)
+    if (!mAvatarPicker)
     {
-        mAvatarPicker->clearCache();
-        mAvatarPicker->setErrorPageURL(gSavedSettings.getString("GenericErrorPageURL"));
-        std::string url = gSavedSettings.getString("AvatarWelcomePack");
-        url = LLWeb::expandURLSubstitutions(url, LLSD());
-        mAvatarPicker->navigateTo(url, HTTP_CONTENT_TEXT_HTML);
+        LL_WARNS("AvatarWelcomePack") << "Welcome Pack browser control is missing from floater XML." << LL_ENDL;
+        return false;
     }
+
+    mAvatarPicker->clearCache();
+    mAvatarPicker->setErrorPageURL(gSavedSettings.getString("GenericErrorPageURL"));
+
+    std::string url = gSavedSettings.getString("AvatarWelcomePack");
+    // Older user settings may retain the HTTP default from before the official
+    // Welcome Pack endpoint was switched to HTTPS. Upgrade that known endpoint.
+    const std::string legacy_http_prefix = "http://lecs-viewer-web-components.s3.amazonaws.com/";
+    if (url.rfind(legacy_http_prefix, 0) == 0)
+    {
+        url.replace(0, 7, "https://");
+    }
+
+    url = LLWeb::expandURLSubstitutions(url, LLSD());
+    if (url.empty())
+    {
+        LL_WARNS("AvatarWelcomePack") << "AvatarWelcomePack URL is empty; cannot load Welcome Pack." << LL_ENDL;
+        return false;
+    }
+
+    LL_INFOS("AvatarWelcomePack") << "Loading official Avatar Welcome Pack: " << url << LL_ENDL;
+    mAvatarPicker->navigateTo(url, HTTP_CONTENT_TEXT_HTML);
 
     return true;
 }

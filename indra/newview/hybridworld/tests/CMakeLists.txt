@@ -5,6 +5,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Runtime response parsing uses Boost.JSON's header-only implementation.
+# Find Boost headers without introducing a Boost.JSON library link dependency.
+find_package(Boost REQUIRED)
+
 add_library(hybridworld_core STATIC
     ../hybridworld_state.cpp
     ../hybridworld_render_adapter.cpp
@@ -22,6 +26,7 @@ add_library(hybridworld_core STATIC
 
 target_compile_definitions(hybridworld_core PUBLIC HYBRIDWORLD_STANDALONE=1)
 target_include_directories(hybridworld_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_include_directories(hybridworld_core SYSTEM PRIVATE ${Boost_INCLUDE_DIRS})
 if (WIN32)
     target_link_libraries(hybridworld_core PUBLIC ws2_32)
 endif()
