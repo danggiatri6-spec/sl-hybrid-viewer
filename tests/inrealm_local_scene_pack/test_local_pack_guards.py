@@ -80,6 +80,18 @@ def main() -> int:
     check("boundaryPoints" in module_cpp and "streams" in module_cpp, "water parser must support lake polygons and river splines")
     check("upsertWaterSystem" in read("hybridworld/inrealm_mode/inrealm_water_renderer.h"),
           "water renderer must accept parsed scene water systems")
+    water_h = read("hybridworld/inrealm_mode/inrealm_water_renderer.h")
+    water_cpp = read("hybridworld/inrealm_mode/inrealm_water_renderer.cpp")
+    terrain_h = read("hybridworld/inrealm_mode/inrealm_terrain_renderer.h")
+    terrain_cpp = read("hybridworld/inrealm_mode/inrealm_terrain_renderer.cpp")
+    check("sampleHeightAt" in terrain_h and "InRealmTerrainRenderer::sampleHeightAt" in terrain_cpp,
+          "terrain renderer must expose bilinear world-space height sampling")
+    check("renderLocalRiverSurfaces" in water_cpp and "sampleHeightAt" in water_cpp,
+          "river ribbons must follow sampled scene terrain rather than ocean level")
+    check("const InRealmTerrainRenderer* terrain" in water_h,
+          "water renderer must accept the terrain sampler")
+    check("renderWaterLayers(elapsed_seconds, cam, &controller_.terrainRenderer())" in bridge,
+          "viewer post-alpha water pass must supply the scene terrain sampler")
     check("upsertWaterSystem(scene_id, anchor_pos, water_system)" in bridge,
           "scene asset loader must connect parsed water systems to renderer")
     for guard in ("ZIP64", "isSafeAssetPath", "CRC", "inflateInit2"):
