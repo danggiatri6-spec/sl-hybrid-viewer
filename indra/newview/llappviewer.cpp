@@ -26,6 +26,8 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "../../hybridworld/companion/inrealm_sidecar_host.h"
+#include "../../hybridworld/companion/inrealm_companion_sl_adapter.h"
+#include "../../hybridworld/companion/inrealm_clean_feed_runtime.h"
 #include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 #include "llappviewer.h"
@@ -1674,6 +1676,15 @@ bool LLAppViewer::doFrame()
                     LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df idle");
                     idle();
                 }
+
+                // Drive Viewer-managed Companion/Sidecar state on the Viewer main
+                // thread. This attaches the authenticated loopback transport after
+                // the Sidecar discovery file appears, reaps unexpected child exits,
+                // runs remote-movement deadman cleanup, and performs Clean Feed
+                // startup recovery only after the UI has had time to initialize.
+                hybridworld::companion::InRealmSidecarHost::instance().processFrameTick();
+                hybridworld::companion::InRealmCompanionSlAdapter::processFrameTick();
+                hybridworld::companion::InRealmCleanFeedRuntime::instance().processFrameTick();
 
                 {
                     LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df resumeMainloopTimeout");
