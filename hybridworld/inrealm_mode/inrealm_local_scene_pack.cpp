@@ -1552,24 +1552,6 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
     return true;
 }
 
-bool readInstalledWaterSystem(const LocalSceneEntry& entry, WaterSystemSpec& out, std::string& out_error) {
-    std::string manifest;
-    if (!readInstalledManifest(entry, manifest, out_error)) return false;
-    LocalScenePack pack;
-    if (!parseManifestJson(manifest, pack, out_error)) return false;
-    if (pack.water_asset_path.empty()) {
-        out = WaterSystemSpec{};
-        out.ocean_enabled = false;
-        return true;
-    }
-    const fs::path root(entry.directory);
-    const fs::path asset = root / fs::path(pack.water_asset_path);
-    std::vector<uint8_t> bytes;
-    if (!readBoundedFile(asset.string(), 4ull * 1024 * 1024, bytes, out_error)) return false;
-    const std::string json(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    return parseWaterJson(json, out, out_error);
-}
-
 // ===========================================================================
 // Local pack writer (Creator "Export Local InRealm Scene" / .inrealm export)
 // ===========================================================================
