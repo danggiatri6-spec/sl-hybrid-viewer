@@ -68,6 +68,17 @@
     <key>Value</key>
     <string></string>
   </map>
+  <key>InRealmStreamWindowTitle</key>
+  <map>
+    <key>Comment</key>
+    <string>Optional exact Viewer window title passed to FFmpeg gdigrab (blank captures the desktop; set this to the Viewer title to capture only the Viewer window).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
   <key>InRealmStreamCleanFeed</key>
   <map>
     <key>Comment</key>
