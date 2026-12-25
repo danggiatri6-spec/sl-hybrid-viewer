@@ -1340,6 +1340,121 @@ void releaseInRealmWaterGpuResources() {
     st = OceanGlState{};
 }
 
+namespace {
+
+float waterPolygonArea(const std::vector<WaterPoint2D>& points) {
+    float area = 0.0f;
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto& a = points[i];
+        const auto& b = points[(i + 1) % points.size()];
+        area += a.x * b.z - b.x * a.z;
+    }
+    return area * 0.5f;
+}
+
+float waterCross(const WaterPoint2D& a, const WaterPoint2D& b, const WaterPoint2D& c) {
+    return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+bool waterPointInTriangle(const WaterPoint2D& p, const WaterPoint2D& a,
+                          const WaterPoint2D& b, const WaterPoint2D& c) {
+    constexpr float eps = 1e-5f;
+    const float c1 = waterCross(a, b, p);
+    const float c2 = waterCross(b, c, p);
+    const float c3 = waterCross(c, a, p);
+    const bool has_negative = c1 < -eps || c2 < -eps || c3 < -eps;
+    const bool has_positive = c1 > eps || c2 > eps || c3 > eps;
+    return !(has_negative && has_positive);
+}
+
+std::vector<std::array<size_t, 3>> triangulateWaterPolygon(const std::vector<WaterPoint2D>& points) {
+    std::vector<std::array<size_t, 3>> triangles;
+    if (points.size() < 3 || points.size() > 256) return triangles;
+    const float area = waterPolygonArea(points);
+    if (std::fabs(area) < 1e-4f) return triangles;
+    const bool ccw = area > 0.0f;
+    std::vector<size_t> remaining(points.size());
+    for (size_t i = 0; i < points.size(); ++i) remaining[i] = i;
+    size_t guard = points.size() * points.size();
+    while (remaining.size() > 3 && guard-- > 0) {
+        bool clipped = false;
+        for (size_t i = 0; i < remaining.size(); ++i) {
+            const size_t prev = remaining[(i + remaining.size() - 1) % remaining.size()];
+            const size_t curr = remaining[i];
+            const size_t next = remaining[(i + 1) % remaining.size()];
+            const float cross = waterCross(points[prev], points[curr], points[next]);
+            if ((ccw && cross <= 1e-5f) || (!ccw && cross >= -1e-5f)) continue;
+            bool contains_vertex = false;
+            for (size_t candidate : remaining) {
+                if (candidate == prev || candidate == curr || candidate == next) continue;
+                if (waterPointInTriangle(points[candidate], points[prev], points[curr], points[next])) {
+                    contains_vertex = true;
+                    break;
+                }
+            }
+            if (contains_vertex) continue;
+            triangles.push_back(ccw ? std::array<size_t, 3>{prev, curr, next}
+                                    : std::array<size_t, 3>{next, curr, prev});
+            remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(i));
+            clipped = true;
+            break;
+        }
+        if (!clipped) {
+            triangles.clear(); // Self-intersecting or otherwise non-simple boundary.
+            return triangles;
+        }
+    }
+    if (remaining.size() == 3) {
+        triangles.push_back(ccw ? std::array<size_t, 3>{remaining[0], remaining[1], remaining[2]}
+                                : std::array<size_t, 3>{remaining[2], remaining[1], remaining[0]});
+    }
+    return triangles;
+}
+
+void renderLocalLakeSurfaces(const std::vector<WaterSystemInstance>& systems) {
+    bool has_lake = false;
+    for (const auto& system : systems) {
+        if (!system.spec.lakes.empty()) { has_lake = true; break; }
+    }
+    if (!has_lake) return;
+
+    LLGLState blend_state(GL_BLEND, GL_TRUE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    for (const auto& system : systems) {
+        for (const auto& lake : system.spec.lakes) {
+            std::vector<WaterPoint2D> polygon = lake.boundary_points;
+            if (polygon.size() < 3) {
+                constexpr size_t kCircleSegments = 32;
+                polygon.reserve(kCircleSegments);
+                for (size_t i = 0; i < kCircleSegments; ++i) {
+                    const float angle = static_cast<float>(i) * 6.28318530718f / static_cast<float>(kCircleSegments);
+                    polygon.push_back({lake.center.x + std::cos(angle) * lake.radius_meters,
+                                       lake.center.z + std::sin(angle) * lake.radius_meters});
+                }
+            }
+            const auto triangles = triangulateWaterPolygon(polygon);
+            if (triangles.empty()) continue;
+            const auto& color = lake.material.shallow_color;
+            gGL.color4f(color[0], color[1], color[2], std::clamp(lake.material.opacity, 0.05f, 1.0f));
+            const float surface_z = system.anchor_position[2] + lake.elevation_meters + 0.025f;
+            gGL.begin(LLRender::TRIANGLES);
+            for (const auto& tri : triangles) {
+                for (size_t index : tri) {
+                    const auto& point = polygon[index];
+                    gGL.vertex3f(system.anchor_position[0] + point.x,
+                                 system.anchor_position[1] + point.z,
+                                 surface_z);
+                }
+            }
+            gGL.end();
+        }
+    }
+}
+
+} // namespace
+
 void InRealmWaterRenderer::upsertWaterLayer(const WaterLayerSpec& spec) {
     for (auto& existing : layers_) {
         if (existing.scene_id == spec.scene_id) {
@@ -1469,6 +1584,7 @@ void InRealmWaterRenderer::clearAll() {
 
 void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos) {
     if (layers_.empty()) {
+        renderLocalLakeSurfaces(systems_);
         return;
     }
 
@@ -1622,7 +1738,7 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     if (src_rgb != LLRender::BF_UNDEF && dst_rgb != LLRender::BF_UNDEF &&
         src_alpha != LLRender::BF_UNDEF && dst_alpha != LLRender::BF_UNDEF) {
         gGL.blendFunc(src_rgb, dst_rgb, src_alpha, dst_alpha);
-    }
+    }    renderLocalLakeSurfaces(systems_);
 }
 
 } // namespace hybridworld::inrealm
