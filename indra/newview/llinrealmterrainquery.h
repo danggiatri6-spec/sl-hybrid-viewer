@@ -317,7 +317,7 @@ namespace InRealm
                         return false;
                     break;
                 case WaterBoundaryKind::Polygon:
-                    if (body.polygon.size() < 3)
+                    if (body.polygon.size() < 3 || body.polygon.size() > 4096)
                         return false;
                     for (const auto& point : body.polygon)
                         if (!std::isfinite(point.x) || !std::isfinite(point.y))
@@ -326,7 +326,7 @@ namespace InRealm
                         return false;
                     break;
                 case WaterBoundaryKind::RiverSpline:
-                    if (body.spline.size() < 2)
+                    if (body.spline.size() < 2 || body.spline.size() > 8192)
                         return false;
                     for (const auto& point : body.spline)
                         if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
