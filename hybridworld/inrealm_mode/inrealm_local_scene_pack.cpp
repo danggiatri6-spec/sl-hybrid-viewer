@@ -1904,6 +1904,14 @@ bool validatePackFile(const std::string& pack_path, LocalScenePack& out, std::st
         std::vector<uint8_t> bytes;
         if (!extractZipEntry(pack_path, *e, bytes, out_error)) return false;
         if (!validateAssetBytes(asset.path, bytes, out_error)) return false;
+        if (startsWith(asset.path, "water/") && endsWith(asset.path, ".json")) {
+            WaterSystemSpec water_system;
+            const std::string water_json(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            if (!parseWaterJson(water_json, water_system, out_error)) {
+                out_error = asset.path + ": " + out_error;
+                return false;
+            }
+        }
         asset.size = bytes.size();
         pack.total_asset_bytes += asset.size;
     }
