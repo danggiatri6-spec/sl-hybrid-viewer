@@ -51,6 +51,15 @@ namespace inrealm_authoring
         return !server_gate_active || permission == ServerBuildPermission::Allowed;
     }
 
+    // The persisted setting is only a UI preference, never an authorization grant.
+    inline bool effectiveCreatorModeEnabled(
+        bool setting_enabled,
+        bool server_gate_active,
+        ServerBuildPermission permission)
+    {
+        return setting_enabled && canEnterAuthoringMode(server_gate_active, permission);
+    }
+
     // Whether a denied or unresolved active parcel permission should force-exit Creator mode.
     inline bool shouldForceExitAuthoring(bool creator_mode_enabled, bool server_gate_active, ServerBuildPermission permission)
     {
