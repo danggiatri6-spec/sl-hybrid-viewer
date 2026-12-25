@@ -681,7 +681,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (water_size <= 0 || water_size > 16 * 1024 * 1024)
         { out_error = "Scene water runtime data exceeds the 16 MiB limit or is empty"; return false; }
         water_stream.seekg(0, std::ios::beg);
-        std::string water_json(static_cast<size_t>(water_size), '\\0');
+        std::string water_json(static_cast<size_t>(water_size), '\0');
         if (!water_stream.read(&water_json[0], water_size))
         { out_error = "Failed to read scene water runtime data"; return false; }
         if (!InRealm::parseWaterRuntimeJson(water_json, *water_bodies, out_error))
