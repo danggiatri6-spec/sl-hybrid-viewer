@@ -1489,20 +1489,26 @@ void renderLocalRiverSurfaces(const std::vector<WaterSystemInstance>& systems,
             constexpr float kMaxSampleSpacing = 2.0f;
             constexpr size_t kMaxRiverSamples = 8192;
             centerline.push_back({river.points.front().x, river.points.front().z});
+            bool sample_limit_exceeded = false;
             for (size_t segment = 1; segment < river.points.size(); ++segment) {
                 const auto& a = river.points[segment - 1];
                 const auto& b = river.points[segment];
                 const float dx = b.x - a.x;
                 const float dz = b.z - a.z;
                 const float length = std::hypot(dx, dz);
+                if (length < 1e-4f) continue;
                 const size_t steps = std::max<size_t>(1,
                     static_cast<size_t>(std::ceil(length / kMaxSampleSpacing)));
-                if (centerline.size() + steps > kMaxRiverSamples) break;
+                if (centerline.size() + steps > kMaxRiverSamples) {
+                    sample_limit_exceeded = true;
+                    break;
+                }
                 for (size_t step = 1; step <= steps; ++step) {
                     const float t = static_cast<float>(step) / static_cast<float>(steps);
                     centerline.push_back({a.x + dx * t, a.z + dz * t});
                 }
             }
+            if (sample_limit_exceeded) continue;
             const size_t count = centerline.size();
             if (count < 2) continue;
             std::vector<std::array<float, 3>> left(count), right(count);
