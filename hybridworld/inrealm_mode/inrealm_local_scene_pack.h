@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "inrealm_mode_types.h"
+
 namespace hybridworld::inrealm::local_pack {
 
 constexpr const char* kPackFormat = "inrealm-scene-pack";
@@ -43,6 +45,7 @@ struct LocalScenePack {
     std::string title;
     std::string description;
     std::string manifest_json;             // raw manifest.json text
+    std::string water_asset_path;          // v2 water/water.json path, empty when absent
     std::vector<LocalSceneAsset> assets;   // referenced assets, sorted by path
     uint64_t total_asset_bytes{0};
 };
@@ -107,6 +110,13 @@ bool removeInstalledScene(const std::string& library_root, const std::string& sc
 
 // Read the installed manifest.json text for a library entry.
 bool readInstalledManifest(const LocalSceneEntry& entry, std::string& out_manifest_json, std::string& out_error);
+
+// Parse Imago/Cloud Scene Pack v2 waterDocument JSON into scene-root-local
+// runtime data. Coordinates remain metres in the Imago X/Z plane.
+bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::string& out_error);
+
+// Read and parse the water asset referenced by an installed v2 manifest.
+bool readInstalledWaterSystem(const LocalSceneEntry& entry, WaterSystemSpec& out, std::string& out_error);
 
 // One asset file supplied to writePackFile (relative pack path + raw bytes).
 struct LocalPackFile {
