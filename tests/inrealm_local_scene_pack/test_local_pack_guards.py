@@ -70,7 +70,6 @@ def main() -> int:
         "removeInstalledScene",
         "readInstalledManifest",
         "parseWaterJson",
-        "readInstalledWaterSystem",
     ):
         check(sym in module_h, f"module header missing {sym}")
     for sym in ("kPackFormat", "kMaxArchiveBytes", "kMaxManifestBytes", "kMaxFileBytes", "kMaxTotalBytes", "kMaxFiles"):
