@@ -345,7 +345,7 @@ void InRealmCompanionBridge::pushPickResult(const CompanionPickResult& result)
 {
     if (mode_ != ViewerControlMode::MobileWebStream) return;
     boost::json::array actions;
-    for (const auto& action : result.actions) actions.push_back(action);
+    for (const auto& action : result.actions) actions.push_back(boost::json::value(action));
     send("pick_result", {{"object_id", result.object_id},
         {"name", result.name}, {"actions", actions}});
 }
