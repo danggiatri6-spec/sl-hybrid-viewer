@@ -157,7 +157,7 @@ bool rejectUnknownManifestFields(const std::string& json, std::string& error)
     static const std::vector<std::string> allowed = {
         "schema_version", "scene_id", "scene_version", "scene_file", "scene_sha256",
         "coordinate_system", "collision_file", "collision_sha256", "heightmap_file",
-        "heightmap_sha256", "spawn_x", "spawn_y", "spawn_z", "spawn_yaw", "ground_z", "license", "source"
+        "heightmap_sha256", "water_file", "water_sha256", "spawn_x", "spawn_y", "spawn_z", "spawn_yaw", "ground_z", "license", "source"
     };
     const std::regex key_pattern("\\\"([A-Za-z_][A-Za-z0-9_]*)\\\"\\s*:");
     for (std::sregex_iterator it(json.begin(), json.end(), key_pattern), end; it != end; ++it)
@@ -225,6 +225,8 @@ bool parseScenePackageManifest(const std::string& json,
         !readStringField(json, "collision_sha256", parsed.collision_sha256, false, out_error) ||
         !readStringField(json, "heightmap_file", parsed.heightmap_file, false, out_error) ||
         !readStringField(json, "heightmap_sha256", parsed.heightmap_sha256, false, out_error) ||
+        !readStringField(json, "water_file", parsed.water_file, false, out_error) ||
+        !readStringField(json, "water_sha256", parsed.water_sha256, false, out_error) ||
         !readStringField(json, "license", parsed.license, true, out_error) ||
         !readStringField(json, "source", parsed.source, true, out_error) ||
         !readNumberField(json, "spawn_x", sx, true, out_error) ||
@@ -259,6 +261,13 @@ bool parseScenePackageManifest(const std::string& json,
     { out_error = "heightmap_file requires a safe .csv path and heightmap_sha256"; return false; }
     if (parsed.heightmap_file.empty() && !parsed.heightmap_sha256.empty())
     { out_error = "heightmap_sha256 cannot be set without heightmap_file"; return false; }
+    const bool water_is_json = parsed.water_file.size() >= 5 &&
+        parsed.water_file.substr(parsed.water_file.size() - 5) == ".json";
+    if (!parsed.water_file.empty() &&
+        (!validRelativePath(parsed.water_file) || !water_is_json || !isSha256Hex(parsed.water_sha256)))
+    { out_error = "water_file requires a safe .json path and water_sha256"; return false; }
+    if (parsed.water_file.empty() && !parsed.water_sha256.empty())
+    { out_error = "water_sha256 cannot be set without water_file"; return false; }
     if (parsed.coordinate_system != "gltf_y_up" && parsed.coordinate_system != "sl_z_up")
     { out_error = "Unsupported coordinate_system"; return false; }
     if (parsed.license.empty() || parsed.license.size() > 256 ||
