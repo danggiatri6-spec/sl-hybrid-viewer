@@ -55,6 +55,7 @@
 #include "lltoast.h"
 #include "llviewercontrol.h"    // gSavedSettings
 #include "llinrealmauthoringpolicy.h"
+#include "llinrealmcreatorgate.h"
 #include "llviewertexturelist.h"
 #include "lluictrlfactory.h"
 #include "llviewerinventory.h"
@@ -92,7 +93,7 @@ class LLFileEnableUpload : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        return gSavedSettings.getBOOL("InRealmCreatorMode");
+        return inrealm_gate::isCreatorModeActive();
     }
 };
 
@@ -100,7 +101,7 @@ class LLFileEnableUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -118,7 +119,7 @@ class LLFileEnableUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -500,7 +501,7 @@ void upload_single_file(
     LLFilePicker::ELoadFilter type,
     const LLUUID& dest)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -852,7 +853,7 @@ bool get_bulk_upload_expected_cost(
 
 void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_2k, const LLUUID& dest, const std::string& local_dir = "")
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -905,7 +906,7 @@ void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_
 
 void upload_bulk(const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter type, bool allow_2k, const LLUUID& dest)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -937,7 +938,7 @@ class LLFileUploadImage : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -954,7 +955,7 @@ class LLFileUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -983,7 +984,7 @@ class LLFileUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -996,7 +997,7 @@ class LLFileUploadSound : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -1013,7 +1014,7 @@ class LLFileUploadAnim : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -1030,7 +1031,7 @@ class LLFileUploadBulk : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
@@ -1047,7 +1048,7 @@ class LLFileUploadBulkFolder : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             return true;
         }
