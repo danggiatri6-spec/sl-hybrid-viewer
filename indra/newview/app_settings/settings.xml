@@ -71,7 +71,7 @@
   <key>InRealmStreamWindowTitle</key>
   <map>
     <key>Comment</key>
-    <string>Optional exact Viewer window title passed to FFmpeg gdigrab (blank captures the desktop; set this to the Viewer title to capture only the Viewer window).</string>
+    <string>Optional exact Viewer window title override for FFmpeg gdigrab. Blank uses the native Viewer HWND automatically on Viewer-managed Windows streams.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
