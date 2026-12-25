@@ -57,6 +57,10 @@ int main()
     bad_hwnd.window_handle = "0x1234;cmd";
     assert(!validateSidecarLaunchSpec(bad_hwnd));
 
+    SidecarLaunchSpec bad_hwnd_source = hwnd_spec;
+    bad_hwnd_source.source = "x11";
+    assert(!validateSidecarLaunchSpec(bad_hwnd_source));
+
     // Injection or malformed specs rejected
     SidecarLaunchSpec bad = spec;
     bad.source = "x11; rm -rf /";
