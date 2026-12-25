@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llmodelloader.h"
 #include "llmodelpreview.h"
@@ -358,7 +359,7 @@ void LLFloaterModelPreview::initModelPreview()
 //static
 void LLFloaterModelPreview::showModelPreview(const LLUUID& dest_folder)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -475,7 +476,7 @@ void LLFloaterModelPreview::disableViewOption(const std::string& option)
 
 void LLFloaterModelPreview::loadHighLodModel()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -974,7 +975,7 @@ bool LLFloaterModelPreview::handleScrollWheel(S32 x, S32 y, S32 clicks)
 /*virtual*/
 void LLFloaterModelPreview::onOpen(const LLSD& key)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         closeFloater();
         return;
