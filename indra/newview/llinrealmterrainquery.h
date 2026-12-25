@@ -17,7 +17,6 @@
 #include <limits>
 #include <utility>
 #include <string>
-#include <string>
 #include <vector>
 
 namespace InRealm
@@ -362,6 +361,18 @@ namespace InRealm
             return mBodies.erase(id) != 0;
         }
 
+        void clear()
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mBodies.clear();
+        }
+
+        std::size_t size() const
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            return mBodies.size();
+        }
+
         bool resolveAt(double x, double y, WaterBodySample& out_sample) const
         {
             if (!std::isfinite(x) || !std::isfinite(y))
@@ -557,6 +568,12 @@ namespace InRealm
     // The caller supplies the result of the water body's horizontal-boundary
     // test. Water depth is always derived from the shared terrain sample;
     // there is intentionally no authored max-depth field.
+    // Parse the canonical `runtime` object embedded in Imago water/water.json.
+    bool parseWaterRuntimeJson(
+        const std::string& json,
+        WaterBodyRegistry& registry,
+        std::string& error);
+
     inline WaterDepthResult queryWaterDepth(
         bool inside_water_boundary,
         double water_surface_z,
