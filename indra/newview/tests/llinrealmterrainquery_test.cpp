@@ -619,4 +619,62 @@ namespace tut
         ensure("failure provides a diagnostic", !error.empty());
     }
 
+
+    template<> template<>
+    void inrealmterrainquery_object::test<31>()
+    {
+        const std::string waterfall_json = R"JSON({
+          "runtime": {
+            "schemaVersion": 1,
+            "coordinateSystem": "inrealm_z_up",
+            "bodies": [],
+            "waterfalls": [{
+              "id": "fall-01",
+              "sourceStreamId": "stream-01",
+              "top": { "x": 10, "y": 4, "z": 30 },
+              "bottom": { "x": 10.2, "y": 4.1, "z": 24 },
+              "widthMeters": 5,
+              "dropHeightMeters": 6,
+              "flowSpeedMps": 2.2,
+              "mistEnabled": true
+            }]
+          }
+        })JSON";
+        InRealm::WaterBodyRegistry registry;
+        std::string error;
+        ensure("waterfall runtime parses", InRealm::parseWaterRuntimeJson(waterfall_json, registry, error));
+        ensure_equals("waterfall enters registry", registry.size(), static_cast<std::size_t>(1));
+        const auto bodies = registry.snapshot();
+        ensure_equals("waterfall body type", static_cast<int>(bodies[0].type),
+            static_cast<int>(InRealm::WaterBodyType::Waterfall));
+        ensure_equals("waterfall top elevation", bodies[0].waterfall_top.z, 30.0);
+        ensure_equals("waterfall drop height", bodies[0].waterfall_drop_height_meters, 6.0);
+        InRealm::WaterBodySample sample;
+        ensure("vertical waterfall is not a horizontal swim surface",
+            !registry.resolveAt(10.0, 4.0, sample));
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<32>()
+    {
+        InRealm::WaterBodyDefinition waterfall;
+        waterfall.id = "fall-curtain";
+        waterfall.type = InRealm::WaterBodyType::Waterfall;
+        waterfall.boundary_kind = InRealm::WaterBoundaryKind::WaterfallCurtain;
+        waterfall.waterfall_top = {10.0, 4.0, 30.0};
+        waterfall.waterfall_bottom = {10.2, 4.1, 24.0};
+        waterfall.waterfall_width_meters = 5.0;
+        waterfall.waterfall_drop_height_meters = 6.0;
+        waterfall.waterfall_flow_speed_mps = 2.2;
+        InRealm::WaterSurfaceMesh mesh;
+        InRealm::WaterMeshBuildOptions options;
+        std::string error;
+        ensure("waterfall curtain mesh builds",
+            InRealm::buildWaterSurfaceMesh(waterfall, mesh, options, error));
+        ensure_equals("waterfall is a four-corner curtain", mesh.vertices.size(), static_cast<std::size_t>(4));
+        ensure_equals("waterfall is two triangles", mesh.indices.size(), static_cast<std::size_t>(6));
+        ensure_equals("waterfall top elevation preserved", mesh.vertices[0].z, 30.0);
+        ensure_equals("waterfall bottom elevation preserved", mesh.vertices[2].z, 24.0);
+    }
+
 }
