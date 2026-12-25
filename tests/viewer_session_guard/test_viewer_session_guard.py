@@ -100,6 +100,14 @@ class ViewerSessionGuards(unittest.TestCase):
         for token in ("viewer_session_token_.clear()", "viewer_session_bound_avatar_.clear()", "viewer_session_verified_ = false"):
             self.assertIn(token, shutdown_body)
 
+    def test_api_authority_change_forces_session_reverification(self) -> None:
+        runtime_body = _body(self.bridge, "void InRealmSlHostBridge::ensureRuntimeInitialized()")
+        self.assertIn("(live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_)", runtime_body)
+        self.assertIn("if (verification_target_changed)", runtime_body)
+        toggle_body = _body(self.bridge, "void InRealmSlHostBridge::toggleModeManually()")
+        self.assertIn("(live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_)", toggle_body)
+        self.assertIn("if (verification_target_changed)", toggle_body)
+
     def test_required_settings_order_and_auth_flow(self) -> None:
         # verification must happen before any use: buildSlIdentityHeaders demands the flag
         inits = [m.start() for m in re.finditer(r"buildSlIdentityHeaders\(\)", self.bridge)]
