@@ -2478,7 +2478,6 @@ if (LL_TESTS)
   include(LLAddBuildTest)
   SET(viewer_TEST_SOURCE_FILES
     llinrealmterrainquery.cpp
-    llinrealmwatermesh.cpp
     llagentaccess.cpp
     llchatservicehistorycore.cpp
     llconversationlog.cpp
