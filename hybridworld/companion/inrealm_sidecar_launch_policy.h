@@ -25,6 +25,7 @@ struct SidecarLaunchSpec
     std::string source{"lavfi"};
     std::string display;
     std::string window_title;
+    std::string ffmpeg_path; // optional absolute path to bundled/system FFmpeg
     std::string ready_file;
     std::string discovery_file;
     std::string log_file;
@@ -78,6 +79,8 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
         return fail("invalid preset");
     if (!isValidSidecarSource(s.source))
         return fail("invalid source");
+    if (!s.ffmpeg_path.empty() && containsControlOrSpace(s.ffmpeg_path, true))
+        return fail("invalid ffmpeg_path");
     if (s.max_watchers < 1 || s.max_watchers > 4)
         return fail("max_watchers out of range 1..4");
     if (s.discovery_file.empty() || s.ready_file.empty() || s.log_file.empty())
@@ -103,6 +106,7 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
     };
     if (!s.display.empty()) { args.push_back("--display"); args.push_back(s.display); }
     if (!s.window_title.empty()) { args.push_back("--window-title"); args.push_back(s.window_title); }
+    if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
     if (allow_control)
     {
         rest.push_back("--allow-control");
@@ -115,8 +119,11 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
 
 inline std::vector<std::string> buildSidecarPreflightArgv(const SidecarLaunchSpec& s)
 {
-    if (!s.frozen_exe_path.empty()) return { s.frozen_exe_path, "--check-deps" };
-    return { s.python_path, s.script_path, "--check-deps" };
+    std::vector<std::string> args = !s.frozen_exe_path.empty()
+        ? std::vector<std::string>{ s.frozen_exe_path, "--check-deps" }
+        : std::vector<std::string>{ s.python_path, s.script_path, "--check-deps" };
+    if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
+    return args;
 }
 
 // Strict token check for `"ok": true` in --check-deps JSON output (never accepts `"ok":false`).
