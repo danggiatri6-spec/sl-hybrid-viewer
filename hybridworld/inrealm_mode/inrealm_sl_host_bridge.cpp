@@ -1161,11 +1161,14 @@ void InRealmSlHostBridge::ensureRuntimeInitialized()
     {
         if (live_api != cloud_api_base_ || live_token != gateway_token_ || live_viewer_session != viewer_session_token_)
         {
-            const bool session_changed = (live_viewer_session != viewer_session_token_);
+            // A bearer token is trusted only for the API origin that verified it.
+            // Re-introspect when either the token OR its verification endpoint changes.
+            const bool verification_target_changed =
+                (live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_);
             cloud_api_base_ = live_api;
             gateway_token_ = live_token;
             viewer_session_token_ = live_viewer_session;
-            if (session_changed)
+            if (verification_target_changed)
             {
                 viewer_session_warning_shown_ = false;
                 verifyViewerSessionAsync();
@@ -2917,12 +2920,15 @@ void InRealmSlHostBridge::toggleModeManually()
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
     const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
     const std::string live_viewer_session = gSavedSettings.getString("InRealmViewerSessionToken");
-    const bool session_changed = (live_viewer_session != viewer_session_token_);
-    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_) || session_changed;
+    // Changing the API base changes the authority that must validate this
+    // bearer token; never carry a verified flag across API-origin changes.
+    const bool verification_target_changed =
+        (live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_);
+    const bool config_changed = verification_target_changed || (live_token != gateway_token_);
     cloud_api_base_ = live_api;
     gateway_token_ = live_token;
     viewer_session_token_ = live_viewer_session;
-    if (session_changed)
+    if (verification_target_changed)
     {
         viewer_session_warning_shown_ = false;
         verifyViewerSessionAsync();
