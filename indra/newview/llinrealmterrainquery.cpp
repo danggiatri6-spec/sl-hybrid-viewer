@@ -236,6 +236,11 @@ bool parseWaterRuntimeJson(
             error = "water runtime bodies array is missing";
             return false;
         }
+        if (bodies_value->as_array().size() > 1024)
+        {
+            error = "water runtime exceeds the 1024 body limit";
+            return false;
+        }
 
         std::vector<WaterBodyDefinition> parsed_bodies;
         parsed_bodies.reserve(bodies_value->as_array().size());
