@@ -320,12 +320,18 @@ namespace InRealm
                             !std::isfinite(point.width_meters) || point.width_meters <= 0.0 ||
                             !std::isfinite(point.flow_speed_mps) || point.flow_speed_mps < 0.0)
                             return false;
-                    if (std::none_of(body.spline.begin(), body.spline.end() - 1,
-                        [&body, index = std::size_t{0}](const WaterSplinePoint&) mutable {
-                            const auto& a = body.spline[index];
-                            const auto& b = body.spline[++index];
-                            return std::hypot(b.x - a.x, b.y - a.y) > 1.0e-6;
-                        }))
+                    bool has_nonzero_segment = false;
+                    for (std::size_t i = 0; i + 1 < body.spline.size(); ++i)
+                    {
+                        const auto& a = body.spline[i];
+                        const auto& b = body.spline[i + 1];
+                        if (std::hypot(b.x - a.x, b.y - a.y) > 1.0e-6)
+                        {
+                            has_nonzero_segment = true;
+                            break;
+                        }
+                    }
+                    if (!has_nonzero_segment)
                         return false;
                     break;
             }
