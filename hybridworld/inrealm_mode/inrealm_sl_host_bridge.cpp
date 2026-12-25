@@ -1371,43 +1371,152 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     const uint64_t lifecycle_generation = lifecycle_generation_;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
-    const bool use_gateway_auth = !gateway_token_.empty();
-    const std::string endpoint = use_gateway_auth ? "/api/v1/sl/region-scenes" : "/api/v1/public/region-scenes";
-    const std::string url = api_base + endpoint + "?region_name=" +
-                            LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
 
-    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
-    options->setFollowRedirects(false);
-
-    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
-    if (use_gateway_auth)
+    if (gateway_token_.empty())
     {
-        headers->append("X-InRealm-Gateway", gateway_token_);
+        controller_.onSceneAssetLoadFailed("InRealm Cloud gateway credential is not configured");
+        return;
     }
+
+    // New delivery protocol: authenticate the region-presence handoff with the
+    // gateway credential, then redeem its short-lived ticket through the API.
+    boost::json::object presence_body;
+    presence_body["region_name"] = region_name;
+    presence_body["region_corner"] = region_corner;
+    presence_body["avatar_id"] = self_avatar_id_.asString();
+    const std::string presence_json = boost::json::serialize(presence_body);
+
+    auto options = std::make_shared<LLCore::HttpOptions>();
+    options->setFollowRedirects(false);
+    auto headers = std::make_shared<LLCore::HttpHeaders>();
+    headers->append("X-InRealm-Gateway", gateway_token_);
+    headers->append("Content-Type", "application/json");
     headers->append("Accept", "application/json");
 
-    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
-        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRegionScenes", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-
-    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
-    LLSD result = adapter->getRawAndSuspend(http_request, url, options, headers);
+    auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+        "InRealmRegionPresence", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+    auto presence_request = std::make_shared<LLCore::HttpRequest>();
+    auto presence_payload = std::make_shared<LLCore::BufferArray>();
+    presence_payload->append(presence_json.data(), presence_json.size());
+    LLSD presence_result = adapter->postRawAndSuspend(
+        presence_request, api_base + "/api/v1/sl/region-presence",
+        presence_payload, options, headers);
     if (!isLifecycleCurrent(lifecycle_generation)) return;
-    if (req_gen != parcel_request_generation_)
+    if (req_gen != parcel_request_generation_) return;
+
+    LLSD presence_http = presence_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+    LLCore::HttpStatus presence_status =
+        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(presence_http);
+    if (!presence_status)
     {
+        controller_.onSceneAssetLoadFailed(
+            "Cloud region-presence request failed (" + presence_status.toString() + ")");
         return;
     }
 
-    LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
-    LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
-    if (!status)
+    const LLSD::Binary& presence_bin =
+        presence_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+    const std::string presence_body_text(
+        reinterpret_cast<const char*>(presence_bin.data()), presence_bin.size());
+    std::string ticket;
+    try
     {
-        controller_.onSceneAssetLoadFailed("Cloud region-scenes request failed (" + status.toString() + ")");
+        const boost::json::value presence_doc = boost::json::parse(presence_body_text);
+        if (!presence_doc.is_object())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid region-presence response");
+            return;
+        }
+        const auto* url_value = presence_doc.as_object().if_contains("url");
+        if (!url_value || !url_value->is_string())
+        {
+            controller_.onSceneAssetLoadFailed("region-presence response did not contain a preview URL");
+            return;
+        }
+        const std::string preview_url(url_value->as_string().c_str(), url_value->as_string().size());
+        const size_t slash = preview_url.find_last_of('/');
+        if (slash == std::string::npos || slash + 1 >= preview_url.size())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview ticket URL");
+            return;
+        }
+        ticket = preview_url.substr(slash + 1);
+        if (ticket.find_first_of("?#/\\\\") != std::string::npos)
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview ticket token");
+            return;
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        controller_.onSceneAssetLoadFailed(std::string("Invalid region-presence JSON: ") + ex.what());
         return;
     }
 
-    const LLSD::Binary& raw_bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
-    const std::string raw_body(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
-    LL_INFOS("InRealm") << "region-scenes HTTP OK bytes=" << raw_body.size()
+    auto bootstrap_request = std::make_shared<LLCore::HttpRequest>();
+    auto bootstrap_headers = std::make_shared<LLCore::HttpHeaders>();
+    bootstrap_headers->append("Accept", "application/json");
+    LLSD bootstrap_result = adapter->getRawAndSuspend(
+        bootstrap_request, api_base + "/api/v1/preview/" + ticket, options, bootstrap_headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
+    if (req_gen != parcel_request_generation_) return;
+
+    LLSD bootstrap_http = bootstrap_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+    LLCore::HttpStatus bootstrap_status =
+        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(bootstrap_http);
+    if (!bootstrap_status)
+    {
+        controller_.onSceneAssetLoadFailed(
+            "Cloud preview bootstrap failed (" + bootstrap_status.toString() + ")");
+        return;
+    }
+
+    const LLSD::Binary& raw_bin =
+        bootstrap_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+    const std::string bootstrap_body(
+        reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
+    std::string raw_body;
+    try
+    {
+        const boost::json::value bootstrap_doc = boost::json::parse(bootstrap_body);
+        if (!bootstrap_doc.is_object())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview bootstrap JSON: expected object");
+            return;
+        }
+        const auto& bootstrap = bootstrap_doc.as_object();
+        const auto* manifest = bootstrap.if_contains("manifest");
+        const auto* assets = bootstrap.if_contains("assets");
+        if (!manifest || !manifest->is_object() || !assets || !assets->is_array())
+        {
+            controller_.onSceneAssetLoadFailed("Preview bootstrap is missing manifest or asset grants");
+            return;
+        }
+
+        // Adapt the approved Cloud revision into the existing single-layer
+        // application path. The preview bootstrap is already bound to the
+        // server-approved revision; never fall back to an unapproved revision.
+        boost::json::object layer;
+        layer["scene_id"] = json_get_string(bootstrap, "scene_id");
+        layer["revision_number"] = json_get_int(bootstrap, "revision_number", 1);
+        layer["title"] = json_get_string(bootstrap, "title", "InRealm Scene");
+        layer["anchor_position"] = boost::json::array{128.0, 128.0, 0.0};
+        layer["hide_outside_parcel"] = true;
+        layer["manifest"] = *manifest;
+        layer["assets"] = *assets;
+        boost::json::array layers;
+        layers.emplace_back(std::move(layer));
+        boost::json::object envelope;
+        envelope["layers"] = std::move(layers);
+        raw_body = boost::json::serialize(envelope);
+    }
+    catch (const std::exception& ex)
+    {
+        controller_.onSceneAssetLoadFailed(std::string("Invalid preview bootstrap JSON: ") + ex.what());
+        return;
+    }
+
+    LL_INFOS("InRealm") << "Preview bootstrap HTTP OK bytes=" << raw_body.size()
                         << " region=" << region_name << " parcel=" << parcel_local_id << LL_ENDL;
     try
     {
