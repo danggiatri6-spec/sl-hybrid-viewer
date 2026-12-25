@@ -2722,16 +2722,12 @@ bool idle_startup()
         // (or clears their settings....)
         if (gSavedSettings.getBOOL("FirstLoginThisInstall"))
         {
-            LLFloater* avatar_welcome_pack_floater = LLFloaterReg::findInstance("avatar_welcome_pack");
-            if (avatar_welcome_pack_floater != nullptr)
-            {
-                // There is a (very - 1 in ~50 times) hard to repro bug where the login
-                // page is not hidden when the AWP floater is presented. This (agressive)
-                // approach to always close it seems like the best fix for now.
-                LLPanelLogin::closePanel();
-
-                avatar_welcome_pack_floater->setVisible(true);
-            }
+            // The Welcome Pack floater may not have been created yet. findInstance()
+            // only looks up an existing floater and silently skips first-login display
+            // when no instance exists. showInstance() creates it when necessary.
+            // Close the login panel first to avoid it remaining above the Welcome Pack.
+            LLPanelLogin::closePanel();
+            LLFloaterReg::showInstance("avatar_welcome_pack");
         }
 
         //// We're successfully logged in.
