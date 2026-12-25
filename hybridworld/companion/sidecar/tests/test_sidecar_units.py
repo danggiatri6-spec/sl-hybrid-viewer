@@ -260,6 +260,8 @@ class StderrDrainTests(unittest.TestCase):
         import stat
         import tempfile
 
+        if sys.platform == "win32":
+            self.skipTest("POSIX shebang fake-FFmpeg executable is not runnable by CreateProcess on Windows")
         spec = sidecar.CaptureSpec(source="lavfi", width=64, height=48, fps=30)
         frame_size = spec.width * spec.height * 3 // 2
         with tempfile.TemporaryDirectory() as tmp:
