@@ -1383,6 +1383,85 @@ void InRealmWaterRenderer::removeWaterSystem(const std::string& scene_id) {
     );
 }
 
+bool InRealmWaterRenderer::sampleWaterAt(const std::string& scene_id, float local_x, float local_z,
+                                                   WaterSurfaceHit& out_hit) const {
+    const auto system_it = std::find_if(systems_.begin(), systems_.end(),
+        [&](const WaterSystemInstance& item) { return item.scene_id == scene_id; });
+    if (system_it == systems_.end()) return false;
+
+    const WaterSystemSpec& system = system_it->spec;
+    bool found = false;
+    WaterSurfaceHit best;
+    if (system.ocean_enabled) {
+        best.type = WaterSurfaceHit::Type::Ocean;
+        best.body_id = "ocean";
+        best.surface_level_meters = system.ocean_level_meters;
+        best.flow_speed = 0.0f;
+        found = true;
+    }
+
+    auto point_in_polygon = [](const std::vector<WaterPoint2D>& polygon, float x, float z) {
+        bool inside = false;
+        if (polygon.size() < 3) return false;
+        for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+            const auto& a = polygon[i];
+            const auto& b = polygon[j];
+            const bool crosses = ((a.z > z) != (b.z > z)) &&
+                (x < (b.x - a.x) * (z - a.z) / ((b.z - a.z) == 0.0f ? 1e-6f : (b.z - a.z)) + a.x);
+            if (crosses) inside = !inside;
+        }
+        return inside;
+    };
+    for (const auto& lake : system.lakes) {
+        bool contains = false;
+        if (lake.boundary_points.size() >= 3) {
+            contains = point_in_polygon(lake.boundary_points, local_x, local_z);
+        } else {
+            const float dx = (local_x - lake.center.x) / std::max(lake.radius_meters, 0.5f);
+            const float dz = (local_z - lake.center.z) / std::max(lake.radius_meters, 0.5f);
+            contains = dx * dx + dz * dz <= 1.0f;
+        }
+        if (contains && (!found || lake.elevation_meters >= best.surface_level_meters)) {
+            best.type = WaterSurfaceHit::Type::Lake;
+            best.body_id = lake.id;
+            best.surface_level_meters = lake.elevation_meters;
+            best.flow_speed = 0.0f;
+            found = true;
+        }
+    }
+    for (const auto& river : system.rivers) {
+        bool contains = false;
+        const float half_width = river.width_meters * 0.5f;
+        for (size_t i = 1; i < river.points.size(); ++i) {
+            const auto& a = river.points[i - 1];
+            const auto& b = river.points[i];
+            const float dx = b.x - a.x;
+            const float dz = b.z - a.z;
+            const float length_sq = dx * dx + dz * dz;
+            const float t = length_sq > 1e-6f
+                ? std::clamp(((local_x - a.x) * dx + (local_z - a.z) * dz) / length_sq, 0.0f, 1.0f)
+                : 0.0f;
+            const float px = a.x + t * dx;
+            const float pz = a.z + t * dz;
+            if (std::hypot(local_x - px, local_z - pz) <= half_width) {
+                contains = true;
+                break;
+            }
+        }
+        // Scene Pack v2 stream points currently carry X/Z only; until a
+        // terrain-height sampler is connected, use the system water level.
+        if (contains && (!found || system.ocean_level_meters >= best.surface_level_meters)) {
+            best.type = WaterSurfaceHit::Type::River;
+            best.body_id = river.id;
+            best.surface_level_meters = system.ocean_level_meters;
+            best.flow_speed = river.flow_speed;
+            found = true;
+        }
+    }
+    if (found) out_hit = best;
+    return found;
+}
+
 void InRealmWaterRenderer::clearAll() {
     layers_.clear();
     systems_.clear();
