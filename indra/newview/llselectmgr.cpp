@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 #include "hybridworld/hybridworld_controller.h"
 
 // file include
@@ -720,7 +721,7 @@ bool LLSelectMgr::removeObjectFromSelections(const LLUUID &id)
 
 bool LLSelectMgr::linkObjects()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return true;
     }
@@ -784,7 +785,7 @@ bool LLSelectMgr::linkObjects()
 
 bool LLSelectMgr::unlinkObjects()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return true;
     }
@@ -805,7 +806,7 @@ bool LLSelectMgr::unlinkObjects()
 
 void LLSelectMgr::confirmUnlinkObjects(const LLSD& notification, const LLSD& response)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -4170,7 +4171,7 @@ bool LLSelectMgr::selectGetPermissions(LLPermissions& result_perm)
 
 void LLSelectMgr::selectDelete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -4323,7 +4324,7 @@ bool LLSelectMgr::confirmDelete(const LLSD& notification, const LLSD& response, 
 
 void LLSelectMgr::selectForceDelete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -5216,7 +5217,7 @@ void LLSelectMgr::sendDropAttachment()
 
 void LLSelectMgr::sendLink()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -5237,7 +5238,7 @@ void LLSelectMgr::sendLink()
 
 void LLSelectMgr::sendDelink()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -7792,7 +7793,7 @@ void LLSelectMgr::redo()
 //-----------------------------------------------------------------------------
 bool LLSelectMgr::canDoDelete() const
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return false;
     }
@@ -7820,7 +7821,7 @@ bool LLSelectMgr::canDoDelete() const
 //-----------------------------------------------------------------------------
 void LLSelectMgr::doDelete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
