@@ -299,7 +299,7 @@ bool parseWaterRuntimeJson(
                     !readNumber(bottom_value->as_object(), "z", body.waterfall_bottom.z) ||
                     !readNumber(waterfall, "widthMeters", body.waterfall_width_meters) ||
                     !readNumber(waterfall, "flowSpeedMps", body.waterfall_flow_speed_mps) ||
-                    !readNumber(waterfall, "dropHeightMeters", body.surface_elevation_z))
+                    !readNumber(waterfall, "dropHeightMeters", body.waterfall_drop_height_meters))
                 {
                     error = "waterfall curtain coordinates or parameters are invalid";
                     return false;
