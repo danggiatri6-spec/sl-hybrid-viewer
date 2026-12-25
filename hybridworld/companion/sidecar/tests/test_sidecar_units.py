@@ -63,7 +63,9 @@ class FrameAssemblyTests(unittest.TestCase):
         spec = sidecar.CaptureSpec(source="lavfi", width=854, height=480, fps=24)
         track = sidecar.ScreenCaptureTrack(spec)
         w, h = spec.width, spec.height
-        y = bytes([200]) * (w * h)
+        # Give each row a distinct value so the test detects accidental
+        # contiguous copies that ignore PyAV's padded plane stride.
+        y = b"".join(bytes([row + 1]) * w for row in range(h))
         u = bytes([16]) * (w * h // 4)
         v = bytes([240]) * (w * h // 4)
         frame = track._frame_from_yuv(y + u + v)
@@ -71,12 +73,12 @@ class FrameAssemblyTests(unittest.TestCase):
         self.assertEqual(frame.height, h)
         self.assertEqual(frame.format.name, "yuv420p")
         y_plane = memoryview(frame.planes[0])
-        self.assertEqual(y_plane[0], 200)
-        self.assertEqual(y_plane[w - 1], 200)
         stride = frame.planes[0].line_size
         self.assertGreater(stride, w)
-        self.assertEqual(y_plane[stride], 200)  # second row starts at the padded stride
-        self.assertEqual(y_plane[w], 0)  # padding bytes are never filled with pixel data
+        self.assertEqual(y_plane[0], 1)
+        self.assertEqual(y_plane[w - 1], 1)
+        self.assertEqual(y_plane[stride], 2)  # second row starts at the padded stride
+        self.assertEqual(y_plane[stride * (h - 1)], h)  # last row also honors the stride
         u_plane = memoryview(frame.planes[1])
         self.assertEqual(u_plane[0], 16)
         v_plane = memoryview(frame.planes[2])
