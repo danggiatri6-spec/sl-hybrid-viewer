@@ -65,7 +65,7 @@ class FrameAssemblyTests(unittest.TestCase):
         w, h = spec.width, spec.height
         # Give each row a distinct value so the test detects accidental
         # contiguous copies that ignore PyAV's padded plane stride.
-        y = b"".join(bytes([row + 1]) * w for row in range(h))
+        y = b"".join(bytes([row % 250 + 1]) * w for row in range(h))
         u = bytes([16]) * (w * h // 4)
         v = bytes([240]) * (w * h // 4)
         frame = track._frame_from_yuv(y + u + v)
@@ -78,7 +78,7 @@ class FrameAssemblyTests(unittest.TestCase):
         self.assertEqual(y_plane[0], 1)
         self.assertEqual(y_plane[w - 1], 1)
         self.assertEqual(y_plane[stride], 2)  # second row starts at the padded stride
-        self.assertEqual(y_plane[stride * (h - 1)], h)  # last row also honors the stride
+        self.assertEqual(y_plane[stride * (h - 1)], (h - 1) % 250 + 1)  # last row honors the stride
         u_plane = memoryview(frame.planes[1])
         self.assertEqual(u_plane[0], 16)
         v_plane = memoryview(frame.planes[2])
