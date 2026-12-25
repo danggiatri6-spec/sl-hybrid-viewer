@@ -352,7 +352,8 @@ bool InRealmAssetLoader::parseWaterJson(
                 if (hi < 0 || lo < 0) return false;
                 color[i] = static_cast<float>(hi * 16 + lo) / 255.0f;
             }
-            color[3] = 1.0f;
+            // Scene Pack v2 colors are RGB hex strings; retain the renderer's
+            // established per-layer alpha defaults for shallow/deep water.
             return true;
         };
         if (const auto* sc = water_doc->if_contains("shallowColor"); sc && sc->is_string())
