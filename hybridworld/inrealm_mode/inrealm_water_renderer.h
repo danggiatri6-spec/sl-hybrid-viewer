@@ -9,6 +9,14 @@ namespace hybridworld::inrealm {
 // Must be called while the viewer's OpenGL context is current, before GL teardown.
 void releaseInRealmWaterGpuResources();
 
+struct WaterSurfaceHit {
+    enum class Type { Ocean, Lake, River };
+    Type type{Type::Ocean};
+    std::string body_id;
+    float surface_level_meters{0.0f};
+    float flow_speed{0.0f};
+};
+
 class InRealmWaterRenderer {
 public:
     void upsertWaterLayer(const WaterLayerSpec& spec);
@@ -24,6 +32,7 @@ public:
     size_t activeWaterCount() const { return layers_.size(); }
     size_t activeWaterSystemCount() const { return systems_.size(); }
     const std::vector<WaterSystemInstance>& waterSystems() const { return systems_; }
+    bool sampleWaterAt(const std::string& scene_id, float local_x, float local_z, WaterSurfaceHit& out_hit) const;
     const std::vector<WaterLayerSpec>& layers() const { return layers_; }
 
 private:
