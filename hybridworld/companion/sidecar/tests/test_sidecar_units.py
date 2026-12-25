@@ -58,6 +58,13 @@ class CapturePlanningTests(unittest.TestCase):
         desktop = sidecar.build_capture_command(sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24))
         self.assertIn("desktop", desktop)
 
+    def test_window_handle_is_rejected_for_non_gdigrab_sources(self) -> None:
+        spec = sidecar.CaptureSpec(
+            source="lavfi", width=320, height=180, fps=5, window_handle="0x1234"
+        )
+        with self.assertRaisesRegex(ValueError, "only with the Windows gdigrab"):
+            sidecar.build_capture_command(spec)
+
     def test_lavfi_command_is_a_synthetic_self_test_source(self) -> None:
         command = sidecar.build_capture_command(sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5))
         self.assertIn("testsrc2=size=320x180:rate=5", " ".join(command))
