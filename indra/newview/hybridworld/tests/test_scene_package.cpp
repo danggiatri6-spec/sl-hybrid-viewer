@@ -72,16 +72,16 @@ static void testManifestValidation()
     assert(!parseScenePackageManifest(unsupported, manifest, error));
 
     std::string with_water = validManifest;
-    with_water.insert(with_water.find("  \\"spawn_x\\""),
-        "  \\"water_file\\": \\"water/water.json\\",\\n"
-        "  \\"water_sha256\\": \\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\",\\n");
+    with_water.insert(with_water.find("  \"spawn_x\""),
+        "  \"water_file\": \"water/water.json\",\n"
+        "  \"water_sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n");
     assert(parseScenePackageManifest(with_water, manifest, error));
     assert(manifest.water_file == "water/water.json");
     assert(manifest.water_sha256.size() == 64);
 
     std::string water_without_hash = validManifest;
-    water_without_hash.insert(water_without_hash.find("  \\"spawn_x\\""),
-        "  \\"water_file\\": \\"water/water.json\\",\\n");
+    water_without_hash.insert(water_without_hash.find("  \"spawn_x\""),
+        "  \"water_file\": \"water/water.json\",\n");
     assert(!parseScenePackageManifest(water_without_hash, manifest, error));
 
     std::string water_traversal = with_water;
