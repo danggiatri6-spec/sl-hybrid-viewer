@@ -3375,17 +3375,18 @@ namespace inrealm_gate
         if (inrealm_authoring::shouldForceExitAuthoring(
                 gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission))
         {
-            forcePlayerMode();
             // Unknown also forces Player silently while the new parcel is checked.
-            // Notify only when the server explicitly denies this avatar.
-            if (g_server_gate_active
-                && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied
-                && !was_denied)
-            {
-                LLSD args;
-                args["MESSAGE"] = "InRealm: this parcel does not grant you build permission. Switched to Player mode.";
-                LLNotificationsUtil::add("SystemMessageTip", args);
-            }
+            forcePlayerMode();
+        }
+        // Notify on an explicit denial transition, even if Unknown already
+        // forced the viewer into Player before the response arrived.
+        if (g_server_gate_active
+            && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied
+            && !was_denied)
+        {
+            LLSD args;
+            args["MESSAGE"] = "InRealm: this parcel does not grant you build permission. Switched to Player mode.";
+            LLNotificationsUtil::add("SystemMessageTip", args);
         }
     }
 
