@@ -1390,7 +1390,7 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         return false;
     }
     if (!onlyAllowedKeys(root, {"enabled", "levelY", "shallowColor", "deepColor", "ocean", "lakes", "streams",
-                                  "localWaterLevelMeters", "sizeMeters", "waveAmplitude"},
+                                  "localWaterLevelMeters", "sizeMeters", "waveAmplitude", "flowDirection"},
                          "water document", out_error)) return false;
 
     WaterSystemSpec parsed;
@@ -1421,14 +1421,17 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         dst = static_cast<float>(v->number);
         return true;
     };
-    if (!root.find("ocean") && root.find("localWaterLevelMeters")) {
+    if (!root.find("ocean") && (root.find("localWaterLevelMeters") || root.find("levelY"))) {
         const JsonValue* legacy_level = root.find("localWaterLevelMeters");
+        if (!legacy_level) legacy_level = root.find("levelY");
         const JsonValue* legacy_wave = root.find("waveAmplitude");
         const JsonValue* legacy_size = root.find("sizeMeters");
         if (!isNumber(legacy_level) || !isNumber(legacy_wave) ||
             !legacy_size || legacy_size->type != JsonValue::Type::Array || legacy_size->array.size() != 2 ||
             !isNumber(&legacy_size->array[0]) || !isNumber(&legacy_size->array[1]) ||
-            legacy_size->array[0].number <= 0.0 || legacy_size->array[1].number <= 0.0) {
+            legacy_size->array[0].number <= 0.0 || legacy_size->array[1].number <= 0.0 ||
+            std::fabs(legacy_level->number) > 1000000.0 || legacy_wave->number < 0.0 || legacy_wave->number > 50.0 ||
+            legacy_size->array[0].number > 200000.0 || legacy_size->array[1].number > 200000.0) {
             out_error = "legacy water document requires finite localWaterLevelMeters, waveAmplitude, and positive sizeMeters";
             return false;
         }
