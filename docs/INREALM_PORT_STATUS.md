@@ -203,6 +203,75 @@ offline separation). All nine suites pass on Linux. Status: `IMPLEMENTED +
 UNIT/SOURCE-GUARD TESTED` on Linux; full Viewer `NOT BUILT`, `NOT RUN` in a
 live Viewer session; backend covered by pytest but not re-deployed.
 
+## Viewer identity authentication (§九)
+
+Problem removed: the Viewer used to ship a long-lived shared HMAC secret
+(`InRealmViewerSecret`) and sign `X-InRealm-SL-Avatar-UUID / Username /
+Timestamp / Signature / Nonce`; the backend also skipped signature checks when
+the secret was unset. A secret in a public client can be extracted, and unsigned
+mode let any caller claim any avatar UUID for purchase / inventory / parcel APIs.
+
+Research note: Second Life does not expose a public OAuth/OIDC-style API that a
+third-party backend can use to verify a Viewer login session or avatar identity.
+Community platforms solve this with a viewer-initiated browser/in-world
+authorization handshake (e.g. in-world one-time passwords or an authorized
+"logged in as <avatar>" consent page) that results in a per-user token bound to
+the avatar. That verifier is not integrated in this repository yet, so the
+high-privilege APIs are **closed by default**: no self-asserted UUID is accepted.
+
+Backend (`inrealm2back`, local commit `a6ce1ad`, pytest 260 passed / 5 skipped):
+
+- Removed `INREALM_VIEWER_SECRET`, the HMAC verification path, the unsigned
+  development fallback and the `inrealm_sl_request_nonces` replay table.
+- New `viewer_sessions` table (Alembic `0013_viewer_sessions`): opaque
+  per-session token stored only as SHA-256, bound to one `avatar_uuid` +
+  `username`, with `attestation_ref`, `created_at`, `expires_at` (default 30 days,
+  `INREALM_VIEWER_SESSION_TTL`, 300 s – 90 days), `revoked`, `last_used_at`.
+- Minting only through the privileged provisioning key:
+  `POST /api/v1/admin/viewer-sessions` (`X-InRealm-Provisioning-Key`) →
+  `session_token` shown once; `GET /api/v1/admin/viewer-sessions` list;
+  `POST /api/v1/admin/viewer-sessions/{id}/revoke`. Without a configured
+  provisioning key the endpoints return 503.
+- Viewer-facing introspection: `GET /api/v1/viewer/session` (bound avatar) and
+  `POST /api/v1/viewer/session/sign-out` (self-revoke).
+- `require_sl_avatar` accepts only `Authorization: Bearer <token>` or
+  `X-InRealm-Viewer-Session`; identity comes exclusively from the session row.
+  Missing / unknown / revoked / expired tokens → 401. `X-InRealm-SL-*` headers
+  are no longer read anywhere; OpenAPI scheme replaced by `ViewerSession`.
+
+Viewer (`sl-hybrid-viewer`):
+
+- `settings.xml`: `InRealmViewerSecret` removed; new per-user
+  `InRealmViewerSessionToken` (persisted, revocable, expiring).
+- `inrealm_sl_host_bridge.{h,cpp}`: HMAC signing and all `X-InRealm-SL-*`
+  headers removed. `buildSlIdentityHeaders()` emits only
+  `Authorization: Bearer <InRealmViewerSessionToken>` and only when a verified
+  session is bound to the currently logged-in SL avatar.
+- `verifyViewerSessionAsync()` calls `GET /api/v1/viewer/session` after
+  initialize / token setting change / manual mode toggle; it reads the
+  server-returned `avatar_uuid`, compares it with the local SL avatar UUID, and
+  only on match sets the verified flag and triggers inventory / parcel fetches.
+  Missing, expired, revoked or wrong-avatar sessions disable SL identity
+  features with a clear tip (local/offline InRealm features keep working);
+  `shutdown()` clears token/binding state.
+- Local pose/outfit/catalog and InRealm Local scene packs never used the old
+  secret and remain offline-capable.
+
+Tests: backend `tests/test_inrealm_sl_identity.py` (11 tests: provisioning
+auth, disabled provisioning, hash-only storage, input/TTL validation, bearer and
+header token use, spoofed headers ignored, self-asserted UUID rejected, expired /
+revoked / unknown rejected, introspection, sign-out, admin list, old secret
+gone) and `tests/test_stream_migration.py` (0013 upgrade/downgrade). Viewer
+`tests/viewer_session_guard` (6 source guards: no shared secret, no client UUID
+headers/HMAC, Bearer-only headers, binding check before verified flag, lifecycle
+wiring). All ten Viewer suites pass on Linux; full Viewer `NOT BUILT`, `NOT RUN`
+in a live session; backend not re-deployed.
+
+Operational requirement: run `alembic upgrade head` (0013) before deploying this
+backend version. Mint a session only for an avatar whose ownership was attested
+out of band (operator / future in-world SL-login verifier); the viewer session
+token is a per-user credential and must not be committed or shared.
+
 ## Adaptation made for the Linden base
 
 - `rlvactions.h` (Firestorm RLVa) is now optional via `__has_include`; touch/sit

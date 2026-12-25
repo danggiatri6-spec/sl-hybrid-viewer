@@ -748,69 +748,110 @@ bool readLocalPackAssetFile(const std::string& root,
 
 std::vector<std::pair<std::string, std::string>> InRealmSlHostBridge::buildSlIdentityHeaders() const
 {
+    // SL identity is carried ONLY by a server-issued per-session bearer token.
+    // No shared HMAC secret is embedded in the Viewer and no client-asserted
+    // avatar UUID / username / signature headers are sent: the backend derives
+    // the avatar from the session row. The token is used only after the backend
+    // confirmed it is bound to the SL avatar currently logged in here.
     std::vector<std::pair<std::string, std::string>> headers;
-    if (self_avatar_id_.isNull() || sl_username_.empty())
+    if (viewer_session_token_.empty() || !viewer_session_verified_ || self_avatar_id_.isNull())
     {
         return headers;
     }
-
-    std::string avatar_uuid = self_avatar_id_.asString();
-    LLStringUtil::toLower(avatar_uuid);
-    headers.emplace_back("X-InRealm-SL-Avatar-UUID", avatar_uuid);
-    headers.emplace_back("X-InRealm-SL-Username", sl_username_);
-
-    if (viewer_secret_.empty())
+    std::string local_avatar = self_avatar_id_.asString();
+    LLStringUtil::toLower(local_avatar);
+    if (viewer_session_bound_avatar_.empty() || viewer_session_bound_avatar_ != local_avatar)
     {
-        return headers; // Development only; production Cloud rejects unsigned viewer requests.
+        return headers;
     }
-
-    const std::string timestamp = std::to_string(static_cast<long long>(std::time(nullptr)));
-    std::array<unsigned char, 16> nonce_bytes{};
-    if (RAND_bytes(nonce_bytes.data(), static_cast<int>(nonce_bytes.size())) != 1)
-    {
-        LL_WARNS("InRealm") << "Unable to create SL request nonce" << LL_ENDL;
-        return {};
-    }
-    std::ostringstream nonce_stream;
-    nonce_stream << std::hex << std::setfill('0');
-    for (unsigned char byte : nonce_bytes)
-    {
-        nonce_stream << std::setw(2) << static_cast<unsigned int>(byte);
-    }
-    const std::string nonce = nonce_stream.str();
-    const std::string payload = avatar_uuid + "|" + sl_username_ + "|" + timestamp + "|" + nonce;
-
-    unsigned char digest[EVP_MAX_MD_SIZE]{};
-    unsigned int digest_len = 0;
-    if (!HMAC(
-            EVP_sha256(),
-            viewer_secret_.data(),
-            static_cast<int>(viewer_secret_.size()),
-            reinterpret_cast<const unsigned char*>(payload.data()),
-            payload.size(),
-            digest,
-            &digest_len))
-    {
-        LL_WARNS("InRealm") << "Unable to sign SL identity request" << LL_ENDL;
-        return {};
-    }
-
-    std::ostringstream signature;
-    signature << std::hex << std::setfill('0');
-    for (unsigned int i = 0; i < digest_len; ++i)
-    {
-        signature << std::setw(2) << static_cast<unsigned int>(digest[i]);
-    }
-
-    headers.emplace_back("X-InRealm-SL-Timestamp", timestamp);
-    headers.emplace_back("X-InRealm-SL-Signature", signature.str());
-    headers.emplace_back("X-InRealm-SL-Nonce", nonce);
+    headers.emplace_back("Authorization", "Bearer " + viewer_session_token_);
     return headers;
+}
+
+void InRealmSlHostBridge::verifyViewerSessionAsync()
+{
+    // GET /api/v1/viewer/session tells us which SL avatar the configured session
+    // is bound to. If it does not match the locally logged-in SL avatar (e.g. a
+    // different SL account is used with a copied settings file), the token is
+    // not used for any SL identity request.
+    viewer_session_verified_ = false;
+    viewer_session_bound_avatar_.clear();
+    const std::string token = viewer_session_token_;
+    if (token.empty() || cloud_api_base_.empty() || self_avatar_id_.isNull())
+    {
+        return;
+    }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    std::string local_avatar = self_avatar_id_.asString();
+    LLStringUtil::toLower(local_avatar);
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    LLCoros::instance().launch("InRealmViewerSessionVerifyCoro",
+        [this, api_base, token, local_avatar, lifecycle_generation]() {
+            auto options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(false);
+            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            headers->append("Authorization", "Bearer " + token);
+            headers->append("Accept", "application/json");
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmViewerSessionVerify", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            auto request = std::make_shared<LLCore::HttpRequest>();
+            LLSD result = adapter->getRawAndSuspend(
+                request, api_base + "/api/v1/viewer/session", options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || viewer_session_token_ != token) return;
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                LL_WARNS("InRealm") << "Viewer session check failed; SL identity features disabled: "
+                                    << status.toString() << LL_ENDL;
+                if (!viewer_session_warning_shown_)
+                {
+                    viewer_session_warning_shown_ = true;
+                    showSystemTipSafe("InRealm: viewer session is missing, expired or revoked. SL identity features are disabled until a valid session is provisioned.");
+                }
+                return;
+            }
+            const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            const std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
+            try
+            {
+                const auto parsed = boost::json::parse(json);
+                if (!parsed.is_object()) return;
+                std::string bound = json_get_string(parsed.as_object(), "avatar_uuid");
+                LLStringUtil::toLower(bound);
+                if (bound.empty()) return;
+                if (bound != local_avatar)
+                {
+                    LL_WARNS("InRealm") << "Viewer session is bound to a different SL avatar than the one logged in; SL identity features disabled." << LL_ENDL;
+                    if (!viewer_session_warning_shown_)
+                    {
+                        viewer_session_warning_shown_ = true;
+                        showSystemTipSafe("InRealm: this viewer session belongs to a different SL avatar. SL identity features are disabled for this account.");
+                    }
+                    return;
+                }
+                viewer_session_bound_avatar_ = bound;
+                viewer_session_verified_ = true;
+                viewer_session_warning_shown_ = false;
+                LL_INFOS("InRealm") << "Viewer session verified for bound SL avatar " << bound << LL_ENDL;
+                fetchInventoryAsync();
+                if (!active_parcel_uuid_.empty())
+                {
+                    fetchParcelInstancesAsync(active_parcel_uuid_);
+                    fetchParcelBuildPermissionAsync(active_parcel_uuid_);
+                }
+            }
+            catch (const std::exception& e)
+            {
+                LL_WARNS("InRealm") << "Invalid viewer session response: " << e.what() << LL_ENDL;
+            }
+        });
 }
 
 void InRealmSlHostBridge::fetchInventoryAsync()
 {
-    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty())
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull())
     {
         return;
     }
@@ -819,7 +860,9 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
     {
-        LL_WARNS("InRealm") << "SL inventory sync skipped: identity headers unavailable" << LL_ENDL;
+        // No verified viewer session bound to this SL avatar yet: inventory
+        // sync is skipped (offline/local features keep working).
+        LL_WARNS("InRealm") << "SL inventory sync skipped: verified viewer session unavailable" << LL_ENDL;
         return;
     }
     const std::string requested_avatar_uuid = self_avatar_id_.asString();
@@ -852,7 +895,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
 
         auto get_request = std::make_shared<LLCore::HttpRequest>();
         auto get_headers = std::make_shared<LLCore::HttpHeaders>();
-        for (const auto& entry : this->buildSlIdentityHeaders()) get_headers->append(entry.first, entry.second);
+        for (const auto& entry : identity_headers) get_headers->append(entry.first, entry.second);
         get_headers->append("Accept", "application/json");
         LLSD result = adapter->getRawAndSuspend(
             get_request, api_base + "/api/v1/inrealm/inventory", options, get_headers);
@@ -920,8 +963,8 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
     {
-        // Avatar name or identity signature not ready yet: the avatar-name callback
-        // re-runs this fetch once identity is available.
+        // Verified viewer session not ready yet: verifyViewerSessionAsync re-runs
+        // this fetch once the session is confirmed for the logged-in avatar.
         return;
     }
     std::string api_base = cloud_api_base_;
@@ -978,7 +1021,7 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
 
 void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uuid)
 {
-    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty() || parcel_uuid.empty())
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || parcel_uuid.empty())
     {
         return;
     }
@@ -1112,15 +1155,21 @@ void InRealmSlHostBridge::ensureRuntimeInitialized()
     }
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
     const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
-    const std::string live_secret = gSavedSettings.getString("InRealmViewerSecret");
+    const std::string live_viewer_session = gSavedSettings.getString("InRealmViewerSessionToken");
 
     if (initialized_ && self_avatar_id_ == gAgent.getID())
     {
-        if (live_api != cloud_api_base_ || live_token != gateway_token_ || live_secret != viewer_secret_)
+        if (live_api != cloud_api_base_ || live_token != gateway_token_ || live_viewer_session != viewer_session_token_)
         {
+            const bool session_changed = (live_viewer_session != viewer_session_token_);
             cloud_api_base_ = live_api;
             gateway_token_ = live_token;
-            viewer_secret_ = live_secret;
+            viewer_session_token_ = live_viewer_session;
+            if (session_changed)
+            {
+                viewer_session_warning_shown_ = false;
+                verifyViewerSessionAsync();
+            }
             onAgentParcelChanged();
         }
         return;
@@ -1145,7 +1194,11 @@ void InRealmSlHostBridge::initialize(
     gateway_token_ = gateway_token;
     self_avatar_id_ = self_avatar_id;
     active_parcel_uuid_.clear();
-    viewer_secret_ = gSavedSettings.getString("InRealmViewerSecret");
+    viewer_session_token_ = gSavedSettings.getString("InRealmViewerSessionToken");
+    viewer_session_bound_avatar_.clear();
+    viewer_session_verified_ = false;
+    viewer_session_warning_shown_ = false;
+    verifyViewerSessionAsync();
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this, lifecycle_generation](const LLUUID&, const LLAvatarName& avatar_name) {
         if (!isLifecycleCurrent(lifecycle_generation)) return;
@@ -1205,6 +1258,10 @@ void InRealmSlHostBridge::shutdown()
     active_parcel_uuid_.clear();
     clearLocalScenePackState();
     sl_username_.clear();
+    viewer_session_token_.clear();
+    viewer_session_bound_avatar_.clear();
+    viewer_session_verified_ = false;
+    viewer_session_warning_shown_ = false;
     inrealm_gate::reset();
     water_override_active_ = false;
     for (const auto& kv : saved_region_water_heights_)
@@ -2859,11 +2916,17 @@ void InRealmSlHostBridge::toggleModeManually()
 {
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
     const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
-    const std::string live_viewer_secret = gSavedSettings.getString("InRealmViewerSecret");
-    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_) || (live_viewer_secret != viewer_secret_);
+    const std::string live_viewer_session = gSavedSettings.getString("InRealmViewerSessionToken");
+    const bool session_changed = (live_viewer_session != viewer_session_token_);
+    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_) || session_changed;
     cloud_api_base_ = live_api;
     gateway_token_ = live_token;
-    viewer_secret_ = live_viewer_secret;
+    viewer_session_token_ = live_viewer_session;
+    if (session_changed)
+    {
+        viewer_session_warning_shown_ = false;
+        verifyViewerSessionAsync();
+    }
 
     LL_INFOS("InRealm") << "toggleModeManually called: mode=" << static_cast<int>(controller_.mode())
                         << " has_scene=" << controller_.parcelHasInRealmScene()

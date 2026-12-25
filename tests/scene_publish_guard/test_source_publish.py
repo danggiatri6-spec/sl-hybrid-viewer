@@ -132,16 +132,17 @@ class SourcePublishTests(unittest.TestCase):
         for i, el in enumerate(children[:-1]):
             if el.tag == "key" and children[i + 1].tag == "map":
                 settings[el.text] = children[i + 1]
-        for key in ("InRealmCreatorMode", "InRealmCloudApiBase", "InRealmGatewayToken", "InRealmOwnerApiKey"):
+        for key in ("InRealmCreatorMode", "InRealmCloudApiBase", "InRealmGatewayToken", "InRealmOwnerApiKey", "InRealmViewerSessionToken"):
             self.assertIn(key, settings)
+        self.assertNotIn("InRealmViewerSecret", settings)
         def field_value(m, field):
             ch = list(m)
             for i in range(len(ch) - 1):
                 if ch[i].tag == "key" and ch[i].text == field:
                     return ch[i + 1].text
             return None
-        for key in ("InRealmOwnerApiKey", "InRealmViewerSecret"):
-            self.assertEqual(field_value(settings[key], "Persist"), "0")
+        self.assertEqual(field_value(settings["InRealmOwnerApiKey"], "Persist"), "0")
+        self.assertEqual(field_value(settings["InRealmViewerSessionToken"], "Persist"), "1")
 
 
 if __name__ == "__main__":

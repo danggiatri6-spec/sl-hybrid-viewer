@@ -142,6 +142,10 @@ private:
 
     void updateViewerHudBanner(const InRealmHudBannerState& state);
     std::vector<std::pair<std::string, std::string>> buildSlIdentityHeaders() const;
+    // Confirms with the backend that the configured viewer session token is
+    // bound to the currently logged-in SL avatar before any SL identity
+    // request is sent. Reads only the server-returned bound avatar UUID.
+    void verifyViewerSessionAsync();
     void fetchInventoryAsync();
     void fetchParcelInstancesAsync(const std::string& parcel_uuid);
     void fetchParcelBuildPermissionAsync(const std::string& parcel_uuid);
@@ -160,7 +164,12 @@ private:
     std::string gateway_token_;
     LLUUID self_avatar_id_;
     std::string sl_username_;
-    std::string viewer_secret_;
+    // Per-user server-issued viewer session token (no shared HMAC secret).
+    std::string viewer_session_token_;
+    // Lowercased avatar UUID confirmed by GET /api/v1/viewer/session.
+    std::string viewer_session_bound_avatar_;
+    bool viewer_session_verified_{false};
+    bool viewer_session_warning_shown_{false};
     std::string active_parcel_uuid_;
     mutable std::mutex inventory_mtx_;
     std::vector<InRealmInventoryEntry> inventory_items_;

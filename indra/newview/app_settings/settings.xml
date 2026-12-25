@@ -112,12 +112,12 @@
     <key>Value</key>
     <string></string>
   </map>
-  <key>InRealmViewerSecret</key>
+  <key>InRealmViewerSessionToken</key>
   <map>
     <key>Comment</key>
-    <string>Session-only shared secret for SL simulator identity headers. Never persisted to disk.</string>
+    <string>Per-user viewer session token (sent as Authorization: Bearer) issued by InRealm server-side provisioning for the bound SL avatar. Revocable and expiring; keep private.</string>
     <key>Persist</key>
-    <integer>0</integer>
+    <integer>1</integer>
     <key>Type</key>
     <string>String</string>
     <key>Value</key>
