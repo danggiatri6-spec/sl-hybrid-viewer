@@ -110,7 +110,7 @@ Do not assume that an SL region's fixed water plane or the current `LLVOWater` 2
 - Do not convert InRealm terrain heights to SL region height queries.
 - Preserve negative terrain elevations through package loading, collision, rendering and serialization.
 - All terrain, water and movement queries must declare their coordinate frame in names/types or API documentation.
-- GLTF/Three.js Y-up asset and water-stamp data must be converted once at the import boundary with the same transform as the GLB (`x, y, z` → `x, -z, y`); scene-local terrain/water queries then remain X/Y-horizontal, Z-up. Never convert water positions a second time.
+- GLTF/Three.js Y-up asset and water-stamp data must be converted once at the import boundary with the same transform as the GLB (`x, y, z` → `x, -z, y`); scene-local terrain/water queries then remain X/Y-horizontal, Z-up. Never convert water positions a second time. The Viewer query header exposes `convertGltfYUpToInRealmZUp` so the water importer can use the exact same transform.
 
 ## 6. Versioning and multiplayer
 
@@ -147,7 +147,7 @@ The first scene-local query primitive is now present:
 - River-spline samples interpolate surface elevation and flow speed/direction along the selected segment.
 - `queryWaterDepth` resolves a water body, derives depth from its base surface and the shared terrain sample, and carries both water-body and terrain versions. No maximum-depth field is stored.
 - Water-boundary exclusion and unavailable terrain are represented explicitly.
-- Twenty-two TUT cases are registered and wired into the Viewer test target (the TUT source is included as an additional source file). They cover query semantics, provider forwarding, chunk loading/unloading, bilinear interpolation, negative chunk coordinates, chunk-edge selection, invalid data rejection, version replacement, lake/stream boundaries, deterministic overlap resolution and water-depth refresh after seabed edits.
+- Twenty-three TUT cases are registered and wired into the Viewer test target (the TUT source is included as an additional source file). They cover query semantics, provider forwarding, chunk loading/unloading, bilinear interpolation, negative chunk coordinates, chunk-edge selection, invalid data rejection, version replacement, lake/stream boundaries, deterministic overlap resolution and water-depth refresh after seabed edits.
 
 This is a deliberately small query/value layer. It is not yet connected to scene chunk loading, collision, avatar movement, water rendering, or network replication. The tests are registered in CMake but still require a successful Viewer build/test run.
 
