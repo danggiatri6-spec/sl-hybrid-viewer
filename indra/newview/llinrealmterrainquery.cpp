@@ -258,6 +258,63 @@ bool parseWaterRuntimeJson(
             parsed_bodies.push_back(std::move(body));
         }
 
+        const auto* waterfalls_value = runtime.if_contains("waterfalls");
+        if (waterfalls_value)
+        {
+            if (!waterfalls_value->is_array() ||
+                waterfalls_value->as_array().size() + parsed_bodies.size() > 1024)
+            {
+                error = "water runtime waterfalls array is invalid or exceeds the 1024 body limit";
+                return false;
+            }
+            for (const auto& waterfall_value : waterfalls_value->as_array())
+            {
+                if (!waterfall_value.is_object())
+                {
+                    error = "waterfall curtain record must be an object";
+                    return false;
+                }
+                const auto& waterfall = waterfall_value.as_object();
+                const auto* top_value = waterfall.if_contains("top");
+                const auto* bottom_value = waterfall.if_contains("bottom");
+                const auto* mist_value = waterfall.if_contains("mistEnabled");
+                if (!top_value || !top_value->is_object() ||
+                    !bottom_value || !bottom_value->is_object() ||
+                    !mist_value || !mist_value->is_bool())
+                {
+                    error = "waterfall top, bottom or mist flag is invalid";
+                    return false;
+                }
+                WaterBodyDefinition body;
+                body.type = WaterBodyType::Waterfall;
+                body.boundary_kind = WaterBoundaryKind::WaterfallCurtain;
+                body.priority = 30;
+                body.version = 1;
+                if (!readString(waterfall, "id", body.id) || body.id.empty() ||
+                    !readNumber(top_value->as_object(), "x", body.waterfall_top.x) ||
+                    !readNumber(top_value->as_object(), "y", body.waterfall_top.y) ||
+                    !readNumber(top_value->as_object(), "z", body.waterfall_top.z) ||
+                    !readNumber(bottom_value->as_object(), "x", body.waterfall_bottom.x) ||
+                    !readNumber(bottom_value->as_object(), "y", body.waterfall_bottom.y) ||
+                    !readNumber(bottom_value->as_object(), "z", body.waterfall_bottom.z) ||
+                    !readNumber(waterfall, "widthMeters", body.waterfall_width_meters) ||
+                    !readNumber(waterfall, "flowSpeedMps", body.waterfall_flow_speed_mps) ||
+                    !readNumber(waterfall, "dropHeightMeters", body.surface_elevation_z))
+                {
+                    error = "waterfall curtain coordinates or parameters are invalid";
+                    return false;
+                }
+                body.surface_elevation_z = body.waterfall_top.z;
+                body.waterfall_mist_enabled = mist_value->as_bool();
+                if (!body_ids.insert(body.id).second)
+                {
+                    error = "duplicate water body ID: " + body.id;
+                    return false;
+                }
+                parsed_bodies.push_back(std::move(body));
+            }
+        }
+
         // Replace only after every record has parsed and validated successfully.
         WaterBodyRegistry validated;
         for (const auto& body : parsed_bodies)
