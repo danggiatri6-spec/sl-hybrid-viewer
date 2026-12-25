@@ -74,6 +74,11 @@ int main()
     check(!canEnterAuthoringMode(true, P::Unknown), "pending server answer: Creator denied until explicitly allowed");
     check(canEnterAuthoringMode(true, P::Allowed), "server allowed: toggle allowed");
     check(!canEnterAuthoringMode(true, P::Denied), "server denied: cannot enter Creator mode");
+    check(!effectiveCreatorModeEnabled(true, true, P::Unknown), "raw setting cannot bypass unresolved server gate");
+    check(!effectiveCreatorModeEnabled(true, true, P::Denied), "raw setting cannot bypass server denial");
+    check(effectiveCreatorModeEnabled(true, true, P::Allowed), "explicit server grant enables Creator state");
+    check(!effectiveCreatorModeEnabled(false, true, P::Allowed), "disabled setting keeps Player state");
+    check(effectiveCreatorModeEnabled(true, false, P::Unknown), "offline local Creator setting remains available");
 
     check(!shouldForceExitAuthoring(false, true, P::Denied), "player already off: nothing to force");
     check(!shouldForceExitAuthoring(true, false, P::Denied), "gate inactive: never force exit");
