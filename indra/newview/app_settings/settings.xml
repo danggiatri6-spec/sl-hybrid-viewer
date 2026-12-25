@@ -8,6 +8,8 @@
     <string>Enable Creator mode tools. Player mode remains the default and retains avatar appearance, animation, environment, audio, social, and scene playback features.</string>
     <key>Persist</key>
     <integer>1</integer>
+    <key>HideFromEditor</key>
+    <integer>1</integer>
     <key>Type</key>
     <string>Boolean</string>
     <key>Value</key>
