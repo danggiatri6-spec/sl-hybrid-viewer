@@ -78,7 +78,7 @@ int main()
     check(!shouldForceExitAuthoring(false, true, P::Denied), "player already off: nothing to force");
     check(!shouldForceExitAuthoring(true, false, P::Denied), "gate inactive: never force exit");
     check(!shouldForceExitAuthoring(true, true, P::Allowed), "allowed keeps Creator mode");
-    check(!shouldForceExitAuthoring(true, true, P::Unknown), "unknown does not force exit mid-transition");
+    check(shouldForceExitAuthoring(true, true, P::Unknown), "unknown permission forces Player during parcel transition");
     check(shouldForceExitAuthoring(true, true, P::Denied), "creator on denied parcel: force exit");
     return 0;
 }
