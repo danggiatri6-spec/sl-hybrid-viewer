@@ -47,7 +47,7 @@ def class_body(text: str, cls_name: str) -> str:
     return body_from(text, idx)
 
 
-GUARD = 'gSavedSettings.getBOOL("InRealmCreatorMode")'
+GUARD = 'inrealm_gate::isCreatorModeActive()'
 
 
 class SourceGuardTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_menufile_upload_listeners_and_picker_callbacks_guarded(self) -> None:
         s = read("llviewermenufile.cpp")
-        self.assertIn('return gSavedSettings.getBOOL("InRealmCreatorMode");', class_body(s, "LLFileEnableUpload"))
+        self.assertIn("return inrealm_gate::isCreatorModeActive();", class_body(s, "LLFileEnableUpload"))
         for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
             self.assertIn(GUARD, class_body(s, cls))
         for cls in (
@@ -147,6 +147,8 @@ class SourceGuardTests(unittest.TestCase):
     def test_server_build_permission_gate_wired(self) -> None:
         vm = read("llviewermenu.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', vm)
+        self.assertIn("bool isCreatorModeActive()", vm)
+        self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", func_body(vm, "bool isCreatorModeActive()"))
         gate_toggle = func_body(vm, "void toggleCreatorMode()\n    {")
         self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", gate_toggle)
         gate_apply = func_body(vm, "void applyServerPermission(")
