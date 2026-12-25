@@ -3367,8 +3367,8 @@ namespace inrealm_gate
 
     void applyServerPermission(inrealm_authoring::ServerBuildPermission permission, bool server_gate_active)
     {
-        const bool was_blocked = inrealm_authoring::shouldForceExitAuthoring(
-            gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission);
+        const bool was_denied = g_server_gate_active
+            && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied;
         g_server_permission = permission;
         g_server_gate_active = server_gate_active;
 
@@ -3376,8 +3376,11 @@ namespace inrealm_gate
                 gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission))
         {
             forcePlayerMode();
-            // Only notify on the transition into Denied, not on repeated polls.
-            if (!was_blocked)
+            // Unknown also forces Player silently while the new parcel is checked.
+            // Notify only when the server explicitly denies this avatar.
+            if (g_server_gate_active
+                && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied
+                && !was_denied)
             {
                 LLSD args;
                 args["MESSAGE"] = "InRealm: this parcel does not grant you build permission. Switched to Player mode.";
