@@ -2895,7 +2895,7 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
         return;
     }
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
+    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam, &controller_.terrainRenderer());
     renderWeatherParticles(elapsed_seconds, camera_pos_agent);
 }
 
