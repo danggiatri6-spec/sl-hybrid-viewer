@@ -293,7 +293,7 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
         SetEnvironmentVariableA("INREALM_OWNER_API_KEY", spec.owner_key.c_str());
     }
 
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -403,18 +403,18 @@ void InRealmSidecarHost::signalChildGraceful()
         LLCoros::instance().launch("InRealmSidecarHttpShutdown", [url, token]() {
             try
             {
-                auto options = std::make_shared<LLCore::HttpOptions>();
+                auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
                 options->setFollowRedirects(false);
                 options->setTimeout(4);
                 options->setTransferTimeout(4);
                 options->setRetries(1);
-                auto headers = std::make_shared<LLCore::HttpHeaders>();
+                auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
                 headers->append("X-InRealm-Companion-Token", token);
                 headers->append("Content-Type", "application/json");
                 auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                     "InRealmSidecarShutdown", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-                auto request = std::make_shared<LLCore::HttpRequest>();
-                auto body = std::make_shared<LLCore::BufferArray>();
+                auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+                auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
                 const std::string empty_json = "{}";
                 body->append(empty_json.data(), empty_json.size());
                 adapter->postRawAndSuspend(request, url, body, options, headers);
@@ -501,7 +501,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
         detail = "Cannot create preflight output file.";
         return false;
     }
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
