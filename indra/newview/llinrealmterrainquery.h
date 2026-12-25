@@ -352,25 +352,35 @@ namespace InRealm
 
             std::lock_guard<std::mutex> lock(mMutex);
             mBodies[body.id] = body;
+            ++mGeneration;
             return true;
         }
 
         bool remove(const std::string& id)
         {
             std::lock_guard<std::mutex> lock(mMutex);
-            return mBodies.erase(id) != 0;
+            const bool removed = mBodies.erase(id) != 0;
+            if (removed) ++mGeneration;
+            return removed;
         }
 
         void clear()
         {
             std::lock_guard<std::mutex> lock(mMutex);
             mBodies.clear();
+            ++mGeneration;
         }
 
         std::size_t size() const
         {
             std::lock_guard<std::mutex> lock(mMutex);
             return mBodies.size();
+        }
+
+        std::uint64_t generation() const
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            return mGeneration;
         }
 
         std::vector<WaterBodyDefinition> snapshot() const
@@ -545,6 +555,7 @@ namespace InRealm
 
         mutable std::mutex mMutex;
         std::map<std::string, WaterBodyDefinition> mBodies;
+        std::uint64_t mGeneration = 0;
     };
 
     enum class WaterDepthStatus
