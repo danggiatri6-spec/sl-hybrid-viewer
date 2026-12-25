@@ -874,6 +874,8 @@ void HybridWorldScene::unloadScene()
     mHasPackageHeightField = false;
     mPackageHeightField = HeightField{};
     mPackageWaterBodies = std::make_shared<InRealm::WaterBodyRegistry>();
+    mPackageWaterMeshes.clear();
+    mPackageWaterMeshGeneration = std::numeric_limits<std::uint64_t>::max();
     mLoaded = false;
 }
 
@@ -1223,6 +1225,61 @@ bool buildGpuPrimitiveMesh(const HybridWorldObject& object, HybridWorldGpuMesh& 
     out_mesh.shape = object.primitive_shape;
     return true;
 }
+void renderPackageWaterSurfaces(
+    const std::vector<InRealm::WaterSurfaceMesh>& meshes,
+    const HybridWorldSpaceTransform* space_transform)
+{
+    if (meshes.empty())
+        return;
+
+    LLGLDepthTest depth_test(GL_TRUE, GL_FALSE);
+    LLGLState blend(GL_BLEND, true);
+    LLGLDisable cull_face(GL_CULL_FACE);
+    gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+    gDebugProgram.bind();
+    gGL.pushMatrix();
+    gGL.loadMatrix(gGLModelView);
+    applySceneSpaceTransform(space_transform);
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+
+    for (const auto& mesh : meshes)
+    {
+        if (mesh.empty())
+            continue;
+        switch (mesh.body_type)
+        {
+            case InRealm::WaterBodyType::Ocean:
+                gGL.diffuseColor4f(0.025f, 0.19f, 0.31f, 0.76f);
+                break;
+            case InRealm::WaterBodyType::Stream:
+                gGL.diffuseColor4f(0.035f, 0.34f, 0.43f, 0.78f);
+                break;
+            case InRealm::WaterBodyType::Pool:
+                gGL.diffuseColor4f(0.035f, 0.39f, 0.48f, 0.80f);
+                break;
+            case InRealm::WaterBodyType::Lake:
+            default:
+                gGL.diffuseColor4f(0.025f, 0.28f, 0.39f, 0.78f);
+                break;
+        }
+        gGL.begin(LLRender::TRIANGLES);
+        for (const std::uint32_t index : mesh.indices)
+        {
+            if (index >= mesh.vertices.size())
+                continue;
+            const auto& vertex = mesh.vertices[index];
+            gGL.vertex3f(static_cast<F32>(vertex.x),
+                         static_cast<F32>(vertex.y),
+                         static_cast<F32>(vertex.z));
+        }
+        gGL.end();
+    }
+
+    gGL.flush();
+    gGL.popMatrix();
+    gGL.syncMatrices();
+}
+
 void renderRegisteredObjects(const std::map<std::string, HybridWorldObject>& objects,
                              std::map<std::string, std::shared_ptr<HybridWorldGpuMesh>>& gpu_meshes,
                              const std::string& selected_id,
@@ -1337,18 +1394,44 @@ void HybridWorldScene::renderOpaque(bool unlit)
 
 void HybridWorldScene::renderAlpha(bool unlit)
 {
-    if (!mLoaded || !mAsset) return;
-    // Transparent GLTF geometry requires the alpha-blend PBR variant. Do not
-    // redraw the entire asset as opaque in this pass when that variant is absent:
-    // opaque fallback rendering is already handled by renderOpaque().
-    const U8 alpha_variant = static_cast<U8>(LLGLSLShader::GLTFVariant::ALPHA_BLEND |
-        (unlit ? LLGLSLShader::GLTFVariant::UNLIT : 0));
-    if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() <= alpha_variant) return;
+    if (!mLoaded) return;
     const auto& controller = HybridWorldController::instance();
     const HybridWorldSpaceTransform* space_transform =
         controller.hasSpaceTransform() ? &controller.spaceTransform() : nullptr;
-    renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
-                          mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+
+    // Transparent GLTF geometry is optional; water surfaces still render when
+    // the scene package contains water but has no GLB alpha primitives.
+    if (mAsset)
+    {
+        const U8 alpha_variant = static_cast<U8>(LLGLSLShader::GLTFVariant::ALPHA_BLEND |
+            (unlit ? LLGLSLShader::GLTFVariant::UNLIT : 0));
+        if (gGLTFPBRMetallicRoughnessProgram.mGLTFVariants.size() > alpha_variant)
+            renderAssetPrimitives(*mAsset, mConvertYUpToZUp, true, unlit, space_transform,
+                                  mSelectedGltfNodeIndex, mSelectedGltfPrimitiveIndex);
+    }
+
+    const std::uint64_t generation = mPackageWaterBodies
+        ? mPackageWaterBodies->generation() : 0;
+    if (generation != mPackageWaterMeshGeneration)
+    {
+        InRealm::WaterMeshBuildOptions options;
+        options.ocean_center_x = mPackageSpawn.x;
+        options.ocean_center_y = mPackageSpawn.y;
+        std::vector<InRealm::WaterSurfaceMesh> rebuilt;
+        std::string error;
+        if (mPackageWaterBodies &&
+            InRealm::buildWaterSurfaceMeshes(*mPackageWaterBodies, rebuilt, options, error))
+        {
+            mPackageWaterMeshes = std::move(rebuilt);
+            mPackageWaterMeshGeneration = generation;
+        }
+        else
+        {
+            mPackageWaterMeshes.clear();
+            mPackageWaterMeshGeneration = generation;
+        }
+    }
+    renderPackageWaterSurfaces(mPackageWaterMeshes, space_transform);
 }
 #endif
 
