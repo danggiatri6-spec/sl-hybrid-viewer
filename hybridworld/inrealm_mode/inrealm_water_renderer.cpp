@@ -1418,6 +1418,12 @@ void renderLocalLakeSurfaces(const std::vector<WaterSystemInstance>& systems) {
     }
     if (!has_lake) return;
 
+    GLint prev_src_rgb = GL_ONE, prev_dst_rgb = GL_ZERO;
+    GLint prev_src_alpha = GL_ONE, prev_dst_alpha = GL_ZERO;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &prev_src_rgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &prev_dst_rgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prev_src_alpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prev_dst_alpha);
     LLGLState blend_state(GL_BLEND, GL_TRUE);
     LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
@@ -1451,6 +1457,8 @@ void renderLocalLakeSurfaces(const std::vector<WaterSystemInstance>& systems) {
             gGL.end();
         }
     }
+    glBlendFuncSeparate(static_cast<GLenum>(prev_src_rgb), static_cast<GLenum>(prev_dst_rgb),
+                        static_cast<GLenum>(prev_src_alpha), static_cast<GLenum>(prev_dst_alpha));
 }
 
 } // namespace
