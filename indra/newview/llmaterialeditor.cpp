@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llmaterialeditor.h"
 
@@ -691,7 +692,7 @@ void LLMaterialEditor::onClickCloseBtn(bool app_quitting)
 
 void LLMaterialEditor::onOpen(const LLSD& key)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         closeFloater();
         return;
@@ -2094,7 +2095,7 @@ void LLMaterialEditor::uploadMaterialFromModel(
     const LLUUID& dest,
     const LLUUID& texture_dest)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -2129,7 +2130,7 @@ void LLMaterialEditor::uploadMaterialFromModel(
 
 void LLMaterialEditor::loadMaterialFromFile(const std::string& filename, S32 index, const LLUUID& dest_folder)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -2250,7 +2251,7 @@ void LLMaterialEditor::updateLive()
 
 void LLMaterialEditor::loadLive()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -2470,7 +2471,7 @@ bool can_use_objects_material(LLSelectedTEGetMatData& func, const std::vector<Pe
 
 bool LLMaterialEditor::canModifyObjectsMaterial()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return false;
     }
@@ -2483,7 +2484,7 @@ bool LLMaterialEditor::canModifyObjectsMaterial()
 
 bool LLMaterialEditor::canSaveObjectsMaterial()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return false;
     }
@@ -3092,7 +3093,7 @@ void LLMaterialEditor::setFromGltfMetaData(const std::string& filename, const ti
 
 void LLMaterialEditor::importMaterial(const LLUUID dest_folder)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -3393,7 +3394,7 @@ private:
 
 void LLMaterialEditor::applyToSelection()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -4035,7 +4036,7 @@ void LLMaterialEditor::loadDefaults()
 
 bool LLMaterialEditor::capabilitiesAvailable()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return false;
     }
