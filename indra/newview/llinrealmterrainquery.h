@@ -233,8 +233,8 @@ namespace InRealm
     };
 
 
-    enum class WaterBodyType { Ocean, Lake, Pool, Stream };
-    enum class WaterBoundaryKind { Global, Ellipse, Polygon, RiverSpline };
+    enum class WaterBodyType { Ocean, Lake, Pool, Stream, Waterfall };
+    enum class WaterBoundaryKind { Global, Ellipse, Polygon, RiverSpline, WaterfallCurtain };
 
 
     struct WaterPoint3D
@@ -281,6 +281,11 @@ namespace InRealm
         double radius_y = 0.0;
         std::vector<WaterPoint2D> polygon;
         std::vector<WaterSplinePoint> spline;
+        WaterPoint3D waterfall_top;
+        WaterPoint3D waterfall_bottom;
+        double waterfall_width_meters = 0.0;
+        double waterfall_flow_speed_mps = 0.0;
+        bool waterfall_mist_enabled = false;
     };
 
     struct WaterBodySample
@@ -323,6 +328,18 @@ namespace InRealm
                         if (!std::isfinite(point.x) || !std::isfinite(point.y))
                             return false;
                     if (polygonArea(body.polygon) <= 1.0e-8)
+                        return false;
+                    break;
+                case WaterBoundaryKind::WaterfallCurtain:
+                    if (!std::isfinite(body.waterfall_top.x) || !std::isfinite(body.waterfall_top.y) ||
+                        !std::isfinite(body.waterfall_top.z) || !std::isfinite(body.waterfall_bottom.x) ||
+                        !std::isfinite(body.waterfall_bottom.y) || !std::isfinite(body.waterfall_bottom.z) ||
+                        !std::isfinite(body.waterfall_width_meters) || body.waterfall_width_meters <= 0.0 ||
+                        !std::isfinite(body.waterfall_flow_speed_mps) || body.waterfall_flow_speed_mps < 0.0 ||
+                        body.waterfall_top.z <= body.waterfall_bottom.z ||
+                        std::hypot(body.waterfall_bottom.x - body.waterfall_top.x,
+                                   body.waterfall_bottom.y - body.waterfall_top.y) >
+                            std::max(0.25, body.waterfall_width_meters * 2.0))
                         return false;
                     break;
                 case WaterBoundaryKind::RiverSpline:
@@ -452,6 +469,9 @@ namespace InRealm
                     return pi * body.radius_x * body.radius_y;
                 case WaterBoundaryKind::Polygon:
                     return polygonArea(body.polygon);
+                case WaterBoundaryKind::WaterfallCurtain:
+                    return body.waterfall_width_meters *
+                        std::max(0.01, body.waterfall_top.z - body.waterfall_bottom.z);
                 case WaterBoundaryKind::RiverSpline:
                 {
                     double area = 0.0;
@@ -511,6 +531,8 @@ namespace InRealm
                     if (!pointInPolygon(x, y, body.polygon))
                         return false;
                     break;
+                case WaterBoundaryKind::WaterfallCurtain:
+                    return false; // A vertical curtain is not a horizontal swim surface.
                 case WaterBoundaryKind::RiverSpline:
                 {
                     double best_width_normalized_distance = std::numeric_limits<double>::infinity();
