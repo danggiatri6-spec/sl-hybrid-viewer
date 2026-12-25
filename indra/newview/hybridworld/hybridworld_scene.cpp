@@ -1259,6 +1259,9 @@ void renderPackageWaterSurfaces(
             case InRealm::WaterBodyType::Pool:
                 gGL.diffuseColor4f(0.035f, 0.39f, 0.48f, 0.80f);
                 break;
+            case InRealm::WaterBodyType::Waterfall:
+                gGL.diffuseColor4f(0.58f, 0.82f, 0.88f, 0.88f);
+                break;
             case InRealm::WaterBodyType::Lake:
             default:
                 gGL.diffuseColor4f(0.025f, 0.28f, 0.39f, 0.78f);
