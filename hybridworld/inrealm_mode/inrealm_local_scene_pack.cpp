@@ -1389,7 +1389,8 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         out_error = "water/water.json is invalid: " + json_error;
         return false;
     }
-    if (!onlyAllowedKeys(root, {"enabled", "levelY", "shallowColor", "deepColor", "ocean", "lakes", "streams"},
+    if (!onlyAllowedKeys(root, {"enabled", "levelY", "shallowColor", "deepColor", "ocean", "lakes", "streams",
+                                  "localWaterLevelMeters", "sizeMeters", "waveAmplitude"},
                          "water document", out_error)) return false;
 
     WaterSystemSpec parsed;
@@ -1420,6 +1421,32 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         dst = static_cast<float>(v->number);
         return true;
     };
+    if (!root.find("ocean") && root.find("localWaterLevelMeters")) {
+        const JsonValue* legacy_level = root.find("localWaterLevelMeters");
+        const JsonValue* legacy_wave = root.find("waveAmplitude");
+        const JsonValue* legacy_size = root.find("sizeMeters");
+        if (!isNumber(legacy_level) || !isNumber(legacy_wave) ||
+            !legacy_size || legacy_size->type != JsonValue::Type::Array || legacy_size->array.size() != 2 ||
+            !isNumber(&legacy_size->array[0]) || !isNumber(&legacy_size->array[1]) ||
+            legacy_size->array[0].number <= 0.0 || legacy_size->array[1].number <= 0.0) {
+            out_error = "legacy water document requires finite localWaterLevelMeters, waveAmplitude, and positive sizeMeters";
+            return false;
+        }
+        parsed.ocean_level_meters = static_cast<float>(legacy_level->number);
+        parsed.ocean_material.wave_amplitude = static_cast<float>(legacy_wave->number);
+        if (const JsonValue* legacy_enabled = root.find("enabled")) {
+            if (legacy_enabled->type != JsonValue::Type::Bool) { out_error = "legacy water enabled must be boolean"; return false; }
+            parsed.ocean_enabled = legacy_enabled->boolean;
+        }
+        if (const JsonValue* color = root.find("shallowColor")) {
+            if (!read_color(color, parsed.ocean_material.shallow_color, "shallowColor", out_error)) return false;
+        }
+        if (const JsonValue* color = root.find("deepColor")) {
+            if (!read_color(color, parsed.ocean_material.deep_color, "deepColor", out_error)) return false;
+        }
+        out = std::move(parsed);
+        return true;
+    }
     const JsonValue* ocean = root.find("ocean");
     const JsonValue* lakes = root.find("lakes");
     const JsonValue* streams = root.find("streams");
@@ -1440,6 +1467,12 @@ bool parseWaterJson(const std::string& water_json, WaterSystemSpec& out, std::st
         return false;
     }
     parsed.ocean_enabled = enabled->boolean;
+    const JsonValue* horizon_fog = ocean->find("horizonFog");
+    if (!horizon_fog || horizon_fog->type != JsonValue::Type::Bool) {
+        out_error = "ocean.horizonFog must be boolean";
+        return false;
+    }
+    parsed.ocean_horizon_fog = horizon_fog->boolean;
     if (parsed.ocean_material.wave_amplitude < 0.0f || parsed.ocean_material.wave_amplitude > 20.0f ||
         parsed.ocean_material.wave_frequency < 0.0f || parsed.ocean_material.wave_frequency > 100.0f) {
         out_error = "ocean wave parameters are outside supported limits";
