@@ -38,6 +38,8 @@ public:
     bool hasPackageHeightField() const { return mHasPackageHeightField; }
     const HeightField& getPackageHeightField() const { return mPackageHeightField; }
     const InRealm::WaterBodyRegistry& getPackageWaterBodies() const { return *mPackageWaterBodies; }
+    bool sampleWaterAt(double scene_x, double scene_y, InRealm::WaterBodySample& out_sample) const;
+    InRealm::WaterDepthResult queryWaterDepthAt(double scene_x, double scene_y) const;
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
