@@ -204,6 +204,32 @@ bool buildWaterSurfaceMesh(const WaterBodyDefinition& body,
             }
             return true;
         }
+        case WaterBoundaryKind::WaterfallCurtain:
+        {
+            const auto& top = body.waterfall_top;
+            const auto& bottom = body.waterfall_bottom;
+            const double dx = bottom.x - top.x;
+            const double dy = bottom.y - top.y;
+            const double length = std::hypot(dx, dy);
+            if (!std::isfinite(top.x) || !std::isfinite(top.y) || !std::isfinite(top.z) ||
+                !std::isfinite(bottom.x) || !std::isfinite(bottom.y) || !std::isfinite(bottom.z) ||
+                !std::isfinite(body.waterfall_width_meters) || body.waterfall_width_meters <= 0.0 ||
+                !std::isfinite(body.waterfall_drop_height_meters) || body.waterfall_drop_height_meters <= 0.0 ||
+                top.z <= bottom.z)
+            {
+                error = "waterfall curtain geometry is invalid";
+                return false;
+            }
+            const double normal_x = length > 1.0e-6 ? -dy / length : 1.0;
+            const double normal_y = length > 1.0e-6 ? dx / length : 0.0;
+            const double half_width = body.waterfall_width_meters * 0.5;
+            addVertex(out_mesh, top.x + normal_x * half_width, top.y + normal_y * half_width, top.z, 0.0, 0.0);
+            addVertex(out_mesh, top.x - normal_x * half_width, top.y - normal_y * half_width, top.z, 1.0, 0.0);
+            addVertex(out_mesh, bottom.x + normal_x * half_width, bottom.y + normal_y * half_width, bottom.z, 0.0, 1.0);
+            addVertex(out_mesh, bottom.x - normal_x * half_width, bottom.y - normal_y * half_width, bottom.z, 1.0, 1.0);
+            out_mesh.indices = {0, 2, 1, 1, 2, 3};
+            return true;
+        }
         case WaterBoundaryKind::RiverSpline:
         {
             if (body.spline.size() < 2 || body.spline.size() > 8192)
