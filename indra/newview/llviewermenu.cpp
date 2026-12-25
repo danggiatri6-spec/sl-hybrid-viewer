@@ -3325,8 +3325,8 @@ namespace inrealm_gate
 
     bool isCreatorModeActive()
     {
-        return gSavedSettings.getBOOL("InRealmCreatorMode")
-            && inrealm_authoring::canEnterAuthoringMode(g_server_gate_active, g_server_permission);
+        return inrealm_authoring::effectiveCreatorModeEnabled(
+            gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission);
     }
 
     void forcePlayerMode()
