@@ -417,4 +417,86 @@ namespace tut
         ensure_equals("GLTF Y elevation maps to InRealm Z", realm_point.z, 7.5);
     }
 
+
+    template<> template<>
+    void inrealmterrainquery_object::test<24>()
+    {
+        const std::string json = R"JSON({
+          "runtime": {
+            "schemaVersion": 1,
+            "coordinateSystem": "inrealm_z_up",
+            "bodies": [
+              {
+                "id": "ocean-global", "type": "ocean", "priority": 0,
+                "version": 1, "surfaceElevationZ": 20,
+                "boundary": { "kind": "global" }
+              },
+              {
+                "id": "lake-01", "type": "lake", "priority": 10,
+                "version": 3, "surfaceElevationZ": 26,
+                "boundary": {
+                  "kind": "ellipse", "centerX": 12, "centerY": 8,
+                  "radiusX": 24, "radiusY": 18
+                }
+              },
+              {
+                "id": "stream-01", "type": "stream", "priority": 20,
+                "version": 1, "surfaceElevationZ": 24,
+                "boundary": {
+                  "kind": "river-spline",
+                  "points": [
+                    { "x": 0, "y": 0, "surfaceElevationZ": 24, "widthMeters": 6, "flowSpeedMps": 2.5 },
+                    { "x": 10, "y": 5, "surfaceElevationZ": 22, "widthMeters": 6, "flowSpeedMps": 2.5 }
+                  ]
+                }
+              }
+            ]
+          }
+        })JSON";
+        InRealm::WaterBodyRegistry registry;
+        std::string error;
+        ensure("canonical Imago water runtime parses",
+            InRealm::parseWaterRuntimeJson(json, registry, error));
+        ensure("parser clears error on success", error.empty());
+        ensure_equals("all water bodies loaded", registry.size(), static_cast<std::size_t>(3));
+
+        InRealm::WaterBodySample sample;
+        ensure("lake position uses canonical Viewer coordinates",
+            registry.resolveAt(12.0, 8.0, sample));
+        ensure_equals("lake ID loaded", sample.id, std::string("lake-01"));
+        ensure_equals("lake surface Z loaded", sample.surface_elevation_z, 26.0);
+
+        ensure("stream centerline resolves", registry.resolveAt(5.0, 2.5, sample));
+        ensure_equals("stream surface interpolated", sample.surface_elevation_z, 23.0);
+        ensure_equals("stream flow speed loaded", sample.flow_speed_mps, 2.5);
+    }
+
+    template<> template<>
+    void inrealmterrainquery_object::test<25>()
+    {
+        InRealm::WaterBodyRegistry registry;
+        InRealm::WaterBodyDefinition existing;
+        existing.id = "keep-existing";
+        existing.boundary_kind = InRealm::WaterBoundaryKind::Global;
+        ensure("existing registry seeded", registry.upsert(existing));
+
+        const std::string invalid_json = R"JSON({
+          "runtime": {
+            "schemaVersion": 1,
+            "coordinateSystem": "gltf_y_up",
+            "bodies": []
+          }
+        })JSON";
+        std::string error;
+        ensure("unsupported coordinate frame is rejected",
+            !InRealm::parseWaterRuntimeJson(invalid_json, registry, error));
+        ensure("parser returns a useful error", !error.empty());
+        ensure_equals("failed parse does not clear active water", registry.size(),
+            static_cast<std::size_t>(1));
+        InRealm::WaterBodySample sample;
+        ensure("previous water remains available after failed parse",
+            registry.resolveAt(0.0, 0.0, sample));
+        ensure_equals("previous water identity preserved", sample.id, std::string("keep-existing"));
+    }
+
 }
