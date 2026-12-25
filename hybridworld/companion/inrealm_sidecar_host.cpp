@@ -6,6 +6,7 @@
 #include "llcoros.h"
 #include "llcorehttputil.h"
 #include "llbuffer.h"
+#include <boost/json.hpp>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -653,6 +654,33 @@ void InRealmSidecarHost::tryAttachLoopbackControl()
     {
         bridge.setTransport(nullptr);
         LL_WARNS("InRealmSidecar") << "Failed to start local loopback transport for Sidecar" << LL_ENDL;
+    }
+}
+
+std::string InRealmSidecarHost::watchUrl() const
+{
+    if (state_ != SidecarHostState::Running || spec_.ready_file.empty())
+    {
+        return {};
+    }
+    const std::string content = readFileBounded(spec_.ready_file, 16384);
+    if (content.empty()) return {};
+    try
+    {
+        const auto doc = boost::json::parse(content);
+        if (!doc.is_object()) return {};
+        const auto* value = doc.as_object().if_contains("watch_url");
+        if (!value || !value->is_string()) return {};
+        const std::string url(value->as_string().c_str(), value->as_string().size());
+        if (url.size() > 2048 || (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0))
+        {
+            return {};
+        }
+        return url;
+    }
+    catch (const std::exception&)
+    {
+        return {};
     }
 }
 
