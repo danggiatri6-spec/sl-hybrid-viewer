@@ -31,13 +31,15 @@ jobs:
       - name: Install FFmpeg for frozen preflight
         shell: pwsh
         run: |
-          choco install ffmpeg -y --no-progress
-          $ff = Get-Command ffmpeg -ErrorAction Stop
-          Write-Host "FFmpeg: $($ff.Source)"
+          python -m pip install imageio-ffmpeg==0.6.0
+          $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          if (-not (Test-Path -LiteralPath $ff -PathType Leaf)) { throw "FFmpeg test binary not found: $ff" }
+          "INREALM_FFMPEG_PATH=$ff" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "FFmpeg: $ff"
       - name: Build and smoke-test frozen Sidecar
         shell: pwsh
         run: |
-          ./hybridworld/companion/sidecar/build_windows.ps1 -Python python -Ffmpeg ffmpeg
+          ./hybridworld/companion/sidecar/build_windows.ps1 -Python python -Ffmpeg $env:INREALM_FFMPEG_PATH
       - name: Upload Windows Sidecar package
         uses: actions/upload-artifact@v4
         with:
