@@ -1987,17 +1987,57 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 {
                     return false;
                 }
-                WaterLayerSpec water;
-                if (!InRealmAssetLoader::parseWaterJson(w_bytes, scene_id, anchor_pos, terrain.size_meters, water, out_error))
+                bool ocean_enabled = true;
+                try
                 {
+                    const boost::json::value water_document = boost::json::parse(
+                        std::string(reinterpret_cast<const char*>(w_bytes.data()), w_bytes.size()));
+                    if (water_document.is_object())
+                    {
+                        const auto& water_object = water_document.as_object();
+                        const boost::json::value* ocean_value = water_object.if_contains("ocean");
+                        const boost::json::object* ocean_object =
+                            (ocean_value && ocean_value->is_object()) ? &ocean_value->as_object() : &water_object;
+                        if (const auto* enabled = ocean_object->if_contains("enabled"); enabled && enabled->is_bool())
+                            ocean_enabled = enabled->as_bool();
+
+                        // The current Viewer water renderer supports the ocean
+                        // surface. Lakes and streams remain explicit unsupported
+                        // v2 features until their own geometry/render paths exist.
+                        const auto* lakes = water_object.if_contains("lakes");
+                        const auto* streams = water_object.if_contains("streams");
+                        if ((lakes && lakes->is_array() && !lakes->as_array().empty()) ||
+                            (streams && streams->is_array() && !streams->as_array().empty()))
+                        {
+                            LL_WARNS("InRealm") << "Scene Pack v2 contains lakes/streams; current Viewer renders ocean only"
+                                                << LL_ENDL;
+                        }
+                    }
+                }
+                catch (const std::exception& ex)
+                {
+                    out_error = std::string("Invalid water.json: ") + ex.what();
                     return false;
                 }
-                controller_.waterRenderer().upsertWaterLayer(water);
-                if (out_content_bounds)
+
+                if (!ocean_enabled)
                 {
-                    const float water_level = water.anchor_position[2] + water.local_water_level_offset;
-                    const float water_pad = std::fabs(water.wave_amplitude) + 0.5f;
-                    includeZRange(*out_content_bounds, water_level - water_pad, water_level + water_pad);
+                    controller_.waterRenderer().removeWaterLayer(scene_id);
+                }
+                else
+                {
+                    WaterLayerSpec water;
+                    if (!InRealmAssetLoader::parseWaterJson(w_bytes, scene_id, anchor_pos, terrain.size_meters, water, out_error))
+                    {
+                        return false;
+                    }
+                    controller_.waterRenderer().upsertWaterLayer(water);
+                    if (out_content_bounds)
+                    {
+                        const float water_level = water.anchor_position[2] + water.local_water_level_offset;
+                        const float water_pad = std::fabs(water.wave_amplitude) + 0.5f;
+                        includeZRange(*out_content_bounds, water_level - water_pad, water_level + water_pad);
+                    }
                 }
             }
         }
