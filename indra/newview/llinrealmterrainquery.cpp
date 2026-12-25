@@ -7,6 +7,7 @@
 
 #include <boost/json.hpp>
 #include <limits>
+#include <unordered_set>
 
 namespace InRealm
 {
@@ -238,11 +239,17 @@ bool parseWaterRuntimeJson(
 
         std::vector<WaterBodyDefinition> parsed_bodies;
         parsed_bodies.reserve(bodies_value->as_array().size());
+        std::unordered_set<std::string> body_ids;
         for (const auto& body_value : bodies_value->as_array())
         {
             WaterBodyDefinition body;
             if (!parseBody(body_value, body, error))
                 return false;
+            if (!body_ids.insert(body.id).second)
+            {
+                error = "duplicate water body ID: " + body.id;
+                return false;
+            }
             parsed_bodies.push_back(std::move(body));
         }
 
