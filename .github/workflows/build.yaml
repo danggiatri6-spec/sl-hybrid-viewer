@@ -110,6 +110,9 @@ jobs:
       # test-program log output at the specified level, but to display it only if
       # the individual test fails.
       LOGFAIL: DEBUG
+      # Hosted macOS runners may not expose invariant TSC to Tracy. Keep the
+      # full test suite enabled while allowing Tracy to use its CI-safe check path.
+      TRACY_NO_INVARIANT_CHECK: ${{ runner.os == 'macOS' && matrix.build_variant == 'Tests' && '1' || '' }}
       master_message_template_checkout: ${{ github.workspace }}/.master-message-template
       # Only set variants to the one configuration: don't let build.sh loop
       # over variants, let GitHub distribute variants over multiple hosts.
