@@ -124,12 +124,21 @@ With `--allow-control`:
 4. Port/token are written atomically to `--companion-discovery-file` (default
    `<tempdir>/inrealm-companion-<pid>.json`) with mode `0600` and removed on clean exit.
 
-In the Firestorm Viewer (branch `migration/inrealm-firestorm-7.2.5`), read the discovery
-file, set `InRealmCompanionToken` and `InRealmCompanionPort` accordingly, and run the local
-chat command `/inrealm remote on` (`/inrealm remote off` to stop and return control to
-desktop). The Viewer polls `GET http://127.0.0.1:<port>/poll?wait=10` and posts Companion
-JSON envelopes to `POST http://127.0.0.1:<port>/events`. Protocol details:
-`docs/contracts/companion-loopback-control-v1.md`.
+In the Viewer branch `feat/inrealm-dualmode-outfit-stream`, the C++ Companion
+bridge, authenticated loopback transport, Sidecar process host, and shutdown cleanup
+are present. Start a stream from local chat with
+`/inrealm stream on [480p24|540p30|720p30] [control]`; check it with
+`/inrealm stream status`, and stop it with `/inrealm stream off`. The Viewer
+main loop drives Sidecar discovery/attach, child reaping, remote-movement deadman
+cleanup, and Clean Feed recovery. With `control`, the Viewer attaches to the
+Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
+is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
+
+On Windows, `gdigrab` captures the desktop when no window title is configured.
+Set the Viewer debug setting `InRealmStreamWindowTitle` to the exact native
+Viewer window title to capture only that window. Capture remains external
+FFmpeg window/desktop capture, not an in-process GPU render-target export;
+minimized/hidden windows are not guaranteed to capture.
 
 Remote control never exposes Build/upload/delete/publish/rezz or payment: the Gateway,
 Sidecar and Companion Bridge all enforce non-authoring command allowlists.
@@ -165,10 +174,10 @@ Unmute.
   (`{"ok":true,"missing":[],"python":"...","ffmpeg":"..."}`) and exits `0` when
   `aiohttp`, `av`, `aiortc` and `ffmpeg` are all importable/present, or exit code `2`
   with `ok:false` otherwise. It never creates a session or opens any socket.
-- The Firestorm Viewer `migration/inrealm-firestorm-7.2.5` branch integrates this
-  Sidecar directly (process lifecycle, loopback control, Clean Feed). `viewer_manifest.py`
-  packages this folder into `<Viewer install>/sidecar/`, and `InRealmSidecarHost`
-  prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)` (PyInstaller frozen
-  build, no system Python required) or `inrealm_stream_sidecar.py` in that folder.
-- Viewer-side C++ Companion integration code lives on `migration/inrealm-firestorm-7.2.5`
-  (this branch is the standalone Sidecar feature branch).
+- `viewer_manifest.py` packages this folder into `<Viewer install>/sidecar/`.
+  `InRealmSidecarHost` prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)`
+  (PyInstaller frozen build, no system Python required) or `inrealm_stream_sidecar.py`.
+- Viewer-side process lifecycle and Companion integration are in
+  `feat/inrealm-dualmode-outfit-stream`; this includes the local chat start/stop/status
+  command and main-loop lifecycle ticks. A packaged frozen executable still requires
+  a separately produced PyInstaller bundle via `INREALM_SIDECAR_FROZEN_DIR`.
