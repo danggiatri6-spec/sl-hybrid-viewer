@@ -665,6 +665,42 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
         if (!parseSceneHeightmapCsv(heightmap_csv, height_field, out_error)) return false;
     }
 
+    std::string water_system_json;
+    if (!manifest.water_system_file.empty())
+    {
+        std::string water_system_path;
+        if (!resolveScenePackagePath(package_root, manifest.water_system_file, water_system_path, out_error))
+            return false;
+        if (!verifyScenePackageFileSha256(water_system_path, manifest.water_system_sha256, out_error))
+            return false;
+        std::ifstream water_stream(water_system_path, std::ios::binary | std::ios::ate);
+        if (!water_stream.is_open())
+        {
+            out_error = "Failed to open scene water system data";
+            return false;
+        }
+        const std::streamsize water_size = water_stream.tellg();
+        if (water_size <= 0 || water_size > 4 * 1024 * 1024)
+        {
+            out_error = "Scene water system data exceeds the 4 MiB limit or is empty";
+            return false;
+        }
+        water_stream.seekg(0, std::ios::beg);
+        water_system_json.resize(static_cast<size_t>(water_size));
+        if (!water_stream.read(&water_system_json[0], water_size))
+        {
+            out_error = "Failed to read scene water system data";
+            return false;
+        }
+        const size_t first = water_system_json.find_first_not_of(" \t\r\n");
+        const size_t last = water_system_json.find_last_not_of(" \t\r\n");
+        if (first == std::string::npos || water_system_json[first] != '{' || water_system_json[last] != '}')
+        {
+            out_error = "Scene water system payload must be a JSON object";
+            return false;
+        }
+    }
+
     const bool y_up = manifest.coordinate_system == "gltf_y_up";
     if (!loadScene(scene_path, y_up, out_error))
         return false;
@@ -676,6 +712,7 @@ bool HybridWorldScene::loadScenePackage(const std::string& manifest_path, std::s
     mPackageSpawnYaw = manifest.spawn_yaw;
     mHasPackageHeightField = !height_field.samples.empty();
     mPackageHeightField = std::move(height_field);
+    mPackageWaterSystemJson = std::move(water_system_json);
     return true;
 }
 
@@ -773,6 +810,7 @@ void HybridWorldScene::unloadScene()
     mPackageSpawnYaw = 0.0f;
     mHasPackageHeightField = false;
     mPackageHeightField = HeightField{};
+    mPackageWaterSystemJson.clear();
     mLoaded = false;
 }
 
