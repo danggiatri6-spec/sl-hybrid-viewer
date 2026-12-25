@@ -281,6 +281,12 @@ bool InRealmAssetLoader::parseWaterJson(
             return false;
         }
         const auto& doc = parsed.as_object();
+        const boost::json::object* water_doc = &doc;
+        if (const auto* ocean = doc.if_contains("ocean"); ocean && ocean->is_object())
+        {
+            // Scene Pack v2 nests ocean rendering parameters under "ocean".
+            water_doc = &ocean->as_object();
+        }
         auto read_float = [](const boost::json::object& o, const char* key, float def) -> float {
             const auto* v = o.if_contains(key);
             if (!v) return def;
@@ -307,27 +313,55 @@ bool InRealmAssetLoader::parseWaterJson(
         WaterLayerSpec tmp;
         tmp.scene_id = scene_id;
         tmp.anchor_position = anchor_pos;
-        tmp.local_water_level_offset = read_float(doc, "localWaterLevelMeters", 0.0f);
+        tmp.local_water_level_offset = read_float(
+            *water_doc, "localWaterLevelMeters", read_float(*water_doc, "levelMeters", 0.0f));
         tmp.size_meters = default_size;
 
-        if (const auto* sz = doc.if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
+        if (const auto* sz = water_doc->if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
         {
             const auto& arr = sz->as_array();
             tmp.size_meters = {to_float(arr[0]), to_float(arr[1])};
         }
-        if (const auto* sc = doc.if_contains("shallowColor"); sc && sc->is_array() && sc->as_array().size() == 4)
+        if (const auto* sc = water_doc->if_contains("shallowColor"); sc && sc->is_array() && sc->as_array().size() == 4)
         {
             const auto& arr = sc->as_array();
             for (int i = 0; i < 4; ++i) tmp.shallow_color[i] = to_float(arr[i]);
         }
-        if (const auto* dc = doc.if_contains("deepColor"); dc && dc->is_array() && dc->as_array().size() == 4)
+        if (const auto* dc = water_doc->if_contains("deepColor"); dc && dc->is_array() && dc->as_array().size() == 4)
         {
             const auto& arr = dc->as_array();
             for (int i = 0; i < 4; ++i) tmp.deep_color[i] = to_float(arr[i]);
         }
-        tmp.wave_amplitude = read_float(doc, "waveAmplitude", 0.12f);
-        tmp.wave_frequency = read_float(doc, "waveFrequency", 1.4f);
-        if (const auto* fd = doc.if_contains("flowDirection"); fd && fd->is_array() && fd->as_array().size() == 2)
+
+        auto apply_hex_color = [](const boost::json::value& value, std::array<float, 4>& color) -> bool
+        {
+            if (!value.is_string()) return false;
+            const std::string hex(value.as_string().c_str(), value.as_string().size());
+            if (hex.size() != 7 || hex[0] != '#') return false;
+            auto nibble = [](char c) -> int
+            {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            };
+            for (int i = 0; i < 3; ++i)
+            {
+                const int hi = nibble(hex[1 + i * 2]);
+                const int lo = nibble(hex[2 + i * 2]);
+                if (hi < 0 || lo < 0) return false;
+                color[i] = static_cast<float>(hi * 16 + lo) / 255.0f;
+            }
+            color[3] = 1.0f;
+            return true;
+        };
+        if (const auto* sc = water_doc->if_contains("shallowColor"); sc && sc->is_string())
+            apply_hex_color(*sc, tmp.shallow_color);
+        if (const auto* dc = water_doc->if_contains("deepColor"); dc && dc->is_string())
+            apply_hex_color(*dc, tmp.deep_color);
+        tmp.wave_amplitude = read_float(*water_doc, "waveAmplitude", 0.12f);
+        tmp.wave_frequency = read_float(*water_doc, "waveFrequency", 1.4f);
+        if (const auto* fd = water_doc->if_contains("flowDirection"); fd && fd->is_array() && fd->as_array().size() == 2)
         {
             const auto& arr = fd->as_array();
             tmp.flow_direction = {to_float(arr[0]), to_float(arr[1])};
