@@ -107,6 +107,8 @@ def main() -> int:
 
     # 11. Packaged sidecar lookup next to Viewer executable and chat locked to local channel 0.
     assert "getExecutableDir()" in stream_body and "inrealm-stream-sidecar" in stream_body
+    assert 'spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle")' in stream_body
+    assert "InRealmStreamWindowTitle" in (ROOT / "indra/newview/app_settings/settings.xml").read_text()
     chat_body = extract_body(
         (ROOT / "hybridworld/companion/inrealm_companion_sl_adapter.cpp").read_text(),
         "void InRealmCompanionSlAdapter::sendChat(")
