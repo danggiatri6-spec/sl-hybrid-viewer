@@ -3885,6 +3885,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 spec.owner_key = owner_key; // env only; never in argv or logs
                 spec.source = source;
                 spec.preset = preset;
+                spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle");
                 spec.max_watchers = 4;
                 spec.ready_file = base_tmp + "-ready.json";
                 spec.discovery_file = base_tmp + "-discovery.json";
