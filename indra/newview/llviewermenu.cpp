@@ -3323,6 +3323,12 @@ namespace inrealm_gate
         return g_server_gate_active;
     }
 
+    bool isCreatorModeActive()
+    {
+        return gSavedSettings.getBOOL("InRealmCreatorMode")
+            && inrealm_authoring::canEnterAuthoringMode(g_server_gate_active, g_server_permission);
+    }
+
     void forcePlayerMode()
     {
         if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
@@ -5494,7 +5500,7 @@ void handle_take_separate_copy()
 
 void handle_link_objects()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -5511,7 +5517,7 @@ void handle_link_objects()
 
 void handle_unlink_objects()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
@@ -6615,7 +6621,7 @@ bool enable_object_return()
 
 bool enable_object_delete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return false;
     }
@@ -6678,7 +6684,7 @@ void handle_object_return()
 
 void handle_object_delete()
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         return;
     }
