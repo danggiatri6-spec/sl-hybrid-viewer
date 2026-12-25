@@ -1496,9 +1496,17 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         // Adapt the approved Cloud revision into the existing single-layer
         // application path. The preview bootstrap is already bound to the
         // server-approved revision; never fall back to an unapproved revision.
+        const std::string approved_scene_id = json_get_string(bootstrap, "scene_id");
+        const int approved_revision = json_get_int(bootstrap, "revision_number", 0);
+        if (approved_scene_id.empty() || approved_revision < 1)
+        {
+            controller_.onSceneAssetLoadFailed("Preview bootstrap contains an invalid approved scene revision");
+            return;
+        }
+
         boost::json::object layer;
-        layer["scene_id"] = json_get_string(bootstrap, "scene_id");
-        layer["revision_number"] = json_get_int(bootstrap, "revision_number", 1);
+        layer["scene_id"] = approved_scene_id;
+        layer["revision_number"] = approved_revision;
         layer["title"] = json_get_string(bootstrap, "title", "InRealm Scene");
         layer["anchor_position"] = boost::json::array{128.0, 128.0, 0.0};
         layer["hide_outside_parcel"] = true;
