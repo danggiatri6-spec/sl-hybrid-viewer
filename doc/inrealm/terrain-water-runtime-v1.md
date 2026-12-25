@@ -50,13 +50,14 @@ The Viewer water query module supports:
 - elliptical lake/pool boundaries;
 - polygon boundaries for future irregular lakes;
 - river spline boundaries with per-point elevation, width and flow speed;
+- waterfall curtains with explicit top/bottom coordinates, width, drop height, flow speed and mist flag;
 - deterministic overlap resolution: higher priority, then smaller footprint, then lexicographically lower ID;
 - bounded input sizes: at most 1024 bodies, 4096 polygon points per body and 8192 river spline points per body;
 - water depth derived from the shared terrain sample, never from an authored maximum-depth value.
 
 The package loader verifies the water asset digest and safe path, limits its size, parses the versioned runtime payload, and only publishes the parsed registry after the GLB scene has loaded successfully. A failed parse must not replace an already active water registry.
 
-`HybridWorldScene` now exposes `sampleWaterAt(x, y)` and `queryWaterDepthAt(x, y)`. The latter samples the loaded package heightfield with bilinear interpolation and derives depth from the selected water body. The current registry is a data/query foundation. It is not itself a GPU water renderer, a rigid-body solver, or a complete swim controller. Rendering and Avatar/GLB physics are separate runtime integration steps.
+`HybridWorldScene` exposes `sampleWaterAt(x, y)` and `queryWaterDepthAt(x, y)`. The latter samples the loaded package heightfield with bilinear interpolation and derives depth from the selected horizontal water body. `llinrealmwatermesh` generates finite ocean patches, elliptical lakes/pools, ear-clipped polygon lakes, river ribbons and vertical waterfall curtains. `HybridWorldScene::renderAlpha` currently draws cached meshes through the Viewer forward/debug path with translucent category tints. This is a first visible surface pass, not the final reflective water shader: animated waves, Fresnel reflection/refraction, foam, mist particles and physically correct refraction remain outstanding. Waterfall curtains are intentionally excluded from horizontal swim-surface queries. Rendering and Avatar/GLB physics are separate runtime integration steps.
 
 ## Compatibility
 
