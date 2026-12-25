@@ -1995,6 +1995,15 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 {
                     return false;
                 }
+                WaterSystemSpec water_system;
+                const std::string water_json_text(reinterpret_cast<const char*>(w_bytes.data()), w_bytes.size());
+                if (!local_pack::parseWaterJson(water_json_text, water_system, out_error))
+                {
+                    out_error = "Invalid water.json: " + out_error;
+                    return false;
+                }
+                controller_.waterRenderer().upsertWaterSystem(scene_id, anchor_pos, water_system);
+
                 bool ocean_enabled = true;
                 try
                 {
