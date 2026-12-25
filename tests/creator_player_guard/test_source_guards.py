@@ -159,7 +159,7 @@ class SourceGuardTests(unittest.TestCase):
         vm = read("llviewermenu.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', vm)
         self.assertIn("bool isCreatorModeActive()", vm)
-        self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", func_body(vm, "bool isCreatorModeActive()"))
+        self.assertIn("effectiveCreatorModeEnabled(", func_body(vm, "bool isCreatorModeActive()"))
         gate_toggle = func_body(vm, "void toggleCreatorMode()\n    {")
         self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", gate_toggle)
         gate_apply = func_body(vm, "void applyServerPermission(")
