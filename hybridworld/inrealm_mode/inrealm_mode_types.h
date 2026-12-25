@@ -80,6 +80,82 @@ struct TerrainLayerSpec {
     bool enable_local_collision{false};
 };
 
+
+ // Scene-root-local water geometry. All horizontal coordinates are metres in
+ // the Imago scene-root X/Z plane; the Viewer converts to SL Z-up only at the
+ // scene-to-render boundary. Do not store viewer/world coordinates here.
+struct WaterPoint2D {
+    float x{0.0f};
+    float z{0.0f};
+};
+
+struct WaterPoint3D {
+    float x{0.0f};
+    float y{0.0f};
+    float z{0.0f};
+};
+
+struct WaterSurfaceMaterialSpec {
+    std::array<float, 4> shallow_color{0.18f, 0.68f, 0.72f, 0.65f};
+    std::array<float, 4> deep_color{0.03f, 0.18f, 0.34f, 0.92f};
+    std::array<float, 4> foam_color{0.82f, 0.94f, 0.96f, 0.85f};
+    float opacity{0.85f};
+    float wave_amplitude{0.12f};
+    float wave_frequency{1.4f};
+    float flow_speed{0.0f};
+    float foam_intensity{0.0f};
+};
+
+struct LakeWaterBodySpec {
+    std::string id;
+    std::string name;
+    WaterPoint2D center;
+    float radius_meters{1.0f}; // Legacy/fallback bounds; polygon is authoritative when present.
+    float elevation_meters{0.0f};
+    float ripple_strength{0.0f};
+    std::vector<WaterPoint2D> boundary_points;
+    WaterSurfaceMaterialSpec material;
+};
+
+struct RiverWaterBodySpec {
+    std::string id;
+    std::string name;
+    std::vector<WaterPoint2D> points;
+    float width_meters{1.0f};
+    float flow_speed{1.0f};
+    float foam_intensity{0.0f};
+    bool reverse_flow{false};
+    WaterSurfaceMaterialSpec material;
+};
+
+struct WaterfallBodySpec {
+    std::string id;
+    std::string source_stream_id;
+    WaterPoint3D top;
+    WaterPoint3D bottom;
+    float width_meters{1.0f};
+    float flow_speed{1.0f};
+    bool mist_enabled{true};
+};
+
+struct WaterCollisionShapeSpec {
+    enum class Type { Polygon, SplineRibbon };
+    Type type{Type::Polygon};
+    std::string body_id;
+    std::vector<WaterPoint2D> footprint;
+    float surface_level_meters{0.0f};
+    float depth_meters{0.0f};
+};
+
+struct WaterSystemSpec {
+    bool ocean_enabled{true};
+    float ocean_level_meters{0.0f};
+    WaterSurfaceMaterialSpec ocean_material;
+    std::vector<LakeWaterBodySpec> lakes;
+    std::vector<RiverWaterBodySpec> rivers;
+    std::vector<WaterfallBodySpec> waterfalls;
+};
+
 // Visual-only local Water Layer (supports multiple independent water levels across sky layers)
 struct WaterLayerSpec {
     std::string scene_id;
