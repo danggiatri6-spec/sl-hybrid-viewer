@@ -56,7 +56,7 @@ class SourceGuardTests(unittest.TestCase):
         m = re.search(r"<key>InRealmCreatorMode</key>.*?<key>Value</key>\s*<integer>(\d+)</integer>", settings, re.S)
         self.assertIsNotNone(m)
         self.assertEqual(m.group(1), "0")
-        self.assertRegex(settings, r"<key>InRealmCreatorMode</key>.*?<key>HideFromEditor</key>\\s*<integer>1</integer>")
+        self.assertRegex(settings, r"<key>InRealmCreatorMode</key>.*?<key>HideFromEditor</key>\s*<integer>1</integer>")
 
     def test_menufile_upload_listeners_and_picker_callbacks_guarded(self) -> None:
         s = read("llviewermenufile.cpp")
