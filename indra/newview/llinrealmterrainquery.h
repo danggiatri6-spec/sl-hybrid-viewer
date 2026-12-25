@@ -580,6 +580,29 @@ namespace InRealm
             true, water_surface_z, terrain_provider.sampleAt(scene_x, scene_y));
     }
 
+
+    inline WaterDepthResult queryWaterDepth(
+        const WaterBodyRegistry& water_bodies,
+        const TerrainProvider& terrain_provider,
+        double scene_x,
+        double scene_y)
+    {
+        WaterBodySample body;
+        if (!water_bodies.resolveAt(scene_x, scene_y, body))
+        {
+            WaterDepthResult result;
+            result.status = WaterDepthStatus::NoWaterBody;
+            return result;
+        }
+
+        WaterDepthResult result = queryWaterDepth(
+            true, body.surface_elevation_z, terrain_provider, scene_x, scene_y);
+        result.water_body_id = body.id;
+        result.water_body_version = body.version;
+        return result;
+    }
+
+
 }
 
 #endif // LL_INREALM_TERRAIN_QUERY_H
