@@ -44,6 +44,17 @@ class CapturePlanningTests(unittest.TestCase):
         command = sidecar.build_capture_command(spec)
         self.assertIn("gdigrab", command)
         self.assertIn("title=InRealm Viewer", command)
+
+    def test_gdigrab_prefers_native_window_handle_over_title(self) -> None:
+        spec = sidecar.CaptureSpec(
+            source="gdigrab", width=854, height=480, fps=24,
+            window_title="Ignored title", window_handle="0x1234",
+        )
+        command = sidecar.build_capture_command(spec)
+        self.assertIn("hwnd=0x1234", command)
+        self.assertNotIn("title=Ignored title", command)
+
+    def test_gdigrab_without_window_selector_uses_desktop_only_for_explicit_fallback(self) -> None:
         desktop = sidecar.build_capture_command(sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24))
         self.assertIn("desktop", desktop)
 
