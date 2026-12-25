@@ -88,6 +88,8 @@ def main() -> int:
           "terrain renderer must expose bilinear world-space height sampling")
     check("renderLocalRiverSurfaces" in water_cpp and "sampleHeightAt" in water_cpp,
           "river ribbons must follow sampled scene terrain rather than ocean level")
+    check("kMaxSampleSpacing" in water_cpp and "kMaxRiverSamples" in water_cpp and "centerline" in water_cpp,
+          "river mesh must subdivide long spans and cap generated terrain samples")
     check("const InRealmTerrainRenderer* terrain" in water_h,
           "water renderer must accept the terrain sampler")
     check("renderWaterLayers(elapsed_seconds, cam, &controller_.terrainRenderer())" in bridge,
