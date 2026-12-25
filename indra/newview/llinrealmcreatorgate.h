@@ -22,6 +22,8 @@ namespace inrealm_gate
 
     inrealm_authoring::ServerBuildPermission serverPermission();
     bool serverGateActive();
+    // Effective Creator capability; also enforces the active server parcel gate.
+    bool isCreatorModeActive();
 
     // UI toggle: refuses to enter Creator mode when the server denied building.
     void toggleCreatorMode();
