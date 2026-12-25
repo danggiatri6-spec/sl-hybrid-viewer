@@ -20,6 +20,9 @@ struct HybridWorldScenePackageManifest
     std::string collision_sha256;
     std::string heightmap_file;
     std::string heightmap_sha256;
+    // Optional Imago SceneWaterSystemState v1 JSON resource.
+    std::string water_system_file;
+    std::string water_system_sha256;
     std::string license;
     std::string source;
     HWVec3 spawn{0.0f, 0.0f, 0.0f};
