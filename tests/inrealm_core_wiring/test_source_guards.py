@@ -41,6 +41,14 @@ def main():
     assert "instanceExists()" in chat  # channel 88 non-created still guarded
 
     bridge = (ROOT / "hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp").read_text()
+    delivery = extract_body(bridge, "void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(")
+    assert '"/api/v1/sl/region-presence"' in delivery
+    assert '"/api/v1/preview/"' in delivery
+    assert "X-InRealm-Gateway" in delivery
+    assert "/api/v1/sl/region-scenes" not in delivery
+    cloud_loader = extract_body(bridge, "bool InRealmSlHostBridge::loadDownloadedLayerAssets(")
+    assert '"sceneDocument"' in cloud_loader and '"formatVersion"' in cloud_loader
+    assert "ocean_enabled" in cloud_loader and "lakes/streams" in cloud_loader
     bounds = extract_body(bridge, "bool InRealmSlHostBridge::shouldRenderObjectBoundsAgent(")
     fail_region = bounds[bounds.find("!region || !agent_parcel"):]
     assert "return false;" in fail_region[:260]
@@ -61,6 +69,7 @@ def main():
     assert sm.find("validateSplatmapPngHeader") < sm.find("allocateData")
     wj = extract_body(al, "bool InRealmAssetLoader::parseWaterJson(")
     assert "out_water = tmp;" in wj and "isFiniteInRange" in wj
+    assert '"ocean"' in wj and '"levelMeters"' in wj and "apply_hex_color" in wj
 
     sb = (ROOT / "hybridworld/inrealm_mode/inrealm_scene_builder.cpp").read_text()
     assert sb.count("validateLoadedGlbModel(model") == 2  # cloud + bounded local helper
