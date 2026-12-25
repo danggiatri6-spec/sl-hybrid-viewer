@@ -20,6 +20,8 @@ struct HybridWorldScenePackageManifest
     std::string collision_sha256;
     std::string heightmap_file;
     std::string heightmap_sha256;
+    std::string water_file;
+    std::string water_sha256;
     std::string license;
     std::string source;
     HWVec3 spawn{0.0f, 0.0f, 0.0f};
