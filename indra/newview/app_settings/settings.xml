@@ -79,6 +79,17 @@
     <key>Value</key>
     <string></string>
   </map>
+  <key>InRealmStreamFfmpegPath</key>
+  <map>
+    <key>Comment</key>
+    <string>Optional full path to the FFmpeg executable used for Viewer capture (blank uses ffmpeg from PATH).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
   <key>InRealmStreamCleanFeed</key>
   <map>
     <key>Comment</key>
