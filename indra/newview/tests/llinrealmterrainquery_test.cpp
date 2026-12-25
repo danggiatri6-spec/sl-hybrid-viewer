@@ -499,4 +499,41 @@ namespace tut
         ensure_equals("previous water identity preserved", sample.id, std::string("keep-existing"));
     }
 
+
+    template<> template<>
+    void inrealmterrainquery_object::test<26>()
+    {
+        const std::string duplicate_ids = R"JSON({
+          "runtime": {
+            "schemaVersion": 1,
+            "coordinateSystem": "inrealm_z_up",
+            "bodies": [
+              {
+                "id": "same-id", "type": "lake", "priority": 1,
+                "version": 1, "surfaceElevationZ": 2,
+                "boundary": {
+                  "kind": "ellipse", "centerX": 0, "centerY": 0,
+                  "radiusX": 4, "radiusY": 4
+                }
+              },
+              {
+                "id": "same-id", "type": "pool", "priority": 2,
+                "version": 1, "surfaceElevationZ": 3,
+                "boundary": {
+                  "kind": "ellipse", "centerX": 0, "centerY": 0,
+                  "radiusX": 2, "radiusY": 2
+                }
+              }
+            ]
+          }
+        })JSON";
+        InRealm::WaterBodyRegistry registry;
+        std::string error;
+        ensure("duplicate water body IDs are rejected",
+            !InRealm::parseWaterRuntimeJson(duplicate_ids, registry, error));
+        ensure("duplicate ID error is explicit", error.find("duplicate water body ID") != std::string::npos);
+        ensure_equals("invalid duplicate set does not partially populate registry",
+            registry.size(), static_cast<std::size_t>(0));
+    }
+
 }
