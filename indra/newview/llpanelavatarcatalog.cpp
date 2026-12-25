@@ -51,14 +51,14 @@ void LLPanelAvatarCatalog::refreshStatus()
 
     if (!LLAvatarCatalogStorage::load(entries))
     {
-        status->setText("The local catalog is unavailable until your Inventory is loaded, "
-                        "or its saved account data could not be read.");
+        status->setText(LLStringExplicit("The local catalog is unavailable until your Inventory is loaded, "
+                        "or its saved account data could not be read."));
         return;
     }
 
     if (entries.size() == 0)
     {
-        status->setText("Your local catalog is empty. Add a saved Outfit folder to begin.");
+        status->setText(LLStringExplicit("Your local catalog is empty. Add a saved Outfit folder to begin."));
         return;
     }
 
