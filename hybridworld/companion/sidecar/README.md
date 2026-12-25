@@ -137,7 +137,8 @@ is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
 
 On Windows, `gdigrab` captures the desktop when no window title is configured.
 Set the Viewer debug setting `InRealmStreamWindowTitle` to the exact native
-Viewer window title to capture only that window. Capture remains external
+Viewer window title to capture only that window. If FFmpeg is not on `PATH`, set
+`InRealmStreamFfmpegPath` to the full `ffmpeg.exe` path. Capture remains external
 FFmpeg window/desktop capture, not an in-process GPU render-target export;
 minimized/hidden windows are not guaranteed to capture.
 
