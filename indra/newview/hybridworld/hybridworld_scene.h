@@ -3,6 +3,7 @@
 #include "hybridworld_interfaces.h"
 #include "hybridworld_object.h"
 #include "hybridworld_scene_package.h"
+#include "../llinrealmterrainquery.h"
 #include "hybridworld_types.h"
 #include <map>
 #include <memory>
@@ -36,6 +37,7 @@ public:
     float getPackageSpawnYaw() const { return mPackageSpawnYaw; }
     bool hasPackageHeightField() const { return mHasPackageHeightField; }
     const HeightField& getPackageHeightField() const { return mPackageHeightField; }
+    const InRealm::WaterBodyRegistry& getPackageWaterBodies() const { return *mPackageWaterBodies; }
     void unloadScene() override;
 
     bool isLoaded() const override { return mLoaded; }
@@ -86,6 +88,8 @@ private:
     float mPackageSpawnYaw = 0.0f;
     bool mHasPackageHeightField = false;
     HeightField mPackageHeightField;
+    std::shared_ptr<InRealm::WaterBodyRegistry> mPackageWaterBodies =
+        std::make_shared<InRealm::WaterBodyRegistry>();
 
 #ifndef HYBRIDWORLD_STANDALONE
     std::shared_ptr<LL::GLTF::Asset> mAsset;
