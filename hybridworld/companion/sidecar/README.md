@@ -135,12 +135,15 @@ cleanup, and Clean Feed recovery. With `control`, the Viewer attaches to the
 Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
 is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
 
-On Windows, `gdigrab` captures the desktop when no window title is configured.
-Set the Viewer debug setting `InRealmStreamWindowTitle` to the exact native
-Viewer window title to capture only that window. If FFmpeg is not on `PATH`, set
-`InRealmStreamFfmpegPath` to the full `ffmpeg.exe` path. Capture remains external
-FFmpeg window/desktop capture, not an in-process GPU render-target export;
-minimized/hidden windows are not guaranteed to capture.
+On Windows, Viewer-managed launches pass the native Viewer HWND directly to
+FFmpeg `gdigrab`, so capture is restricted to the actual Viewer window without
+depending on a localized or changing title-bar string. The optional
+`InRealmStreamWindowTitle` setting overrides HWND targeting when title-based
+capture is explicitly needed. For standalone Sidecar use, pass `--window-hwnd`
+or `--window-title`; omitting both falls back to desktop capture. If FFmpeg is
+not on `PATH`, set `InRealmStreamFfmpegPath` to the full `ffmpeg.exe` path.
+Capture remains external FFmpeg window capture, not an in-process GPU
+render-target export; minimized/hidden windows are not guaranteed to capture.
 
 Remote control never exposes Build/upload/delete/publish/rezz or payment: the Gateway,
 Sidecar and Companion Bridge all enforce non-authoring command allowlists.
