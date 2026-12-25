@@ -30,6 +30,7 @@
 
 #include "llinventoryfunctions.h"
 #include "llinrealmauthoringpolicy.h"
+#include "llinrealmcreatorgate.h"
 
 // library includes
 #include "llagent.h"
@@ -3849,7 +3850,7 @@ void LLInventoryAction::removeItemFromDND(LLFolderView* root)
 void LLInventoryAction::fileUploadLocation(const LLUUID& dest_id, const std::string& action)
 {
     if (!inrealm_authoring::canPerformAuthoring(
-            gSavedSettings.getBOOL("InRealmCreatorMode"),
+            inrealm_gate::isCreatorModeActive(),
             inrealm_authoring::isUploadLocationAction(action)))
     {
         return;
