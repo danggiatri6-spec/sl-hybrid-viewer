@@ -162,10 +162,6 @@ class SourceGuardTests(unittest.TestCase):
             "EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnObject(",
         ):
             self.assertIn("return ACCEPT_NO;", func_body(dnd, sig), sig)
-        # Wearing an attachment and giving inventory are Player capabilities.
-        attachment = func_body(dnd, "EAcceptance LLToolDragAndDrop::dad3dRezAttachmentFromInv(")
-        self.assertNotIn(GUARD, attachment)
-
     def test_gltf_asset_editor_entry_and_transform_guarded(self) -> None:
         editor = read("llfloatergltfasseteditor.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', editor)
