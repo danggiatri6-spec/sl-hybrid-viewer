@@ -93,6 +93,8 @@ def main() -> None:
     assert "InRealmCompanionSlAdapter::beginMobileStream()" in bridge
     assert "InRealmCompanionSlAdapter::endMobileStream()" in bridge
     assert "getWindow()->setSize(size)" in adapter
+    assert "restoreMobileViewport()" in adapter
+    assert "reset_viewport" in adapter and "reset_viewport" in sidecar
     assert "s_saved_window_width" in adapter and "s_saved_window_height" in adapter
     assert 'mode == "voice_only"' in policy and 'mode == "text_only"' in policy
     assert "(width % 2) == 0" in policy and "(height % 2) == 0" in policy
