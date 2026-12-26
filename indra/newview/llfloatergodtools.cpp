@@ -1076,6 +1076,8 @@ void LLPanelObjectTools::onGetScriptDigest()
 
 void LLPanelObjectTools::onClickDeletePublicOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
 
     if (!mTargetAvatar.isNull())
@@ -1098,6 +1100,8 @@ void LLPanelObjectTools::onClickDeletePublicOwnedBy()
 
 void LLPanelObjectTools::onClickDeleteAllScriptedOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
     if (!mTargetAvatar.isNull())
     {
@@ -1118,6 +1122,8 @@ void LLPanelObjectTools::onClickDeleteAllScriptedOwnedBy()
 
 void LLPanelObjectTools::onClickDeleteAllOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
     if (!mTargetAvatar.isNull())
     {
@@ -1139,6 +1145,8 @@ void LLPanelObjectTools::onClickDeleteAllOwnedBy()
 // static
 bool LLPanelObjectTools::callbackSimWideDeletes( const LLSD& notification, const LLSD& response )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
     if (option == 0)
     {
@@ -1202,6 +1210,8 @@ void LLPanelObjectTools::onChangeAnything()
 
 void LLPanelObjectTools::onApplyChanges()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLFloaterGodTools* god_tools = LLFloaterReg::getTypedInstance<LLFloaterGodTools>("god_tools");
     if(!god_tools) return;
     LLViewerRegion *region = gAgent.getRegion();
