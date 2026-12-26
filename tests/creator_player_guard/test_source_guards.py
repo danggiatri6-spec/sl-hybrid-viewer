@@ -365,6 +365,10 @@ class SourceGuardTests(unittest.TestCase):
         menu_xml = (NEWVIEW / "skins" / "default" / "xui" / "en" / "menu_viewer.xml").read_text(encoding="utf-8")
         self.assertIn('label="Full Mode"', menu_xml)
         self.assertNotIn('label="Creator Mode"', menu_xml)
+        for locale in ("da", "de", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr", "zh"):
+            localized = read(f"indra/newview/skins/default/xui/{locale}/menu_viewer.xml")
+            self.assertIn('name="Full Mode"', localized, locale)
+            self.assertIn('function="InRealm.ToggleCreatorMode"', localized, locale)
 
     def test_scene_mutation_bridge_uses_effective_full_mode_gate(self) -> None:
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
