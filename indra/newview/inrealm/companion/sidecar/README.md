@@ -257,7 +257,7 @@ Unmute.
 
 - `python inrealm_stream_sidecar.py --check-deps` prints one JSON line
   (`{"ok":true,"missing":[],"python":"...","ffmpeg":"..."}`) and exits `0` when
-  `aiohttp`, `av`, `aiortc` and `ffmpeg` are all importable/present, or exit code `2`
+  `aiohttp`, `av`, `aiortc`, `sounddevice` and `ffmpeg` are all importable/present, or exit code `2`
   with `ok:false` otherwise. It never creates a session or opens any socket.
 - `viewer_manifest.py` packages this folder into `<Viewer install>/sidecar/`.
   `InRealmSidecarHost` prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)`
