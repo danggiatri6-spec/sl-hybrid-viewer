@@ -14,6 +14,7 @@ import unittest
 import pathlib
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -21,6 +22,16 @@ import inrealm_stream_sidecar as sidecar  # noqa: E402
 
 
 class CapturePlanningTests(unittest.TestCase):
+    def test_dependency_preflight_does_not_require_owner_api_key(self) -> None:
+        with patch.dict(os.environ, {"INREALM_OWNER_API_KEY": ""}):
+            args = sidecar.parse_args(["--check-deps", "--ffmpeg", "ffmpeg"])
+        self.assertTrue(args.check_deps)
+        self.assertEqual(args.owner_key, "")
+
+        with patch.dict(os.environ, {"INREALM_OWNER_API_KEY": ""}):
+            with self.assertRaises(SystemExit):
+                sidecar.parse_args(["--source", "lavfi"])
+
     def test_resolve_preset_defaults_and_overrides(self) -> None:
         self.assertEqual(sidecar.resolve_preset("480p24", None, None), (854, 480, 24))
         self.assertEqual(sidecar.resolve_preset("720p30", None, None), (1280, 720, 30))
