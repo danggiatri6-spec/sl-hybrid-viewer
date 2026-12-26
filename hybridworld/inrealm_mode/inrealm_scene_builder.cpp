@@ -8,6 +8,7 @@
 
 #include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_scene_builder.h"
+#include "llinrealmcreatorgate.h"
 #include "inrealm_scene_pack_policy.h"
 #include "inrealm_asset_limits_policy.h"
 #include "inrealm_local_scene_pack.h"
@@ -1259,6 +1260,12 @@ std::string InRealmSceneBuilder::buildManifestJson(const std::string& scene_id, 
 }
 
 bool InRealmSceneBuilder::exportLayoutJson(const std::string& title, const std::string& out_path, std::string& out_error) const {
+    out_error.clear();
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        out_error = "Full Mode is required to export a local scene layout.";
+        return false;
+    }
     try {
         std::filesystem::path p(out_path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
@@ -1342,6 +1349,11 @@ bool InRealmSceneBuilder::exportLocalPack(const std::string& title, const std::s
 {
     using namespace scene_pack;
     out_error.clear();
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        out_error = "Full Mode is required to export a local scene pack.";
+        return false;
+    }
     if (out_path.empty())
     {
         out_error = "export path is empty";
@@ -1426,12 +1438,16 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
     std::function<void(bool, const std::string&)> callback)
 {
     using namespace scene_pack;
-    const std::string api_base = normalizeApiBase(cloud_api_base);
-    auto items = itemsSnapshot();
-
     auto fail_early = [&](const std::string& msg) {
         if (callback) callback(false, msg);
     };
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        fail_early("Review submission requires Full Mode (Player Mode is read-only).");
+        return;
+    }
+    const std::string api_base = normalizeApiBase(cloud_api_base);
+    auto items = itemsSnapshot();
 
     // Cloud submit for review needs an explicit API base and a provisioned per-owner API key
     // (POST /api/v1/admin/owners). No shared/development key exists.
