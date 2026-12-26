@@ -86,7 +86,7 @@ int main()
     assert(containsArg(uplink_argv, "--audio-uplink-device"));
     assert(containsArg(uplink_argv, "CABLE Input"));
     SidecarLaunchSpec bad_uplink = spec;
-    bad_uplink.audio_uplink_device = "CABLE Input\\n--allow-control";
+    bad_uplink.audio_uplink_device = "CABLE Input\n--allow-control";
     assert(!validateSidecarLaunchSpec(bad_uplink));
 
     // Native HWND targeting is passed as a separate argv value.
