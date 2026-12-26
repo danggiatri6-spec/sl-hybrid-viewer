@@ -55,7 +55,7 @@ uint64_t nowMs()
 
 std::string readFileBounded(const std::string& path, std::size_t max_bytes)
 {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
     if (!in) return {};
     std::string out(max_bytes, '\0');
     in.read(out.data(), static_cast<std::streamsize>(max_bytes));
@@ -66,7 +66,8 @@ std::string readFileBounded(const std::string& path, std::size_t max_bytes)
 bool nonEmptyFileExists(const std::string& path)
 {
     std::error_code ec;
-    return std::filesystem::is_regular_file(path, ec) && std::filesystem::file_size(path, ec) > 0 && !ec;
+    const auto native_path = std::filesystem::u8path(path);
+    return std::filesystem::is_regular_file(native_path, ec) && std::filesystem::file_size(native_path, ec) > 0 && !ec;
 }
 
 #ifdef _WIN32
@@ -325,7 +326,7 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = nullptr;
     sa.bInheritHandle = TRUE;
-    HANDLE hLog = CreateFileA(spec.log_file.c_str(), GENERIC_WRITE,
+    HANDLE hLog = CreateFileW(widenUtf8(spec.log_file).c_str(), GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hLog == INVALID_HANDLE_VALUE) return false;
 
@@ -506,11 +507,11 @@ void InRealmSidecarHost::cleanupChildResources()
 void InRealmSidecarHost::removeTempFiles()
 {
     std::error_code ec;
-    if (!spec_.discovery_file.empty()) std::filesystem::remove(spec_.discovery_file, ec);
+    if (!spec_.discovery_file.empty()) std::filesystem::remove(std::filesystem::u8path(spec_.discovery_file), ec);
     ec.clear();
-    if (!spec_.ready_file.empty()) std::filesystem::remove(spec_.ready_file, ec);
+    if (!spec_.ready_file.empty()) std::filesystem::remove(std::filesystem::u8path(spec_.ready_file), ec);
     ec.clear();
-    if (!spec_.log_file.empty()) std::filesystem::remove(spec_.log_file + ".deps.json", ec);
+    if (!spec_.log_file.empty()) std::filesystem::remove(std::filesystem::u8path(spec_.log_file + ".deps.json"), ec);
 }
 
 bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& spec, std::string& detail)
@@ -526,7 +527,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
     const std::string out_path = spec.log_file + ".deps.json";
     {
         std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::path(out_path).parent_path(), ec);
+        std::filesystem::create_directories(std::filesystem::u8path(out_path).parent_path(), ec);
     }
 
     bool timed_out = false;
@@ -537,7 +538,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = nullptr;
     sa.bInheritHandle = TRUE;
-    HANDLE hOut = CreateFileA(out_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+    HANDLE hOut = CreateFileW(widenUtf8(out_path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
         &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hOut == INVALID_HANDLE_VALUE)
     {
@@ -631,7 +632,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
     const std::string out_text = readFileBounded(out_path, 65536);
     {
         std::error_code ec;
-        std::filesystem::remove(out_path, ec);
+        std::filesystem::remove(std::filesystem::u8path(out_path), ec);
     }
     if (!timed_out && exit_code == 0 && policy::sidecarPreflightJsonOk(out_text))
     {
