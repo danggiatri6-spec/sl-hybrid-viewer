@@ -585,6 +585,14 @@ class SourceGuardTests(unittest.TestCase):
         ):
             self.assertNotIn(GUARD, func_body(menu, sig), sig)
 
+        for sig in (
+            "bool enable_object_touch(LLUICtrl* ctrl)",
+            "bool enable_buy_object()",
+            "bool enable_pay_object()",
+            "bool enable_object_sit(LLUICtrl* ctrl)",
+        ):
+            self.assertNotIn(GUARD, func_body(menu, sig), sig)
+
         buy = read("llfloaterbuy.cpp")
         self.assertNotIn(GUARD, func_body(buy, "void LLFloaterBuy::onClickBuy()"))
 
