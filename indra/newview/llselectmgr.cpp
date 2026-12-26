@@ -1882,6 +1882,8 @@ bool LLObjectSelection::applyRestrictedPbrMaterialToTEs(LLViewerInventoryItem* i
 // *TODO: re-arch texture applying out of lltooldraganddrop
 bool LLSelectMgr::selectionSetImage(const LLUUID& imageid)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     // First for (no copy) textures and multiple object selection
     LLViewerInventoryItem* item = gInventory.getItem(imageid);
     if(item
@@ -1981,6 +1983,8 @@ bool LLSelectMgr::selectionSetImage(const LLUUID& imageid)
 //-----------------------------------------------------------------------------
 bool LLSelectMgr::selectionSetGLTFMaterial(const LLUUID& mat_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     // First for (no copy) textures and multiple object selection
     LLViewerInventoryItem* item = gInventory.getItem(mat_id);
     if (item
@@ -2186,6 +2190,8 @@ bool LLSelectMgr::selectionSetGLTFMaterial(const LLUUID& mat_id)
 //-----------------------------------------------------------------------------
 void LLSelectMgr::selectionSetColor(const LLColor4 &color)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         LLColor4 mColor;
@@ -2210,6 +2216,8 @@ void LLSelectMgr::selectionSetColor(const LLColor4 &color)
 //-----------------------------------------------------------------------------
 void LLSelectMgr::selectionSetColorOnly(const LLColor4 &color)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         LLColor4 mColor;
@@ -2237,6 +2245,8 @@ void LLSelectMgr::selectionSetColorOnly(const LLColor4 &color)
 //-----------------------------------------------------------------------------
 void LLSelectMgr::selectionSetAlphaOnly(const F32 alpha)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         F32 mAlpha;
@@ -2405,6 +2415,8 @@ void LLSelectMgr::selectionRevertGLTFMaterials()
 
 void LLSelectMgr::selectionSetBumpmap(U8 bumpmap, const LLUUID &image_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         U8 mBump;
@@ -2455,6 +2467,8 @@ void LLSelectMgr::selectionSetBumpmap(U8 bumpmap, const LLUUID &image_id)
 
 void LLSelectMgr::selectionSetTexGen(U8 texgen)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         U8 mTexgen;
@@ -2478,6 +2492,8 @@ void LLSelectMgr::selectionSetTexGen(U8 texgen)
 
 void LLSelectMgr::selectionSetShiny(U8 shiny, const LLUUID &image_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         U8 mShiny;
@@ -2528,6 +2544,8 @@ void LLSelectMgr::selectionSetShiny(U8 shiny, const LLUUID &image_id)
 
 void LLSelectMgr::selectionSetFullbright(U8 fullbright)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         U8 mFullbright;
@@ -2576,6 +2594,8 @@ void LLSelectMgr::selectionSetFullbright(U8 fullbright)
 // media data name/value pairs (e.g. home_url, etc.)
 void LLSelectMgr::selectionSetMedia(U8 media_type, const LLSD &media_data)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         U8 mMediaFlags;
@@ -2650,6 +2670,8 @@ void LLSelectMgr::selectionSetMedia(U8 media_type, const LLSD &media_data)
 
 void LLSelectMgr::selectionSetGlow(F32 glow)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f1 : public LLSelectedTEFunctor
     {
         F32 mGlow;
@@ -2682,6 +2704,8 @@ void LLSelectMgr::selectionSetGlow(F32 glow)
 
 void LLSelectMgr::selectionSetMaterialParams(LLSelectedTEMaterialFunctor* material_func, int te)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f1 : public LLSelectedTEFunctor
     {
         LLMaterialPtr mMaterial;
@@ -2797,6 +2821,8 @@ bool LLSelectMgr::selectionGetGlow(F32 *glow)
 
 void LLSelectMgr::selectionSetPhysicsType(U8 type)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         U8 mType;
@@ -2816,6 +2842,8 @@ void LLSelectMgr::selectionSetPhysicsType(U8 type)
 
 void LLSelectMgr::selectionSetFriction(F32 friction)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         F32 mFriction;
@@ -2835,6 +2863,8 @@ void LLSelectMgr::selectionSetFriction(F32 friction)
 
 void LLSelectMgr::selectionSetGravity(F32 gravity )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         F32 mGravity;
@@ -2854,6 +2884,8 @@ void LLSelectMgr::selectionSetGravity(F32 gravity )
 
 void LLSelectMgr::selectionSetDensity(F32 density )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         F32 mDensity;
@@ -2873,6 +2905,8 @@ void LLSelectMgr::selectionSetDensity(F32 density )
 
 void LLSelectMgr::selectionSetRestitution(F32 restitution)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         F32 mRestitution;
@@ -2896,6 +2930,8 @@ void LLSelectMgr::selectionSetRestitution(F32 restitution)
 //-----------------------------------------------------------------------------
 void LLSelectMgr::selectionSetMaterial(U8 material)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         U8 mMaterial;
@@ -2962,6 +2998,8 @@ bool LLSelectMgr::selectionGetIncludeInSearch(bool* include_in_search_out)
 
 void LLSelectMgr::selectionSetIncludeInSearch(bool include_in_search)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLViewerObject* object = NULL;
     for (LLObjectSelection::root_iterator iter = getSelection()->root_begin();
          iter != getSelection()->root_end(); iter++)
@@ -3008,6 +3046,8 @@ bool LLSelectMgr::selectionGetClickAction(U8 *out_action)
 
 void LLSelectMgr::selectionSetClickAction(U8 action)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedObjectFunctor
     {
         U8 mAction;
@@ -4930,6 +4970,8 @@ void LLSelectMgr::selectionSetObjectPermissions(U8 field,
                                        U32 mask,
                                        bool override)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLPermData data;
 
     data.mField = field;
@@ -5085,6 +5127,8 @@ void LLSelectMgr::deselectAllIfTooFar()
 
 void LLSelectMgr::selectionSetObjectName(const std::string& name)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     std::string name_copy(name);
 
     // we only work correctly if 1 object is selected.
@@ -5110,6 +5154,8 @@ void LLSelectMgr::selectionSetObjectName(const std::string& name)
 
 void LLSelectMgr::selectionSetObjectDescription(const std::string& desc)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     std::string desc_copy(desc);
 
     // we only work correctly if 1 object is selected.
@@ -5135,6 +5181,8 @@ void LLSelectMgr::selectionSetObjectDescription(const std::string& desc)
 
 void LLSelectMgr::selectionSetObjectCategory(const LLCategory& category)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // for now, we only want to be able to set one root category at
     // a time.
     if(mSelectedObjects->getRootObjectCount() != 1) return;
@@ -5148,6 +5196,8 @@ void LLSelectMgr::selectionSetObjectCategory(const LLCategory& category)
 
 void LLSelectMgr::selectionSetObjectSaleInfo(const LLSaleInfo& sale_info)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     sendListToRegions("ObjectSaleInfo",
                       packAgentAndSessionID,
                       packObjectSaleInfo,
