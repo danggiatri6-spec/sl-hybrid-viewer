@@ -59,9 +59,10 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
 - Returning to `video` restarts capture on the existing media tracks. The
   browser removes its frozen snapshot only after the user requests live video.
 - Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
-  `set_viewport` dimensions are supported. Capture scales while preserving
-  aspect ratio and center-crops to the requested output size rather than
-  stretching the desktop image.
+  `set_viewport` dimensions are supported. The mobile watch page defaults to
+  a 1280-pixel long edge (720p-class) and preserves the actual video-stage
+  aspect ratio. Capture scales and center-crops rather than stretching the
+  desktop image.
 - A mobile viewport request is passed through the authenticated loopback
   Companion bridge to the native Viewer. The Viewer temporarily resizes its
   native render window to the phone's even-pixel viewport dimensions, causing
