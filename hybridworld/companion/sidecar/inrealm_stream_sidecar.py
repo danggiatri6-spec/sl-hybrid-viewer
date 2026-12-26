@@ -7,7 +7,7 @@
 
 """InRealm Mobile Web Stream Sidecar (phase 1: video only).
 
-Runs next to the Firestorm Viewer on the PC and provides the PC-side WebRTC
+Runs next to the InRealm-enabled Second Life Viewer on the PC and provides the PC-side WebRTC
 endpoint required by ``docs/contracts/mobile-web-stream-v1.md`` without adding
 any capture, codec or network code to the Viewer itself:
 
@@ -16,7 +16,7 @@ any capture, codec or network code to the Viewer itself:
 
 By default the sidecar never accepts incoming connections (zero listening
 sockets). When started with explicit `--allow-control` it binds a loopback-only
-(127.0.0.1) HTTP bridge protected by a random token so the Firestorm Viewer can
+(127.0.0.1) HTTP bridge protected by a random token so the InRealm-enabled Second Life Viewer can
 poll Companion control commands and post Companion events back to mobile
 watchers. The publisher token is never written to disk and the operator gets the
 watch link on stdout (the companion token is ONLY written to a 0600 discovery file).
