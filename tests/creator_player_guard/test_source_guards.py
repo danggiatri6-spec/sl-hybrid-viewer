@@ -101,6 +101,27 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_script_editor_websocket_task_inventory_mutations_guarded(self) -> None:
+        ws = read("llscripteditorws.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', ws)
+        for sig in (
+            "LLSD LLScriptEditorWSServer::handleObjectScriptSetRunning(",
+            "LLSD LLScriptEditorWSServer::handleObjectScriptReset(",
+            "LLSD LLScriptEditorWSServer::handleObjectScriptResetAll(",
+            "LLSD LLScriptEditorWSServer::handleObjectScriptRecompileAll(",
+            "LLSD LLScriptEditorWSServer::handleObjectModify(",
+            "LLSD LLScriptEditorWSServer::handleObjectItemModify(",
+            "LLSD LLScriptEditorWSServer::handleSaveBackToObjectContents(",
+            "LLSD LLScriptEditorWSServer::handleObjectContentSave(",
+            "LLSD LLScriptEditorWSServer::saveScript(",
+            "LLSD LLScriptEditorWSServer::saveNotecard(",
+            "LLSD LLScriptEditorWSServer::handleObjectItemDelete(",
+            "LLSD LLScriptEditorWSServer::handleObjectUnpublish(",
+            "LLSD LLScriptEditorWSServer::handleObjectItemCreate(",
+        ):
+            self.assertIn(GUARD, func_body(ws, sig), sig)
+            self.assertIn("ForbiddenError", func_body(ws, sig), sig)
+
     def test_model_upload_callback_guarded(self) -> None:
         preview = read("llfloatermodelpreview.cpp")
         self.assertIn(GUARD, func_body(preview, "void LLFloaterModelPreview::onUpload(void* user_data)"))
