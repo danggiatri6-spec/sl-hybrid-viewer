@@ -57,7 +57,7 @@ import importlib
 
 
 def collect_dependency_status(ffmpeg_bin: str | None = None) -> dict[str, Any]:
-    """Check native Python WebRTC deps (real import catches broken DLLs) and ffmpeg."""
+    """Check WebRTC/PortAudio runtime imports (including native DLLs) and ffmpeg."""
     missing: list[str] = []
     for module_name in ("aiohttp", "av", "aiortc", "sounddevice"):
         try:
