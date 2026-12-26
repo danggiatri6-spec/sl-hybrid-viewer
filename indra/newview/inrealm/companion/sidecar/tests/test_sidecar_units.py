@@ -401,7 +401,13 @@ class PerWatcherQualityTests(unittest.TestCase):
 
                 await sc.handle_frame({"v": 1, "type": "set_viewport", "payload": {"from": "wA", "width": 540, "height": 960}})
                 vp_results = [f for f in ws.sent if f["type"] == "set_viewport_result"]
-                self.assertEqual(vp_results[-1]["payload"], {"to": "wA", "width": 540, "height": 960, "applied": True})
+                self.assertEqual(
+                    vp_results[-1]["payload"],
+                    {
+                        "to": "wA", "width": 540, "height": 960,
+                        "applied": True, "native_viewer_applied": True,
+                    },
+                )
                 self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
                 self.assertIsNot(sc.peers["wA"], peer_a)
                 self.assertEqual(
