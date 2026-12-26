@@ -2271,6 +2271,8 @@ void LLSelectMgr::selectionSetAlphaOnly(const F32 alpha)
 
 void LLSelectMgr::selectionRevertColors()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         LLObjectSelectionHandle mSelectedObjects;
@@ -2298,6 +2300,8 @@ void LLSelectMgr::selectionRevertColors()
 
 void LLSelectMgr::selectionRevertShinyColors()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         LLObjectSelectionHandle mSelectedObjects;
@@ -2332,6 +2336,8 @@ void LLSelectMgr::selectionRevertShinyColors()
 
 bool LLSelectMgr::selectionRevertTextures()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     struct f : public LLSelectedTEFunctor
     {
         LLObjectSelectionHandle mSelectedObjects;
@@ -2370,6 +2376,8 @@ bool LLSelectMgr::selectionRevertTextures()
 
 void LLSelectMgr::selectionRevertGLTFMaterials()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         LLObjectSelectionHandle mSelectedObjects;
@@ -2749,6 +2757,8 @@ void LLSelectMgr::selectionSetMaterialParams(LLSelectedTEMaterialFunctor* materi
 
 void LLSelectMgr::selectionRemoveMaterial()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f1 : public LLSelectedTEFunctor
     {
         bool apply(LLViewerObject* object, S32 face)
