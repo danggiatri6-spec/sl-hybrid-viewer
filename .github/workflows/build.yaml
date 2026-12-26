@@ -144,7 +144,6 @@ jobs:
         if: runner.os == 'Windows' && matrix.build_variant == 'Viewer'
         shell: pwsh
         run: |
-          choco install ffmpeg -y --no-progress
           $sidecarDir = Join-Path $env:GITHUB_WORKSPACE "indra/newview/inrealm/companion/sidecar"
           & (Join-Path $sidecarDir "build_windows.ps1") -Python "python" -Ffmpeg "ffmpeg"
           if ($LASTEXITCODE -ne 0) { throw "InRealm Sidecar package build failed ($LASTEXITCODE)." }
