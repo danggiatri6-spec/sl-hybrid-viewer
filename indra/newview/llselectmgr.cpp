@@ -3115,6 +3115,8 @@ void LLSelectMgr::packObjectIDAsParam(LLSelectNode* node, void *)
 //-----------------------------------------------------------------------------
 void LLSelectMgr::selectionTexScaleAutofit(F32 repeats_per_meter)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     struct f : public LLSelectedTEFunctor
     {
         F32 mRepeatsPerMeter;
@@ -5535,18 +5537,24 @@ struct LLSelectMgrApplyFlags : public LLSelectedObjectFunctor
 
 void LLSelectMgr::selectionUpdatePhysics(bool physics)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLSelectMgrApplyFlags func( FLAGS_USE_PHYSICS, physics);
     getSelection()->applyToObjects(&func);
 }
 
 void LLSelectMgr::selectionUpdateTemporary(bool is_temporary)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLSelectMgrApplyFlags func( FLAGS_TEMPORARY_ON_REZ, is_temporary);
     getSelection()->applyToObjects(&func);
 }
 
 void LLSelectMgr::selectionUpdatePhantom(bool is_phantom)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLSelectMgrApplyFlags func( FLAGS_PHANTOM, is_phantom);
     getSelection()->applyToObjects(&func);
 }
@@ -8791,6 +8799,8 @@ LLViewerObject* LLObjectSelection::getFirstUndoEnabledObject(bool get_parent)
 bool LLSelectMgr::selectionMove(const LLVector3& displ,
                                   F32 roll, F32 pitch, F32 yaw, U32 update_type)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     if (update_type == UPD_NONE)
     {
         return false;
