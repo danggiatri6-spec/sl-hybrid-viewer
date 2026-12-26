@@ -307,6 +307,17 @@ class PerWatcherQualityTests(unittest.TestCase):
         self.assertEqual(track._frame_index, 25)
         track.stop()
 
+    def test_video_track_viewport_reconfigures_capture_without_replacing_track(self) -> None:
+        track = sidecar.ScreenCaptureTrack(
+            sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5)
+        )
+        generation = track._capture_generation
+        self.assertTrue(track.set_viewport(540, 960))
+        self.assertEqual((track.spec.width, track.spec.height), (540, 960))
+        self.assertEqual(track._capture_generation, generation + 1)
+        self.assertIn("crop=540:960", track.command)
+        track.stop()
+
     def test_set_mode_pauses_and_resumes_existing_peer_without_reconnect(self) -> None:
         class FakeWebSocket:
             def __init__(self) -> None:
@@ -331,6 +342,7 @@ class PerWatcherQualityTests(unittest.TestCase):
                 self.mode = sc.watcher_modes.get(watcher_id, "video")
                 self.track = FakeTrack()
                 self.audio_track = FakeTrack()
+                self.viewport = None
 
             async def start(self) -> None:
                 pass
@@ -340,6 +352,10 @@ class PerWatcherQualityTests(unittest.TestCase):
 
             async def emit_stats(self) -> dict:
                 return {}
+
+            def set_viewport(self, width: int, height: int) -> bool:
+                self.viewport = (width, height)
+                return True
 
             def set_mode(self, mode: str) -> bool:
                 if mode not in sidecar.STREAM_VIEW_MODES:
@@ -409,7 +425,8 @@ class PerWatcherQualityTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
-                self.assertIsNot(sc.peers["wA"], peer_a)
+                self.assertIs(sc.peers["wA"], peer_a)
+                self.assertEqual(peer_a.viewport, (540, 960))
                 self.assertEqual(
                     fake_loopback.controls[-1],
                     ("wA", "set_viewport", {"width": 540, "height": 960, "portrait": True}),
