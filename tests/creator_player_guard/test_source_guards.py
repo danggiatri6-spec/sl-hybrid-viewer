@@ -113,6 +113,17 @@ class SourceGuardTests(unittest.TestCase):
         sel = read("llselectmgr.cpp")
         self.assertIn(GUARD, func_body(sel, "void LLSelectMgr::sendGodlikeRequest("))
 
+    def test_scene_builder_export_and_review_apis_guarded(self) -> None:
+        builder = read("hybridworld/inrealm_mode/inrealm_scene_builder.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', builder)
+        for sig in (
+            "bool InRealmSceneBuilder::exportLayoutJson(",
+            "bool InRealmSceneBuilder::exportLocalPack(",
+            "void InRealmSceneBuilder::saveAndSubmitForReviewAsync(",
+        ):
+            self.assertIn(GUARD, func_body(builder, sig), sig)
+        self.assertIn("Review submission requires Full Mode", func_body(builder, "void InRealmSceneBuilder::saveAndSubmitForReviewAsync("))
+
     def test_godtools_estate_object_deletion_and_region_flag_writes_guarded(self) -> None:
         god = read("llfloatergodtools.cpp")
         for sig in (
