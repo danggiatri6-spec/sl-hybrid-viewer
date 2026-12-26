@@ -50,12 +50,15 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   snapshot of the last decoded frame.
 - `text_only` stops video capture and pauses the audio capture subprocess;
   signaling and the mobile text/chat channel remain available.
-- `voice_only` currently preserves the configured desktop-to-phone audio
-  track; it does not yet provide phone-microphone uplink into Second Life
-  voice. The Viewer launcher currently selects `--audio none`, so no audio
-  track is attached until an audio source is explicitly configured.
-  Bidirectional voice chat requires mobile mic capture plus Viewer voice-device
-  injection; this mode is not yet a complete voice-chat feature.
+- `voice_only` preserves desktop-to-phone audio and can optionally receive
+  the phone microphone through `--audio-uplink-device`. On Windows, route that
+  output to a virtual cable playback endpoint (for example, VB-CABLE
+  `CABLE Input`) and select its matching recording endpoint (`CABLE Output`)
+  as the SL Viewer Voice input device. The phone must explicitly enable its
+  microphone while in Voice mode; permission is never requested automatically.
+  Uplink is advertised only when the configured virtual output device opens.
+  The Viewer exposes `InRealmStreamAudioUplinkDevice` for this setting; it is
+  empty by default.
 - Returning to `video` restarts capture on the existing media tracks. The
   browser removes its frozen snapshot only after the user requests live video.
 - Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
@@ -155,7 +158,11 @@ INREALM_OWNER_API_KEY=... python inrealm_stream_sidecar.py \
 
 # Windows: capture only the SL Viewer window (title match):
 python inrealm_stream_sidecar.py --api-base https://api.example \
-    --source gdigrab --window-title "InRealm" --preset 540p30\n\n# Optional mobile microphone uplink via a virtual audio cable:\npython inrealm_stream_sidecar.py --api-base https://api.example \\\n    --source gdigrab --window-title "InRealm" --audio dshow \\\n    --audio-device "Microphone (USB)" --audio-uplink-device "CABLE Input"
+    --source gdigrab --window-title "InRealm" --preset 540p30
+
+# Optional mobile microphone uplink via a virtual audio cable:
+python inrealm_stream_sidecar.py --api-base https://api.example \\\n    --source gdigrab --window-title "InRealm" --audio dshow \
+    --audio-device "Microphone (USB)" --audio-uplink-device "CABLE Input"
 
 # Self-test without any display or viewer:
 python inrealm_stream_sidecar.py --api-base http://127.0.0.1:8000 \
