@@ -238,9 +238,12 @@ def build_audio_capture_command(spec: AudioSpec) -> list[str]:
     if spec.source == "dshow":
         if not spec.device:
             raise ValueError("--audio dshow requires --audio-device \"audio=<name>\"")
+        device = spec.device.strip()
+        if device.lower().startswith("audio="):
+            device = device[6:]
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-            "-f", "dshow", "-i", f"audio={spec.device}",
+            "-f", "dshow", "-i", f"audio={device}",
             *common_out,
         ]
     raise ValueError(f"Unsupported audio source: {spec.source}")
@@ -397,11 +400,16 @@ class ScreenCaptureTrack(MediaStreamTrack):
         self._started_at = time.monotonic()
         self.started_at = self._started_at
 
-    def _read_frame(self) -> bytes | None:
-        proc = self._proc
+    def _read_frame(
+        self,
+        proc: subprocess.Popen[bytes] | None = None,
+        expected_size: int | None = None,
+    ) -> bytes | None:
+        if proc is None:
+            proc = self._proc
         if proc is None or proc.stdout is None:
             return None
-        size = self.spec.width * self.spec.height * 3 // 2
+        size = expected_size if expected_size is not None else (self.spec.width * self.spec.height * 3 // 2)
         chunks: list[bytes] = []
         remaining = size
         while remaining > 0:
@@ -436,40 +444,44 @@ class ScreenCaptureTrack(MediaStreamTrack):
         return frame
 
     async def recv(self) -> av.VideoFrame:
-        if self.readyState != "live":
-            raise MediaStreamError
-        if self._pause_event is None:
-            self._pause_event = asyncio.Event()
-            if not self._paused:
-                self._pause_event.set()
-        while self._paused:
+        while True:
             if self.readyState != "live":
                 raise MediaStreamError
-            await self._pause_event.wait()
-        if self.readyState != "live":
-            raise MediaStreamError
-        self._start()
-        generation = self._capture_generation
-        loop = asyncio.get_running_loop()
-        data = await loop.run_in_executor(None, self._read_frame)
-        if generation != self._capture_generation and self.readyState == "live":
-            return await self.recv()
-        if data is None:
-            if self._paused and self.readyState == "live":
-                return await self.recv()
-            self.stop()
-            raise MediaStreamError
-        frame = self._frame_from_yuv(data)
-        frame.pts = int(self._frame_index * 90000 / self.spec.fps)
-        frame.time_base = VIDEO_TIME_BASE
-        self._frame_index += 1
-        self.frames_read += 1
-        # ffmpeg paces real-time capture itself; sleep only if frames arrive early.
-        target = self._started_at + self._frame_index / self.spec.fps
-        delay = target - time.monotonic()
-        if delay > 0.001:
-            await asyncio.sleep(delay)
-        return frame
+            if self._pause_event is None:
+                self._pause_event = asyncio.Event()
+                if not self._paused:
+                    self._pause_event.set()
+            while self._paused:
+                if self.readyState != "live":
+                    raise MediaStreamError
+                await self._pause_event.wait()
+            if self.readyState != "live":
+                raise MediaStreamError
+            self._start()
+            generation = self._capture_generation
+            proc = self._proc
+            width, height = self.spec.width, self.spec.height
+            expected_size = width * height * 3 // 2
+            loop = asyncio.get_running_loop()
+            data = await loop.run_in_executor(None, self._read_frame, proc, expected_size)
+            if generation != self._capture_generation and self.readyState == "live":
+                continue
+            if data is None:
+                if self._paused and self.readyState == "live":
+                    continue
+                self.stop()
+                raise MediaStreamError
+            frame = self._frame_from_yuv(data)
+            frame.pts = int(self._frame_index * 90000 / self.spec.fps)
+            frame.time_base = VIDEO_TIME_BASE
+            self._frame_index += 1
+            self.frames_read += 1
+            # ffmpeg paces real-time capture itself; sleep only if frames arrive early.
+            target = self._started_at + self._frame_index / self.spec.fps
+            delay = target - time.monotonic()
+            if delay > 0.001:
+                await asyncio.sleep(delay)
+            return frame
 
     def stop(self) -> None:
         self._paused = False
@@ -559,8 +571,9 @@ class AudioCaptureTrack(MediaStreamTrack):
         self._stderr_drain.start()
         self._started_at = time.monotonic()
 
-    def _read_frame(self) -> bytes | None:
-        proc = self._proc
+    def _read_frame(self, proc: subprocess.Popen[bytes] | None = None) -> bytes | None:
+        if proc is None:
+            proc = self._proc
         if proc is None or proc.stdout is None:
             return None
         chunks: list[bytes] = []
@@ -575,41 +588,43 @@ class AudioCaptureTrack(MediaStreamTrack):
         return data if len(data) == AUDIO_BYTES_PER_FRAME else None
 
     async def recv(self) -> av.AudioFrame:
-        if self.readyState != "live":
-            raise MediaStreamError
-        if self._pause_event is None:
-            self._pause_event = asyncio.Event()
-            if not self._paused:
-                self._pause_event.set()
-        while self._paused:
+        while True:
             if self.readyState != "live":
                 raise MediaStreamError
-            await self._pause_event.wait()
-        if self.readyState != "live":
-            raise MediaStreamError
-        self._start()
-        generation = self._capture_generation
-        loop = asyncio.get_running_loop()
-        data = await loop.run_in_executor(None, self._read_frame)
-        if generation != self._capture_generation and self.readyState == "live":
-            return await self.recv()
-        if data is None:
-            if self._paused and self.readyState == "live":
-                return await self.recv()
-            self.stop()
-            raise MediaStreamError
-        frame = av.AudioFrame(format="s16", layout="stereo", samples=AUDIO_SAMPLES_PER_FRAME)
-        frame.sample_rate = AUDIO_SAMPLE_RATE
-        frame.planes[0].update(data)
-        frame.pts = self._frame_index * AUDIO_SAMPLES_PER_FRAME
-        frame.time_base = fractions.Fraction(1, AUDIO_SAMPLE_RATE)
-        self._frame_index += 1
-        self.frames_read += 1
-        target = self._started_at + self._frame_index * 0.02
-        delay = target - time.monotonic()
-        if delay > 0.001:
-            await asyncio.sleep(delay)
-        return frame
+            if self._pause_event is None:
+                self._pause_event = asyncio.Event()
+                if not self._paused:
+                    self._pause_event.set()
+            while self._paused:
+                if self.readyState != "live":
+                    raise MediaStreamError
+                await self._pause_event.wait()
+            if self.readyState != "live":
+                raise MediaStreamError
+            self._start()
+            generation = self._capture_generation
+            proc = self._proc
+            loop = asyncio.get_running_loop()
+            data = await loop.run_in_executor(None, self._read_frame, proc)
+            if generation != self._capture_generation and self.readyState == "live":
+                continue
+            if data is None:
+                if self._paused and self.readyState == "live":
+                    continue
+                self.stop()
+                raise MediaStreamError
+            frame = av.AudioFrame(format="s16", layout="stereo", samples=AUDIO_SAMPLES_PER_FRAME)
+            frame.sample_rate = AUDIO_SAMPLE_RATE
+            frame.planes[0].update(data)
+            frame.pts = self._frame_index * AUDIO_SAMPLES_PER_FRAME
+            frame.time_base = fractions.Fraction(1, AUDIO_SAMPLE_RATE)
+            self._frame_index += 1
+            self.frames_read += 1
+            target = self._started_at + self._frame_index * 0.02
+            delay = target - time.monotonic()
+            if delay > 0.001:
+                await asyncio.sleep(delay)
+            return frame
 
     def stop(self) -> None:
         self._paused = False
@@ -713,6 +728,7 @@ class PeerSession:
         self.mode = sidecar.watcher_modes.get(watcher_id, "video")
         self.state = "new"
         self.stats_task: asyncio.Task | None = None
+        self._stopping = False
 
     def set_viewport(self, width: int, height: int) -> bool:
         if self.track is None:
@@ -879,6 +895,9 @@ class PeerSession:
         return summary
 
     async def stop(self) -> None:
+        if self._stopping:
+            return
+        self._stopping = True
         stats_task, self.stats_task = self.stats_task, None
         if stats_task is not None:
             stats_task.cancel()

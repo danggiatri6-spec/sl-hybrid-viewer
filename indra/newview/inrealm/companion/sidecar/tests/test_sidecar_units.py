@@ -764,5 +764,54 @@ class DependencyPreflightTests(unittest.TestCase):
         self.assertIn("av", st["missing"])
 
 
+class SidecarLifecycleRegressionTests(unittest.TestCase):
+    def test_dshow_device_strips_duplicate_audio_prefix(self) -> None:
+        cmd1 = sidecar.build_audio_capture_command(sidecar.AudioSpec(source="dshow", device="CABLE Output"))
+        cmd2 = sidecar.build_audio_capture_command(sidecar.AudioSpec(source="dshow", device="audio=CABLE Output"))
+        self.assertIn("audio=CABLE Output", cmd1)
+        self.assertIn("audio=CABLE Output", cmd2)
+        self.assertNotIn("audio=audio=", " ".join(cmd2))
+
+    def test_video_recv_loop_handles_many_invalidations_without_recursion(self) -> None:
+        import asyncio
+
+        spec = sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=30)
+        track = sidecar.ScreenCaptureTrack(spec)
+        track._start = lambda: None
+        calls = {"n": 0}
+
+        def fake_read(proc=None, expected_size=None):
+            calls["n"] += 1
+            if calls["n"] <= 1200:
+                track._capture_generation += 1
+                return None
+            return b"\x00" * expected_size
+
+        track._read_frame = fake_read
+        frame = asyncio.run(track.recv())
+        self.assertEqual(calls["n"], 1201)
+        self.assertEqual(track.frames_read, 1)
+        self.assertEqual(frame.pts, 0)
+
+    def test_peer_session_stop_is_idempotent(self) -> None:
+        import asyncio
+
+        fake_sidecar = type("FakeSidecar", (), {
+            "watcher_presets": {}, "watcher_modes": {}, "preset": "480p24",
+            "emit": lambda self, *args, **kwargs: None,
+        })()
+        session = sidecar.PeerSession(fake_sidecar, "watcher-idempotent")
+        close_calls = {"n": 0}
+
+        class FakePC:
+            async def close(self) -> None:
+                close_calls["n"] += 1
+                await session.stop()
+
+        session.pc = FakePC()
+        asyncio.run(session.stop())
+        self.assertEqual(close_calls["n"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
