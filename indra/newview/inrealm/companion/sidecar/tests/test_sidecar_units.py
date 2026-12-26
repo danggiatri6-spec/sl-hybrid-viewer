@@ -265,6 +265,7 @@ class AudioUplinkPeerTests(unittest.TestCase):
             peer = sidecar.PeerSession(fake_sidecar, "watcher-1")
             peer.pc = object()
             peer.audio_uplink_sink = FakeSink()
+            peer.mode = "voice_only"
             track = FakeTrack()
             await peer._consume_microphone(track)
             self.assertEqual(len(peer.audio_uplink_sink.frames), 2)
