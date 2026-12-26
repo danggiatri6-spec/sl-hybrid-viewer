@@ -218,6 +218,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("forcePlayerMode();", gate_apply)
         for name in ("applyServerPermission", "reset", "serverPermission", "serverGateActive"):
             self.assertIn(f"void {name}(" if name in ("applyServerPermission", "reset") else name, vm)
+        self.assertIn("forcePlayerMode();", func_body(vm, "void reset()"))
 
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         # bridge cpp lives outside indra/newview, so it includes the gate header by relative path
