@@ -25,11 +25,11 @@ namespace inrealm_gate
     // Effective Creator capability; also enforces the active server parcel gate.
     bool isCreatorModeActive();
 
-    // UI toggle: refuses to enter Creator mode when the server denied building.
+    // UI toggle: refuses to enter Full Mode when the server denied building.
     void toggleCreatorMode();
 
     // Force Player mode now: clears InRealmCreatorMode, leaves Build mode,
-    // restores the pie/selection tool and hides Creator-only floaters.
+    // restores the pie/selection tool and hides Full-Mode-only floaters.
     void forcePlayerMode();
 
     void reset();
