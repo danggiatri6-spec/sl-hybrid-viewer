@@ -164,37 +164,40 @@ Each watcher needs its own ticket (`POST /api/v1/stream/sessions/{id}/view-ticke
 when `--max-watchers` > 1. `--size`/`--fps` overrides still apply on top of
 per-watcher presets when explicitly set. QR rendering remains a follow-up phase.
 
-## Optional mobile touch control (`--allow-control`)
+## Local Viewer bridge and optional mobile touch control
 
-By default `--allow-control` is off: the session is watch-only on the Gateway and
-the Sidecar opens **zero** listening sockets.
+The Viewer launcher starts the authenticated loopback bridge with
+`--enable-companion-bridge` even when gameplay control is disabled. This is
+required for native viewport resizing, viewport restoration, and nearby text
+chat. The bridge binds only to `127.0.0.1`, never `0.0.0.0`, and uses a
+short-lived random token.
 
-With `--allow-control`:
+`--allow-control` is a separate permission. When enabled, the Gateway session
+also permits mobile avatar movement, camera, picking, and safe object actions.
+When disabled, gameplay commands remain rejected by the Gateway, while
+`set_viewport`, `reset_viewport`, and nearby `send_chat` remain available
+through their own validation paths.
 
-1. The Sidecar creates its Gateway session with `allow_control: true`.
-2. It starts a loopback-only (`127.0.0.1`, never `0.0.0.0`) HTTP bridge on
-   `--companion-port` (default `18741`, `0` = OS-assigned port).
-3. A random 256-bit token (or `--companion-token`, ASCII >=16 chars) protects every
-   request via `X-InRealm-Companion-Token` so malicious web pages on the PC cannot
-   CSRF localhost into moving the avatar. The token is **never** printed to stdout.
-4. Port/token are written atomically to `--companion-discovery-file` (default
-   `<tempdir>/inrealm-companion-<pid>.json`) with mode `0600` and removed on clean exit.
+Standalone Sidecar users can omit both flags for a pure watch-only session,
+pass only `--enable-companion-bridge` for viewport/chat integration, or pass
+`--allow-control` for backward-compatible bridge startup plus remote gameplay
+control.
 
-In the clean Viewer integration branch, the C++ Companion
-bridge, authenticated loopback transport, Sidecar process host, and shutdown cleanup
-are present. Set the session-only `InRealmOwnerApiKey` Viewer debug setting before
-starting a stream; it is deliberately not persisted to disk. The default API
-base is `https://inrealm2-api.onrender.com` and can be overridden with
+In the clean Viewer integration branch, the C++ Companion bridge,
+authenticated loopback transport, Sidecar process host, and shutdown cleanup
+are present. Set the session-only `InRealmOwnerApiKey` Viewer debug setting
+before starting a stream; it is deliberately not persisted to disk. The default
+API base is `https://inrealm2-api.onrender.com` and can be overridden with
 `InRealmCloudApiBase`.
 
 Start a stream from local chat with
 `/inrealm stream on [gdigrab|x11|lavfi] [480p24|540p30|720p30|idle5] [control]`;
 check it with `/inrealm stream status` (which displays the one-shot watch URL
-once ready), and stop it with `/inrealm stream off`. The Viewer
-main loop drives Sidecar discovery/attach, child reaping, remote-movement deadman
-cleanup. With `control`, the Viewer attaches to the
-Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
-is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
+once ready), and stop it with `/inrealm stream off`. The Viewer main loop drives
+Sidecar discovery/attach, child reaping, and remote-movement deadman cleanup.
+The Viewer attaches to the Sidecar's authenticated `127.0.0.1` bridge
+automatically; no manual token copy is needed. Protocol details:
+`docs/contracts/companion-loopback-control-v1.md`.
 
 On Windows, Viewer-managed launches pass the native Viewer HWND directly to
 FFmpeg `gdigrab`, so capture is restricted to the actual Viewer window without
