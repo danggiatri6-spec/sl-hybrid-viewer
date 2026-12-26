@@ -145,6 +145,27 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(f'"{message}"', message_guard if message not in ("MultipleObjectUpdate",) else sel)
         self.assertNotIn('message_name == "ObjectBuy"', message_guard)
 
+    def test_world_object_drag_drop_authoring_paths_guarded(self) -> None:
+        dnd = read("lltooldraganddrop.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', dnd)
+        for sig in (
+            "bool LLToolDragAndDrop::handleDropMaterialProtections(",
+            "void LLToolDragAndDrop::dropTextureAllFaces(", "void LLToolDragAndDrop::dropTextureOneFace(",
+            "void LLToolDragAndDrop::dropTexture(", "void LLToolDragAndDrop::dropMesh(",
+            "void LLToolDragAndDrop::dropObject(", "void LLToolDragAndDrop::dropInventory(",
+        ):
+            self.assertIn(GUARD, func_body(dnd, sig), sig)
+        for sig in (
+            "EAcceptance LLToolDragAndDrop::dad3dRezObjectOnLand(",
+            "EAcceptance LLToolDragAndDrop::dad3dRezObjectOnObject(",
+            "EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnLand(",
+            "EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnObject(",
+        ):
+            self.assertIn("return ACCEPT_NO;", func_body(dnd, sig), sig)
+        # Wearing an attachment and giving inventory are Player capabilities.
+        attachment = func_body(dnd, "EAcceptance LLToolDragAndDrop::dad3dRezAttachmentFromInv(")
+        self.assertNotIn(GUARD, attachment)
+
     def test_gltf_asset_editor_entry_and_transform_guarded(self) -> None:
         editor = read("llfloatergltfasseteditor.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', editor)
