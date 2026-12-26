@@ -93,7 +93,9 @@ class LLFileEnableUpload : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        return inrealm_gate::isCreatorModeActive();
+        // Generic image/sound/animation uploads create personal inventory
+        // assets, not scene content. Model/material/bulk have dedicated gates.
+        return true;
     }
 };
 
@@ -501,7 +503,10 @@ void upload_single_file(
     LLFilePicker::ELoadFilter type,
     const LLUUID& dest)
 {
-    if (!inrealm_gate::isCreatorModeActive())
+    if (!inrealm_gate::isCreatorModeActive()
+        && type != LLFilePicker::FFLOAD_IMAGE
+        && type != LLFilePicker::FFLOAD_WAV
+        && type != LLFilePicker::FFLOAD_ANIM)
     {
         return;
     }
@@ -938,10 +943,6 @@ class LLFileUploadImage : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!inrealm_gate::isCreatorModeActive())
-        {
-            return true;
-        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -997,10 +998,6 @@ class LLFileUploadSound : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!inrealm_gate::isCreatorModeActive())
-        {
-            return true;
-        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -1014,10 +1011,6 @@ class LLFileUploadAnim : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        if (!inrealm_gate::isCreatorModeActive())
-        {
-            return true;
-        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
