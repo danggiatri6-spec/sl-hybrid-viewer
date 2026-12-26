@@ -307,7 +307,7 @@ class SourceGuardTests(unittest.TestCase):
         for message in ("ObjectClickAction", "ObjectIncludeInSearch", "ObjectDelete", "ObjectDuplicate", "ObjectDuplicateOnRay", "ObjectLink", "ObjectDelink", "DeRezObject", "Undo", "Redo"):
             self.assertIn(f'"{message}"', message_guard)
         self.assertIn('"MultipleObjectUpdate"', message_guard)
-        for player_message in ("ObjectBuy", "ObjectAttach", "ObjectDetach"):
+        for player_message in ("ObjectBuy", "ObjectAttach", "ObjectDetach", "ObjectGrab", "ObjectDeGrab", "AgentRequestSit"):
             self.assertNotIn(f'message_name == "{player_message}"', message_guard)
         self.assertIn('message_name == "ObjectDrop"', message_guard)
 
