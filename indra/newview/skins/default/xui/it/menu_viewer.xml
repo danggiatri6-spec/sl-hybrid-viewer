@@ -85,6 +85,11 @@
 		</menu>
 	</menu>
 	<menu label="Costruisci" name="BuildTools">
+		<menu_item_check label="Full Mode" name="Full Mode">
+		  <menu_item_check.on_check function="CheckControl" parameter="InRealmCreatorMode"/>
+		  <menu_item_check.on_click function="InRealm.ToggleCreatorMode"/>
+		</menu_item_check>
+		<menu_item_separator />
 		<menu_item_check label="Costruisci" name="Show Build Tools"/>
 		<menu label="Seleziona strumento di costruzione" name="Select Tool">
 			<menu_item_call label="Strumento Ingrandisci" name="Focus"/>
