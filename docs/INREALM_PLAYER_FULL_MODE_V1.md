@@ -1,0 +1,78 @@
+# InRealm Player Mode / Full Mode permission contract
+
+**Status:** implementation contract  
+**Scope:** native SL Viewer InRealm authoring permissions and the authenticated parcel ACL.
+
+## Product terminology
+
+- **Player Mode** is the default, read-only InRealm experience.
+- **Full Mode** is the authorized scene-authoring experience.
+- “Creator Mode” is a legacy internal identifier only. Existing settings and C++ symbols such as `InRealmCreatorMode`, `inrealm_gate::isCreatorModeActive()`, and `LLInRealmToggleCreatorMode` remain for compatibility until a deliberate migration. They must not appear as the user-facing product name.
+
+## Player Mode
+
+Player Mode retains normal use of the Viewer:
+
+- Enter and view an approved InRealm scene.
+- Walk, fly, use the native view controls, and interact with permitted SL content.
+- Use nearby chat, voice/audio, social features, and permitted scene media.
+- View and manage personal avatar appearance, outfits, wearables, gestures, and inventory that do not create or alter scene content.
+- View terrain, water, environment, and deployed scene objects.
+
+Player Mode does not authorize scene authoring:
+
+- No Build / edit tools, land sculpt/paint tools, face/material editing, or object transform tools.
+- No scene object create, rez, duplicate, link/unlink, transform, or delete operations.
+- No scene GLB/model or material uploads and no creation of scene scripts/material assets.
+- No local scene-pack export or cloud scene publication.
+- No inventory-object placement into the InRealm parcel.
+
+## Full Mode
+
+Full Mode includes all Player Mode capabilities and permits the authoring actions exposed by the Viewer, subject to the active parcel's server ACL and the existing SL permissions:
+
+- Enter native build/edit tools and use authorized terrain/object editing controls.
+- Create, import, position, rotate, scale, duplicate, and delete scene content.
+- Place authorized InRealm inventory assets and update or remove owned parcel instances.
+- Upload supported scene assets, create supported scripts/materials, export a local `.inrealm` pack, and publish a scene to the cloud.
+
+Full Mode is not a grant of payment, private-chat, account-administration, or unrelated owner-console privileges.
+
+## Authorization rules
+
+1. The persisted local setting is a UI preference, not an authorization token.
+2. Player Mode is the default.
+3. At process startup, the server parcel gate starts active and unresolved. A persisted Full Mode preference cannot enable authoring before the active parcel is checked.
+4. On a managed parcel, only an explicit server response with a matching parcel UUID, a boolean `managed` field, and `canBuild: true` enables Full Mode.
+5. A missing, malformed, stale, mismatched, or failed permission response remains **Unknown** and denies Full Mode.
+6. A managed parcel with `canBuild: false` denies Full Mode. The Viewer immediately returns to Player Mode, leaves Build mode, restores the normal selection/pie tool, and closes authoring floaters.
+7. An explicitly unmanaged parcel or offline/local scene does not use the InRealm parcel ACL; native SL build permissions continue to apply.
+8. A parcel change invalidates the previous answer before requesting the new parcel's permission. A previous parcel's grant must never carry over.
+9. The backend independently checks parcel build access on every mutating parcel-instance endpoint. Hiding or disabling Viewer controls is not the security boundary.
+
+## Server roles
+
+For a managed parcel, the backend grants build access only to:
+- the configured parcel owner;
+- avatars explicitly listed as parcel builders; or
+- a region owner with a grant bound to the exact active region binding and region corner.
+
+An unlisted avatar remains a Player. A disabled parcel ACL remains managed and denied. An active InRealm region binding without a parcel ACL is also managed and denied unless an applicable region-owner grant exists.
+
+## Mobile Companion boundary
+
+Mobile touch/control permission is separate from Full Mode. Remote mobile control must not provide build, edit, delete, payment, or private-chat authority. Text chat and media-mode controls do not imply scene-authoring permission.
+
+## Required regression coverage
+
+- Player default and fail-closed startup while parcel permission is Unknown.
+- Full Mode enabled only after an explicit matching server grant on a managed parcel.
+- Denied, malformed, stale, or mismatched parcel permission responses keep Player Mode.
+- Parcel changes revoke the old grant before the next lookup.
+- Full-to-Player transition closes authoring UI and restores the normal tool.
+- Upload, inventory creation, model preview, material editor, object deletion/linking, and tool selection are guarded by the effective Full Mode state.
+- Scene bridge copy, transform, delete, inventory placement, local export, and cloud publish are guarded by the effective Full Mode state.
+- Backend mutating endpoints independently enforce the parcel build ACL.
+- Player avatar/outfit, chat, voice, camera, movement, and scene viewing remain available.
+
+A passing source-guard or policy unit test is not a substitute for the full Viewer build and an in-world Windows regression session.
