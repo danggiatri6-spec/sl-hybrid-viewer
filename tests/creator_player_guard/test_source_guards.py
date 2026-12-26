@@ -144,6 +144,7 @@ class SourceGuardTests(unittest.TestCase):
         for message in ("ObjectDuplicate", "ObjectDuplicateOnRay", "ObjectLink", "ObjectDelink", "DeRezObject", "MultipleObjectUpdate", "Undo", "Redo"):
             self.assertIn(f'"{message}"', message_guard if message not in ("MultipleObjectUpdate",) else sel)
         self.assertNotIn('message_name == "ObjectBuy"', message_guard)
+        self.assertNotIn('message_name == "ObjectClickAction"', message_guard)
 
     def test_native_primitive_creation_and_duplicate_guarded(self) -> None:
         placer = read("lltoolplacer.cpp")
