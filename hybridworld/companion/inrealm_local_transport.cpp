@@ -30,7 +30,7 @@ constexpr std::size_t kPollBatchMax = 32;
 
 std::shared_ptr<LLCore::HttpOptions> makeLoopbackOptions(unsigned int timeout_seconds)
 {
-    auto options = std::make_shared<LLCore::HttpOptions>();
+    auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
     options->setFollowRedirects(false);
     options->setTimeout(timeout_seconds);
     options->setTransferTimeout(timeout_seconds);
@@ -40,7 +40,7 @@ std::shared_ptr<LLCore::HttpOptions> makeLoopbackOptions(unsigned int timeout_se
 
 std::shared_ptr<LLCore::HttpHeaders> makeAuthHeaders(const std::string& token, bool json_body)
 {
-    auto headers = std::make_shared<LLCore::HttpHeaders>();
+    auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
     headers->append("X-InRealm-Companion-Token", token);
     headers->append("Accept", "application/json");
     if (json_body)
@@ -128,7 +128,7 @@ bool InRealmLocalLoopbackTransport::start(uint16_t port)
             while (state->running.load())
             {
                 const std::string url = base + "/poll?wait=2&max=32";
-                auto request = std::make_shared<LLCore::HttpRequest>();
+                auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
                 LLSD result;
                 try
                 {
@@ -241,9 +241,9 @@ bool InRealmLocalLoopbackTransport::start(uint16_t port)
                 for (const std::string& wire : batch)
                 {
                     if (!state->running.load()) break;
-                    auto body = std::make_shared<LLCore::BufferArray>();
+                    auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
                     body->append(wire.data(), wire.size());
-                    auto request = std::make_shared<LLCore::HttpRequest>();
+                    auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
                     try
                     {
                         LLSD result = adapter->postRawAndSuspend(
