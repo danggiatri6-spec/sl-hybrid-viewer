@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Python = "python",
-    [string]$Ffmpeg = "ffmpeg"
+    [string]$Ffmpeg = "ffmpeg",
+    [switch]$BundleFfmpeg
 )
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -89,6 +90,9 @@ try {
     $OutDir = Join-Path $Here "dist\inrealm-sidecar-package"
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     Copy-Item -LiteralPath $Exe -Destination $OutDir
+    if ($BundleFfmpeg) {
+        Copy-Item -LiteralPath $FfmpegPath -Destination (Join-Path $OutDir "ffmpeg.exe") -Force
+    }
     Copy-Item -LiteralPath (Join-Path $Here "README.md") -Destination $OutDir
 @"
 InRealm Stream Sidecar Windows package
