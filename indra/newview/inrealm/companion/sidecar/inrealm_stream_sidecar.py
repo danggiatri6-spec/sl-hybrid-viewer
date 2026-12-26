@@ -1260,9 +1260,13 @@ class StreamSidecar:
                 headers={"Accept": "application/json"},
                 json=body,
             ) as response:
-                data = await self._read_json(response, "create public session")
-            self.session_id = str(data["id"])
-            self.publisher_token = str(data["publisher_token"])
+                text = await response.text()
+                if response.status >= 400:
+                    raise GatewayError(f"create public session -> HTTP {response.status}: {text[:300]}")
+                created = json.loads(text)
+            self.session_id = str(created["id"])
+            self.publisher_token = str(created["publisher_token"])
+            self.ws_url = _signaling_url(created, self.api_base)
             return
         body = {
             "quality_preset": self.args.preset,
