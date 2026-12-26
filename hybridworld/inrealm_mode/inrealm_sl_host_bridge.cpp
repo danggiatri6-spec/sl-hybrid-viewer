@@ -1401,6 +1401,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     int32_t parcel_local_id)
 {
     const uint64_t req_gen = ++parcel_request_generation_;
+    // Do not retain a previously approved scene ID while this parcel is re-resolved.
+    active_scene_id_.clear();
     const uint64_t lifecycle_generation = lifecycle_generation_;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
