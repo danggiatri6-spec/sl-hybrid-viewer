@@ -330,6 +330,9 @@ class PerWatcherQualityTests(unittest.TestCase):
             async def stop(self) -> None:
                 pass
 
+            async def emit_stats(self) -> dict:
+                return {}
+
             def set_mode(self, mode: str) -> bool:
                 if mode not in sidecar.STREAM_VIEW_MODES:
                     return False
