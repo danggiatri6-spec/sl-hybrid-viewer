@@ -281,6 +281,44 @@ class AudioUplinkPeerTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+class PeerTeardownTests(unittest.TestCase):
+    def test_stop_awaits_microphone_consumer_before_closing_sink(self) -> None:
+        import asyncio
+
+        async def scenario() -> list[str]:
+            order: list[str] = []
+
+            class FakeSink:
+                def close(self) -> None:
+                    order.append("sink_closed")
+
+            class FakePeerConnection:
+                async def close(self) -> None:
+                    order.append("peer_closed")
+
+            fake_sidecar = type("FakeSidecar", (), {
+                "watcher_presets": {}, "watcher_modes": {}, "preset": "480p24",
+                "emit": lambda self, *args, **kwargs: None,
+            })()
+            peer = sidecar.PeerSession(fake_sidecar, "watcher-stop")
+            peer.pc = FakePeerConnection()
+            peer.audio_uplink_sink = FakeSink()
+
+            async def consume_until_cancelled() -> None:
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    order.append("uplink_stopped")
+
+            peer.audio_uplink_task = asyncio.create_task(consume_until_cancelled())
+            await asyncio.sleep(0)
+            await peer.stop()
+            return order
+
+        order = asyncio.run(scenario())
+        self.assertEqual(order, ["uplink_stopped", "peer_closed", "sink_closed"])
+
+
 class GatewayHelperTests(unittest.TestCase):
     def test_signaling_url_maps_http_schemes(self) -> None:
         created = {"id": "ss_abc"}
