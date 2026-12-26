@@ -1217,8 +1217,8 @@ class StreamSidecar:
                 peer = self.peers.get(watcher_id)
                 if peer is not None:
                     peer.set_mode(mode)
-                if self.loopback is not None:
-                    self.loopback.enqueue_control(watcher_id, "set_mode", {"mode": mode}, None)
+                # Media mode is owned by the Sidecar; it must not be treated as a
+                # Viewer gameplay command.
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_mode_result",
                 "payload": {"to": watcher_id, "mode": mode, "applied": applied},
@@ -1240,11 +1240,9 @@ class StreamSidecar:
                 self.watcher_viewports[watcher_id] = (width, height)
                 if self.peers.get(watcher_id) is not None:
                     await self.start_peer(watcher_id)
-                if self.loopback is not None:
-                    self.loopback.enqueue_control(
-                        watcher_id, "set_viewport",
-                        {"width": width, "height": height, "portrait": height > width}, None,
-                    )
+                # Viewport currently controls the Sidecar's per-watcher encoded
+                # output dimensions. Native Viewer render-target switching is a
+                # separate integration step; do not enqueue an unsupported command.
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_viewport_result",
                 "payload": {"to": watcher_id, "width": width, "height": height, "applied": applied},
