@@ -63,7 +63,10 @@ def _add_inrealm_sidecar(manifest, sidecar_src_dir, frozen_src_dir=None):
         if any(name.startswith("inrealm-stream-sidecar") for name in names):
             with manifest.prefix(src=frozen_src_dir, dst="sidecar"):
                 for name in names:
-                    manifest.path(name)
+                    if name == "README.md":
+                        continue  # Already copied from the source Sidecar directory.
+                    if name == "INSTALL.txt" or name == "_internal" or name.startswith("inrealm-stream-sidecar"):
+                        manifest.path(name)
 
 class ViewerManifest(LLManifest):
     def is_packaging_viewer(self):
