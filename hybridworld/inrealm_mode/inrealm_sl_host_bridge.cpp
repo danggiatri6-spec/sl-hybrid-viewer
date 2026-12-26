@@ -4351,6 +4351,10 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             boost::json::object payload;
             payload["region_name"] = region->getName();
+            const LLVector3d origin_global = region->getOriginGlobal();
+            std::ostringstream corner_ss;
+            corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+            payload["region_corner"] = corner_ss.str();
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
             const std::string body_str = boost::json::serialize(payload);
