@@ -52,6 +52,7 @@
 
 #include "llfirstuse.h"
 #include "llfloaterimnearbychat.h"
+#include "inrealm/companion/inrealm_stream_controller.h"
 #include "llfloaterimnearbychatlistener.h"
 #include "llagent.h" // gAgent
 #include "llgesturemgr.h"
@@ -810,6 +811,11 @@ void LLFloaterIMNearbyChat::sendChatFromViewer(const LLWString &wtext, EChatType
     std::string utf8_text = wstring_to_utf8str(wtext);
 
     utf8_text = utf8str_trim(utf8_text);
+    // Handle local InRealm Sidecar commands before normal SL chat dispatch.
+    if (inrealm::companion::InRealmStreamController::instance().handleChatCommand(utf8_text))
+    {
+        return;
+    }
     if (!utf8_text.empty())
     {
         utf8_text = utf8str_truncate(utf8_text, MAX_STRING - 1);
