@@ -12,7 +12,7 @@
 
 // Runtime bridge between server parcel build-permission and the Viewer's
 // InRealmCreatorMode setting. Implemented in llviewermenu.cpp next to the
-// Creator/Player UI teardown so all authoring guards (which read
+// Full Mode / Player Mode UI teardown so all authoring guards (which read
 // gSavedSettings "InRealmCreatorMode") stay consistent.
 namespace inrealm_gate
 {
