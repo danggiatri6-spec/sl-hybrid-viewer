@@ -281,9 +281,18 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
         ]
     if spec.source == "gdigrab":
         target = f"hwnd={spec.window_handle}" if spec.window_handle else (f"title={spec.window_title}" if spec.window_title else "desktop")
+        region_args: list[str] = []
+        if spec.window_handle and h > w:
+            ok, _reason, (cw, ch) = inspect_windows_hwnd(spec.window_handle)
+            if ok and cw > 0 and ch > 0:
+                crop_h = ch & ~1
+                crop_w = min(cw & ~1, max(64, int(crop_h * w / h) & ~1))
+                if crop_w < cw:
+                    offset_x = max(0, (cw - crop_w) // 2)
+                    region_args = ["-offset_x", str(offset_x), "-offset_y", "0", "-video_size", f"{crop_w}x{crop_h}"]
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
-            "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), "-i", target,
+            "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), *region_args, "-i", target,
             "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={w}:{h},format=yuv420p",
             *common_out,
         ]
