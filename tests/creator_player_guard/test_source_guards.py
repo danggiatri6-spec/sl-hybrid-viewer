@@ -624,7 +624,7 @@ class SourceGuardTests(unittest.TestCase):
 
         # Every cloud-parcel transition must request a fresh permission result;
         # stale A -> B -> A callbacks are rejected by the independent generation.
-        changed = func_body(bridge, "void InRealmSlHostBridge::onParcelChanged(")
+        changed = func_body(bridge, "void InRealmSlHostBridge::onAgentParcelChanged()")
         self.assertIn("fetchParcelBuildPermissionAsync(parcel_uuid)", changed)
 
 if __name__ == "__main__":
