@@ -638,21 +638,27 @@ class AudioUplinkSink:
         self._stream.start()
         self._resampler = av.AudioResampler(format="s16", layout="mono", rate=AUDIO_SAMPLE_RATE)
         self._closed = False
+        self._lock = threading.Lock()
 
     def write_frame(self, frame: av.AudioFrame) -> None:
-        if self._closed:
-            return
-        for output in self._resampler.resample(frame):
-            self._stream.write(output.to_ndarray().tobytes())
+        # A cancelled asyncio.to_thread call cannot stop its worker thread.
+        # Serialize writes with close() so teardown never closes PortAudio
+        # while a final frame is still being written.
+        with self._lock:
+            if self._closed:
+                return
+            for output in self._resampler.resample(frame):
+                self._stream.write(output.to_ndarray().tobytes())
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            self._stream.stop()
-        finally:
-            self._stream.close()
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._stream.stop()
+            finally:
+                self._stream.close()
 
 
 def _ice_server_objects(ice_servers: list[dict[str, Any]]) -> list[RTCIceServer]:
@@ -879,14 +885,15 @@ class PeerSession:
             await asyncio.gather(stats_task, return_exceptions=True)
         uplink_task, self.audio_uplink_task = self.audio_uplink_task, None
         if uplink_task is not None:
-            # The consumer may be inside asyncio.to_thread(write_frame). Wait
-            # for its cancellation/finally path before closing the shared sink.
+            # The consumer may be inside asyncio.to_thread(write_frame). Cancellation
+            # cannot stop that worker, so close() below also synchronizes on the
+            # sink lock before touching the PortAudio stream.
             uplink_task.cancel()
             await asyncio.gather(uplink_task, return_exceptions=True)
         sink, self.audio_uplink_sink = self.audio_uplink_sink, None
         if sink is not None:
             try:
-                sink.close()
+                await asyncio.to_thread(sink.close)
             except Exception as exc:
                 self.sidecar.emit("audio_uplink_error", watcher_id=self.watcher_id, error=str(exc))
         pc, self.pc = self.pc, None
