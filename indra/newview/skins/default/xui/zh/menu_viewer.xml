@@ -83,6 +83,11 @@
 		</menu>
 	</menu>
 	<menu label="建造" name="BuildTools">
+		<menu_item_check label="Full Mode" name="Full Mode">
+		  <menu_item_check.on_check function="CheckControl" parameter="InRealmCreatorMode"/>
+		  <menu_item_check.on_click function="InRealm.ToggleCreatorMode"/>
+		</menu_item_check>
+		<menu_item_separator />
 		<menu_item_check label="建造" name="Show Build Tools"/>
 		<menu label="選擇建造工具" name="Select Tool">
 			<menu_item_call label="聚焦工具" name="Focus"/>
