@@ -168,6 +168,11 @@ class SourceGuardTests(unittest.TestCase):
             "EAcceptance LLToolDragAndDrop::dad3dRezObjectOnObject(",
             "EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnLand(",
             "EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnObject(",
+            "EAcceptance LLToolDragAndDrop::dad3dRezScript(",
+            "EAcceptance LLToolDragAndDrop::dad3dMeshObject(",
+            "EAcceptance LLToolDragAndDrop::dad3dUpdateInventory(",
+            "EAcceptance LLToolDragAndDrop::dad3dUpdateInventoryCategory(",
+            "EAcceptance LLToolDragAndDrop::dad3dRezCategoryOnObject(",
         ):
             self.assertIn("return ACCEPT_NO;", func_body(dnd, sig), sig)
     def test_gltf_asset_editor_entry_and_transform_guarded(self) -> None:
