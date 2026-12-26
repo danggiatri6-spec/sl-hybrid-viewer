@@ -370,7 +370,12 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("if (!inrealm_gate::isCreatorModeActive())", anchor_cmd)
         self.assertIn("scene placement commands require Full Mode", anchor_cmd)
         fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
-        self.assertIn('"/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission"', fetch)
+        self.assertIn('region_name = active_region->getName();', fetch)
+        self.assertIn('region_corner = corner_ss.str();', fetch)
+        self.assertIn('LLURI::escape(region_name)', fetch)
+        self.assertIn('LLURI::escape(region_corner)', fetch)
+        self.assertIn('"/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission?region_name="', fetch)
+
         self.assertIn("getRawAndSuspend(", fetch)
         self.assertIn("active_parcel_uuid_ != parcel_uuid", fetch)
         self.assertIn("isLifecycleCurrent(lifecycle_generation)", fetch)
