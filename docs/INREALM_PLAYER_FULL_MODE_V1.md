@@ -47,8 +47,9 @@ Full Mode is not a grant of payment, private-chat, account-administration, or un
 5. A missing, malformed, stale, mismatched, or failed permission response remains **Unknown** and denies Full Mode.
 6. A managed parcel with `canBuild: false` denies Full Mode. The Viewer immediately returns to Player Mode, leaves Build mode, restores the normal selection/pie tool, and closes authoring floaters.
 7. An explicitly unmanaged parcel or offline/local scene does not use the InRealm parcel ACL; native SL build permissions continue to apply.
-8. A parcel change invalidates the previous answer before requesting the new parcel's permission. A previous parcel's grant must never carry over.
+8. A parcel change invalidates the previous answer before requesting the new parcel's permission. Permission replies are guarded by a monotonically increasing request generation as well as parcel UUID and Viewer lifecycle; this also rejects stale replies after an A → B → A parcel sequence.
 9. The backend independently checks parcel build access on every mutating parcel-instance endpoint. Hiding or disabling Viewer controls is not the security boundary.
+10. Reading the active deployed parcel's scene instances is a Player capability. The read endpoint requires a live parcel deployment but not build ACL; it strips per-avatar copy/modify ownership. All instance mutations remain build-ACL protected.
 
 ## Server roles
 
