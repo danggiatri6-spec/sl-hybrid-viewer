@@ -47,6 +47,7 @@ def main() -> None:
     env = body(host_cpp, "std::vector<wchar_t> buildChildEnvironmentBlock(")
     assert "GetEnvironmentStringsW" in env and "FreeEnvironmentStringsW" in env
     assert "INREALM_COMPANION_TOKEN" in env
+    assert 'unsetenv("INREALM_COMPANION_TOKEN")' in host_cpp
     preflight = body(host_cpp, "bool InRealmSidecarHost::preflightDependencies(")
     assert "buildChildEnvironmentBlock({})" in preflight
     assert "CREATE_UNICODE_ENVIRONMENT" in preflight and "STARTUPINFOW" in preflight
