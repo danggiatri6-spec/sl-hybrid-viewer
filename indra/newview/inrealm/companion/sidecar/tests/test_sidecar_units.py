@@ -210,7 +210,10 @@ class GatewayHelperTests(unittest.TestCase):
         self.assertEqual(sidecar._ice_server_objects([]), [])
 
     def test_presets_match_companion_quality_values(self) -> None:
-        self.assertEqual(set(sidecar.PRESETS), {"480p24", "540p30", "720p30"})
+        self.assertEqual(
+            set(sidecar.PRESETS),
+            {"480p24", "540p30", "720p30", "portrait480p24", "portrait720p30"},
+        )
 
     def test_parse_args_requires_owner_key(self) -> None:
         previous = os.environ.pop("INREALM_OWNER_API_KEY", None)
