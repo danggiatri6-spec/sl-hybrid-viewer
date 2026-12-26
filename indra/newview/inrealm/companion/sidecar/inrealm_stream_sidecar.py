@@ -1191,8 +1191,8 @@ class StreamSidecar:
                 self.loopback.enqueue_control(watcher_id, "reset_viewport", {}, None)
             return
         if message_type == "control":
-            # Gateway already validated type/ranges/rate/allow_control; re-check
-            # the command allowlist locally before handing to loopback bridge.
+            # Gateway already validated command type, per-command permission and
+            # rate limits; re-check the local allowlist before loopback dispatch.
             command = payload.get("command")
             args = payload.get("args")
             watcher_id = str(payload.get("from", ""))
