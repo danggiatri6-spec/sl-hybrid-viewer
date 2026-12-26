@@ -38,8 +38,18 @@ def body_from(text: str, start_pos: int) -> str:
 
 
 def func_body(text: str, signature: str) -> str:
-    idx = text.index(signature)
-    return body_from(text, idx)
+    # Skip forward declarations: the first matching signature may end in ';'.
+    # Extract the body only when its opening brace precedes the next semicolon.
+    search_from = 0
+    while True:
+        idx = text.find(signature, search_from)
+        if idx < 0:
+            raise ValueError(f"Function definition not found: {signature}")
+        brace = text.find("{", idx + len(signature))
+        semicolon = text.find(";", idx + len(signature))
+        if brace >= 0 and (semicolon < 0 or brace < semicolon):
+            return body_from(text, idx)
+        search_from = idx + len(signature)
 
 
 def class_body(text: str, cls_name: str) -> str:
@@ -63,8 +73,8 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("return true;", class_body(s, "LLFileEnableUpload"))
         self.assertIn("return inrealm_gate::isCreatorModeActive();", class_body(s, "LLFileEnableUploadBulk"))
         self.assertIn('addEnable(new LLFileEnableUploadBulk(), "File.EnableUploadBulk")', s)
-        self.assertIn('function="File.EnableUploadBulk"', read("indra/newview/skins/default/xui/en/menu_viewer.xml"))
-        self.assertIn('function="File.EnableUploadBulk"', read("indra/newview/skins/default/xui/en/menu_inventory.xml"))
+        self.assertIn('function="File.EnableUploadBulk"', read("skins/default/xui/en/menu_viewer.xml"))
+        self.assertIn('function="File.EnableUploadBulk"', read("skins/default/xui/en/menu_inventory.xml"))
 
         for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
             body = class_body(s, cls)
@@ -115,7 +125,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn(GUARD, func_body(sel, "void LLSelectMgr::sendGodlikeRequest("))
 
     def test_parcel_instance_mutations_send_exact_region_context(self) -> None:
-        bridge = read("hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp")
+        bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         self.assertIn("bool getCurrentViewerRegionContext(", bridge)
         for sig in (
             "void InRealmSlHostBridge::copyParcelInstanceAsync(",
@@ -133,7 +143,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('LLURI::escape(region_corner)', delete_body)
 
     def test_scene_builder_export_and_review_apis_guarded(self) -> None:
-        builder = read("hybridworld/inrealm_mode/inrealm_scene_builder.cpp")
+        builder = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_scene_builder.cpp").read_text(encoding="utf-8")
         self.assertIn('#include "llinrealmcreatorgate.h"', builder)
         for sig in (
             "bool InRealmSceneBuilder::exportLayoutJson(",
@@ -246,6 +256,7 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_view_menu_delete_and_toolmgr_central_guards(self) -> None:
         vm = read("llviewermenu.cpp")
+        sel = read("llselectmgr.cpp")
         self.assertIn(GUARD, func_body(vm, "void handle_object_delete()\n{"))
         self.assertIn(GUARD, func_body(vm, "void handle_force_delete()\n{"))
         self.assertIn("return false;", func_body(vm, "bool enable_object_delete()\n{"))
@@ -308,7 +319,7 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn("return false;", body, sig)
 
     def test_scene_save_submits_for_review_without_auto_publishing(self) -> None:
-        builder = read("inrealm_scene_builder.cpp")
+        builder = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_scene_builder.cpp").read_text(encoding="utf-8")
         self.assertIn("saveAndSubmitForReviewAsync", builder)
         submit = func_body(builder, "void InRealmSceneBuilder::saveAndSubmitForReviewAsync(")
         self.assertIn("/submit-review", submit)
@@ -442,7 +453,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("scene placement commands require Full Mode", anchor_command)
         bootstrap = func_body(bridge, "void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(")
         self.assertIn("active_scene_id_.clear();", bootstrap)
-        bridge_header = read("inrealm_sl_host_bridge.h")
+        bridge_header = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.h").read_text(encoding="utf-8")
         self.assertIn("std::string active_scene_id_;", bridge_header)
         for message in (
             "requires Full Mode (Player Mode is read-only)",
