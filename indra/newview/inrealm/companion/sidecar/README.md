@@ -50,6 +50,11 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   snapshot of the last decoded frame.
 - `text_only` stops video capture and pauses the audio capture subprocess;
   signaling and the mobile text/chat channel remain available.
+- `voice_only` currently preserves the configured desktop-to-phone audio
+  track; it does not yet provide phone-microphone uplink into Second Life
+  voice. Bidirectional voice chat requires a separate mobile mic capture and
+  Viewer voice-device injection integration, so this mode is not yet a
+  complete voice-chat feature.
 - Returning to `video` restarts capture on the existing media tracks. The
   browser removes its frozen snapshot only after the user requests live video.
 - Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
