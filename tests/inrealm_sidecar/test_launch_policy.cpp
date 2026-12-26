@@ -64,6 +64,9 @@ int main()
     assert(containsArg(audio_argv, "dshow"));
     assert(containsArg(audio_argv, "--audio-device"));
     assert(containsArg(audio_argv, "Stereo Mix (Realtek(R) Audio)"));
+    SidecarLaunchSpec missing_audio_device = spec;
+    missing_audio_device.audio_source = "dshow";
+    assert(!validateSidecarLaunchSpec(missing_audio_device));
     SidecarLaunchSpec bad_audio = audio_spec;
     bad_audio.audio_source = "dshow;malicious";
     assert(!validateSidecarLaunchSpec(bad_audio));
