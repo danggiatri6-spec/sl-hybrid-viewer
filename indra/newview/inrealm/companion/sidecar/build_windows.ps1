@@ -7,9 +7,18 @@ $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Push-Location $Here
 try {
-    & $Python -m pip install --upgrade pip
-    & $Python -m pip install -r requirements.txt
-    & $Python -m pip install -r requirements-build.txt
+    $VenvDir = Join-Path $Here ".venv-build"
+    $VenvPython = Join-Path $VenvDir "Scripts/python.exe"
+    if (-not (Test-Path -LiteralPath $VenvPython -PathType Leaf)) {
+        & $Python -m venv $VenvDir
+        if ($LASTEXITCODE -ne 0) { throw "Could not create Sidecar build virtual environment ($LASTEXITCODE)." }
+    }
+    & $VenvPython -m pip install --upgrade pip
+    if ($LASTEXITCODE -ne 0) { throw "Could not upgrade pip in Sidecar build environment ($LASTEXITCODE)." }
+    & $VenvPython -m pip install -r requirements.txt
+    if ($LASTEXITCODE -ne 0) { throw "Could not install Sidecar runtime dependencies ($LASTEXITCODE)." }
+    & $VenvPython -m pip install -r requirements-build.txt
+    if ($LASTEXITCODE -ne 0) { throw "Could not install Sidecar build dependencies ($LASTEXITCODE)." }
 
     $FfmpegPath = $null
     try {
@@ -17,7 +26,7 @@ try {
         $FfmpegPath = $FfmpegCommand.Source
     }
     catch {
-        $FfmpegPath = (& $Python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+        $FfmpegPath = (& $VenvPython -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
         if ($LASTEXITCODE -ne 0 -or -not $FfmpegPath) {
             throw "FFmpeg was not found on PATH and imageio-ffmpeg fallback failed."
         }
@@ -37,7 +46,7 @@ try {
     $FfmpegPath = $FfmpegTestPath
     $env:PATH = $FfmpegTestDir + ";" + $env:PATH
 
-    & $Python -m unittest discover -s tests -p "test_*.py" -v
+    & $VenvPython -m unittest discover -s tests -p "test_*.py" -v
     if ($LASTEXITCODE -ne 0) { throw "Sidecar unit tests failed ($LASTEXITCODE)." }
 
     $Entry = Join-Path $Here "inrealm_stream_sidecar.py"
@@ -58,7 +67,7 @@ try {
         "--hidden-import", "cryptography.hazmat.bindings._rust",
         $Entry
     )
-    & $Python -m PyInstaller @PyInstallerArgs
+    & $VenvPython -m PyInstaller @PyInstallerArgs
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)." }
 
     $Exe = Join-Path $Here "dist\inrealm-stream-sidecar.exe"
