@@ -812,14 +812,14 @@ void InRealmSlHostBridge::verifyViewerSessionAsync()
     const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch("InRealmViewerSessionVerifyCoro",
         [this, api_base, token, local_avatar, lifecycle_generation]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             headers->append("Authorization", "Bearer " + token);
             headers->append("Accept", "application/json");
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmViewerSessionVerify", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             LLSD result = adapter->getRawAndSuspend(
                 request, api_base + "/api/v1/viewer/session", options, headers);
             if (!isLifecycleCurrent(lifecycle_generation) || viewer_session_token_ != token) return;
@@ -896,16 +896,16 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     const uint64_t lifecycle_generation = lifecycle_generation_;
 
     LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid, lifecycle_generation]() {
-        auto options = std::make_shared<LLCore::HttpOptions>();
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
         options->setFollowRedirects(false);
-        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
         headers->append("Accept", "application/json");
 
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmInventory", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-        auto request = std::make_shared<LLCore::HttpRequest>();
-        auto body = std::make_shared<LLCore::BufferArray>();
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+        auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
         const std::string empty_json = "{}";
         body->append(empty_json.data(), empty_json.size());
         LLSD claim_result = adapter->postRawAndSuspend(
@@ -920,8 +920,8 @@ void InRealmSlHostBridge::fetchInventoryAsync()
             return;
         }
 
-        auto get_request = std::make_shared<LLCore::HttpRequest>();
-        auto get_headers = std::make_shared<LLCore::HttpHeaders>();
+        auto get_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+        auto get_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) get_headers->append(entry.first, entry.second);
         get_headers->append("Accept", "application/json");
         LLSD result = adapter->getRawAndSuspend(
@@ -1015,15 +1015,15 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const uint64_t lifecycle_generation = lifecycle_generation_;
-    LLCoros::instance().launch("InRealmParcelBuildPermissionCoro", [this, api_base, parcel_uuid, region_name, region_corner, identity_headers, lifecycle_generation]() {
-        auto options = std::make_shared<LLCore::HttpOptions>();
+    LLCoros::instance().launch("InRealmParcelBuildPermissionCoro", [this, api_base, parcel_uuid, region_name, region_corner, identity_headers, lifecycle_generation, permission_generation]() {
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
         options->setFollowRedirects(false);
-        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
         headers->append("Accept", "application/json");
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmParcelBuildPermission", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-        auto request = std::make_shared<LLCore::HttpRequest>();
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
         const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission?region_name="
             + LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
@@ -1088,14 +1088,14 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
 
     const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers, lifecycle_generation]() {
-        auto options = std::make_shared<LLCore::HttpOptions>();
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
         options->setFollowRedirects(false);
-        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
         headers->append("Accept", "application/json");
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmParcelInstances", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-        auto request = std::make_shared<LLCore::HttpRequest>();
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
         const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances";
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
         if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
@@ -1133,8 +1133,8 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                 auto cached = asset_cache.find(asset_id);
                 if (cached == asset_cache.end())
                 {
-                    auto asset_request = std::make_shared<LLCore::HttpRequest>();
-                    auto asset_headers = std::make_shared<LLCore::HttpHeaders>();
+                    auto asset_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+                    auto asset_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
                     asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
                     LLSD asset_result = adapter->getRawAndSuspend(
                         asset_request, asset_url, options, asset_headers);
@@ -1447,17 +1447,17 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     presence_body["avatar_id"] = self_avatar_id_.asString();
     const std::string presence_json = boost::json::serialize(presence_body);
 
-    auto options = std::make_shared<LLCore::HttpOptions>();
+    auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
     options->setFollowRedirects(false);
-    auto headers = std::make_shared<LLCore::HttpHeaders>();
+    auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
     headers->append("X-InRealm-Gateway", gateway_token_);
     headers->append("Content-Type", "application/json");
     headers->append("Accept", "application/json");
 
     auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
         "InRealmRegionPresence", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-    auto presence_request = std::make_shared<LLCore::HttpRequest>();
-    auto presence_payload = std::make_shared<LLCore::BufferArray>();
+    auto presence_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+    auto presence_payload = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
     presence_payload->append(presence_json.data(), presence_json.size());
     LLSD presence_result = adapter->postRawAndSuspend(
         presence_request, api_base + "/api/v1/sl/region-presence",
@@ -1514,8 +1514,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         return;
     }
 
-    auto bootstrap_request = std::make_shared<LLCore::HttpRequest>();
-    auto bootstrap_headers = std::make_shared<LLCore::HttpHeaders>();
+    auto bootstrap_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+    auto bootstrap_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
     bootstrap_headers->append("Accept", "application/json");
     LLSD bootstrap_result = adapter->getRawAndSuspend(
         bootstrap_request, api_base + "/api/v1/preview/" + ticket, options, bootstrap_headers);
@@ -2995,9 +2995,9 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
     const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmCopyParcelInstanceCoro",
         [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
@@ -3006,9 +3006,9 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
             payload["region_name"] = region_name;
             payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmCopyParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
@@ -3072,9 +3072,9 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
     const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmUpdateParcelInstanceCoro",
         [this, api_base, parcel_uuid, item, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
@@ -3085,9 +3085,9 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
             payload["region_name"] = region_name;
             payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmUpdateParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
@@ -3127,13 +3127,13 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
     const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmDeleteParcelInstanceCoro",
         [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmDeleteParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             LLSD result = adapter->deleteAndSuspend(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id
@@ -3188,9 +3188,9 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
     };
     LLCoros::instance().launch("InRealmRezInventoryItemCoro",
         [this, api_base, parcel_uuid, inventory_item_id, local_position, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
@@ -3202,9 +3202,9 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
             payload["region_name"] = region_name;
             payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmRezInventoryItem", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
@@ -3971,7 +3971,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     source = (disp && disp[0]) ? "x11" : "lavfi";
 #endif
                 }
-                bool allow_control = gSavedSettings.getBool("InRealmStreamAutoControl");
+                bool allow_control = gSavedSettings.getBOOL("InRealmStreamAutoControl");
                 std::string preset = "480p24";
                 std::istringstream opts(words);
                 std::string opt;
@@ -4085,7 +4085,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             if (sub == "on" || sub == "start")
             {
-                int port = gSavedSettings.getInteger("InRealmCompanionPort");
+                int port = gSavedSettings.getS32("InRealmCompanionPort");
                 std::string token = gSavedSettings.getString("InRealmCompanionToken");
                 int explicit_port = 0;
                 std::string arg;
@@ -4421,15 +4421,15 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         || !inrealm_gate::isCreatorModeActive()) return;
                     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
                     raw_body->append(body_str.data(), body_str.size());
-                    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+                    LLCore::HttpOptions::ptr_t options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
                     options->setFollowRedirects(false);
-                    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+                    LLCore::HttpHeaders::ptr_t headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
                     headers->append("Content-Type", "application/json");
                     headers->append("Accept", "application/json");
                     for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
                     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
                         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-                    LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+                    LLCore::HttpRequest::ptr_t req = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
                     LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
                     if (!isLifecycleCurrent(lifecycle_generation)
                         || parcel_request_generation_ != parcel_generation
@@ -4593,17 +4593,17 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
     raw_body->append(body_str.data(), body_str.size());
 
-    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+    LLCore::HttpOptions::ptr_t options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
     options->setFollowRedirects(false);
 
-    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+    LLCore::HttpHeaders::ptr_t headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
     headers->append("Content-Type", "application/json");
     headers->append("Accept", "application/json");
     headers->append("X-InRealm-Gateway", gateway_token_);
 
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmAnchorCmd", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
+    LLCore::HttpRequest::ptr_t http_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
 
     LLSD result = adapter->postRawAndSuspend(http_request, url, raw_body, options, headers);
     if (!isLifecycleCurrent(lifecycle_generation)) return;
