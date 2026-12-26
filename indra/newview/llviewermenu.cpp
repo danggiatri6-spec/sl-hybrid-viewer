@@ -3421,14 +3421,18 @@ namespace inrealm_gate
             LLNotificationsUtil::add("SystemMessageTip", args);
             return;
         }
+        LLSD mode_args;
         if (want_creator)
         {
             gSavedSettings.setBOOL("InRealmCreatorMode", true);
+            mode_args["MESSAGE"] = "InRealm: Full Mode enabled. Scene authoring is available where SL permissions allow.";
         }
         else
         {
             forcePlayerMode();
+            mode_args["MESSAGE"] = "InRealm: Player Mode enabled. Shared scene content is read-only.";
         }
+        LLNotificationsUtil::add("SystemMessageTip", mode_args);
     }
 
     void reset()
