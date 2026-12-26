@@ -25,6 +25,8 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_scene.h"
 
 // file include
 #include "llpanelobject.h"
@@ -1216,6 +1218,11 @@ void LLPanelObject::sendIsPhantom()
 // static
 void LLPanelObject::onCommitParametric( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelObject* self = (LLPanelObject*) userdata;
 
     if (self->mObject.isNull())
@@ -1936,6 +1943,11 @@ void LLPanelObject::clearCtrls()
 // static
 void LLPanelObject::onCommitLock(LLUICtrl *ctrl, void *data)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     // Checkbox will have toggled itself
     LLPanelObject *self = (LLPanelObject *)data;
 
@@ -1950,7 +1962,17 @@ void LLPanelObject::onCommitLock(LLUICtrl *ctrl, void *data)
 void LLPanelObject::onCommitPosition( LLUICtrl* ctrl, void* userdata )
 {
     LLPanelObject* self = (LLPanelObject*) userdata;
-    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown() ;
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        const auto* selected = scene ? scene->getSelectedObject() : nullptr;
+        if (!selected) return;
+        auto transform = selected->transform;
+        transform.position = hybridworld::HWVec3(self->mCtrlPosX->get(), self->mCtrlPosY->get(), self->mCtrlPosZ->get());
+        scene->setObjectTransform(selected->id, transform);
+        return;
+    }
+    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown();
     self->sendPosition(btn_down);
 }
 
@@ -1958,7 +1980,17 @@ void LLPanelObject::onCommitPosition( LLUICtrl* ctrl, void* userdata )
 void LLPanelObject::onCommitScale( LLUICtrl* ctrl, void* userdata )
 {
     LLPanelObject* self = (LLPanelObject*) userdata;
-    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown() ;
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        const auto* selected = scene ? scene->getSelectedObject() : nullptr;
+        if (!selected) return;
+        auto transform = selected->transform;
+        transform.scale = hybridworld::HWVec3(self->mCtrlScaleX->get(), self->mCtrlScaleY->get(), self->mCtrlScaleZ->get());
+        scene->setObjectTransform(selected->id, transform);
+        return;
+    }
+    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown();
     self->sendScale(btn_down);
 }
 
@@ -1966,13 +1998,36 @@ void LLPanelObject::onCommitScale( LLUICtrl* ctrl, void* userdata )
 void LLPanelObject::onCommitRotation( LLUICtrl* ctrl, void* userdata )
 {
     LLPanelObject* self = (LLPanelObject*) userdata;
-    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown() ;
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        const auto* selected = scene ? scene->getSelectedObject() : nullptr;
+        if (!selected) return;
+        const F32 hx = self->mCtrlRotX->get() * DEG_TO_RAD * 0.5f;
+        const F32 hy = self->mCtrlRotY->get() * DEG_TO_RAD * 0.5f;
+        const F32 hz = self->mCtrlRotZ->get() * DEG_TO_RAD * 0.5f;
+        const F32 cx = cosf(hx), sx = sinf(hx), cy = cosf(hy), sy = sinf(hy), cz = cosf(hz), sz = sinf(hz);
+        auto transform = selected->transform;
+        transform.rotation = hybridworld::HWQuat{
+            sx * cy * cz - cx * sy * sz,
+            cx * sy * cz + sx * cy * sz,
+            cx * cy * sz - sx * sy * cz,
+            cx * cy * cz + sx * sy * sz};
+        scene->setObjectTransform(selected->id, transform);
+        return;
+    }
+    bool btn_down = ((LLSpinCtrl*)ctrl)->isMouseHeldDown();
     self->sendRotation(btn_down);
 }
 
 // static
 void LLPanelObject::onCommitPhysics( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelObject* self = (LLPanelObject*) userdata;
     self->sendIsPhysical();
 }
@@ -1980,6 +2035,11 @@ void LLPanelObject::onCommitPhysics( LLUICtrl* ctrl, void* userdata )
 // static
 void LLPanelObject::onCommitTemporary( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelObject* self = (LLPanelObject*) userdata;
     self->sendIsTemporary();
 }
@@ -1987,6 +2047,11 @@ void LLPanelObject::onCommitTemporary( LLUICtrl* ctrl, void* userdata )
 // static
 void LLPanelObject::onCommitPhantom( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelObject* self = (LLPanelObject*) userdata;
     self->sendIsPhantom();
 }
@@ -2006,6 +2071,11 @@ void LLPanelObject::onSelectSculpt(const LLSD& data)
 
 void LLPanelObject::onCommitSculpt( const LLSD& data )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     sendSculpt();
 }
 
@@ -2043,6 +2113,11 @@ void LLPanelObject::onCancelSculpt(const LLSD& data)
 // static
 void LLPanelObject::onCommitSculptType(LLUICtrl *ctrl, void* userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelObject* self = (LLPanelObject*) userdata;
 
     self->sendSculpt();
@@ -2050,6 +2125,11 @@ void LLPanelObject::onCommitSculptType(LLUICtrl *ctrl, void* userdata)
 
 void LLPanelObject::menuDoToSelected(const LLSD& userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     std::string command = userdata.asString();
 
     // paste

@@ -25,12 +25,17 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #ifdef INCLUDE_VLD
 #include "vld.h"
 #endif
 
 #include "llviewermenu.h"
+#include "llappviewer.h"
+#include "llinrealmauthoringpolicy.h"
+#include "llinrealmcreatorgate.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -2238,6 +2243,36 @@ class LLAdvancedDumpAttachments : public view_listener_t
 
 
 
+//////////////////////////////
+// INREALM DEVICE AUTH LOGIN //
+//////////////////////////////
+
+class LLHybridWorldInRealmLogin : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        auto& controller = hybridworld::HybridWorldController::instance();
+        if (!controller.isRuntimeApiConfigured())
+        {
+            LLSD args;
+            args["MESSAGE"] =
+                "Configure InRealmApiBaseUrl, InRealmWorldId, and InRealmScenePackageId "
+                "in Viewer settings before signing in.";
+            LLNotificationsUtil::add("GenericAlert", args);
+            return true;
+        }
+
+        if (controller.requestDeviceAuthorization() == 0)
+        {
+            LLSD args;
+            args["MESSAGE"] = "Could not start InRealm device authorization. Check the API and device client settings.";
+            LLNotificationsUtil::add("GenericAlert", args);
+        }
+        return true;
+    }
+};
+
+
 /////////////////////
 // REBAKE TEXTURES //
 /////////////////////
@@ -3269,6 +3304,241 @@ void handle_toggle_flycam()
     LLViewerJoystick::getInstance()->toggleFlycam();
 }
 
+namespace inrealm_gate
+{
+    namespace
+    {
+        inrealm_authoring::ServerBuildPermission g_server_permission =
+            inrealm_authoring::ServerBuildPermission::Unknown;
+        // A persisted Full Mode preference must never grant authoring before the
+        // active parcel has been proven unmanaged or explicitly build-enabled.
+        bool g_server_gate_active = true;
+    }
+
+    inrealm_authoring::ServerBuildPermission serverPermission()
+    {
+        return g_server_permission;
+    }
+
+    bool serverGateActive()
+    {
+        return g_server_gate_active;
+    }
+
+    bool isCreatorModeActive()
+    {
+        return inrealm_authoring::effectiveCreatorModeEnabled(
+            gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission);
+    }
+
+    void forcePlayerMode()
+    {
+        // Always tear down authoring UI, even if the persisted preference was
+        // already cleared (for example after restart or a parcel permission
+        // change while a floater was restored).
+        gSavedSettings.setBOOL("InRealmCreatorMode", false);
+
+        // LLToolMgr has no separate leaveBuildMode() API. Its edit state
+        // follows the active base tool, so restore the basic toolset and Pie
+        // tool directly before closing any stale authoring floaters.
+
+        // Return to the normal selection tool even if Build's floater was
+        // already hidden when the mode switch occurred.
+        if (gBasicToolset)
+        {
+            LLToolMgr::getInstance()->setCurrentToolset(gBasicToolset);
+            gBasicToolset->selectTool(LLToolPie::getInstance());
+        }
+
+        // Close every Full-Mode-only floater that may have been opened before
+        // switching modes. Handler guards remain the second line of defense;
+        // this prevents stale authoring UI from remaining interactive/visible.
+        static const char* creator_floaters[] =
+        {
+            "build",
+            "build_options",
+            "bulk_upload",
+            "gltf_asset_editor",
+            "material_editor",
+            "live_material_editor",
+            "script_colors",
+            "preview_scriptedit",
+            "upload_model",
+            "upload_script"
+        };
+
+        for (const char* floater_name : creator_floaters)
+        {
+            LLFloaterReg::hideInstance(floater_name);
+        }
+    }
+
+    void applyServerPermission(inrealm_authoring::ServerBuildPermission permission, bool server_gate_active)
+    {
+        const bool was_denied = g_server_gate_active
+            && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied;
+        g_server_permission = permission;
+        g_server_gate_active = server_gate_active;
+
+        if (inrealm_authoring::shouldForceExitAuthoring(
+                gSavedSettings.getBOOL("InRealmCreatorMode"), g_server_gate_active, g_server_permission))
+        {
+            // Unknown also forces Player silently while the new parcel is checked.
+            forcePlayerMode();
+        }
+        // Notify on an explicit denial transition, even if Unknown already
+        // forced the viewer into Player before the response arrived.
+        if (g_server_gate_active
+            && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied
+            && !was_denied)
+        {
+            LLSD args;
+            args["MESSAGE"] = "InRealm: this parcel does not grant you Full Mode permission. Switched to Player Mode.";
+            LLNotificationsUtil::add("SystemMessageTip", args);
+        }
+    }
+
+    void toggleCreatorMode()
+    {
+        const bool want_creator = !gSavedSettings.getBOOL("InRealmCreatorMode");
+        if (want_creator && !inrealm_authoring::canEnterAuthoringMode(g_server_gate_active, g_server_permission))
+        {
+            LLSD args;
+            if (g_server_gate_active
+                && g_server_permission == inrealm_authoring::ServerBuildPermission::Unknown)
+            {
+                args["MESSAGE"] = "InRealm: checking Full Mode access for this parcel. Player Mode remains active until the server confirms permission.";
+            }
+            else if (g_server_gate_active
+                     && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied)
+            {
+                args["MESSAGE"] = "InRealm: this parcel does not grant your avatar Full Mode permission. Player Mode remains active.";
+            }
+            else
+            {
+                args["MESSAGE"] = "InRealm: Full Mode is currently unavailable. Player Mode remains active.";
+            }
+            LLNotificationsUtil::add("SystemMessageTip", args);
+            return;
+        }
+        LLSD mode_args;
+        if (want_creator)
+        {
+            gSavedSettings.setBOOL("InRealmCreatorMode", true);
+            mode_args["MESSAGE"] = "InRealm: Full Mode enabled. Scene authoring is available where SL permissions allow.";
+        }
+        else
+        {
+            forcePlayerMode();
+            mode_args["MESSAGE"] = "InRealm: Player Mode enabled. Shared scene content is read-only.";
+        }
+        LLNotificationsUtil::add("SystemMessageTip", mode_args);
+    }
+
+    void reset()
+    {
+        // Leaving the authenticated parcel context (logout, no parcel, local
+        // pack or offline mode) must not carry a previous Full Mode session
+        // into the next context. The user can explicitly re-enter Full Mode
+        // after the new context is established.
+        g_server_permission = inrealm_authoring::ServerBuildPermission::Unknown;
+        g_server_gate_active = false;
+        forcePlayerMode();
+    }
+}
+
+class LLInRealmToggleCreatorMode : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        inrealm_gate::toggleCreatorMode();
+        return true;
+    }
+};
+
+// InRealm Local: pick a ".inrealm" scene pack from disk and open it offline.
+// The pack is imported into the local scene library first (replacing the same
+// scene id if present), so no cloud sign-in or network access is involved.
+class LLInRealmOpenLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        LLFilePickerReplyThread::startPicker(
+            [](const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter, LLFilePicker::ESaveFilter)
+            {
+                if (LLAppViewer::instance()->quitRequested())
+                {
+                    return;
+                }
+                if (!filenames.empty())
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::instance().openLocalScenePackFile(filenames[0]);
+                }
+            },
+            LLFilePicker::FFLOAD_ALL,
+            false);
+        return true;
+    }
+};
+
+// InRealm Local: close the active local scene pack and restore this parcel's
+// cloud scene (if one is configured) or standard Second Life rendering.
+class LLInRealmCloseLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().closeLocalScenePack();
+        return true;
+    }
+};
+
+// InRealm Creator local export: save the current builder scene as a ".inrealm"
+// pack via the cross-platform save dialog. Purely local (no cloud, no owner key).
+class LLInRealmExportLocalScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        std::string title = "Untitled Scene";
+        if (LLViewerRegion* region = gAgent.getRegion())
+        {
+            title = region->getName() + " Scene";
+        }
+        const std::string proposed_name =
+            hybridworld::inrealm::InRealmSceneBuilder::localPackSceneIdForTitle(title) + ".inrealm";
+        LLFilePickerReplyThread::startPicker(
+            [title](const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter, LLFilePicker::ESaveFilter)
+            {
+                if (LLAppViewer::instance()->quitRequested())
+                {
+                    return;
+                }
+                if (filenames.empty())
+                {
+                    return;
+                }
+                std::string msg;
+                hybridworld::inrealm::InRealmSlHostBridge::instance().exportLocalScenePackToFile(title, filenames[0], msg);
+            },
+            LLFilePicker::FFSAVE_ALL,
+            proposed_name);
+        return true;
+    }
+};
+
+// InRealm Creator cloud publish: uses the configured provisioned owner
+// credential (InRealmOwnerApiKey) and shows the exact failure reason if any step
+// (PATCH, upload, revision, publish, verification GET) fails.
+class LLInRealmPublishScene : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().submitCurrentSceneForReview("");
+        return true;
+    }
+};
+
+
+
 class LLObjectBuild : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
@@ -3331,6 +3601,7 @@ void update_camera()
 
 void handle_object_edit()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     update_camera();
 
     LLFloaterReg::showInstance("build");
@@ -3352,6 +3623,7 @@ void handle_object_edit()
 
 void handle_object_edit_gltf_material()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (!LLFloaterReg::instanceVisible("build"))
     {
         handle_object_edit(); // does update_camera();
@@ -3488,6 +3760,7 @@ class LLLandEnableBuyPass : public view_listener_t
 
 bool enable_object_edit()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
     if (!isAgentAvatarValid()) return false;
 
     // *HACK:  The new "prelude" Help Islands have a build sandbox area,
@@ -4888,6 +5161,7 @@ class LLViewToggleUI : public view_listener_t
 
 void handle_object_owner_permissive()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     // only send this if they're a god.
     if(gAgent.isGodlike())
     {
@@ -4899,6 +5173,7 @@ void handle_object_owner_permissive()
 
 void handle_object_owner_self()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     // only send this if they're a god.
     if(gAgent.isGodlike())
     {
@@ -4909,6 +5184,7 @@ void handle_object_owner_self()
 // Shortcut to set owner permissions to not editable.
 void handle_object_lock()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     LLSelectMgr::getInstance()->selectionSetObjectPermissions(PERM_OWNER, false, PERM_MODIFY);
 }
 
@@ -5254,6 +5530,11 @@ void handle_take_separate_copy()
 
 void handle_link_objects()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     if (LLSelectMgr::getInstance()->getSelection()->isEmpty())
     {
         LLFloaterReg::toggleInstanceOrBringToFront("places");
@@ -5266,6 +5547,11 @@ void handle_link_objects()
 
 void handle_unlink_objects()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     if (LLSelectMgr::getInstance()->getSelection()->isEmpty())
     {
         LLPanel* visited_panel = LLFloaterSidePanelContainer::getPanel("places", "Teleport History");
@@ -6359,12 +6645,18 @@ bool enable_spellcheck_add_to_ignore(const LLUICtrl* ctrl)
 
 bool enable_object_return()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
     return (!LLSelectMgr::getInstance()->getSelection()->isEmpty() &&
         (gAgent.isGodlike() || can_derez(DRD_RETURN_TO_OWNER)));
 }
 
 bool enable_object_delete()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return false;
+    }
+
     bool new_value =
 #ifdef HACKED_GODLIKE_VIEWER
     true;
@@ -6409,6 +6701,7 @@ static void return_objects(LLObjectsReturnPackage *objectsReturnPackage, const L
 
 void handle_object_return()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (!LLSelectMgr::getInstance()->getSelection()->isEmpty())
     {
         LLObjectsReturnPackage *objectsReturnPackage = new LLObjectsReturnPackage();
@@ -6423,6 +6716,11 @@ void handle_object_return()
 
 void handle_object_delete()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
 
         if (LLSelectMgr::getInstance())
         {
@@ -6440,6 +6738,10 @@ void handle_object_delete()
 
 void handle_force_delete()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
     LLSelectMgr::getInstance()->selectForceDelete();
 }
 
@@ -8107,6 +8409,8 @@ namespace
 
 bool queue_actions(LLFloaterScriptQueue* q, const std::string& msg)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     QueueObjects func(q);
     LLSelectMgr *mgr = LLSelectMgr::getInstance();
     LLObjectSelectionHandle selectHandle = mgr->getSelection();
@@ -10319,6 +10623,7 @@ void initialize_menus()
     view_listener_t::addMenu(new LLAdvancedCheckDebugCharacterVis(), "Advanced.CheckDebugCharacterVis");
     view_listener_t::addMenu(new LLAdvancedDumpAttachments(), "Advanced.DumpAttachments");
     view_listener_t::addMenu(new LLAdvancedRebakeTextures(), "Advanced.RebakeTextures");
+    view_listener_t::addMenu(new LLHybridWorldInRealmLogin(), "HybridWorld.InRealmLogin");
     view_listener_t::addMenu(new LLAdvancedDebugAvatarTextures(), "Advanced.DebugAvatarTextures");
     view_listener_t::addMenu(new LLAdvancedDumpAvatarLocalTextures(), "Advanced.DumpAvatarLocalTextures");
     // Advanced > Network
@@ -10545,6 +10850,11 @@ void initialize_menus()
     enable.add("EnableTerrainLocalPaintMap", std::bind(&enable_terrain_local_paintmap));
 
     view_listener_t::addMenu(new LLFloaterVisible(), "FloaterVisible");
+    view_listener_t::addMenu(new LLInRealmToggleCreatorMode(), "InRealm.ToggleCreatorMode");
+    view_listener_t::addMenu(new LLInRealmOpenLocalScene(), "InRealm.OpenLocalScene");
+    view_listener_t::addMenu(new LLInRealmCloseLocalScene(), "InRealm.CloseLocalScene");
+    view_listener_t::addMenu(new LLInRealmExportLocalScene(), "InRealm.ExportLocalScene");
+    view_listener_t::addMenu(new LLInRealmPublishScene(), "InRealm.PublishScene");
     view_listener_t::addMenu(new LLShowSidetrayPanel(), "ShowSidetrayPanel");
     view_listener_t::addMenu(new LLSidetrayPanelVisible(), "SidetrayPanelVisible");
     view_listener_t::addMenu(new LLSomethingSelected(), "SomethingSelected");

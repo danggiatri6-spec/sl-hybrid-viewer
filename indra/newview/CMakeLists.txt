@@ -84,6 +84,39 @@ configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
     gltfscenemanager.cpp
+    hybridworld/hybridworld_object.cpp
+    hybridworld/hybridworld_state.cpp
+    hybridworld/hybridworld_render_adapter.cpp
+    hybridworld/hybridworld_scene.cpp
+    hybridworld/hybridworld_scene_package.cpp
+    hybridworld/hybridworld_presentation_adapter.cpp
+    hybridworld/hybridworld_input_router.cpp
+    hybridworld/hybridworld_character_controller.cpp
+    hybridworld/hybridworld_runtime_api.cpp
+    hybridworld/hybridworld_scene_delivery.cpp
+    hybridworld/hybridworld_scene_package_downloader.cpp
+    hybridworld/hybridworld_runtime_websocket.cpp
+    hybridworld/hybridworld_sync_protocol.cpp
+    hybridworld/hybridworld_sync_client.cpp
+    hybridworld/hybridworld_controller.cpp
+    hybridworld/hybridworld_viewer_bridge.cpp
+    ../../hybridworld/inrealm_mode/inrealm_asset_loader.cpp
+    ../../hybridworld/inrealm_mode/inrealm_mode_controller.cpp
+    ../../hybridworld/inrealm_mode/inrealm_parcel_filter.cpp
+    ../../hybridworld/inrealm_mode/inrealm_scene_builder.cpp
+    ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp
+    ../../hybridworld/inrealm_mode/inrealm_local_scene_pack.cpp
+    ../../hybridworld/inrealm_mode/inrealm_visibility_policy.cpp
+    ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.cpp
+    ../../hybridworld/inrealm_mode/inrealm_water_renderer.cpp
+    ../../hybridworld/companion/inrealm_companion_bridge.cpp
+    ../../hybridworld/companion/inrealm_clean_feed_controller.cpp
+    ../../hybridworld/companion/inrealm_companion_sl_adapter.cpp
+    ../../hybridworld/companion/inrealm_local_transport.cpp
+    ../../hybridworld/companion/inrealm_sidecar_host.cpp
+    ../../hybridworld/companion/inrealm_clean_feed_runtime.cpp
+    llavatarcatalogstorage.cpp
+    llpanelavatarcatalog.cpp
     gltf/asset.cpp
     gltf/accessor.cpp
     gltf/primitive.cpp
@@ -770,8 +803,56 @@ set(VIEWER_BINARY_NAME "secondlife-bin" CACHE STRING
 
 set(viewer_HEADER_FILES
     CMakeLists.txt
+    hybridworld/hybridworld_camera_rig.h
+    hybridworld/hybridworld_space_transform.h
+    hybridworld/hybridworld_object.h
+    hybridworld/hybridworld_scene_delivery.h
+    hybridworld/hybridworld_scene_package.h
+    hybridworld/hybridworld_scene_package_downloader.h
+    ../../hybridworld/inrealm_mode/inrealm_asset_limits_policy.h
+    ../../hybridworld/inrealm_mode/inrealm_asset_loader.h
+    ../../hybridworld/inrealm_mode/inrealm_mode_controller.h
+    ../../hybridworld/inrealm_mode/inrealm_mode_types.h
+    ../../hybridworld/inrealm_mode/inrealm_parcel_filter.h
+    ../../hybridworld/inrealm_mode/inrealm_scene_builder.h
+    ../../hybridworld/inrealm_mode/inrealm_scene_pack_policy.h
+    ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h
+    ../../hybridworld/inrealm_mode/inrealm_local_scene_pack.h
+    ../../hybridworld/inrealm_mode/inrealm_visibility_policy.h
+    ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.h
+    ../../hybridworld/inrealm_mode/inrealm_water_renderer.h
+    ../../hybridworld/companion/inrealm_clean_feed_controller.h
+    ../../hybridworld/companion/inrealm_clean_feed_policy.h
+    ../../hybridworld/companion/inrealm_clean_feed_runtime.h
+    ../../hybridworld/companion/inrealm_companion_bridge.h
+    ../../hybridworld/companion/inrealm_companion_control_policy.h
+    ../../hybridworld/companion/inrealm_companion_sl_adapter.h
+    ../../hybridworld/companion/inrealm_companion_types.h
+    ../../hybridworld/companion/inrealm_local_transport.h
+    ../../hybridworld/companion/inrealm_sidecar_host.h
+    ../../hybridworld/companion/inrealm_sidecar_launch_policy.h
+    llinrealmauthoringpolicy.h
+    llinrealmcreatorgate.h
+    llavatarcatalogstorage.h
+    llpanelavatarcatalog.h
     ViewerInstall.cmake
     gltfscenemanager.h
+    hybridworld/hybridworld_types.h
+    hybridworld/hybridworld_interfaces.h
+    hybridworld/hybridworld_settings.h
+    hybridworld/hybridworld_state.h
+    hybridworld/hybridworld_render_adapter.h
+    hybridworld/hybridworld_scene.h
+    hybridworld/hybridworld_presentation_adapter.h
+    hybridworld/hybridworld_input_router.h
+    hybridworld/hybridworld_character_controller.h
+    hybridworld/hybridworld_runtime_api.h
+    hybridworld/hybridworld_runtime_websocket.h
+    hybridworld/hybridworld_runtime_session.h
+    hybridworld/hybridworld_sync_protocol.h
+    hybridworld/hybridworld_sync_client.h
+    hybridworld/hybridworld_controller.h
+    hybridworld/hybridworld_viewer_bridge.h
     groupchatlistener.h
     gltf/asset.h
     gltf/accessor.h

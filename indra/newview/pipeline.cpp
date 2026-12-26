@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "pipeline.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 // library includes
 #include "llimagepng.h"
@@ -63,6 +64,8 @@
 #include "lldrawpoolwater.h"
 #include "llface.h"
 #include "llfeaturemanager.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llfloatertelehub.h"
 #include "llfloaterreg.h"
 #include "llhudmanager.h"
@@ -2540,6 +2543,16 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
             LLSpatialPartition* part = region->getSpatialPartition(i);
             if (part)
             {
+                if (hybridworld::HybridWorldController::instance().isActive())
+                {
+                    const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
+                    if ((hw_settings.hide_sl_terrain && part->mDrawableType == LLPipeline::RENDER_TYPE_TERRAIN) ||
+                        (hw_settings.hide_sl_water && (part->mDrawableType == LLPipeline::RENDER_TYPE_WATER || part->mDrawableType == LLPipeline::RENDER_TYPE_VOIDWATER)) ||
+                        (hw_settings.hide_sl_world_objects && (part->mDrawableType == LLPipeline::RENDER_TYPE_GRASS || part->mDrawableType == LLPipeline::RENDER_TYPE_TREE)))
+                    {
+                        continue;
+                    }
+                }
                 if (hasRenderType(part->mDrawableType))
                 {
                     part->cull(camera);
@@ -2555,7 +2568,11 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         }
     }
 
-    if (hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
+    const bool hide_hw_sky = hybridworld::HybridWorldController::instance().isActive() &&
+                             hybridworld::HybridWorldController::instance().settings().hide_sl_sky_geometry;
+
+    if (!hide_hw_sky &&
+        hasRenderType(LLPipeline::RENDER_TYPE_SKY) &&
         gSky.mVOSkyp.notNull() &&
         gSky.mVOSkyp->mDrawable.notNull())
     {
@@ -2565,7 +2582,8 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
         stop_glerror();
     }
 
-    if (hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
+    if (!hide_hw_sky &&
+        hasRenderType(LLPipeline::RENDER_TYPE_WL_SKY) &&
         gPipeline.canUseWindLightShaders() &&
         gSky.mVOWLSkyp.notNull() &&
         gSky.mVOWLSkyp->mDrawable.notNull())
@@ -2919,6 +2937,11 @@ void LLPipeline::markVisible(LLDrawable *drawablep, LLCamera& camera)
                     if (vobj) // this test may not be needed, see above
                     {
                         LLVOAvatar* av = vobj->asAvatar();
+                        if (av && hybridworld::inrealm::InRealmSlHostBridge::instanceExists()
+                            && !hybridworld::inrealm::InRealmSlHostBridge::instance().shouldRenderAvatar(av))
+                        {
+                            return; // hide attachments of outside-parcel avatars in InRealm mode
+                        }
                         if (av &&
                             ((!sImpostorRender && av->isImpostor()) //ignore impostor flag during impostor pass
                              || av->isInMuteList()
@@ -2933,6 +2956,19 @@ void LLPipeline::markVisible(LLDrawable *drawablep, LLCamera& camera)
         }
         else
         {
+            LLViewerObject* mv_vobj = drawablep->getVObj();
+            if (mv_vobj && hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+            {
+                auto& inrealm_bridge = hybridworld::inrealm::InRealmSlHostBridge::instance();
+                if (LLVOAvatar* mv_av = mv_vobj->asAvatar())
+                {
+                    if (!inrealm_bridge.shouldRenderAvatar(mv_av)) return;
+                }
+                else if (!inrealm_bridge.shouldRenderObject(mv_vobj))
+                {
+                    return;
+                }
+            }
 
             sCull->pushDrawable(drawablep);
         }
@@ -3312,14 +3348,20 @@ void LLPipeline::stateSort(LLDrawable* drawablep, LLCamera& camera)
 
     if (drawablep->isAvatar())
     { //don't draw avatars beyond render distance or if we don't have a spatial group.
-        if ((drawablep->getSpatialGroup() == NULL) ||
-            (drawablep->getSpatialGroup()->mDistance > LLVOAvatar::sRenderDistance))
+        LLVOAvatar* avatarp = (LLVOAvatar*) drawablep->getVObj().get();
+        bool bypass_cull = avatarp &&
+            hybridworld::HybridWorldPresentationAdapter::shouldBypassSLAnchorCulling(
+                hybridworld::HybridWorldController::instance().isActive(),
+                hybridworld::HybridWorldController::instance().state(),
+                avatarp->getID().asString());
+        if (!bypass_cull &&
+            ((drawablep->getSpatialGroup() == NULL) ||
+             (drawablep->getSpatialGroup()->mDistance > LLVOAvatar::sRenderDistance)))
         {
             return;
         }
 
-        LLVOAvatar* avatarp = (LLVOAvatar*) drawablep->getVObj().get();
-        if (!avatarp->isVisible())
+        if (!avatarp || !avatarp->isVisible())
         {
             return;
         }
@@ -3648,6 +3690,10 @@ void LLPipeline::postSort(LLCamera &camera)
             for (LLSpatialGroup::drawmap_elem_t::iterator k = src_vec.begin(); k != src_vec.end(); ++k)
             {
                 LLDrawInfo *info = *k;
+                if (!hybridworld::HybridWorldViewerBridge::shouldRenderDrawInfo(group, info))
+                {
+                    continue;
+                }
 
                 sCull->pushDrawInfo(j->first, info);
                 if (!sShadowRender && !sReflectionRender && !gCubeSnapshot)
@@ -3677,7 +3723,8 @@ void LLPipeline::postSort(LLCamera &camera)
                     }
                 }
 
-                if (hasRenderType(LLDrawPool::POOL_ALPHA))
+                if (hasRenderType(LLDrawPool::POOL_ALPHA) &&
+                    hybridworld::HybridWorldViewerBridge::shouldRenderSpatialGroup(group))
                 {
                     sCull->pushAlphaGroup(group);
                 }
@@ -4004,6 +4051,32 @@ void LLPipeline::renderHighlights()
 //debug use
 U32 LLPipeline::sCurRenderPoolType = 0 ;
 
+namespace
+{
+bool inRealmSkipNativePool(U32 pool_type)
+{
+    if (pool_type != LLDrawPool::POOL_TERRAIN && pool_type != LLDrawPool::POOL_WATER
+        && pool_type != LLDrawPool::POOL_WATEREXCLUSION)
+    {
+        return false;
+    }
+    if (!hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+    {
+        return false;
+    }
+    const auto& bridge = hybridworld::inrealm::InRealmSlHostBridge::instance();
+    return pool_type == LLDrawPool::POOL_TERRAIN
+        ? !bridge.shouldRenderSlNativeTerrain()
+        : !bridge.shouldRenderSlNativeWater();
+}
+
+bool inRealmNativeWaterVisible()
+{
+    if (!hybridworld::inrealm::InRealmSlHostBridge::instanceExists()) return true;
+    return hybridworld::inrealm::InRealmSlHostBridge::instance().shouldRenderSlNativeWater();
+}
+} // namespace
+
 void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
 {
     LLAppViewer::instance()->pingMainloopTimeout("Pipeline:RenderGeomDeferred");
@@ -4045,7 +4118,7 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
         for (pool_set_t::iterator iter = mPools.begin(); iter != mPools.end(); ++iter)
         {
             LLDrawPool *poolp = *iter;
-            if (hasRenderType(poolp->getType()))
+            if (hasRenderType(poolp->getType()) && !inRealmSkipNativePool(poolp->getType()))
             {
                 poolp->prerender();
             }
@@ -4084,7 +4157,7 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
             }
 
             pool_set_t::iterator iter2 = iter1;
-            if (hasRenderType(poolp->getType()) && poolp->getNumDeferredPasses() > 0)
+            if (hasRenderType(poolp->getType()) && !inRealmSkipNativePool(poolp->getType()) && poolp->getNumDeferredPasses() > 0)
             {
                 LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("deferred pool render");
 
@@ -4130,6 +4203,23 @@ void LLPipeline::renderGeomDeferred(LLCamera& camera, bool do_occlusion)
         gGLLastMatrix = NULL;
         gGL.matrixMode(LLRender::MM_MODELVIEW);
         gGL.loadMatrix(gGLModelView);
+
+        if (hybridworld::HybridWorldController::instance().isActive())
+        {
+            LLVertexBuffer::unbind();
+            hybridworld::HybridWorldController::instance().scene().renderOpaque();
+            LLVertexBuffer::unbind();
+            stop_glerror();
+        }
+
+        // Render InRealm sky dome, terrain layers and scene objects in main world camera pass
+        // while Standard SL sky stays visible; strictly inactive outside InRealmParcelMode.
+        if (&camera == LLViewerCamera::getInstance() && !gCubeSnapshot && !sRenderingHUDs
+            && hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+        {
+            hybridworld::inrealm::InRealmSlHostBridge::instance().renderWorldPass(
+                static_cast<double>(gFrameTimeSeconds), LLViewerCamera::getInstance()->getOrigin());
+        }
 
         gGL.setColorMask(true, false);
 
@@ -4203,7 +4293,7 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
 
         if (cur_type >= water_exclusion_pass && !done_water_exclusion)
         { // do water exclusion against depth buffer before rendering alpha
-            doWaterExclusionMask();
+            if (inRealmNativeWaterVisible()) doWaterExclusionMask();
             done_water_exclusion = true;
         }
 
@@ -4211,16 +4301,27 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
         { // do atmospherics against depth buffer before rendering alpha
             doAtmospherics();
             done_atmospherics = true;
+            if (!LLPipeline::sRenderingHUDs && !gCubeSnapshot &&
+                hybridworld::HybridWorldController::instance().isActive())
+            {
+                gGLLastMatrix = NULL;
+                gGL.matrixMode(LLRender::MM_MODELVIEW);
+                gGL.loadMatrix(gGLModelView);
+                LLVertexBuffer::unbind();
+                hybridworld::HybridWorldController::instance().scene().renderAlpha();
+                LLVertexBuffer::unbind();
+                stop_glerror();
+            }
         }
 
         if (cur_type >= water_haze_pass && !done_water_haze)
         { // do water haze against depth buffer before rendering alpha
-            doWaterHaze();
+            if (inRealmNativeWaterVisible()) doWaterHaze();
             done_water_haze = true;
         }
 
         pool_set_t::iterator iter2 = iter1;
-        if (hasRenderType(poolp->getType()) && poolp->getNumPostDeferredPasses() > 0)
+        if (hasRenderType(poolp->getType()) && !inRealmSkipNativePool(poolp->getType()) && poolp->getNumPostDeferredPasses() > 0)
         {
             LL_PROFILE_ZONE_NAMED_CATEGORY_DRAWPOOL("deferred poolrender");
 
@@ -4269,6 +4370,14 @@ void LLPipeline::renderGeomPostDeferred(LLCamera& camera)
     gGLLastMatrix = NULL;
     gGL.matrixMode(LLRender::MM_MODELVIEW);
     gGL.loadMatrix(gGLModelView);
+
+    // InRealm water layers and weather particles after native post-deferred pass.
+    if (&camera == LLViewerCamera::getInstance() && !sRenderingHUDs && !gCubeSnapshot
+        && hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().renderPostAlphaPass(
+            static_cast<double>(gFrameTimeSeconds), LLViewerCamera::getInstance()->getOrigin());
+    }
 
     if (!gCubeSnapshot)
     {
@@ -6617,6 +6726,18 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
 
         for (U32 j = 0; j < LLViewerRegion::NUM_PARTITIONS; j++)
         {
+            if (hybridworld::HybridWorldController::instance().isActive())
+            {
+                const auto& hw_settings = hybridworld::HybridWorldController::instance().settings();
+                if ((hw_settings.hide_sl_terrain && j == LLViewerRegion::PARTITION_TERRAIN) ||
+                    (hw_settings.hide_sl_world_objects &&
+                     (j == LLViewerRegion::PARTITION_VOLUME ||
+                      j == LLViewerRegion::PARTITION_TREE ||
+                      j == LLViewerRegion::PARTITION_GRASS)))
+                {
+                    continue;
+                }
+            }
             if ((j == LLViewerRegion::PARTITION_VOLUME) ||
                 (j == LLViewerRegion::PARTITION_BRIDGE) ||
                 (j == LLViewerRegion::PARTITION_AVATAR) || // for attachments
@@ -6629,6 +6750,11 @@ LLViewerObject* LLPipeline::lineSegmentIntersectInWorld(const LLVector4a& start,
                 if (part && hasRenderType(part->mDrawableType))
                 {
                     LLDrawable* hit = part->lineSegmentIntersect(start, local_end, pick_transparent, pick_rigged, pick_unselectable, pick_reflection_probe, face_hit, &position, tex_coord, normal, tangent);
+                    if (hit && hybridworld::HybridWorldController::instance().isActive() &&
+                        !hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(hit->getVObj()))
+                    {
+                        hit = NULL;
+                    }
                     if (hit)
                     {
                         drawable = hit;

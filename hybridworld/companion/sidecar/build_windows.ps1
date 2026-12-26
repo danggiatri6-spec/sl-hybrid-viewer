@@ -1,0 +1,91 @@
+[CmdletBinding()]
+param(
+    [string]$Python = "python",
+    [string]$Ffmpeg = "ffmpeg"
+)
+$ErrorActionPreference = "Stop"
+$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+Push-Location $Here
+try {
+    & $Python -m pip install --upgrade pip
+    & $Python -m pip install -r requirements.txt
+    & $Python -m pip install -r requirements-build.txt
+
+    $FfmpegCommand = Get-Command $Ffmpeg -ErrorAction Stop
+    $FfmpegPath = $FfmpegCommand.Source
+    if (-not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
+        throw "FFmpeg executable not found: $FfmpegPath"
+    }
+    # Normalize the imageio-ffmpeg versioned filename to ffmpeg.exe so
+    # shutil.which("ffmpeg") behaves the same on developer PCs and CI runners.
+    # This test copy is not included in the Viewer Sidecar package.
+    $FfmpegTestDir = Join-Path $env:TEMP "inrealm-sidecar-ffmpeg"
+    New-Item -ItemType Directory -Force -Path $FfmpegTestDir | Out-Null
+    $FfmpegTestPath = Join-Path $FfmpegTestDir "ffmpeg.exe"
+    if ((Resolve-Path -LiteralPath $FfmpegPath).Path -ne $FfmpegTestPath) {
+        Copy-Item -LiteralPath $FfmpegPath -Destination $FfmpegTestPath -Force
+    }
+    $FfmpegPath = $FfmpegTestPath
+    $env:PATH = $FfmpegTestDir + ";" + $env:PATH
+
+    & $Python -m unittest discover -s tests -p "test_*.py" -v
+    if ($LASTEXITCODE -ne 0) { throw "Sidecar unit tests failed ($LASTEXITCODE)." }
+
+    $Entry = Join-Path $Here "inrealm_stream_sidecar.py"
+    $PyInstallerArgs = @(
+        "--noconfirm", "--clean", "--onefile",
+        "--name", "inrealm-stream-sidecar",
+        "--collect-all", "aiohttp",
+        "--collect-all", "av",
+        "--collect-all", "aiortc",
+        "--collect-all", "aioice",
+        "--collect-all", "pylibsrtp",
+        "--collect-all", "cryptography",
+        "--hidden-import", "aiohttp",
+        "--hidden-import", "av",
+        "--hidden-import", "aiortc",
+        "--hidden-import", "aioice",
+        "--hidden-import", "pylibsrtp",
+        "--hidden-import", "cryptography.hazmat.bindings._rust",
+        $Entry
+    )
+    & $Python -m PyInstaller @PyInstallerArgs
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)." }
+
+    $Exe = Join-Path $Here "dist\inrealm-stream-sidecar.exe"
+    if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
+        throw "Expected frozen executable was not created: $Exe"
+    }
+
+    $Output = & $Exe --check-deps --ffmpeg $FfmpegPath 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Frozen Sidecar preflight failed: $($Output -join [Environment]::NewLine)"
+    }
+    $Status = ($Output -join "").Trim() | ConvertFrom-Json
+    if (-not $Status.ok -or $Status.missing.Count -ne 0) {
+        throw "Frozen Sidecar dependency report is not healthy: $($Output -join '')"
+    }
+
+    $OutDir = Join-Path $Here "dist\inrealm-sidecar-package"
+    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    Copy-Item -LiteralPath $Exe -Destination $OutDir
+    Copy-Item -LiteralPath (Join-Path $Here "README.md") -Destination $OutDir
+@"
+InRealm Stream Sidecar Windows package
+======================================
+
+The executable bundles the Python runtime and WebRTC Python dependencies.
+FFmpeg is intentionally external: install a Windows FFmpeg build and configure
+InRealmStreamFfmpegPath in the Viewer debug settings to the full ffmpeg.exe path.
+
+Preflight:
+  inrealm-stream-sidecar.exe --check-deps --ffmpeg "C:\path\to\ffmpeg.exe"
+
+Do not put Owner API keys or publisher credentials in command-line arguments.
+The Viewer passes the Owner key through the child process environment.
+"@ | Set-Content -Encoding UTF8 (Join-Path $OutDir "INSTALL.txt")
+    Write-Host "Frozen Sidecar package ready: $OutDir"
+}
+finally {
+    Pop-Location
+}

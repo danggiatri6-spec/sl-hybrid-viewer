@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "lljoystickbutton.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // Library includes
 #include "llcoord.h"
@@ -287,6 +288,9 @@ EJoystickQuadrant LLJoystick::quadrantFromName(const std::string& sQuadrant)
 
 void LLJoystickAgentTurn::onHeldDown()
 {
+    // Native Move floater joysticks must not drive the anchored SL Agent.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     F32 time = getElapsedHeldDownTime();
     updateSlop();
 
@@ -351,6 +355,9 @@ void LLJoystickAgentTurn::onHeldDown()
 
 void LLJoystickAgentSlide::onMouseUp()
 {
+    // Native Move floater joysticks must not drive the anchored SL Agent.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     F32 time = getElapsedHeldDownTime();
     if( time < NUDGE_TIME )
     {
@@ -372,6 +379,9 @@ void LLJoystickAgentSlide::onMouseUp()
 
 void LLJoystickAgentSlide::onHeldDown()
 {
+    // Native Move floater joysticks must not drive the anchored SL Agent.
+    if (hybridworld::HybridWorldController::instance().isActive()) return;
+
     //LL_INFOS() << "slide left/right (and/or move forward/backward)" << LL_ENDL;
 
     updateSlop();

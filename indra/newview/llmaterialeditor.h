@@ -168,6 +168,7 @@ class LLMaterialEditor : public LLPreview, public LLVOInventoryListener
     // llpanel
     bool postBuild() override;
     void onClickCloseBtn(bool app_quitting = false) override;
+    void onOpen(const LLSD& key) override;
 
     void onClose(bool app_quitting) override;
     void draw() override;

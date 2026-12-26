@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "lltoolbrush.h"
 #include "lltoolselectland.h"
@@ -114,6 +115,12 @@ U8 LLToolBrushLand::getBrushIndex()
 void LLToolBrushLand::modifyLandAtPointGlobal(const LLVector3d &pos_global,
                                               MASK mask)
 {
+    // HybridWorld terrain is an independent heightfield; never touch SL LLSurface or send ModifyLand.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     S32 radioAction = gSavedSettings.getS32("RadioLandBrushAction");
 
     mLastAffectedRegions.clear();
@@ -193,6 +200,11 @@ void LLToolBrushLand::modifyLandAtPointGlobal(const LLVector3d &pos_global,
 
 void LLToolBrushLand::modifyLandInSelectionGlobal()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     if (LLViewerParcelMgr::getInstance()->selectionEmpty())
     {
         return;
@@ -362,6 +374,11 @@ void LLToolBrushLand::brush( void )
 
 bool LLToolBrushLand::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
+
     bool handled = false;
 
     // Find the z value of the initial click.
@@ -405,6 +422,17 @@ bool LLToolBrushLand::handleMouseDown(S32 x, S32 y, MASK mask)
 
 bool LLToolBrushLand::handleHover( S32 x, S32 y, MASK mask )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture())
+        {
+            setMouseCapture(false);
+            gIdleCallbacks.deleteFunction(&LLToolBrushLand::onIdle, (void*)this);
+            LLViewerParcelMgr::getInstance()->setSelectionVisible(true);
+        }
+        return true;
+    }
+
     LL_DEBUGS("UserInput") << "hover handled by LLToolBrushLand ("
                                 << (hasMouseCapture() ? "active":"inactive")
                                 << ")" << LL_ENDL;
@@ -427,6 +455,17 @@ bool LLToolBrushLand::handleHover( S32 x, S32 y, MASK mask )
 
 bool LLToolBrushLand::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture())
+        {
+            setMouseCapture(false);
+            gIdleCallbacks.deleteFunction(&LLToolBrushLand::onIdle, (void*)this);
+            LLViewerParcelMgr::getInstance()->setSelectionVisible(true);
+        }
+        return true;
+    }
+
     bool handled = false;
     mLastAffectedRegions.clear();
     if( hasMouseCapture() )

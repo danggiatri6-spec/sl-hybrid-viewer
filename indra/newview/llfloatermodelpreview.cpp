@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llmodelloader.h"
 #include "llmodelpreview.h"
@@ -358,6 +359,11 @@ void LLFloaterModelPreview::initModelPreview()
 //static
 void LLFloaterModelPreview::showModelPreview(const LLUUID& dest_folder)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     LLFloaterModelPreview* fmp = (LLFloaterModelPreview*)LLFloaterReg::getInstance("upload_model");
     if (fmp && !fmp->isModelLoading())
     {
@@ -470,6 +476,11 @@ void LLFloaterModelPreview::disableViewOption(const std::string& option)
 
 void LLFloaterModelPreview::loadHighLodModel()
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     mModelPreview->mLookUpLodFiles = true;
     loadModel(3);
 }
@@ -498,6 +509,8 @@ void LLFloaterModelPreview::loadModel(S32 lod, const std::string& file_name, boo
 
 void LLFloaterModelPreview::onClickCalculateBtn()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     clearLogTab();
     addStringToLog("Calculating model data.", false);
     mModelPreview->rebuildUploadData();
@@ -964,6 +977,12 @@ bool LLFloaterModelPreview::handleScrollWheel(S32 x, S32 y, S32 clicks)
 /*virtual*/
 void LLFloaterModelPreview::onOpen(const LLSD& key)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        closeFloater();
+        return;
+    }
+
     LLModelPreview::sIgnoreLoadedCallback = false;
     requestAgentUploadPermissions();
 }
@@ -1734,6 +1753,8 @@ void LLFloaterModelPreview::onReset(void* user_data)
 //static
 void LLFloaterModelPreview::onUpload(void* user_data)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     assert_main_thread();
 
     LLFloaterModelPreview* mp = (LLFloaterModelPreview*) user_data;

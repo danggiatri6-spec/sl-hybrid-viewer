@@ -47,6 +47,8 @@
 #include "llviewerwindow.h"
 #include "llvoavatarself.h"
 #include "llworld.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 
 constexpr F32 SELECTION_ROTATION_TRESHOLD = 0.1f;
 constexpr F32 SELECTION_SITTING_ROTATION_TRESHOLD = 3.2f; //radian
@@ -60,6 +62,11 @@ LLToolSelect::LLToolSelect( LLToolComposite* composite )
 // True if you selected an object.
 bool LLToolSelect::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldViewerBridge::pickSceneAtScreen(x, y))
+    {
+        // Never run native SL picking or selection while HybridWorld owns the scene.
+        return true;
+    }
     // do immediate pick query
     bool pick_rigged = false; //gSavedSettings.getBOOL("AnimatedObjectsAllowLeftClick");
     static LLCachedControl<bool> select_invisible_objects(gSavedSettings, "SelectInvisibleObjects");
@@ -248,6 +255,10 @@ LLObjectSelectionHandle LLToolSelect::handleObjectSelection(const LLPickInfo& pi
 
 bool LLToolSelect::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
     mIgnoreGroup = gSavedSettings.getBOOL("EditLinkedParts");
 
     handleObjectSelection(mPick, mIgnoreGroup, false);

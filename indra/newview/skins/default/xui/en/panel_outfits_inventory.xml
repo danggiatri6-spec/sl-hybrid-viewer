@@ -66,6 +66,17 @@
            layout="topleft"
            name="cof_tab"
            width="315" />
+         <panel
+           class="avatar_catalog"
+           filename="panel_avatar_catalog.xml"
+           height="520"
+           name="avatar_catalog_tab"
+           background_visible="false"
+           bg_alpha_color="SL-Background_66"
+           follows="all"
+           label="Catalog"
+           layout="topleft"
+           right="-1" />
    </tab_container>
 
    <panel

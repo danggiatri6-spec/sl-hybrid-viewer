@@ -2,6 +2,162 @@
 <llsd xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:noNamespaceSchemaLocation="llsd.xsd">
 <map>
+  <key>InRealmCreatorMode</key>
+  <map>
+    <key>Comment</key>
+    <string>Enable Full Mode authoring tools. Player Mode remains the default and retains avatar appearance, animation, environment, audio, social, and scene playback features.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>HideFromEditor</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>0</integer>
+  </map>
+  <key>InRealmCompanionPort</key>
+  <map>
+    <key>Comment</key>
+    <string>Loopback-only (127.0.0.1) Companion Sidecar HTTP port for mobile touch control.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Integer</string>
+    <key>Value</key>
+    <integer>18741</integer>
+  </map>
+  <key>InRealmCompanionToken</key>
+  <map>
+    <key>Comment</key>
+    <string>Session-scoped Companion token for local loopback auth. Never persisted to disk.</string>
+    <key>Persist</key>
+    <integer>0</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamPythonPath</key>
+  <map>
+    <key>Comment</key>
+    <string>Python interpreter used to launch the bundled stream Sidecar (empty = python/python3 on PATH).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamSidecarScript</key>
+  <map>
+    <key>Comment</key>
+    <string>Path to inrealm_stream_sidecar.py (empty = auto-detect relative to Viewer working directory).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamSidecarSource</key>
+  <map>
+    <key>Comment</key>
+    <string>Sidecar capture source: gdigrab (Windows), x11 (Linux desktop), or lavfi (self-test pattern).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamWindowTitle</key>
+  <map>
+    <key>Comment</key>
+    <string>Optional exact Viewer window title override for FFmpeg gdigrab. Blank uses the native Viewer HWND automatically on Viewer-managed Windows streams.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamFfmpegPath</key>
+  <map>
+    <key>Comment</key>
+    <string>Optional full path to the FFmpeg executable used for Viewer capture (blank uses ffmpeg from PATH).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmStreamCleanFeed</key>
+  <map>
+    <key>Comment</key>
+    <string>Enter Clean Feed (hide Firestorm HUD/UI with durable recovery snapshot) when starting stream Sidecar.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>1</integer>
+  </map>
+  <key>InRealmStreamAutoControl</key>
+  <map>
+    <key>Comment</key>
+    <string>Opt-in: auto-start loopback Companion touch control when starting Sidecar via /inrealm stream on.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>0</integer>
+  </map>
+  <key>InRealmCloudApiBase</key>
+  <map>
+    <key>Comment</key>
+    <string>Base URL of the InRealm Cloud API gateway (e.g. https://api.example.com, without /api/v1 suffix).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmGatewayToken</key>
+  <map>
+    <key>Comment</key>
+    <string>Gateway token used for X-InRealm-Gateway scene/environment queries.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmViewerSessionToken</key>
+  <map>
+    <key>Comment</key>
+    <string>Per-user viewer session token (sent as Authorization: Bearer) issued by InRealm server-side provisioning for the bound SL avatar. Revocable and expiring; keep private.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
+  <key>InRealmOwnerApiKey</key>
+  <map>
+    <key>Comment</key>
+    <string>Session-only Owner API key for Creator scene save/publish (X-API-Key). Never persisted to disk.</string>
+    <key>Persist</key>
+    <integer>0</integer>
+    <key>Type</key>
+    <string>String</string>
+    <key>Value</key>
+    <string></string>
+  </map>
   <key>ImporterDebugVerboseLogging</key>
   <map>
     <key>Comment</key>
@@ -16835,6 +16991,127 @@
       <string>S32</string>
       <key>Value</key>
       <integer>1</integer>
+    </map>
+    <key>HybridWorldEnabled</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable experimental HybridWorld local scene presentation mode.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>HybridWorldScenePath</key>
+    <map>
+      <key>Comment</key>
+      <string>Path to local glTF/GLB scene file for HybridWorld mode.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>HybridWorldSyncEnabled</key>
+    <map>
+      <key>Comment</key>
+      <string>Enable WebSocket pose sync when entering HybridWorld mode.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>HybridWorldSyncHost</key>
+    <map>
+      <key>Comment</key>
+      <string>HybridWorld sync server host.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>127.0.0.1</string>
+    </map>
+    <key>HybridWorldSyncPort</key>
+    <map>
+      <key>Comment</key>
+      <string>HybridWorld sync server port.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>8765</integer>
+    </map>
+    <key>InRealmApiBaseUrl</key>
+    <map>
+      <key>Comment</key>
+      <string>HTTPS origin of the InRealm API, for example https://api.example.com.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmSceneOriginUrl</key>
+    <map>
+      <key>Comment</key>
+      <string>Deployment-trusted HTTPS Scene Origin used to download verified InRealm scene packages. Never populated from scene metadata.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmWorldId</key>
+    <map>
+      <key>Comment</key>
+      <string>InRealm world UUID used by the authenticated HybridWorld runtime.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmScenePackageId</key>
+    <map>
+      <key>Comment</key>
+      <string>Published InRealm scene package UUID for the selected world.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmRoomKey</key>
+    <map>
+      <key>Comment</key>
+      <string>Room key within the selected InRealm world.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>main</string>
+    </map>
+    <key>InRealmDeviceClientId</key>
+    <map>
+      <key>Comment</key>
+      <string>Public native Viewer OAuth device client identifier registered with InRealm.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>sl-hybrid-viewer</string>
     </map>
 </map>
 </llsd>

@@ -27,6 +27,7 @@
 // A "volume" is a box, cylinder, sphere, or other primitive shape.
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llvovolume.h"
 
@@ -2960,6 +2961,7 @@ void LLVOVolume::mediaEvent(LLViewerMediaImpl *impl, LLPluginClassMedia* plugin,
 
 void LLVOVolume::sendMediaDataUpdate()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (sObjectMediaClient)
         sObjectMediaClient->updateMedia(new LLMediaDataClientObjectImpl(this, false));
 }
@@ -5513,6 +5515,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         info->mModelMatrix == model_mat &&
         info->mShaderMask == shader_mask &&
         info->mAvatar == facep->mAvatar &&
+        info->mDrawable == drawable &&
         info->getSkinHash() == facep->getSkinHash())
     {
         info->mCount += facep->getIndicesCount();
@@ -5539,6 +5542,7 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
         draw_vec.push_back(draw_info);
         draw_info->mTextureMatrix = tex_mat;
         draw_info->mModelMatrix = model_mat;
+        draw_info->mDrawable = drawable;
 
         draw_info->mBump  = bump;
         draw_info->mShiny = shiny;

@@ -1,0 +1,30 @@
+name: InRealm Full Mode / Player Mode Guard
+
+concurrency:
+  group: inrealm-full-player-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - feat/inrealm-dualmode-outfit-stream
+  pull_request:
+    paths:
+      - "indra/newview/llinrealm*"
+      - "indra/newview/llviewer*"
+      - "hybridworld/inrealm_mode/**"
+      - "tests/creator_player_guard/**"
+      - ".github/workflows/creator-player-guard.yml"
+
+jobs:
+  creator-player-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Full Mode and Player Mode policy/source guards
+        run: bash tests/creator_player_guard/run.sh

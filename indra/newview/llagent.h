@@ -488,6 +488,8 @@ public:
     void            clearControlFlags(U32 mask);    // Performs bitwise mControlFlags &= ~mask
     bool            controlFlagsDirty() const;
     void            resetControlFlags();
+    // Clear transient SL locomotion state at HybridWorld lifecycle boundaries.
+    void            clearHybridWorldLocomotionState();
     bool            anyControlGrabbed() const;      // True iff a script has taken over a control
     bool            isControlGrabbed(S32 control_index) const;
     // Flycam's state now lives on LLAgentCamera (shared with LLViewerJoystick,

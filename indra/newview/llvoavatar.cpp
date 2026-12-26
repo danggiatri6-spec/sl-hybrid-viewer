@@ -73,6 +73,7 @@
 #include "llmutelist.h"
 #include "llmoveview.h"
 #include "llnotificationsutil.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "llphysicsshapebuilderutil.h"
 #include "llquantize.h"
 #include "llrand.h"
@@ -659,6 +660,9 @@ LLVOAvatar::LLVOAvatar(const LLUUID& id,
     mTurning(false),
     mLastSkeletonSerialNum( 0 ),
     mIsSitting(false),
+    mHybridWorldPresentationOffset(LLVector3::zero),
+    mHybridWorldPresentationRotationDelta(LLQuaternion::DEFAULT),
+    mHybridWorldPresentationTransformApplied(false),
     mTimeVisible(),
     mTyping(false),
     mMeshValid(false),
@@ -3017,6 +3021,83 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     // store off last frame's root position to be consistent with camera position
     mLastRootPos = mRoot->getWorldPosition();
     bool detailed_update = updateCharacter(agent);
+
+    {
+        auto& hw = hybridworld::HybridWorldController::instance();
+        if (mRoot && hw.isActive())
+        {
+            // Remove the previous presentation transform before recording the
+            // SL-authoritative pose. This prevents presentation position/rotation
+            // from feeding back into the SL anchor on the next frame.
+            LLVector3 sl_pos = mRoot->getWorldPosition();
+            LLQuaternion sl_rot = mRoot->getWorldRotation();
+            if (mHybridWorldPresentationTransformApplied)
+            {
+                sl_pos -= mHybridWorldPresentationOffset;
+                sl_rot = (~mHybridWorldPresentationRotationDelta) * sl_rot;
+            }
+            hybridworld::HybridTransform sl_pose{
+                {sl_pos.mV[VX], sl_pos.mV[VY], sl_pos.mV[VZ]},
+                {sl_rot.mQ[VX], sl_rot.mQ[VY], sl_rot.mQ[VZ], sl_rot.mQ[VW]}
+            };
+            const std::string av_id = getID().asString();
+            hw.state().updateSLAuthoritativePose(av_id, sl_pose, !isDead());
+
+            hybridworld::AvatarWorldState avatar_state;
+            const bool has_world_pose =
+                hw.state().getAvatarState(av_id, avatar_state) &&
+                avatar_state.use_world_transform && avatar_state.sl_presence_valid;
+            if (has_world_pose)
+            {
+                const auto& target = avatar_state.presentation_transform;
+                const LLVector3 presentation_pos(target.position.x, target.position.y, target.position.z);
+                const LLQuaternion presentation_rot(
+                    target.rotation.x, target.rotation.y, target.rotation.z, target.rotation.w);
+                const LLVector3 new_offset = presentation_pos - sl_pos;
+                const LLQuaternion rotation_delta = presentation_rot * (~sl_rot);
+
+                mRoot->touch();
+                mRoot->setWorldPosition(presentation_pos);
+                mRoot->setWorldRotation(presentation_rot);
+                mRoot->updateWorldMatrixChildren();
+                mLastRootPos = presentation_pos;
+                mHybridWorldPresentationOffset = new_offset;
+                mHybridWorldPresentationRotationDelta = rotation_delta;
+                mHybridWorldPresentationTransformApplied = true;
+                mNeedsSkin = true;
+            }
+            else if (mHybridWorldPresentationTransformApplied)
+            {
+                // No active InRealm pose: restore both components of the SL pose.
+                mRoot->touch();
+                mRoot->setWorldPosition(sl_pos);
+                mRoot->setWorldRotation(sl_rot);
+                mRoot->updateWorldMatrixChildren();
+                mLastRootPos = sl_pos;
+                mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+                mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
+                mHybridWorldPresentationTransformApplied = false;
+                mNeedsSkin = true;
+            }
+        }
+        else if (mRoot && mHybridWorldPresentationTransformApplied)
+        {
+            // Restore the SL skeleton root on explicit exit, teleport recovery,
+            // or any other transition that deactivates HybridWorld.
+            const LLVector3 sl_pos = mRoot->getWorldPosition() - mHybridWorldPresentationOffset;
+            const LLQuaternion sl_rot =
+                (~mHybridWorldPresentationRotationDelta) * mRoot->getWorldRotation();
+            mRoot->touch();
+            mRoot->setWorldPosition(sl_pos);
+            mRoot->setWorldRotation(sl_rot);
+            mRoot->updateWorldMatrixChildren();
+            mLastRootPos = sl_pos;
+            mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+            mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
+            mHybridWorldPresentationTransformApplied = false;
+            mNeedsSkin = true;
+        }
+    }
 
     static LLUICachedControl<bool> visualizers_in_calls("ShowVoiceVisualizersInCalls", false);
     bool voice_enabled = (visualizers_in_calls || LLVoiceClient::getInstance()->inProximalChannel()) &&

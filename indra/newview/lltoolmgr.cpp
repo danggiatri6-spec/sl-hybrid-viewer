@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "lltoolmgr.h"
 
@@ -210,6 +211,24 @@ bool LLToolMgr::usingTransientTool()
     return mTransientTool != nullptr;
 }
 
+namespace
+{
+    // Central list of world-authoring tools blocked in Player mode. Shared by
+    // toolset selection, tool-index selection and setCurrentTool() so a rejected
+    // tool can never remain cached as LLToolset::mSelectedTool.
+    bool is_inrealm_authoring_tool(const LLTool* tool)
+    {
+        return tool
+            && (tool == LLToolCompTranslate::getInstance()
+                || tool == LLToolCompScale::getInstance()
+                || tool == LLToolCompRotate::getInstance()
+                || tool == LLToolCompCreate::getInstance()
+                || tool == LLToolBrushLand::getInstance()
+                || tool == LLToolFace::getInstance()
+                || tool == LLToolSelectLand::getInstance());
+    }
+}
+
 void LLToolMgr::setCurrentToolset(LLToolset* current)
 {
     if (!current)
@@ -239,6 +258,11 @@ LLToolset* LLToolMgr::getCurrentToolset()
 
 void LLToolMgr::setCurrentTool( LLTool* tool )
 {
+    if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
+    {
+        tool = LLToolPie::getInstance();
+    }
+
     if (mTransientTool)
     {
         mTransientTool = NULL;
@@ -511,6 +535,11 @@ void LLToolset::addTool(LLTool* tool)
 
 void LLToolset::selectTool(LLTool* tool)
 {
+    if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
+    {
+        tool = LLToolPie::getInstance();
+    }
+
     mSelectedTool = tool;
     LLToolMgr::getInstance()->setCurrentTool( mSelectedTool );
 }
@@ -521,6 +550,10 @@ void LLToolset::selectToolByIndex( S32 index )
     LLTool *tool = (index >= 0 && index < (S32)mToolList.size()) ? mToolList[index] : NULL;
     if (tool)
     {
+        if (!inrealm_gate::isCreatorModeActive() && is_inrealm_authoring_tool(tool))
+        {
+            tool = LLToolPie::getInstance();
+        }
         mSelectedTool = tool;
         LLToolMgr::getInstance()->setCurrentTool( tool );
     }

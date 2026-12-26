@@ -102,6 +102,8 @@ public:
     const LLMatrix4* mTextureMatrix = nullptr;
     const LLMatrix4* mModelMatrix = nullptr;
 
+    // Keep the source drawable so HybridWorld can filter mixed-owner batches per object.
+    LLDrawable* mDrawable = nullptr;
     LLPointer<LLVOAvatar> mAvatar = nullptr;
     LLPointer<LLMeshSkinInfo> mSkinInfo;
 

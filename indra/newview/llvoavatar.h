@@ -1189,6 +1189,10 @@ private:
     bool            mIsSitting;
     // position backup in case of missing data
     LLVector3       mLastRootPos;
+    // Tracks the presentation-only translation applied to the skeleton root.
+    LLVector3       mHybridWorldPresentationOffset;
+    LLQuaternion    mHybridWorldPresentationRotationDelta;
+    bool            mHybridWorldPresentationTransformApplied;
 
 /**                    Hierarchy
  **                                                                            **
