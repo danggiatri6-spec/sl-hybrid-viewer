@@ -1,4 +1,4 @@
-# InRealm Stream Sidecar (Mobile Web Stream, phase 1: video only)
+# InRealm Stream Sidecar (Mobile Web Stream)
 
 Reference implementation of the PC-side peer required by
 [`docs/contracts/mobile-web-stream-v1.md`](../../../../../docs/contracts/mobile-web-stream-v1.md)
@@ -40,6 +40,27 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   each watcher keeps its own preset (`watcher_presets[watcher_id]`), new
   watchers start on the session default (`--preset`), and `set_quality_result`
   is addressed only to the requesting watcher.
+
+## Mobile display and media modes
+
+- Each watcher can switch independently between `video`, `voice_only`, and
+  `text_only` without replacing its RTCPeerConnection or DataChannel.
+- `voice_only` stops the video capture subprocess and pauses video frame
+  production while keeping the audio track live. The browser retains a local
+  snapshot of the last decoded frame.
+- `text_only` stops video capture and pauses the audio capture subprocess;
+  signaling and the mobile text/chat channel remain available.
+- Returning to `video` restarts capture on the existing media tracks. The
+  browser removes its frozen snapshot only after the user requests live video.
+- Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
+  `set_viewport` dimensions are supported. Capture scales while preserving
+  aspect ratio and center-crops to the requested output size rather than
+  stretching the desktop image.
+- Viewport changes currently change the Sidecar's encoded output dimensions.
+  They do **not yet** create a separate native Viewer render target or reduce
+  the Viewer renderer's internal workload; that requires a dedicated Viewer
+  render-target/window integration and must not be described as complete.
+
 - Publisher sends periodic application `ping` frames (at 75% of the gateway's
   `heartbeat_seconds`) so gateway presence TTL (including Redis publisher
   keys in multi-worker mode) never expires while the sidecar is idle.
