@@ -130,7 +130,10 @@ void InRealmCompanionSlAdapter::restoreMobileViewport()
         LLCoordWindow size;
         size.mX = s_saved_window_width;
         size.mY = s_saved_window_height;
-        gViewerWindow->getWindow()->setSize(size);
+        if (!gViewerWindow->getWindow()->setSize(size))
+        {
+            LL_WARNS("InRealmStream") << "Unable to restore the saved desktop Viewer window size." << LL_ENDL;
+        }
         gViewerWindow->setUIVisibility(s_saved_ui_visibility);
         gSavedSettings.setBOOL("HideUIControls", s_saved_hide_ui_controls);
         switch (s_saved_camera_mode)
@@ -180,7 +183,11 @@ void InRealmCompanionSlAdapter::applyMobileViewport(int width, int height)
     LLCoordWindow size;
     size.mX = width;
     size.mY = height;
-    gViewerWindow->getWindow()->setSize(size);
+    if (!gViewerWindow->getWindow()->setSize(size))
+    {
+        LL_WARNS("InRealmStream") << "Native Viewer rejected mobile viewport "
+            << width << "x" << height << "; Sidecar will retain aspect-preserving crop." << LL_ENDL;
+    }
 }
 
 void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::json::value& p)
