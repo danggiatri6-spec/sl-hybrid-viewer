@@ -399,8 +399,13 @@ class PerWatcherQualityTests(unittest.TestCase):
             sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5)
         )
         track._frame_index = 25
+        generation = track._capture_generation
         track.pause()
         self.assertTrue(track.paused)
+        # Pause invalidates a recv() that may still be blocked on the old
+        # FFmpeg pipe; otherwise a fast resume can turn that EOF into a
+        # terminal MediaStreamError.
+        self.assertEqual(track._capture_generation, generation + 1)
         track.resume()
         self.assertFalse(track.paused)
         self.assertEqual(track._frame_index, 25)
