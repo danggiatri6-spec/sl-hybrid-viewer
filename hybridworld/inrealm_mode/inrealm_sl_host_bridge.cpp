@@ -1325,6 +1325,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     // A -> B -> A transitions and transitions to no parcel.
     ++parcel_request_generation_;
     ++build_permission_request_generation_;
+    active_scene_id_.clear();
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
@@ -1535,6 +1536,11 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
             controller_.onSceneAssetLoadFailed("Preview bootstrap contains an invalid approved scene revision");
             return;
         }
+        if (!isLifecycleCurrent(lifecycle_generation) || req_gen != parcel_request_generation_)
+        {
+            return;
+        }
+        active_scene_id_ = approved_scene_id;
 
         boost::json::object layer;
         layer["scene_id"] = approved_scene_id;
@@ -3242,6 +3248,7 @@ std::string InRealmSlHostBridge::localSceneLibraryRoot() const
 
 void InRealmSlHostBridge::clearLocalScenePackState()
 {
+    active_scene_id_.clear();
     local_pack_active_ = false;
     local_pack_hide_outside_ = true;
     local_pack_scene_id_.clear();
@@ -4281,11 +4288,12 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 return true;
             }
             const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
-            const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
+            const std::string scene_id = active_scene_id_;
+            const auto identity_headers = buildSlIdentityHeaders();
             LLViewerRegion* region = gAgent.getRegion();
-            if (live_api.empty() || live_token.empty() || !region)
+            if (live_api.empty() || scene_id.empty() || identity_headers.empty() || !region)
             {
-                showSystemTipSafe("InRealm: configure InRealmCloudApiBase & InRealmGatewayToken in Debug Settings to save scene settings.");
+                showSystemTipSafe("InRealm: saving requires an active approved scene and a verified Viewer session.");
                 return true;
             }
 
@@ -4330,18 +4338,23 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             boost::json::object payload;
             payload["region_name"] = region->getName();
-            payload["speaker_uuid"] = self_avatar_id_.asString();
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
             const std::string body_str = boost::json::serialize(payload);
 
             std::string api_base = live_api;
             while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
-            const std::string url = api_base + "/api/v1/sl/env-settings";
+            const std::string url = api_base + "/api/v1/inrealm/scenes/" + scene_id + "/placement";
+            const uint64_t lifecycle_generation = lifecycle_generation_;
+            const uint64_t parcel_generation = parcel_request_generation_;
 
             LLCoros::instance().launch(
                 "InRealmSaveEnvCoro",
-                [url, live_token, body_str]() {
+                [this, url, body_str, identity_headers, scene_id, lifecycle_generation, parcel_generation]() {
+                    if (!isLifecycleCurrent(lifecycle_generation)
+                        || parcel_request_generation_ != parcel_generation
+                        || active_scene_id_ != scene_id
+                        || !inrealm_gate::isCreatorModeActive()) return;
                     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
                     raw_body->append(body_str.data(), body_str.size());
                     LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
@@ -4349,11 +4362,14 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
                     headers->append("Content-Type", "application/json");
                     headers->append("Accept", "application/json");
-                    headers->append("X-InRealm-Gateway", live_token);
+                    for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
                     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
                         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
                     LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
                     LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
+                    if (!isLifecycleCurrent(lifecycle_generation)
+                        || parcel_request_generation_ != parcel_generation
+                        || active_scene_id_ != scene_id) return;
                     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(result);
                     if (status)
                     {
