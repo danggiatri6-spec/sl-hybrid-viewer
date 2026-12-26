@@ -11,8 +11,17 @@ try {
     & $Python -m pip install -r requirements.txt
     & $Python -m pip install -r requirements-build.txt
 
-    $FfmpegCommand = Get-Command $Ffmpeg -ErrorAction Stop
-    $FfmpegPath = $FfmpegCommand.Source
+    $FfmpegPath = $null
+    try {
+        $FfmpegCommand = Get-Command $Ffmpeg -ErrorAction Stop
+        $FfmpegPath = $FfmpegCommand.Source
+    }
+    catch {
+        $FfmpegPath = (& $Python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())").Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $FfmpegPath) {
+            throw "FFmpeg was not found on PATH and imageio-ffmpeg fallback failed."
+        }
+    }
     if (-not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
         throw "FFmpeg executable not found: $FfmpegPath"
     }
