@@ -101,6 +101,10 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_model_upload_callback_guarded(self) -> None:
+        preview = read("llfloatermodelpreview.cpp")
+        self.assertIn(GUARD, func_body(preview, "void LLFloaterModelPreview::onUpload(void* user_data)"))
+
     def test_material_editor_all_save_upload_entrypoints_guarded(self) -> None:
         me = read("llmaterialeditor.cpp")
         for sig in (
