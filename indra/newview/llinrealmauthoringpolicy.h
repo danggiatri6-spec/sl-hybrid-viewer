@@ -37,7 +37,7 @@ namespace inrealm_authoring
     // Server-computed parcel build permission (GET /api/v1/inrealm/parcels/{id}/build-permission).
     enum class ServerBuildPermission
     {
-        Unknown = 0, // pending or failed lookup while a managed parcel may be active: deny Creator
+        Unknown = 0, // pending or failed lookup while a managed parcel may be active: deny Full Mode
         Allowed = 1, // server says this avatar can build on the active InRealm parcel
         Denied = 2   // server says this avatar is a Player here: Full Mode must stay off
     };
