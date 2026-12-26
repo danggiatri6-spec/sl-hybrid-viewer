@@ -94,6 +94,7 @@
 
 #include "llappviewer.h"
 #include "llstartup.h"
+#include "llinrealmcreatorgate.h"
 
 #if LL_VELOPACK && LL_WINDOWS
 #include "llvelopack.h"
@@ -2345,10 +2346,10 @@ bool idle_startup()
 
         do_startup_frame();
 
-        // Player mode must not restore Creator-only tools from a previous session.
+        // Player Mode must not restore Full-Mode-only tools before parcel authorization.
         // The visibility controls are persistent, so clear these before the generic
         // floater restore pass can instantiate their XUI and backing objects.
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+        if (!inrealm_gate::isCreatorModeActive())
         {
             static const char* creator_floaters[] =
             {
