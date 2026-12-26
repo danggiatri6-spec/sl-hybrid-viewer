@@ -145,6 +145,13 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(f'"{message}"', message_guard if message not in ("MultipleObjectUpdate",) else sel)
         self.assertNotIn('message_name == "ObjectBuy"', message_guard)
 
+    def test_gltf_asset_editor_entry_and_transform_guarded(self) -> None:
+        editor = read("llfloatergltfasseteditor.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', editor)
+        for sig in ("void LLFloaterGLTFAssetEditor::onOpen(", "void LLFloaterGLTFAssetEditor::onCommitTransform()"):
+            self.assertIn(GUARD, func_body(editor, sig), sig)
+        self.assertIn("closeFloater();", func_body(editor, "void LLFloaterGLTFAssetEditor::onOpen("))
+
     def test_task_inventory_and_media_authoring_paths_guarded(self) -> None:
         obj = read("llviewerobject.cpp")
         for sig in (
