@@ -235,10 +235,11 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, func_body(read("llviewerobject.cpp"), sig), sig)
         self.assertIn("isInRealmAuthoringMessage(message_name)", func_body(sel, "void LLSelectMgr::sendListToRegions(LLObjectSelectionHandle selected_handle"))
         message_guard = body_from(sel, sel.index("static bool isInRealmAuthoringMessage("))
-        for message in ("ObjectIncludeInSearch", "ObjectDelete", "ObjectDuplicate", "ObjectDuplicateOnRay", "ObjectLink", "ObjectDelink", "DeRezObject", "Undo", "Redo"):
+        # ObjectClickAction changes object configuration; Player clicks use grab/touch paths instead.
+        for message in ("ObjectClickAction", "ObjectIncludeInSearch", "ObjectDelete", "ObjectDuplicate", "ObjectDuplicateOnRay", "ObjectLink", "ObjectDelink", "DeRezObject", "Undo", "Redo"):
             self.assertIn(f'"{message}"', message_guard)
         self.assertIn('message_name == "MultipleObjectUpdate"', sel)
-        for player_message in ("ObjectBuy", "ObjectClickAction", "ObjectAttach", "ObjectDetach"):
+        for player_message in ("ObjectBuy", "ObjectAttach", "ObjectDetach"):
             self.assertNotIn(f'message_name == "{player_message}"', message_guard)
         self.assertIn('message_name == "ObjectDrop"', message_guard)
 
