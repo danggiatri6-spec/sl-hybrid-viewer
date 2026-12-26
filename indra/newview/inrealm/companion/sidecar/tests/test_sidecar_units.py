@@ -1,0 +1,386 @@
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
+"""Unit tests for the Stream Sidecar helpers (no network or display needed)."""
+from __future__ import annotations
+
+import os
+import sys
+import json
+import unittest
+import pathlib
+import subprocess
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import inrealm_stream_sidecar as sidecar  # noqa: E402
+
+
+class CapturePlanningTests(unittest.TestCase):
+    def test_resolve_preset_defaults_and_overrides(self) -> None:
+        self.assertEqual(sidecar.resolve_preset("480p24", None, None), (854, 480, 24))
+        self.assertEqual(sidecar.resolve_preset("720p30", None, None), (1280, 720, 30))
+        self.assertEqual(sidecar.resolve_preset("480p24", "640x360", 12), (640, 360, 12))
+        with self.assertRaises(ValueError):
+            sidecar.resolve_preset("480p24", "641x360", None)
+        with self.assertRaises(ValueError):
+            sidecar.resolve_preset("480p24", "wide", None)
+        with self.assertRaises(ValueError):
+            sidecar.resolve_preset("480p24", None, 0)
+
+    def test_x11_command_uses_local_display_and_raw_output(self) -> None:
+        spec = sidecar.CaptureSpec(source="x11", width=640, height=360, fps=12, display=":99.0", x=10, y=20)
+        command = sidecar.build_capture_command(spec)
+        self.assertEqual(command[0], "ffmpeg")
+        self.assertIn("x11grab", command)
+        self.assertIn(":99.0+10,20", command)
+        self.assertIn("640x360", command)
+        self.assertEqual(command[-1], "pipe:1")
+        self.assertIn("rawvideo", command)
+        self.assertIn("yuv420p", command)
+        # Never binds a port or asks ffmpeg to listen.
+        self.assertNotIn("-listen", command)
+
+    def test_gdigrab_can_target_a_window_title(self) -> None:
+        spec = sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24, window_title="InRealm Viewer")
+        command = sidecar.build_capture_command(spec)
+        self.assertIn("gdigrab", command)
+        self.assertIn("title=InRealm Viewer", command)
+
+    def test_gdigrab_prefers_native_window_handle_over_title(self) -> None:
+        spec = sidecar.CaptureSpec(
+            source="gdigrab", width=854, height=480, fps=24,
+            window_title="Ignored title", window_handle="0x1234",
+        )
+        command = sidecar.build_capture_command(spec)
+        self.assertIn("hwnd=0x1234", command)
+        self.assertNotIn("title=Ignored title", command)
+
+    def test_gdigrab_without_window_selector_uses_desktop_only_for_explicit_fallback(self) -> None:
+        desktop = sidecar.build_capture_command(sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24))
+        self.assertIn("desktop", desktop)
+
+    def test_window_handle_is_rejected_for_non_gdigrab_sources(self) -> None:
+        spec = sidecar.CaptureSpec(
+            source="lavfi", width=320, height=180, fps=5, window_handle="0x1234"
+        )
+        with self.assertRaisesRegex(ValueError, "only with the Windows gdigrab"):
+            sidecar.build_capture_command(spec)
+
+    def test_lavfi_command_is_a_synthetic_self_test_source(self) -> None:
+        command = sidecar.build_capture_command(sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5))
+        self.assertIn("testsrc2=size=320x180:rate=5", " ".join(command))
+
+    def test_unsupported_source_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            sidecar.build_capture_command(sidecar.CaptureSpec(source="rtsp", width=640, height=360, fps=12))
+
+
+class FrameAssemblyTests(unittest.TestCase):
+    def test_yuv_frame_assembly_handles_padded_line_stride(self) -> None:
+        # 854 wide produces a 864-byte Y line stride in PyAV; the filler must
+        # copy row by row instead of assuming tightly packed planes.
+        spec = sidecar.CaptureSpec(source="lavfi", width=854, height=480, fps=24)
+        track = sidecar.ScreenCaptureTrack(spec)
+        w, h = spec.width, spec.height
+        # Give each row a distinct value so the test detects accidental
+        # contiguous copies that ignore PyAV's padded plane stride.
+        y = b"".join(bytes([row % 250 + 1]) * w for row in range(h))
+        u = bytes([16]) * (w * h // 4)
+        v = bytes([240]) * (w * h // 4)
+        frame = track._frame_from_yuv(y + u + v)
+        self.assertEqual(frame.width, w)
+        self.assertEqual(frame.height, h)
+        self.assertEqual(frame.format.name, "yuv420p")
+        y_plane = memoryview(frame.planes[0])
+        stride = frame.planes[0].line_size
+        self.assertGreater(stride, w)
+        self.assertEqual(y_plane[0], 1)
+        self.assertEqual(y_plane[w - 1], 1)
+        self.assertEqual(y_plane[stride], 2)  # second row starts at the padded stride
+        self.assertEqual(y_plane[stride * (h - 1)], (h - 1) % 250 + 1)  # last row honors the stride
+        u_plane = memoryview(frame.planes[1])
+        self.assertEqual(u_plane[0], 16)
+        v_plane = memoryview(frame.planes[2])
+        self.assertEqual(v_plane[0], 240)
+        track.stop()
+
+
+class AudioCaptureTests(unittest.TestCase):
+    def test_audio_commands_emit_48k_stereo_s16le(self) -> None:
+        lavfi = sidecar.build_audio_capture_command(sidecar.AudioSpec(source="lavfi"))
+        joined = " ".join(lavfi)
+        self.assertIn("sine=frequency=440:sample_rate=48000", joined)
+        self.assertIn("-ac 2", joined)
+        self.assertIn("-ar 48000", joined)
+        self.assertEqual(lavfi[-2:], ["s16le", "pipe:1"])
+        self.assertIn("pulse", sidecar.build_audio_capture_command(sidecar.AudioSpec(source="pulse")))
+        alsa = sidecar.build_audio_capture_command(sidecar.AudioSpec(source="alsa", device="hw:1,0"))
+        self.assertIn("hw:1,0", alsa)
+        dshow = sidecar.build_audio_capture_command(sidecar.AudioSpec(source="dshow", device="Stereo Mix"))
+        self.assertIn("audio=Stereo Mix", dshow)
+        with self.assertRaises(ValueError):
+            sidecar.build_audio_capture_command(sidecar.AudioSpec(source="dshow"))
+        with self.assertRaises(ValueError):
+            sidecar.build_audio_capture_command(sidecar.AudioSpec(source="wasapi"))
+
+    def test_audio_track_reads_20ms_frames_from_lavfi(self) -> None:
+        import asyncio
+        import shutil
+
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg not installed")
+        track = sidecar.AudioCaptureTrack(sidecar.AudioSpec(source="lavfi"))
+
+        async def read_two() -> list[object]:
+            try:
+                first = await track.recv()
+                second = await track.recv()
+                return [first, second]
+            finally:
+                track.stop()
+
+        frames = asyncio.run(read_two())
+        self.assertEqual(frames[0].sample_rate, 48000)
+        self.assertEqual(frames[0].samples, 960)
+        self.assertEqual(frames[0].format.name, "s16")
+        self.assertEqual(frames[0].layout.name, "stereo")
+        self.assertEqual(frames[1].pts, 960)
+        self.assertGreater(track.frames_read, 0)
+
+    def test_parse_args_audio_defaults_and_validation(self) -> None:
+        parsed = sidecar.parse_args(["--owner-key", "k"])
+        self.assertEqual(parsed.audio, "none")
+        parsed = sidecar.parse_args(["--owner-key", "k", "--audio", "lavfi"])
+        self.assertEqual(parsed.audio, "lavfi")
+        with self.assertRaises(SystemExit):
+            sidecar.parse_args(["--owner-key", "k", "--audio", "wasapi"])
+
+
+class GatewayHelperTests(unittest.TestCase):
+    def test_signaling_url_maps_http_schemes(self) -> None:
+        created = {"id": "ss_abc"}
+        self.assertEqual(
+            sidecar._signaling_url(created, "http://127.0.0.1:8000"),
+            "ws://127.0.0.1:8000/api/v1/stream/sessions/ss_abc/signal",
+        )
+        self.assertEqual(
+            sidecar._signaling_url(created, "https://api.inrealm.cc"),
+            "wss://api.inrealm.cc/api/v1/stream/sessions/ss_abc/signal",
+        )
+
+    def test_ice_servers_convert_to_aiortc_objects(self) -> None:
+        servers = sidecar._ice_server_objects([
+            {"urls": "stun:stun.example:3478"},
+            {"urls": ["turns:turn.example:5349"], "username": "u", "credential": "c"},
+            {"urls": []},
+        ])
+        self.assertEqual(len(servers), 2)
+        self.assertEqual(servers[0].urls, ["stun:stun.example:3478"])
+        self.assertEqual(servers[1].username, "u")
+        self.assertEqual(servers[1].credential, "c")
+        self.assertEqual(sidecar._ice_server_objects([]), [])
+
+    def test_presets_match_companion_quality_values(self) -> None:
+        self.assertEqual(set(sidecar.PRESETS), {"480p24", "540p30", "720p30"})
+
+    def test_parse_args_requires_owner_key(self) -> None:
+        previous = os.environ.pop("INREALM_OWNER_API_KEY", None)
+        try:
+            with self.assertRaises(SystemExit):
+                sidecar.parse_args(["--api-base", "http://127.0.0.1:8000"])
+        finally:
+            if previous is not None:
+                os.environ["INREALM_OWNER_API_KEY"] = previous
+        parsed = sidecar.parse_args(["--owner-key", "k", "--preset", "540p30", "--size", "640x360", "--fps", "12"])
+        self.assertEqual(parsed.preset, "540p30")
+        self.assertEqual(parsed.size, "640x360")
+
+
+class PerWatcherQualityTests(unittest.TestCase):
+    def test_quality_change_is_isolated_per_watcher(self) -> None:
+        import asyncio
+
+        args = sidecar.parse_args([
+            "--owner-key", "k", "--preset", "540p30", "--source", "lavfi", "--max-watchers", "3",
+        ])
+        sc = sidecar.StreamSidecar(args)
+
+        class DummyWS:
+            closed = False
+
+            def __init__(self) -> None:
+                self.sent = []
+
+            async def send_str(self, text: str) -> None:
+                self.sent.append(sidecar.json.loads(text))
+
+        ws = DummyWS()
+        sc.ws = ws
+
+        async def scenario() -> None:
+            try:
+                # Watcher A joins at default 540p30, then A switches to 720p30.
+                await sc.handle_frame({"v": 1, "type": "watcher_joined", "payload": {"watcher_id": "wA"}})
+                peer_a_default = sc.peers["wA"]
+                await sc.handle_frame({"v": 1, "type": "set_quality", "payload": {"from": "wA", "preset": "720p30"}})
+                peer_a = sc.peers["wA"]
+                self.assertIsNot(peer_a, peer_a_default)
+                self.assertEqual(peer_a.preset, "720p30")
+                self.assertEqual((peer_a.track.spec.width, peer_a.track.spec.height), (1280, 720))
+
+                # Watcher B joins and explicitly chooses 480p24; A must be untouched.
+                await sc.handle_frame({"v": 1, "type": "watcher_joined", "payload": {"watcher_id": "wB"}})
+                peer_b = sc.peers["wB"]
+                await sc.handle_frame({"v": 1, "type": "set_quality", "payload": {"from": "wB", "preset": "480p24"}})
+                self.assertIs(sc.peers["wA"], peer_a)
+                self.assertEqual(sc.peers["wB"].preset, "480p24")
+                self.assertEqual((sc.peers["wB"].track.spec.width, sc.peers["wB"].track.spec.height), (854, 480))
+                self.assertEqual(sc.preset, "540p30")  # default preset itself unchanged
+
+                # New watcher C inherits the default, not B's last choice.
+                await sc.handle_frame({"v": 1, "type": "watcher_joined", "payload": {"watcher_id": "wC"}})
+                self.assertEqual(sc.peers["wC"].preset, "540p30")
+
+                # Invalid preset for B is rejected and B's peer is not restarted.
+                peer_b_after = sc.peers["wB"]
+                await sc.handle_frame({"v": 1, "type": "set_quality", "payload": {"from": "wB", "preset": "8k60"}})
+                self.assertIs(sc.peers["wB"], peer_b_after)
+                results = [f for f in ws.sent if f["type"] == "set_quality_result"]
+                self.assertEqual(results[-1]["payload"], {"to": "wB", "preset": "8k60", "applied": False})
+                # Results are addressed to the requesting watcher.
+                self.assertEqual(results[0]["payload"]["to"], "wA")
+            finally:
+                for peer in list(sc.peers.values()):
+                    await peer.stop()
+                sc.peers.clear()
+
+        asyncio.run(scenario())
+
+
+class StderrDrainTests(unittest.TestCase):
+    def test_drain_prevents_stderr_pipe_deadlock(self) -> None:
+        import subprocess
+
+        line_count = 20000
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c",
+             f"import sys\nfor i in range({line_count}): sys.stderr.write('ffmpeg-warning-%06d-' % i + 'x'*400 + '\\n')\n"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        drain = sidecar.StderrDrain(proc.stderr)
+        drain.start()
+        self.assertEqual(proc.wait(timeout=15), 0)
+        drain.join(3.0)
+        proc.stdout.close()
+        proc.stderr.close()
+        self.assertEqual(drain.lines_read, line_count)
+        self.assertLessEqual(len(drain.tail()), 50)
+
+    def test_video_frames_still_flow_during_heavy_stderr_output(self) -> None:
+        import asyncio
+        import stat
+        import tempfile
+
+        if sys.platform == "win32":
+            self.skipTest("POSIX shebang fake-FFmpeg executable is not runnable by CreateProcess on Windows")
+        spec = sidecar.CaptureSpec(source="lavfi", width=64, height=48, fps=30)
+        frame_size = spec.width * spec.height * 3 // 2
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_ffmpeg = Path(tmp) / "fake_ffmpeg"
+            fake_ffmpeg.write_text(
+                "#!" + sys.executable + "\n"
+                "import sys\n"
+                "for i in range(12000):\n"
+                "    sys.stderr.write('continuous ffmpeg error line %d ' % i + 'x'*200 + '\\n')\n"
+                "sys.stderr.flush()\n"
+                f"sys.stdout.buffer.write(bytes([128]) * {frame_size * 3})\n"
+                "sys.stdout.flush()\n",
+                encoding="utf-8",
+            )
+            fake_ffmpeg.chmod(fake_ffmpeg.stat().st_mode | stat.S_IEXEC)
+            spec.ffmpeg = str(fake_ffmpeg)
+            track = sidecar.ScreenCaptureTrack(spec)
+
+            async def read_two() -> list[int]:
+                try:
+                    first = await asyncio.wait_for(track.recv(), timeout=10)
+                    second = await asyncio.wait_for(track.recv(), timeout=10)
+                    return [first.width, second.height]
+                finally:
+                    track.stop()
+
+            self.assertEqual(asyncio.run(read_two()), [64, 48])
+            self.assertEqual(track.frames_read, 2)
+            self.assertIsNotNone(track._stderr_drain)
+            self.assertGreater(track._stderr_drain.lines_read, 0)
+
+
+class PublisherHeartbeatTests(unittest.TestCase):
+    def test_periodic_ping_and_hello_heartbeat_negotiation(self) -> None:
+        import asyncio
+
+        sc = sidecar.StreamSidecar(sidecar.parse_args(["--owner-key", "k", "--source", "lavfi"]))
+
+        class DummyWS:
+            closed = False
+
+            def __init__(self) -> None:
+                self.sent = []
+
+            async def send_str(self, text: str) -> None:
+                self.sent.append(sidecar.json.loads(text))
+
+        ws = DummyWS()
+        sc.ws = ws
+
+        async def run() -> None:
+            await sc.handle_frame({"v": 1, "type": "hello_ok", "payload": {"heartbeat_seconds": 20}})
+            self.assertAlmostEqual(sc._heartbeat_interval, 15.0)
+            base = sc._last_ping_at
+            self.assertFalse(await sc.maybe_heartbeat(base + 5))
+            self.assertEqual(ws.sent, [])
+            self.assertTrue(await sc.maybe_heartbeat(base + 16))
+            self.assertEqual(ws.sent[-1], {"v": 1, "type": "ping", "payload": {}})
+
+        asyncio.run(run())
+
+
+class DependencyPreflightTests(unittest.TestCase):
+    def test_preflight_helper_ok_and_missing_ffmpeg(self) -> None:
+        ok = sidecar.collect_dependency_status()
+        self.assertTrue(ok["ok"], ok)
+        self.assertEqual(ok["missing"], [])
+        bad = sidecar.collect_dependency_status(ffmpeg_bin="definitely-missing-ffmpeg-xyz-999")
+        self.assertFalse(bad["ok"])
+        self.assertIn("ffmpeg", bad["missing"])
+
+    def test_preflight_cli_json_and_zero_side_effects(self) -> None:
+        script = pathlib.Path(sidecar.__file__).resolve()
+        proc = subprocess.run(
+            [sys.executable, str(script), "--check-deps"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["missing"], [])
+    def test_broken_native_import_reported(self) -> None:
+        import unittest.mock as mock
+        real_import = __import__("importlib").import_module
+        def fake_import(name):
+            if name == "av":
+                raise OSError("DLL load failed")
+            return real_import(name)
+        with mock.patch("importlib.import_module", side_effect=fake_import):
+            st = sidecar.collect_dependency_status()
+        self.assertFalse(st["ok"])
+        self.assertIn("av", st["missing"])
+
+
+if __name__ == "__main__":
+    unittest.main()
