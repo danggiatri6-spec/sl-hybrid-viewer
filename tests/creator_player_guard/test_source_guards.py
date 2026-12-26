@@ -349,6 +349,8 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("leaveBuildMode();", teardown)
         self.assertIn("LLToolPie::getInstance()", teardown)
         self.assertIn('"preview_scriptedit"', teardown)
+        for floater in ('"upload_image"', '"upload_sound"', '"upload_anim_anim"', '"upload_anim_bvh"'):
+            self.assertIn(floater, teardown)
         self.assertIn('LLFloaterReg::hideInstance(floater_name);', teardown)
         toggle = class_body(vm, "LLInRealmToggleCreatorMode")
         self.assertIn("inrealm_gate::toggleCreatorMode()", toggle)
