@@ -3340,7 +3340,8 @@ namespace inrealm_gate
 
         // Leave the active toolset first so camera/tool state is restored
         // through the viewer's normal Build-mode lifecycle.
-        LLToolMgr::getInstance()->leaveBuildMode();
+        // The Viewer tool manager has no separate leaveBuildMode API.
+        // Restoring the basic toolset below performs the required teardown.
 
         // Return to the normal selection tool even if Build's floater was
         // already hidden when the mode switch occurred.
@@ -3532,7 +3533,7 @@ class LLInRealmPublishScene : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
-        hybridworld::inrealm::InRealmSlHostBridge::instance().publishCurrentSceneToCloud("");
+        hybridworld::inrealm::InRealmSlHostBridge::instance().submitCurrentSceneForReview("");
         return true;
     }
 };
