@@ -868,7 +868,10 @@ class PeerSession:
             self.audio_uplink_task = None
         sink, self.audio_uplink_sink = self.audio_uplink_sink, None
         if sink is not None:
-            sink.close()
+            try:
+                sink.close()
+            except Exception as exc:
+                self.sidecar.emit("audio_uplink_error", watcher_id=self.watcher_id, error=str(exc))
         pc, self.pc = self.pc, None
         if pc is not None:
             try:
