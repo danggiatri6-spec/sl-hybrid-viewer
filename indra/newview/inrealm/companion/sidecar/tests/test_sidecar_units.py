@@ -376,6 +376,9 @@ class PerWatcherQualityTests(unittest.TestCase):
             with mock.patch.object(sidecar, "PeerSession", FakePeer):
                 await sc.handle_frame({"v": 1, "type": "watcher_ready", "payload": {"watcher_id": "wA"}})
                 peer_a = sc.peers["wA"]
+                capabilities = [frame for frame in ws.sent if frame["type"] == "control_event"]
+                self.assertEqual(capabilities[-1]["payload"]["event_type"], "media_capabilities")
+                self.assertTrue(capabilities[-1]["payload"]["data"]["audio_downlink"])
                 await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "voice_only"}})
                 self.assertIs(sc.peers["wA"], peer_a)
                 self.assertEqual(peer_a.mode, "voice_only")
