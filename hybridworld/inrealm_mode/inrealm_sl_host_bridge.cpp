@@ -867,7 +867,7 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     // Until the server proves this parcel is unmanaged or explicitly grants
-    // build access, keep Creator mode closed for the active cloud parcel.
+    // build access, keep Full Mode closed for the active cloud parcel.
     inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
@@ -966,7 +966,7 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
     {
         return;
     }
-    // Offline / not configured: no server gate, local Creator toggle keeps working.
+    // Offline / not configured: no server gate, local Full Mode toggle keeps working.
     if (cloud_api_base_.empty())
     {
         inrealm_gate::reset();
