@@ -101,6 +101,7 @@ def main() -> None:
     assert "reset_viewport" in adapter and "reset_viewport" in sidecar
     assert "s_saved_window_width" in adapter and "s_saved_window_height" in adapter
     assert 'mode == "voice_only"' in policy and 'mode == "text_only"' in policy
+    assert 'preset == "portrait720p30"' in policy
     assert "(width % 2) == 0" in policy and "(height % 2) == 0" in policy
     assert '"portrait720p30": (720, 1280, 30)' in sidecar
     assert 'mode == "text_only"' in sidecar and 'mode == "video"' in sidecar
