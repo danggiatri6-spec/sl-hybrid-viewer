@@ -57,9 +57,11 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   the next milestone for production performance and must keep the same
   signaling contract.
 - No audio device selection UI (device names are CLI arguments), no audio
-  level/echo control; no touch/control commands (Companion Bridge); no QR image
-  rendering (the link text is printed), no adaptive bitrate beyond what
-  aiortc's congestion control does, no embedded viewer-overlay compositing.
+  level/echo control, no QR image rendering (the link text is printed), no
+  adaptive bitrate beyond what aiortc's congestion control does, and no
+  embedded viewer-overlay compositing. Mobile touch control is implemented
+  through the authenticated loopback Companion bridge, but still needs a
+  physical-phone end-to-end validation.
 - Windows/macOS capture paths are implemented as ffmpeg invocations
   (`gdigrab`, window-title capture) but have only been verified on Linux/X11
   in this change set.
@@ -196,19 +198,16 @@ Unmute.
 - `viewer_manifest.py` packages this folder into `<Viewer install>/sidecar/`.
   `InRealmSidecarHost` prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)`
   (PyInstaller frozen build, no system Python required) or `inrealm_stream_sidecar.py`.
-- `.github/workflows/sidecar-windows-build.yml` builds the Windows x64 frozen
-  executable and publishes the `inrealm-stream-sidecar-windows-x64` Actions artifact.
-  The build smoke-tests the frozen native Python/WebRTC imports with
-  `--check-deps`; it does not open a Gateway session.
-- To include the frozen executable in a Viewer installer, manually dispatch the
-  repository's `Build` workflow and provide the successful Sidecar workflow run ID
-  in the optional `sidecar_run_id` input. The Windows build job downloads that run's
-  artifact and sets `INREALM_SIDECAR_FROZEN_DIR` automatically. For manual local
-  packaging, set that environment variable to the extracted artifact folder, or place
-  it at `<build>/../packages/sidecar-frozen` (the manifest's default lookup).
-  The manifest copies the executable into `<Viewer install>/sidecar/`.
+- The Windows Viewer job in `.github/workflows/build.yaml` runs
+  `sidecar/build_windows.ps1`, verifies the frozen executable with
+  `--check-deps`, and sets `INREALM_SIDECAR_FROZEN_DIR` for the subsequent
+  Viewer packaging step. The manifest then copies the executable into
+  `<Viewer install>/sidecar/`. No separate artifact run ID is required.
+- For manual local packaging, set `INREALM_SIDECAR_FROZEN_DIR` to the
+  `dist/inrealm-sidecar-package` folder, or place it at
+  `<build>/../packages/sidecar-frozen` (the manifest's default lookup).
 - The frozen executable bundles Python and WebRTC dependencies, **not FFmpeg**.
   Install FFmpeg separately and set `InRealmStreamFfmpegPath` in Viewer settings.
 - Viewer-side process lifecycle and Companion integration are in
-  `feat/inrealm-dualmode-outfit-stream`; this includes the local chat start/stop/status
-  command and main-loop lifecycle ticks.
+  `feat/inrealm-mobile-stream-sidecar-clean`; this includes the local chat
+  start/stop/status command and main-loop lifecycle ticks.
