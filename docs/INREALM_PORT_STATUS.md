@@ -18,7 +18,7 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
   Sidecar host (launch/reap/stop, frozen exe support), Clean Feed runtime
   (snapshot/restore/recovery), control policy, SL adapter, and the Python
   `sidecar/` runtime with its tests.
-- Creator/Player gate: `InRealmCreatorMode` (default 0 = Player),
+- Full Mode / Player Mode gate: `InRealmCreatorMode` (legacy internal setting; default 0 = Player),
   `llinrealmcreatorgate.h`, `llinrealmauthoringpolicy.h`, central guards in
   `llviewermenu.cpp`, `llviewermenufile.cpp`, `llinventoryfunctions.cpp`,
   `llviewerinventory.cpp`, `llselectmgr.cpp`, `lltoolmgr.cpp`,
@@ -32,7 +32,7 @@ InRealm scene runtime (`indra/newview/hybridworld/`).
   ticks), `llviewerwindow.cpp` (GL resource release), `pipeline.cpp` (native
   terrain/water pool skip, world/post-alpha render passes, parcel visibility),
   `llfloaterimnearbychat.cpp` (`/inrealm` local chat command),
-  `menu_viewer.xml` (Creator Mode toggle), `viewer_manifest.py` (Sidecar packaging).
+  `menu_viewer.xml` (Full Mode toggle), `viewer_manifest.py` (Sidecar packaging).
 - Tests: `tests/companion_clean_feed`, `tests/companion_control_policy`,
   `tests/companion_remote_transport`, `tests/companion_sidecar_lifecycle`,
   `tests/creator_player_guard`, `tests/inrealm_core_wiring`,
