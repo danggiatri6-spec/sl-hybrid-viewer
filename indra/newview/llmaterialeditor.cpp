@@ -1347,6 +1347,8 @@ void LLMaterialEditor::onSelectCtrl(LLUICtrl* ctrl, const LLSD& data, S32 dirty_
 
 void LLMaterialEditor::onClickSave()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!capabilitiesAvailable())
     {
         LLNotificationsUtil::add("MissingMaterialCaps");
@@ -1491,6 +1493,8 @@ const std::string LLMaterialEditor::buildMaterialDescription()
 
 bool LLMaterialEditor::saveIfNeeded()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     if (mUploadingTexturesCount > 0)
     {
         // Upload already in progress, wait until
@@ -1564,6 +1568,8 @@ bool LLMaterialEditor::saveIfNeeded()
 // static
 bool LLMaterialEditor::updateInventoryItem(const std::string &buffer, const LLUUID &item_id, const LLUUID &task_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     const LLViewerRegion* region = gAgent.getRegion();
     if (!region)
     {
@@ -1724,6 +1730,8 @@ private:
 
 void LLMaterialEditor::createInventoryItem(const std::string &buffer, const std::string &name, const std::string &desc, const LLPermissions& permissions, const LLUUID& upload_folder)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // gen a new uuid for this asset
     LLTransactionID tid;
     tid.generate();     // timestamp-based randomization + uniquification
@@ -1891,6 +1899,8 @@ void LLMaterialEditor::refreshFromInventory(const LLUUID& new_item_id)
 
 void LLMaterialEditor::onClickSaveAs()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!LLMaterialEditor::capabilitiesAvailable())
     {
         LLNotificationsUtil::add("MissingMaterialCaps");
@@ -1913,6 +1923,8 @@ void LLMaterialEditor::onClickSaveAs()
 
 void LLMaterialEditor::onSaveAsMsgCallback(const LLSD& notification, const LLSD& response)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
     if (0 == option)
     {
@@ -2523,6 +2535,8 @@ bool LLMaterialEditor::canClipboardObjectsMaterial()
 
 void LLMaterialEditor::saveObjectsMaterialAs()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLSelectedTEGetMatData func(true);
     LLPermissions permissions;
     LLViewerInventoryItem* item = nullptr;
@@ -2539,6 +2553,8 @@ void LLMaterialEditor::saveObjectsMaterialAs()
 
 void LLMaterialEditor::saveObjectsMaterialAs(const LLGLTFMaterial* render_material, const LLLocalGLTFMaterial *local_material, const LLPermissions& permissions, const LLUUID& object_id, const LLUUID& item_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (local_material)
     {
         // This is a local material, reload it from file
@@ -3764,6 +3780,8 @@ void LLMaterialEditor::inventoryChanged(LLViewerObject* object,
 
 void LLMaterialEditor::saveTexture(LLImageJ2C* img, const std::string& name, const LLUUID& asset_id, upload_callback_f cb)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLImageDataSharedLock lock(img);
 
     if (asset_id.isNull()
@@ -3822,6 +3840,8 @@ void LLMaterialEditor::setFailedToUploadTexture()
 
 S32 LLMaterialEditor::saveTextures()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return 0;
+
     mUploadingTexturesFailure = false; // not supposed to get here if already uploading
 
     S32 work_count = 0;
