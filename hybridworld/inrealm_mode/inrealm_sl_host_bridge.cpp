@@ -1020,7 +1020,7 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
         if (!status)
         {
             // Fail closed: an unavailable permission service must not grant
-            // Creator mode on a cloud-managed parcel. Keep Unknown + active gate.
+            // Full Mode on a cloud-managed parcel. Keep Unknown + active gate.
             LL_WARNS("InRealm") << "Parcel build-permission fetch failed: " << status.toString() << LL_ENDL;
             return;
         }
