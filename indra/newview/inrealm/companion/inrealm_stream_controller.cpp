@@ -250,7 +250,7 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
     spec.discovery_file = pathToUtf8(base) + "-discovery.json";
     spec.log_file = pathToUtf8(base) + ".log";
 
-    if (!host.start(spec, allow_control))
+    if (!host.start(spec, allow_control, true))
     {
         detail = host.lastErrorSummary();
         if (detail.empty()) detail = "InRealm Stream Sidecar could not be started.";
