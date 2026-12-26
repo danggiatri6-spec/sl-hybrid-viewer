@@ -334,9 +334,16 @@ void InRealmCompanionBridge::pushRadarSnapshot(const std::vector<CompanionRadarE
     boost::json::array array;
     for (const auto& entry : entries)
     {
-        array.push_back({{"avatar_id", entry.avatar_id}, {"name", entry.name},
-            {"pos", boost::json::array{entry.pos[0], entry.pos[1], entry.pos[2]}},
-            {"distance", entry.distance}});
+        boost::json::object encoded;
+        encoded["avatar_id"] = entry.avatar_id;
+        encoded["name"] = entry.name;
+        boost::json::array position;
+        position.push_back(static_cast<double>(entry.pos[0]));
+        position.push_back(static_cast<double>(entry.pos[1]));
+        position.push_back(static_cast<double>(entry.pos[2]));
+        encoded["pos"] = std::move(position);
+        encoded["distance"] = static_cast<double>(entry.distance);
+        array.push_back(std::move(encoded));
     }
     send("radar", {{"entries", array}});
 }
