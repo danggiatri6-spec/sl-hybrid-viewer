@@ -60,7 +60,6 @@ try {
         "--collect-all", "pylibsrtp",
         "--collect-all", "cryptography",
         "--collect-all", "sounddevice",
-        "--collect-all", "_sounddevice_data",
         "--hidden-import", "aiohttp",
         "--hidden-import", "av",
         "--hidden-import", "aiortc",
