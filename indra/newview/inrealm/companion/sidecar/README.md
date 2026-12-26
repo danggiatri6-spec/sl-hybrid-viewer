@@ -92,6 +92,8 @@ Viewer. FFmpeg remains an external executable and can be configured through
   allow payment, private chat, build/edit, or InRealm mode switching.
 - The current Viewer flow issues one single-use watch ticket, so it supports
   one watcher until multi-link rotation is added.
+  If that ticket has already been redeemed or expires, stop and start the
+  stream again to create a fresh session and link.
 - The sidecar makes outbound connections only.
 - Media is never relayed, recorded or transcoded by the gateway.
 
