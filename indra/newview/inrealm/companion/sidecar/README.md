@@ -102,7 +102,7 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   (NVENC/QSV/AMF/VideoToolbox or Media Foundation) with software fallback is
   the next milestone for production performance and must keep the same
   signaling contract.
-- No audio device selection UI (device names are CLI arguments), no audio
+- No dedicated audio device picker (configure the Viewer debug settings or Sidecar CLI), no audio
   level/echo control, no QR image rendering (the link text is printed), no
   adaptive bitrate beyond what aiortc's congestion control does, and no
   embedded viewer-overlay compositing. Mobile touch control is implemented
