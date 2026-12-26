@@ -1,6 +1,6 @@
 # Companion Loopback Control Bridge Contract (v1)
 
-Scope: Sidecar (external Python process) <-> Firestorm Viewer Companion Bridge over IPv4 loopback only.
+Scope: Sidecar (external Python process) <-> Second Life Viewer Companion Bridge over IPv4 loopback only.
 
 ## Security invariants
 
