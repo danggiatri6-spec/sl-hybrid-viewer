@@ -41,7 +41,7 @@ int main()
     {
         check(isUploadLocationAction(action), "upload action classified as authoring");
         check(!canPerformAuthoring(false, isUploadLocationAction(action)), "player blocked from upload action");
-        check(canPerformAuthoring(true, isUploadLocationAction(action)), "creator allowed upload action");
+        check(canPerformAuthoring(true, isUploadLocationAction(action)), "Full Mode allowed upload action");
     }
 
     // Player capabilities must remain available: outfits, folders, wearables,
@@ -64,7 +64,7 @@ int main()
     }
 
     // Full Mode allows every authoring action in the policy.
-    check(canPerformAuthoring(true, true), "creator allowed lsl/material");
+    check(canPerformAuthoring(true, true), "Full Mode allowed lsl/material");
 
     // Server build-permission gate (offline / no cloud parcel => local toggle governs).
     using P = ServerBuildPermission;
@@ -84,6 +84,6 @@ int main()
     check(!shouldForceExitAuthoring(true, false, P::Denied), "gate inactive: never force exit");
     check(!shouldForceExitAuthoring(true, true, P::Allowed), "allowed keeps Full Mode");
     check(shouldForceExitAuthoring(true, true, P::Unknown), "unknown permission forces Player during parcel transition");
-    check(shouldForceExitAuthoring(true, true, P::Denied), "creator on denied parcel: force exit");
+    check(shouldForceExitAuthoring(true, true, P::Denied), "Full Mode on denied parcel: force exit");
     return 0;
 }
