@@ -114,6 +114,9 @@ def main() -> int:
     assert start_body.find("preflightDependencies(spec") < start_body.find("spawnChild(spec)")
     pf_body = extract_body(host_cpp, "bool InRealmSidecarHost::preflightDependencies(")
     assert "unsetenv(\"INREALM_OWNER_API_KEY\")" in pf_body
+    assert "buildChildEnvironmentBlock({})" in pf_body
+    assert "STARTUPINFOW" in pf_body and "CREATE_UNICODE_ENVIRONMENT" in pf_body
+    assert "STARTUPINFOA" not in host_cpp
     assert "sidecarPreflightJsonOk" in pf_body
     assert "owner_key" not in extract_body(build_argv_src, "buildSidecarPreflightArgv")
 
