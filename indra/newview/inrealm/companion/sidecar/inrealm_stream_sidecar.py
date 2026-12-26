@@ -133,6 +133,8 @@ PRESETS: dict[str, tuple[int, int, int]] = {
     "480p24": (854, 480, 24),
     "540p30": (960, 540, 30),
     "720p30": (1280, 720, 30),
+    "portrait480p24": (480, 854, 24),
+    "portrait720p30": (720, 1280, 30),
 }
 STREAM_VIEW_MODES = frozenset({"video", "voice_only", "text_only"})
 
@@ -271,7 +273,7 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(fps),
             "-video_size", f"{w}x{h}", "-i", f"{spec.display}+{spec.x},{spec.y}",
-            "-vf", f"scale={w}:{h}:flags=fast_bilinear,format=yuv420p",
+            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={w}:{h},format=yuv420p",
             *common_out,
         ]
     if spec.source == "gdigrab":
@@ -279,14 +281,14 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), "-i", target,
-            "-vf", f"scale={w}:{h}:flags=fast_bilinear,format=yuv420p",
+            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={w}:{h},format=yuv420p",
             *common_out,
         ]
     if spec.source == "lavfi":
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-re", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}",
-            "-vf", f"scale={w}:{h}:flags=fast_bilinear,format=yuv420p",
+            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={w}:{h},format=yuv420p",
             *common_out,
         ]
     raise ValueError(f"Unsupported capture source: {spec.source}")
@@ -654,6 +656,9 @@ class PeerSession:
 
     def _build_track(self) -> ScreenCaptureTrack:
         w, h, fps = resolve_preset(self.preset, self.sidecar.args.size, self.sidecar.args.fps)
+        viewport = self.sidecar.watcher_viewports.get(self.watcher_id)
+        if viewport is not None:
+            w, h = viewport
         base = self.sidecar.capture
         spec = CaptureSpec(
             source=base.source, width=w, height=h, fps=fps, display=base.display,
@@ -994,6 +999,7 @@ class StreamSidecar:
         self.preset = args.preset
         self.watcher_presets: dict[str, str] = {}
         self.watcher_modes: dict[str, str] = {}
+        self.watcher_viewports: dict[str, tuple[int, int]] = {}
         self._heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL
         self._last_ping_at = 0.0
         self.ice_servers: list[dict[str, Any]] = []
@@ -1227,13 +1233,18 @@ class StreamSidecar:
                 isinstance(width, int) and not isinstance(width, bool)
                 and isinstance(height, int) and not isinstance(height, bool)
                 and 320 <= width <= 1920 and 320 <= height <= 1920
+                and width % 2 == 0 and height % 2 == 0
             )
             applied = bool(watcher_id) and valid_ints
-            if applied and self.loopback is not None:
-                self.loopback.enqueue_control(
-                    watcher_id, "set_viewport",
-                    {"width": width, "height": height, "portrait": height > width}, None,
-                )
+            if applied:
+                self.watcher_viewports[watcher_id] = (width, height)
+                if self.peers.get(watcher_id) is not None:
+                    await self.start_peer(watcher_id)
+                if self.loopback is not None:
+                    self.loopback.enqueue_control(
+                        watcher_id, "set_viewport",
+                        {"width": width, "height": height, "portrait": height > width}, None,
+                    )
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_viewport_result",
                 "payload": {"to": watcher_id, "width": width, "height": height, "applied": applied},
