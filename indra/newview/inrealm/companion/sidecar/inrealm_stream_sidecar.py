@@ -790,7 +790,8 @@ class PeerSession:
         try:
             while self.pc is not None and self.audio_uplink_sink is not None:
                 frame = await track.recv()
-                await asyncio.to_thread(self.audio_uplink_sink.write_frame, frame)
+                if self.mode == "voice_only":
+                    await asyncio.to_thread(self.audio_uplink_sink.write_frame, frame)
         except (MediaStreamError, asyncio.CancelledError):
             pass
         except Exception as exc:
