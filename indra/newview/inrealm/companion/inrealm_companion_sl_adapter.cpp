@@ -43,6 +43,9 @@ constexpr U32 kRemoteMoveFlags =
 constexpr double kMoveDeadmanSeconds = 0.6;
 static double s_last_move_activity_seconds = 0.0;
 static bool s_remote_move_active = false;
+static bool s_saved_mobile_window_size = false;
+static S32 s_saved_window_width = 0;
+static S32 s_saved_window_height = 0;
 
 void clearRemoteMovementFlags()
 {
@@ -95,6 +98,50 @@ bool boolean(const boost::json::object& o,const char* k,bool& v)
 std::string stringValue(const boost::json::object& o,const char* k)
 { auto p=o.if_contains(k); return p&&p->is_string()?std::string(p->as_string().c_str()):std::string(); }
 }
+void InRealmCompanionSlAdapter::beginMobileStream()
+{
+    if (!gViewerWindow || !gViewerWindow->getWindow() || s_saved_mobile_window_size)
+    {
+        return;
+    }
+    LLCoordWindow size;
+    if (gViewerWindow->getWindow()->getSize(&size))
+    {
+        s_saved_window_width = size.mX;
+        s_saved_window_height = size.mY;
+        s_saved_mobile_window_size = size.mX > 0 && size.mY > 0;
+    }
+}
+
+void InRealmCompanionSlAdapter::endMobileStream()
+{
+    if (!s_saved_mobile_window_size)
+    {
+        return;
+    }
+    if (gViewerWindow && gViewerWindow->getWindow())
+    {
+        LLCoordWindow size;
+        size.mX = s_saved_window_width;
+        size.mY = s_saved_window_height;
+        gViewerWindow->getWindow()->setSize(size);
+    }
+    s_saved_mobile_window_size = false;
+}
+
+void InRealmCompanionSlAdapter::applyMobileViewport(int width, int height)
+{
+    if (!gViewerWindow || !gViewerWindow->getWindow()
+        || !policy::isValidMobileViewport(width, height))
+    {
+        return;
+    }
+    LLCoordWindow size;
+    size.mX = width;
+    size.mY = height;
+    gViewerWindow->getWindow()->setSize(size);
+}
+
 void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::json::value& p)
 {
     if(!InRealmCompanionBridge::getInstance().isMobileStreamActive()
@@ -108,6 +155,16 @@ void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::js
     else if(t=="tap_pick") { MobileTapPickCommand c; if(!number(o,"u",c.u)||!number(o,"v",c.v))return;pick(c); }
     else if(t=="object_action") { MobileObjectActionCommand c{stringValue(o,"object_id"),stringValue(o,"action")};performObjectAction(c); }
     else if(t=="send_chat") { MobileChatSendCommand c{stringValue(o,"channel"),stringValue(o,"target_id"),stringValue(o,"text")};sendChat(c); }
+    else if(t=="set_viewport")
+    {
+        const auto* width = o.if_contains("width");
+        const auto* height = o.if_contains("height");
+        if (!width || !height || !width->is_int64() || !height->is_int64()) return;
+        const auto w = width->as_int64();
+        const auto h = height->as_int64();
+        if (w < 0 || h < 0 || w > 1920 || h > 1920) return;
+        applyMobileViewport(static_cast<int>(w), static_cast<int>(h));
+    }
 }
 void InRealmCompanionSlAdapter::applyMove(const MobileMoveCommand& c)
 {
