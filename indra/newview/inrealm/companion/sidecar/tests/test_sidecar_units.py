@@ -70,6 +70,7 @@ class CapturePlanningTests(unittest.TestCase):
         command = sidecar.build_capture_command(spec)
         self.assertIn("hwnd=0x1234", command)
         self.assertNotIn("title=Ignored title", command)
+        self.assertIn("crop=854:480", command)
 
     def test_gdigrab_without_window_selector_uses_desktop_only_for_explicit_fallback(self) -> None:
         desktop = sidecar.build_capture_command(sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24))
@@ -81,6 +82,10 @@ class CapturePlanningTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "only with the Windows gdigrab"):
             sidecar.build_capture_command(spec)
+
+    def test_portrait_presets_keep_phone_aspect_ratio(self) -> None:
+        self.assertEqual(sidecar.resolve_preset("portrait480p24", None, None), (480, 854, 24))
+        self.assertEqual(sidecar.resolve_preset("portrait720p30", None, None), (720, 1280, 30))
 
     def test_lavfi_command_is_a_synthetic_self_test_source(self) -> None:
         command = sidecar.build_capture_command(sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5))
@@ -295,6 +300,7 @@ class PerWatcherQualityTests(unittest.TestCase):
                 self.watcher_id = watcher_id
                 self.mode = sc.watcher_modes.get(watcher_id, "video")
                 self.track = FakeTrack()
+                self.audio_track = FakeTrack()
 
             async def start(self) -> None:
                 pass
@@ -306,10 +312,14 @@ class PerWatcherQualityTests(unittest.TestCase):
                 if mode not in sidecar.STREAM_VIEW_MODES:
                     return False
                 self.mode = mode
-                if mode == "chat_only":
-                    self.track.pause()
-                else:
+                if mode == "video":
                     self.track.resume()
+                else:
+                    self.track.pause()
+                if mode == "text_only":
+                    self.audio_track.pause()
+                else:
+                    self.audio_track.resume()
                 return True
 
         async def scenario() -> None:
@@ -320,14 +330,21 @@ class PerWatcherQualityTests(unittest.TestCase):
             with mock.patch.object(sidecar, "PeerSession", FakePeer):
                 await sc.handle_frame({"v": 1, "type": "watcher_ready", "payload": {"watcher_id": "wA"}})
                 peer_a = sc.peers["wA"]
-                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "chat_only"}})
+                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "voice_only"}})
                 self.assertIs(sc.peers["wA"], peer_a)
-                self.assertEqual(peer_a.mode, "chat_only")
+                self.assertEqual(peer_a.mode, "voice_only")
                 self.assertTrue(peer_a.track.paused)
+                self.assertFalse(peer_a.audio_track.paused)
+                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "text_only"}})
+                self.assertIs(sc.peers["wA"], peer_a)
+                self.assertEqual(peer_a.mode, "text_only")
+                self.assertTrue(peer_a.track.paused)
+                self.assertTrue(peer_a.audio_track.paused)
                 await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "video"}})
                 self.assertIs(sc.peers["wA"], peer_a)
                 self.assertEqual(peer_a.mode, "video")
                 self.assertFalse(peer_a.track.paused)
+                self.assertFalse(peer_a.audio_track.paused)
                 await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "invalid"}})
                 self.assertEqual(peer_a.mode, "video")
                 results = [f for f in ws.sent if f["type"] == "set_mode_result"]
@@ -336,6 +353,8 @@ class PerWatcherQualityTests(unittest.TestCase):
                 await sc.handle_frame({"v": 1, "type": "set_viewport", "payload": {"from": "wA", "width": 540, "height": 960}})
                 vp_results = [f for f in ws.sent if f["type"] == "set_viewport_result"]
                 self.assertEqual(vp_results[-1]["payload"], {"to": "wA", "width": 540, "height": 960, "applied": True})
+                self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
+                self.assertIsNot(sc.peers["wA"], peer_a)
 
         asyncio.run(scenario())
 
