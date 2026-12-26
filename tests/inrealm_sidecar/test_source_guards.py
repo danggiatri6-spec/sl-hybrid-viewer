@@ -77,6 +77,7 @@ def main() -> None:
     adapter = (base / "inrealm/companion/inrealm_companion_sl_adapter.cpp").read_text()
     assert 'c.action!="touch" && c.action!="sit"' in adapter
     assert 'if(!c.target_id.empty()) return;' in adapter
+    assert "!gAgent.getRegion()" in adapter and "gAgent.getID().isNull()" in adapter
 
     # Owner credential is session-only; mobile control is disabled by default.
     xml_root = ET.parse(base / "app_settings/settings.xml").getroot()
