@@ -544,7 +544,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
         detail = "Cannot create preflight output file.";
         return false;
     }
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -555,10 +555,11 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
     ZeroMemory(&pi, sizeof(pi));
     std::wstring cmdline = widenUtf8(policy::buildWindowsCommandLine(args));
     std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
-    cmd_buf.push_back(L'\0');
-    // Do NOT pass owner_key env to preflight child; it never touches the network.
+    cmd_buf.push_back(L'\\0');
+    // Do NOT pass the Owner API key to the dependency-only preflight process.
+    std::vector<wchar_t> preflight_environment = buildChildEnvironmentBlock({});
     const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, preflight_environment.data(), nullptr, &si, &pi);
     CloseHandle(hOut);
     if (!ok)
     {
