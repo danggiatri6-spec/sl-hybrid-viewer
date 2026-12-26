@@ -211,3 +211,6 @@ Unmute.
 - Viewer-side process lifecycle and Companion integration are in
   `feat/inrealm-mobile-stream-sidecar-clean`; this includes the local chat
   start/stop/status command and main-loop lifecycle ticks.
+- The current Viewer command issues one single-use watch ticket and therefore
+  caps the session at one watcher. Backend multi-watcher capacity exists, but
+  issuing/rotating multiple single-use links is not yet integrated into Viewer UI.
