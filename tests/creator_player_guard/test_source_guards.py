@@ -336,6 +336,8 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('/api/v1/inrealm/scenes/" + scene_id + "/placement', save_env_block)
         self.assertIn("active_scene_id_", save_env_block)
         self.assertIn('payload["region_corner"] = corner_ss.str();', save_env_block)
+        self.assertIn('payload["parcel_uuid"] = parcel_uuid;', save_env_block)
+        self.assertIn("active_parcel_uuid_ != parcel_uuid", save_env_block)
         self.assertNotIn("X-InRealm-Gateway", save_env_block)
         self.assertIn("active_scene_id_ = approved_scene_id;", bridge)
         anchor_command = func_body(bridge, "void InRealmSlHostBridge::applyAnchorChatCommandAsync(")
