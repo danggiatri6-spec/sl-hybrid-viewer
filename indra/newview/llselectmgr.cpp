@@ -101,6 +101,27 @@
 #include "llinventoryobserver.h"
 #include "llscripteditorws.h"
 
+// Native object-message choke point: Player Mode may inspect and interact with
+// world objects, but must not mutate their persistent scene state.
+static bool isInRealmAuthoringMessage(const std::string& message_name)
+{
+    return message_name == "ObjectClickAction"
+        || message_name == "DeRezObject"
+        || message_name == "ObjectDuplicate"
+        || message_name == "ObjectDuplicateOnRay"
+        || message_name == "ObjectLink"
+        || message_name == "ObjectDelink"
+        || message_name == "ObjectOwner"
+        || message_name == "ObjectGroup"
+        || message_name == "ObjectPermissions"
+        || message_name == "ObjectName"
+        || message_name == "ObjectDescription"
+        || message_name == "ObjectCategory"
+        || message_name == "ObjectSaleInfo"
+        || message_name == "Undo"
+        || message_name == "Redo";
+}
+
 LLViewerObject* getSelectedParentObject(LLViewerObject *object) ;
 //
 // Consts
@@ -4537,6 +4558,7 @@ struct LLDuplicateData
 
 void LLSelectMgr::selectDuplicate(const LLVector3& offset, bool select_copy)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (mSelectedObjects->isAttachment())
     {
         //RN: do not duplicate attachments
@@ -4581,6 +4603,7 @@ void LLSelectMgr::selectDuplicate(const LLVector3& offset, bool select_copy)
 
 void LLSelectMgr::repeatDuplicate()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (mSelectedObjects->isAttachment())
     {
         //RN: do not duplicate attachments
@@ -4674,6 +4697,7 @@ void LLSelectMgr::selectDuplicateOnRay(const LLVector3 &ray_start_region,
                                        bool copy_rotates,
                                        bool select_copy)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (mSelectedObjects->isAttachment())
     {
         // do not duplicate attachments
@@ -4730,6 +4754,7 @@ void LLSelectMgr::packDuplicateOnRayHead(void *user_data)
 
 void LLSelectMgr::sendMultipleUpdate(U32 type)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     // Defense in depth: numeric panels and other callers may bypass the manipulators.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
@@ -5749,6 +5774,8 @@ void LLSelectMgr::sendListToRegions(LLObjectSelectionHandle selected_handle,
                                     void *user_data,
                                     ESendType send_type)
 {
+    if (!inrealm_gate::isCreatorModeActive() && isInRealmAuthoringMessage(message_name)) return;
+
     LLSelectNode* node;
     LLSelectNode* linkset_root = NULL;
     LLViewerRegion* last_region;
@@ -8891,6 +8918,7 @@ bool LLSelectMgr::selectionMove(const LLVector3& displ,
 
 void LLSelectMgr::sendSelectionMove()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     LLSelectNode *node = mSelectedObjects->getFirstRootNode();
     if (node == NULL)
     {
