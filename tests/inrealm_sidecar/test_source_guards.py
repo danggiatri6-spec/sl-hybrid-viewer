@@ -96,6 +96,8 @@ def main() -> None:
     bridge = (base / "inrealm/companion/inrealm_companion_bridge.cpp").read_text()
     policy = (base / "inrealm/companion/inrealm_companion_control_policy.h").read_text()
     assert 'if (type == "set_viewport")' in bridge
+    assert "pushChatEvent" in bridge and 'send("chat"' in bridge
+    assert '"chat": "chat_event"' in sidecar
     assert "InRealmCompanionSlAdapter::beginMobileStream()" in bridge
     assert "InRealmCompanionSlAdapter::endMobileStream()" in bridge
     assert "getWindow()->setSize(size)" in adapter
