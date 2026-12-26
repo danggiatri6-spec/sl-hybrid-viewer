@@ -27,6 +27,7 @@
 // A "volume" is a box, cylinder, sphere, or other primitive shape.
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llvovolume.h"
 
@@ -2960,6 +2961,7 @@ void LLVOVolume::mediaEvent(LLViewerMediaImpl *impl, LLPluginClassMedia* plugin,
 
 void LLVOVolume::sendMediaDataUpdate()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (sObjectMediaClient)
         sObjectMediaClient->updateMedia(new LLMediaDataClientObjectImpl(this, false));
 }
