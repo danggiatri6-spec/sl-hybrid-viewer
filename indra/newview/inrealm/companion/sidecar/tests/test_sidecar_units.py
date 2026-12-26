@@ -387,8 +387,10 @@ class PerWatcherQualityTests(unittest.TestCase):
     def test_audio_track_pause_resume_preserves_track_and_monotonic_pts(self) -> None:
         track = sidecar.AudioCaptureTrack(sidecar.AudioSpec(source="lavfi"))
         track._frame_index = 9600
+        generation = track._capture_generation
         track.pause()
         self.assertTrue(track.paused)
+        self.assertEqual(track._capture_generation, generation + 1)
         track.resume()
         self.assertFalse(track.paused)
         self.assertEqual(track._frame_index, 9600)
