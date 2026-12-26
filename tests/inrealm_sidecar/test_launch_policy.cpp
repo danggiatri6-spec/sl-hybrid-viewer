@@ -7,6 +7,7 @@
  */
 
 #include "../../indra/newview/inrealm/companion/inrealm_sidecar_launch_policy.h"
+#include "../../indra/newview/inrealm/companion/inrealm_companion_control_policy.h"
 #include <cassert>
 #include <iostream>
 
@@ -104,6 +105,16 @@ int main()
     SidecarLaunchSpec bad_hwnd_source = hwnd_spec;
     bad_hwnd_source.source = "x11";
     assert(!validateSidecarLaunchSpec(bad_hwnd_source));
+
+    // Mobile viewport policy accepts compact landscape layouts without odd pixels.
+    assert(isValidMobileViewport(320, 180));
+    assert(isValidMobileViewport(1280, 720));
+    assert(isValidMobileViewport(720, 1280));
+    assert(isValidMobileViewport(1920, 1920));
+    assert(!isValidMobileViewport(320, 178));
+    assert(!isValidMobileViewport(320, 181));
+    assert(!isValidMobileViewport(319, 180));
+    assert(!isValidMobileViewport(1922, 720));
 
     // Injection or malformed specs rejected
     SidecarLaunchSpec bad = spec;
