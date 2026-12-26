@@ -12,6 +12,8 @@ on:
       - "indra/newview/CMakeLists.txt"
       - "indra/newview/app_settings/settings.xml"
       - "indra/newview/viewer_manifest.py"
+      - ".github/workflows/build.yaml"
+      - ".github/workflows/inrealm-sidecar-contract.yml"
       - "tests/inrealm_sidecar/**"
 
 jobs:
