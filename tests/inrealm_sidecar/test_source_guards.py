@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# $LicenseInfo:firstyear=2026&license=viewerlgpl$
+# InRealm Viewer Source Code
+# Copyright (C) 2026, InRealm contributors.
+# Licensed under the GNU Lesser General Public License, version 2.1.
+# $/LicenseInfo$
+
 """Static integration and credential-isolation guards for the clean Viewer Sidecar port."""
 from pathlib import Path
 import xml.etree.ElementTree as ET
