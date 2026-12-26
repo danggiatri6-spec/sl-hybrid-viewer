@@ -2923,6 +2923,13 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
     const std::string& local_item_id,
     const std::array<float, 3>& offset)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        showSystemTipSafe("InRealm: copying scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty()) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) { scene_builder_.removeItemById(local_item_id); return; }
@@ -2988,6 +2995,12 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
 
 void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        if (!active_parcel_uuid_.empty()) fetchParcelInstancesAsync(active_parcel_uuid_);
+        showSystemTipSafe("InRealm: editing scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty()) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
@@ -3032,6 +3045,11 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
     const std::string& local_item_id,
     const std::string& cloud_instance_id)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: deleting scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || cloud_instance_id.empty()) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
@@ -3076,6 +3094,11 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
     const std::string& inventory_item_id,
     const std::array<float, 3>& world_position)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: placing inventory objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || inventory_item_id.empty()) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
@@ -3535,9 +3558,9 @@ std::string InRealmSlHostBridge::defaultLocalExportDirectory() const
 bool InRealmSlHostBridge::exportLocalScenePackToFile(const std::string& title, const std::string& out_path, std::string& out_message)
 {
     out_message.clear();
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
-        out_message = "Local InRealm export requires Creator mode (Player mode is read-only).";
+        out_message = "Local InRealm export requires Full Mode (Player Mode is read-only).";
         showSystemTipSafe("InRealm Local: " + out_message);
         return false;
     }
@@ -3582,9 +3605,9 @@ bool InRealmSlHostBridge::exportLocalScenePackToFile(const std::string& title, c
 
 void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
 {
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
-        showSystemTipSafe("InRealm: scene publishing requires Creator mode (Player mode is read-only).");
+        showSystemTipSafe("InRealm: scene publishing requires Full Mode (Player Mode is read-only).");
         return;
     }
     std::string clean_title = title;
@@ -4210,9 +4233,9 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         }
         if (lower_verb == "save_scene")
         {
-            if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+            if (!inrealm_gate::isCreatorModeActive())
             {
-                showSystemTipSafe("InRealm: scene publishing requires Creator mode (Player mode is read-only).");
+                showSystemTipSafe("InRealm: scene publishing requires Full Mode (Player Mode is read-only).");
                 return true;
             }
             std::string title;
