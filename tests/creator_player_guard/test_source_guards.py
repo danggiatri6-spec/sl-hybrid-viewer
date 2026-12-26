@@ -156,7 +156,7 @@ class SourceGuardTests(unittest.TestCase):
     def test_scene_mutation_bridge_uses_effective_full_mode_gate(self) -> None:
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         self.assertIn('llinrealmcreatorgate.h"', bridge)
-        self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 7)
+        self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 8)
         self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', bridge)
         for signature in (
             "void InRealmSlHostBridge::copyParcelInstanceAsync(",
@@ -169,6 +169,10 @@ class SourceGuardTests(unittest.TestCase):
             body = func_body(bridge, signature)
             self.assertIn("if (!inrealm_gate::isCreatorModeActive())", body, signature)
 
+        save_env_start = bridge.index('if (lower_verb == "save_env")')
+        save_env_block = bridge[save_env_start:save_env_start + 350]
+        self.assertIn("if (!inrealm_gate::isCreatorModeActive())", save_env_block)
+        self.assertIn("saving shared scene environment requires Full Mode", save_env_block)
         for message in (
             "requires Full Mode (Player Mode is read-only)",
             "copying scene objects requires Full Mode",
