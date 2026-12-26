@@ -96,6 +96,8 @@ def main() -> None:
     assert "--enable-companion-bridge" in (base / "inrealm/companion/inrealm_sidecar_launch_policy.h").read_text()
     assert "enable_companion_bridge_" in (base / "inrealm/companion/inrealm_sidecar_host.cpp").read_text()
     assert "restoreMobileViewport()" in adapter
+    assert "setUIVisibility(false)" in adapter
+    assert "changeCameraToMouselook()" in adapter
     assert "reset_viewport" in adapter and "reset_viewport" in sidecar
     assert "s_saved_window_width" in adapter and "s_saved_window_height" in adapter
     assert 'mode == "voice_only"' in policy and 'mode == "text_only"' in policy
