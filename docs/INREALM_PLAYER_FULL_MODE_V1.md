@@ -16,6 +16,7 @@ Player Mode retains normal use of the Viewer:
 - Enter and view an approved InRealm scene.
 - Walk, fly, use the native view controls, and interact with permitted SL content.
 - Use nearby chat, voice/audio, social features, and permitted scene media.
+- Click, touch, sit, pay, and buy where SL object permissions allow. Changing an object's configured click action is an authoring operation and remains Full Mode-only.
 - View and manage personal avatar appearance, outfits, wearables, gestures, and inventory that do not create or alter scene content. Personal texture, sound, and animation uploads to inventory remain available.
 - View terrain, water, environment, and deployed scene objects.
 
