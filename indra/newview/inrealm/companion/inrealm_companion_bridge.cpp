@@ -117,11 +117,6 @@ bool valid(std::string_view type, const boost::json::value& payload)
             std::string_view(text.c_str(), text.size()));
     }
 
-    if (type == "toggle_inrealm")
-    {
-        return boolean(object, "enabled");
-    }
-
     if (type == "set_quality")
     {
         if (!stringField(object, "preset", 16, true))
@@ -301,11 +296,6 @@ void InRealmCompanionBridge::onSendChat(const MobileChatSendCommand& command)
 {
     dispatch("send_chat", {{"channel", command.channel},
         {"target_id", command.target_id}, {"text", command.text}});
-}
-
-void InRealmCompanionBridge::onToggleInRealm(bool enabled)
-{
-    dispatch("toggle_inrealm", {{"enabled", enabled}});
 }
 
 void InRealmCompanionBridge::onSetQuality(StreamQualityPreset preset)
