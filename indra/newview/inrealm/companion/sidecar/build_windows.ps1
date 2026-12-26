@@ -103,6 +103,12 @@ Preflight:
 
 Do not put Owner API keys or publisher credentials in command-line arguments.
 The Viewer passes the Owner key through the child process environment.
+
+Optional phone microphone uplink requires a virtual audio cable. Configure
+InRealmStreamAudioUplinkDevice to its playback endpoint (for example, CABLE Input)
+and select the matching recording endpoint (CABLE Output) as the Viewer Voice
+input device. The setting is empty by default; no microphone is opened unless
+the phone user explicitly enables it in Voice mode.
 "@ | Set-Content -Encoding UTF8 (Join-Path $OutDir "INSTALL.txt")
     Write-Host "Frozen Sidecar package ready: $OutDir"
 }
