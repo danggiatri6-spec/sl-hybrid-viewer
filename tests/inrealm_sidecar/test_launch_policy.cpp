@@ -40,6 +40,11 @@ int main()
     assert(!containsArg(argv_off, "--allow-control"));
     assert(!containsArg(argv_off, "--owner-key"));
 
+    auto argv_bridge = buildSidecarArgv(spec, false, true);
+    assert(containsArg(argv_bridge, "--enable-companion-bridge"));
+    assert(!containsArg(argv_bridge, "--allow-control"));
+    assert(!containsArg(argv_bridge, "SECRET_OWNER_KEY"));
+
     auto argv_on = buildSidecarArgv(spec, true);
     assert(!containsArg(argv_on, "SECRET_OWNER_KEY"));
     assert(containsArg(argv_on, "--allow-control"));
