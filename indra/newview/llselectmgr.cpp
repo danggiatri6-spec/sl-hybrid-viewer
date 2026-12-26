@@ -106,7 +106,9 @@
 static bool isInRealmAuthoringMessage(const std::string& message_name)
 {
     // ObjectClickAction is normal Player interaction (sit/touch/pay); do not gate it.
-    return message_name == "DeRezObject"
+    return message_name == "ObjectIncludeInSearch"
+        || message_name == "ObjectDelete"
+        || message_name == "DeRezObject"
         || message_name == "ObjectDuplicate"
         || message_name == "ObjectDuplicateOnRay"
         || message_name == "ObjectLink"
