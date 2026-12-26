@@ -50,6 +50,9 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   snapshot of the last decoded frame.
 - `text_only` stops video capture and pauses the audio capture subprocess;
   signaling and the mobile text/chat channel remain available.
+- Voice mode is offered to the phone only when a desktop audio capture track and
+  the configured microphone return sink are both available. The default audio
+  source is `none`, so Voice mode stays disabled until audio is explicitly set up.
 - `voice_only` preserves desktop-to-phone audio and can optionally receive
   the phone microphone through `--audio-uplink-device`. On Windows, route that
   output to a virtual cable playback endpoint (for example, VB-CABLE
