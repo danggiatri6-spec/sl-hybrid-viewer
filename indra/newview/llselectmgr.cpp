@@ -105,8 +105,8 @@
 // world objects, but must not mutate their persistent scene state.
 static bool isInRealmAuthoringMessage(const std::string& message_name)
 {
-    return message_name == "ObjectClickAction"
-        || message_name == "DeRezObject"
+    // ObjectClickAction is normal Player interaction (sit/touch/pay); do not gate it.
+    return message_name == "DeRezObject"
         || message_name == "ObjectDuplicate"
         || message_name == "ObjectDuplicateOnRay"
         || message_name == "ObjectLink"
