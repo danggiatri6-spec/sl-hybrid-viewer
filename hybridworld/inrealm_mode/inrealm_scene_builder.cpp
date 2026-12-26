@@ -1419,7 +1419,7 @@ bool InRealmSceneBuilder::exportLocalPack(const std::string& title, const std::s
     return local_pack::writePackFile(out_path, manifest_json, files, out_error);
 }
 
-void InRealmSceneBuilder::saveAndPublishSceneAsync(
+void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
     const std::string& cloud_api_base,
     const std::string& api_key,
     const std::string& title,
@@ -1433,18 +1433,18 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         if (callback) callback(false, msg);
     };
 
-    // Cloud publish needs an explicit API base and a provisioned per-owner API key
+    // Cloud submit for review needs an explicit API base and a provisioned per-owner API key
     // (POST /api/v1/admin/owners). No shared/development key exists.
     if (api_base.empty()) {
-        fail_early("Publish failed: InRealmCloudApiBase is not configured.");
+        fail_early("Review submission failed: InRealmCloudApiBase is not configured.");
         return;
     }
     if (api_key.empty()) {
-        fail_early("Publish failed: InRealmOwnerApiKey is empty. Provision an owner credential (POST /api/v1/admin/owners) and paste the api_key into session setting InRealmOwnerApiKey.");
+        fail_early("Review submission failed: InRealmOwnerApiKey is empty. Provision an owner credential (POST /api/v1/admin/owners) and paste the api_key into session setting InRealmOwnerApiKey.");
         return;
     }
     if (items.empty()) {
-        fail_early("Publish failed: cannot publish an empty scene. Add at least one GLB model first.");
+        fail_early("Review submission failed: cannot submit for review an empty scene. Add at least one GLB model first.");
         return;
     }
 
@@ -1454,23 +1454,23 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         if (!item.local_glb_path.empty()) {
             const std::string rel_check = modelAssetPathForLocalPath(item.local_glb_path);
             if (!isValidModelAssetPath(rel_check)) {
-                fail_early("Publish failed: item " + item.id + " has an unsupported local GLB file name (cannot map to assets/models/*.glb).");
+                fail_early("Review submission failed: item " + item.id + " has an unsupported local GLB file name (cannot map to assets/models/*.glb).");
                 return;
             }
             if (!local_paths.count(item.local_glb_path)) {
                 std::ifstream probe(item.local_glb_path, std::ios::binary);
                 if (!probe.good()) {
-                    fail_early("Publish failed: local GLB file is not readable: " + item.local_glb_path);
+                    fail_early("Review submission failed: local GLB file is not readable: " + item.local_glb_path);
                     return;
                 }
                 local_paths[item.local_glb_path] = true;
             }
         } else if (!item.cloud_asset_path.empty()) {
-            fail_early("Publish failed: item " + item.id + " uses cloud asset " + item.cloud_asset_path +
-                       " without a local GLB source; attach a local GLB before publishing a new scene.");
+            fail_early("Review submission failed: item " + item.id + " uses cloud asset " + item.cloud_asset_path +
+                       " without a local GLB source; attach a local GLB before submitting for review a new scene.");
             return;
         } else {
-            fail_early("Publish failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be published to Scene Pack v1.");
+            fail_early("Review submission failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be submit for reviewed to Scene Pack v1.");
             return;
         }
     }
@@ -1728,34 +1728,34 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             return;
         }
 
-        // 5. Publish the saved revision: explicit POST action route (no PATCH override).
+        // 5. Submit for review the saved revision: explicit POST action route (no PATCH override).
         LLSD res4 = adapter->postRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
-            api_base + "/api/v1/scenes/" + scene_id + "/publish",
+            api_base + "/api/v1/scenes/" + scene_id + "/submit-review",
             toBuffer("{}"),
             makeOptions(),
             makeHeaders("application/json"));
         if (!httpOk(res4)) {
-            failStep("Publish scene", res4);
+            failStep("Submit for review scene", res4);
             return;
         }
         {
             boost::json::object opub;
             if (!parseObject(rawBodyString(res4), opub)) {
-                failMsg("Publish scene failed: response was not a JSON scene object.");
+                failMsg("Submit for review scene failed: response was not a JSON scene object.");
                 return;
             }
             const std::string st = jstr(opub, "status");
             const long long cur_rev = jint(opub, "current_revision", -1);
-            if (st != "published" || cur_rev != revision_number || jstr(opub, "id") != scene_id) {
-                failMsg("Publish scene failed: server replied status='" + st + "', current_revision=" +
-                        std::to_string(cur_rev) + " (expected status='published', current_revision=" +
+            if (st != "submit for reviewed" || cur_rev != revision_number || jstr(opub, "id") != scene_id) {
+                failMsg("Submit for review scene failed: server replied status='" + st + "', current_revision=" +
+                        std::to_string(cur_rev) + " (expected status='submit for reviewed', current_revision=" +
                         std::to_string(revision_number) + ").");
                 return;
             }
         }
 
-        // 6. Confirm the server actually persisted the published state: GET the scene.
+        // 6. Confirm the server actually persisted the submit for reviewed state: GET the scene.
         LLSD res_get = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
             api_base + "/api/v1/scenes/" + scene_id,
@@ -1774,9 +1774,9 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             const std::string st = jstr(og, "status");
             const long long cur_rev = jint(og, "current_revision", -1);
             const std::string saved_title = jstr(og, "title");
-            if (jstr(og, "id") != scene_id || st != "published" || cur_rev != revision_number) {
+            if (jstr(og, "id") != scene_id || st != "submit for reviewed" || cur_rev != revision_number) {
                 failMsg("Verify saved scene failed: server reports status='" + st + "', current_revision=" +
-                        std::to_string(cur_rev) + " (expected published / " + std::to_string(revision_number) + ").");
+                        std::to_string(cur_rev) + " (expected submit for reviewed / " + std::to_string(revision_number) + ").");
                 return;
             }
             if (saved_title != clean_title) {
@@ -1785,7 +1785,7 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
             }
         }
 
-        // 7. Confirm the published revision content is persisted: GET the revision and
+        // 7. Confirm the submit for reviewed revision content is persisted: GET the revision and
         //    compare its manifest model count with what this scene contains.
         LLSD res_rev = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
@@ -1828,9 +1828,9 @@ void InRealmSceneBuilder::saveAndPublishSceneAsync(
         }
 
         if (callback) {
-            callback(true, "Saved & Published: " + scene_id + " (revision " + std::to_string(revision_number) +
+            callback(true, "Saved & Submit for reviewed: " + scene_id + " (revision " + std::to_string(revision_number) +
                            ", " + std::to_string(expected_model_count) + " model" +
-                           (expected_model_count == 1 ? "" : "s") + " verified on server)");
+                           (expected_model_count == 1 ? "" : "s") + " verified on server; not live until an InRealm admin approves it)");
         }
     });
 }
