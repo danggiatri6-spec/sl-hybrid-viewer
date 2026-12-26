@@ -3338,10 +3338,9 @@ namespace inrealm_gate
         // change while a floater was restored).
         gSavedSettings.setBOOL("InRealmCreatorMode", false);
 
-        // Leave the active toolset first so camera/tool state is restored
-        // through the viewer's normal Build-mode lifecycle.
-        // The Viewer tool manager has no separate leaveBuildMode API.
-        // Restoring the basic toolset below performs the required teardown.
+        // LLToolMgr has no separate leaveBuildMode() API. Its edit state
+        // follows the active base tool, so restore the basic toolset and Pie
+        // tool directly before closing any stale authoring floaters.
 
         // Return to the normal selection tool even if Build's floater was
         // already hidden when the mode switch occurred.
