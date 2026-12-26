@@ -307,6 +307,7 @@ class SourceGuardTests(unittest.TestCase):
             "EAcceptance LLToolDragAndDrop::dad3dRezCategoryOnObject(",
         ):
             self.assertIn("return ACCEPT_NO;", func_body(dnd, sig), sig)
+
     def test_gltf_asset_editor_entry_and_transform_guarded(self) -> None:
         editor = read("llfloatergltfasseteditor.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', editor)
