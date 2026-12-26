@@ -101,6 +101,20 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_material_editor_all_save_upload_entrypoints_guarded(self) -> None:
+        me = read("llmaterialeditor.cpp")
+        for sig in (
+            "void LLMaterialEditor::onClickSave()", "bool LLMaterialEditor::saveIfNeeded()",
+            "bool LLMaterialEditor::updateInventoryItem(const std::string &buffer",
+            "void LLMaterialEditor::createInventoryItem(const std::string &buffer",
+            "void LLMaterialEditor::onClickSaveAs()",
+            "void LLMaterialEditor::onSaveAsMsgCallback(const LLSD& notification",
+            "void LLMaterialEditor::saveObjectsMaterialAs()",
+            "void LLMaterialEditor::saveObjectsMaterialAs(const LLGLTFMaterial* render_material",
+            "void LLMaterialEditor::saveTexture(LLImageJ2C* img", "S32 LLMaterialEditor::saveTextures()",
+        ):
+            self.assertIn(GUARD, func_body(me, sig), sig)
+
     def test_selectmgr_link_unlink_and_delete_guarded_at_central_level(self) -> None:
         sel = read("llselectmgr.cpp")
         for sig in (
