@@ -117,6 +117,14 @@ class LLFileEnableUploadModel : public view_listener_t
     }
 };
 
+class LLFileEnableUploadBulk : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        return inrealm_gate::isCreatorModeActive();
+    }
+};
+
 class LLFileEnableUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
@@ -1695,6 +1703,7 @@ void init_menu_file()
     view_listener_t::addEnable(new LLFileEnableUpload(), "File.EnableUpload");
     view_listener_t::addEnable(new LLFileEnableUploadModel(), "File.EnableUploadModel");
     view_listener_t::addEnable(new LLFileEnableUploadMaterial(), "File.EnableUploadMaterial");
+    view_listener_t::addEnable(new LLFileEnableUploadBulk(), "File.EnableUploadBulk");
     view_listener_t::addMenu(new LLMeshEnabled(), "File.MeshEnabled");
     view_listener_t::addMenu(new LLMeshUploadVisible(), "File.VisibleUploadModel");
 
