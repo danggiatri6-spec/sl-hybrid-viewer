@@ -344,11 +344,21 @@ class PerWatcherQualityTests(unittest.TestCase):
                     self.audio_track.resume()
                 return True
 
+        class FakeLoopback:
+            def __init__(self) -> None:
+                self.controls: list[tuple[str, str, dict]] = []
+
+            def enqueue_control(self, watcher_id: str, command: str, args: dict, seq: int | None) -> bool:
+                self.controls.append((watcher_id, command, args))
+                return True
+
         async def scenario() -> None:
             args = sidecar.parse_args(["--api-base", "https://api.example.test", "--owner-key", "k" * 24])
             sc = sidecar.StreamSidecar(args)
             ws = FakeWebSocket()
             sc.ws = ws
+            fake_loopback = FakeLoopback()
+            sc.loopback = fake_loopback
             with mock.patch.object(sidecar, "PeerSession", FakePeer):
                 await sc.handle_frame({"v": 1, "type": "watcher_ready", "payload": {"watcher_id": "wA"}})
                 peer_a = sc.peers["wA"]
@@ -377,6 +387,11 @@ class PerWatcherQualityTests(unittest.TestCase):
                 self.assertEqual(vp_results[-1]["payload"], {"to": "wA", "width": 540, "height": 960, "applied": True})
                 self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
                 self.assertIsNot(sc.peers["wA"], peer_a)
+                self.assertEqual(
+                    fake_loopback.controls[-1],
+                    ("wA", "set_viewport", {"width": 540, "height": 960, "portrait": True}),
+                )
+                self.assertTrue(all(command != "set_mode" for _, command, _ in fake_loopback.controls))
 
         asyncio.run(scenario())
 
