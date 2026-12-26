@@ -1751,6 +1751,8 @@ void LLFloaterModelPreview::onReset(void* user_data)
 //static
 void LLFloaterModelPreview::onUpload(void* user_data)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     assert_main_thread();
 
     LLFloaterModelPreview* mp = (LLFloaterModelPreview*) user_data;
