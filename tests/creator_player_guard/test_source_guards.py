@@ -145,6 +145,14 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(f'"{message}"', message_guard if message not in ("MultipleObjectUpdate",) else sel)
         self.assertNotIn('message_name == "ObjectBuy"', message_guard)
 
+    def test_native_primitive_creation_and_duplicate_guarded(self) -> None:
+        placer = read("lltoolplacer.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', placer)
+        for sig in ("bool LLToolPlacer::addObject(", "bool LLToolPlacer::addDuplicate(", "bool LLToolPlacer::placeObject("):
+            body = func_body(placer, sig)
+            self.assertIn(GUARD, body, sig)
+            self.assertIn("return false;", body, sig)
+
     def test_world_object_drag_drop_authoring_paths_guarded(self) -> None:
         dnd = read("lltooldraganddrop.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', dnd)
