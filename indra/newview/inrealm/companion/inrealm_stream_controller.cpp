@@ -64,13 +64,19 @@ std::vector<std::string> sidecarRoots()
     return roots;
 }
 
+std::string pathToUtf8(const std::filesystem::path& path)
+{
+    const auto encoded = path.u8string();
+    return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+}
+
 std::string findPackagedFile(const std::vector<std::string>& roots, const std::string& name)
 {
     for (const auto& root : roots)
     {
         const std::string candidate = root + "/" + name;
         std::error_code ec;
-        if (std::filesystem::is_regular_file(candidate, ec) && !ec)
+        if (std::filesystem::is_regular_file(std::filesystem::u8path(candidate), ec) && !ec)
         {
             return candidate;
         }
@@ -229,9 +235,9 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
     const auto tag = std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto base = temp_dir / ("stream-" + tag);
-    spec.ready_file = base.string() + "-ready.json";
-    spec.discovery_file = base.string() + "-discovery.json";
-    spec.log_file = base.string() + ".log";
+    spec.ready_file = pathToUtf8(base) + "-ready.json";
+    spec.discovery_file = pathToUtf8(base) + "-discovery.json";
+    spec.log_file = pathToUtf8(base) + ".log";
 
     if (!host.start(spec, allow_control))
     {
