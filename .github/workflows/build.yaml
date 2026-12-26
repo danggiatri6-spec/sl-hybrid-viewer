@@ -140,6 +140,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Run InRealm Sidecar contract tests (Linux)
+        if: runner.os == 'Linux' && matrix.build_variant == 'Tests'
+        shell: bash
+        run: |
+          python -m pip install -r indra/newview/inrealm/companion/sidecar/requirements-dev.txt
+          python -m unittest discover -s indra/newview/inrealm/companion/sidecar/tests -p "test_*.py" -v
+          python tests/inrealm_sidecar/test_source_guards.py
+          python tests/inrealm_sidecar/test_manifest_packaging.py
+          g++ -std=c++17 -Wall -Wextra -pedantic \
+            -Iindra/newview/inrealm/companion \
+            tests/inrealm_sidecar/test_launch_policy.cpp \
+            -o /tmp/inrealm-sidecar-policy-tests
+          /tmp/inrealm-sidecar-policy-tests
+
       - name: Build InRealm Stream Sidecar package (Windows)
         if: runner.os == 'Windows' && matrix.build_variant == 'Viewer'
         shell: pwsh
