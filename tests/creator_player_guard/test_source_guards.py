@@ -316,7 +316,7 @@ class SourceGuardTests(unittest.TestCase):
             "void InRealmSlHostBridge::deleteParcelInstanceAsync(",
             "void InRealmSlHostBridge::rezInventoryItemAsync(",
             "bool InRealmSlHostBridge::exportLocalScenePackToFile(",
-            "void InRealmSlHostBridge::publishCurrentSceneToCloud(",
+            "void InRealmSlHostBridge::submitCurrentSceneForReview(",
         ):
             body = func_body(bridge, signature)
             self.assertIn("if (!inrealm_gate::isCreatorModeActive())", body, signature)
