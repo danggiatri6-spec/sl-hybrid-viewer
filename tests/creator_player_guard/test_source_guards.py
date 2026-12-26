@@ -104,6 +104,10 @@ class SourceGuardTests(unittest.TestCase):
     def test_selectmgr_link_unlink_and_delete_guarded_at_central_level(self) -> None:
         sel = read("llselectmgr.cpp")
         for sig in (
+            "void LLSelectMgr::selectDuplicate(", "void LLSelectMgr::repeatDuplicate()",
+            "void LLSelectMgr::selectDuplicateOnRay(", "void LLSelectMgr::sendMultipleUpdate(U32 type)",
+            "void LLSelectMgr::sendSelectionMove()",
+        for sig in (
             "bool LLSelectMgr::linkObjects()", "bool LLSelectMgr::unlinkObjects()",
             "void LLSelectMgr::confirmUnlinkObjects(", "void LLSelectMgr::sendLink()", "void LLSelectMgr::sendDelink()",
             "void LLSelectMgr::selectForceDelete()", "void LLSelectMgr::selectDelete()", "void LLSelectMgr::doDelete()",
@@ -130,6 +134,10 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolset::selectTool(LLTool* tool)"))
         self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolset::selectToolByIndex("))
         self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolMgr::setCurrentTool("))
+
+        for sig in ("void LLViewerObject::sendMaterialUpdate() const", "void LLViewerObject::sendShapeUpdate()", "void LLViewerObject::sendTEUpdate() const"):
+            self.assertIn(GUARD, func_body(read("llviewerobject.cpp"), sig), sig)
+        self.assertIn("isInRealmAuthoringMessage(message_name)", func_body(sel, "void LLSelectMgr::sendListToRegions(LLObjectSelectionHandle selected_handle"))
 
     def test_build_floaters_and_startup_restore_use_effective_gate(self) -> None:
         tools = read("llfloatertools.cpp")
