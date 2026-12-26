@@ -396,6 +396,7 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
         {
             (void)setenv("INREALM_OWNER_API_KEY", spec.owner_key.c_str(), 1);
         }
+        unsetenv("INREALM_COMPANION_TOKEN");
         (void)setenv("PYTHONUNBUFFERED", "1", 1);
         execvp(raw_argv[0], raw_argv.data());
         _exit(127); // exec failed: exit immediately without running Viewer atexit handlers
@@ -610,6 +611,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
             if (null_fd > STDERR_FILENO) close(null_fd);
         }
         unsetenv("INREALM_OWNER_API_KEY");
+        unsetenv("INREALM_COMPANION_TOKEN");
         execvp(raw_argv[0], raw_argv.data());
         _exit(127);
     }
