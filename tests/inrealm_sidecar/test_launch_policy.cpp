@@ -79,6 +79,16 @@ int main()
     bad_audio.audio_device = "device";
     assert(!validateSidecarLaunchSpec(bad_audio));
 
+    SidecarLaunchSpec uplink_spec = spec;
+    uplink_spec.audio_uplink_device = "CABLE Input";
+    assert(validateSidecarLaunchSpec(uplink_spec));
+    const auto uplink_argv = buildSidecarArgv(uplink_spec, false);
+    assert(containsArg(uplink_argv, "--audio-uplink-device"));
+    assert(containsArg(uplink_argv, "CABLE Input"));
+    SidecarLaunchSpec bad_uplink = spec;
+    bad_uplink.audio_uplink_device = "CABLE Input\\n--allow-control";
+    assert(!validateSidecarLaunchSpec(bad_uplink));
+
     // Native HWND targeting is passed as a separate argv value.
     SidecarLaunchSpec hwnd_spec = spec;
     hwnd_spec.window_title.clear();
