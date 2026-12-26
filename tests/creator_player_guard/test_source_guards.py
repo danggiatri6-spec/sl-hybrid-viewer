@@ -60,15 +60,17 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_menufile_upload_listeners_and_picker_callbacks_guarded(self) -> None:
         s = read("llviewermenufile.cpp")
-        self.assertIn("return inrealm_gate::isCreatorModeActive();", class_body(s, "LLFileEnableUpload"))
+        self.assertIn("return true;", class_body(s, "LLFileEnableUpload"))
         for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
             self.assertIn(GUARD, class_body(s, cls))
-        for cls in (
-            "LLFileUploadImage", "LLFileUploadModel", "LLFileUploadMaterial",
-            "LLFileUploadSound", "LLFileUploadAnim", "LLFileUploadBulk", "LLFileUploadBulkFolder",
-        ):
+        for cls in ("LLFileUploadModel", "LLFileUploadMaterial", "LLFileUploadBulk", "LLFileUploadBulkFolder"):
             self.assertIn(GUARD, class_body(s, cls), cls)
-        self.assertIn(GUARD, func_body(s, "void upload_single_file(\n"))
+        for cls in ("LLFileUploadImage", "LLFileUploadSound", "LLFileUploadAnim"):
+            self.assertNotIn(GUARD, class_body(s, cls), cls)
+        single_upload = func_body(s, "void upload_single_file(\n")
+        self.assertIn("!inrealm_gate::isCreatorModeActive()", single_upload)
+        for allowed_type in ("FFLOAD_IMAGE", "FFLOAD_WAV", "FFLOAD_ANIM"):
+            self.assertIn(allowed_type, single_upload)
         self.assertIn(GUARD, func_body(s, "void upload_bulk(const std::vector<std::string>& filtered_filenames"))
         self.assertIn(GUARD, func_body(s, "void upload_bulk(const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter"))
 
@@ -392,7 +394,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("LLToolPie::getInstance()", teardown)
         self.assertIn('"preview_scriptedit"', teardown)
         for floater in ('"upload_image"', '"upload_sound"', '"upload_anim_anim"', '"upload_anim_bvh"'):
-            self.assertIn(floater, teardown)
+            self.assertNotIn(floater, teardown)
         self.assertIn('LLFloaterReg::hideInstance(floater_name);', teardown)
         toggle = class_body(vm, "LLInRealmToggleCreatorMode")
         self.assertIn("inrealm_gate::toggleCreatorMode()", toggle)
