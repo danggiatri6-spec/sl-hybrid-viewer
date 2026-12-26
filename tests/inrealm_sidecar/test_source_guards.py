@@ -73,6 +73,7 @@ def main() -> None:
     assert "Watch link: " in controller
     assert "spec.max_watchers = 1" in controller
     chat_event_body = body(chat, "void LLFloaterIMNearbyChat::addMessage(")
+    assert "isMobileStreamActive()" in chat_event_body
     assert "pushChatEvent(event)" in chat_event_body
     assert "CHAT_SOURCE_AGENT" in chat_event_body and "CHAT_SOURCE_OBJECT" in chat_event_body
     assert "CHAT_STYLE_HISTORY" in chat_event_body and "!chat.mMuted" in chat_event_body
