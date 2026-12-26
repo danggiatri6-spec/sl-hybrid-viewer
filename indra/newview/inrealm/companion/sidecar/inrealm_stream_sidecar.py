@@ -307,6 +307,7 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
             region_args = ["-offset_x", str(offset_x), "-offset_y", str(offset_y), "-video_size", f"{crop_w}x{crop_h}"]
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-fflags", "nobuffer", "-flags", "low_delay",
             "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), *region_args, "-i", target,
             "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop={w}:{h},format=yuv420p",
             *common_out,
