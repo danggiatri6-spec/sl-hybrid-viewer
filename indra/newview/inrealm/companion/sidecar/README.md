@@ -52,9 +52,10 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   signaling and the mobile text/chat channel remain available.
 - `voice_only` currently preserves the configured desktop-to-phone audio
   track; it does not yet provide phone-microphone uplink into Second Life
-  voice. Bidirectional voice chat requires a separate mobile mic capture and
-  Viewer voice-device injection integration, so this mode is not yet a
-  complete voice-chat feature.
+  voice. The Viewer launcher currently selects `--audio none`, so no audio
+  track is attached until an audio source is explicitly configured.
+  Bidirectional voice chat requires mobile mic capture plus Viewer voice-device
+  injection; this mode is not yet a complete voice-chat feature.
 - Returning to `video` restarts capture on the existing media tracks. The
   browser removes its frozen snapshot only after the user requests live video.
 - Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
