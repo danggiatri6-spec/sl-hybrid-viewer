@@ -286,6 +286,8 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("effectiveCreatorModeEnabled(", func_body(vm, "bool isCreatorModeActive()"))
         gate_toggle = func_body(vm, "void toggleCreatorMode()\n    {")
         self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", gate_toggle)
+        self.assertIn("checking Full Mode access for this parcel", gate_toggle)
+        self.assertIn("does not grant your avatar Full Mode permission", gate_toggle)
         gate_apply = func_body(vm, "void applyServerPermission(")
         self.assertIn("shouldForceExitAuthoring(", gate_apply)
         self.assertIn("forcePlayerMode();", gate_apply)
