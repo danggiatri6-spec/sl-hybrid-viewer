@@ -274,6 +274,8 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("active_scene_id_", save_env_block)
         self.assertNotIn("X-InRealm-Gateway", save_env_block)
         self.assertIn("active_scene_id_ = approved_scene_id;", bridge)
+        bootstrap = func_body(bridge, "void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(")
+        self.assertIn("active_scene_id_.clear();", bootstrap)
         bridge_header = read("inrealm_sl_host_bridge.h")
         self.assertIn("std::string active_scene_id_;", bridge_header)
         for message in (
