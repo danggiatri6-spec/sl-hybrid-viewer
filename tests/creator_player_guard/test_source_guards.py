@@ -615,7 +615,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("identity_headers.empty()", fetch)
         self.assertIn("build_permission_request_generation_ != permission_generation", fetch)
         self.assertIn("active_parcel_uuid_ != parcel_uuid", fetch)
-        self.assertIn('object.if_contains("parcelUuid")', fetch)
+        self.assertIn('json_get_string(object, "parcelUuid")', fetch)
         self.assertIn('object.if_contains("canBuild")', fetch)
         self.assertIn('object.if_contains("managed")', fetch)
         self.assertIn("ServerBuildPermission::Allowed", fetch)
