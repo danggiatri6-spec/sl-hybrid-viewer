@@ -77,11 +77,15 @@ def main():
         (fr_ok / "_internal").mkdir(parents=True)
         (fr_ok / "inrealm-stream-sidecar.exe").write_text("exe")
         (fr_ok / "_internal" / "av.dll").write_text("dll")
+        (fr_ok / "README.md").write_text("duplicate README")
+        (fr_ok / "INSTALL.txt").write_text("install")
         m3 = FakeManifest()
         add_fn(m3, str(src), str(fr_ok))
         dsts = sorted(dst for _, dst in m3.copied)
         assert "sidecar/inrealm-stream-sidecar.exe" in dsts
         assert "sidecar/_internal/av.dll" in dsts
+        assert "sidecar/INSTALL.txt" in dsts
+        assert dsts.count("sidecar/README.md") == 1
         assert not any("test_" in dst or "__pycache__" in dst for dst in dsts)
 
     print("viewer_manifest Sidecar packaging tests OK")
