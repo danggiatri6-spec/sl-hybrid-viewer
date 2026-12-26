@@ -1015,13 +1015,18 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
             if (!parsed.is_object()) return;
             const auto& object = parsed.as_object();
             const std::string returned_parcel = json_get_string(object, "parcelUuid");
-            if (!returned_parcel.empty() && LLStringUtil::compareInsensitive(returned_parcel, parcel_uuid) != 0) return;
+            // Never accept an unbound or partially shaped permission response.
+            // Missing identity fields leave the active gate in Unknown (deny).
+            if (returned_parcel.empty()
+                || LLStringUtil::compareInsensitive(returned_parcel, parcel_uuid) != 0) return;
             const auto* can_build = object.if_contains("canBuild");
-            if (!can_build || !can_build->is_bool()) return;
+            const auto* managed_value = object.if_contains("managed");
+            if (!can_build || !can_build->is_bool()
+                || !managed_value || !managed_value->is_bool()) return;
             if (active_parcel_uuid_ != parcel_uuid) return;
-            // Only parcels provisioned for InRealm (managed) are gated. Ordinary
-            // SL parcels and offline use keep Firestorm's native build entitlement.
-            const bool managed = json_get_bool(object, "managed", false);
+            // Only an explicit server response can classify a parcel as managed
+            // or unmanaged. Missing fields never silently disable the gate.
+            const bool managed = managed_value->as_bool();
             inrealm_gate::applyServerPermission(
                 can_build->as_bool()
                     ? inrealm_authoring::ServerBuildPermission::Allowed
