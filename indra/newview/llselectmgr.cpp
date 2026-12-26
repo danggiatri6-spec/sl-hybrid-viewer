@@ -3036,6 +3036,8 @@ typedef std::pair<const std::string, const std::string> godlike_request_t;
 
 void LLSelectMgr::sendGodlikeRequest(const std::string& request, const std::string& param)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // If the agent is neither godlike nor an estate owner, the server
     // will reject the request.
     std::string message_type;
