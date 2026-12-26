@@ -110,7 +110,7 @@ public:
     // Publish the current Creator scene to InRealm Cloud using the configured
     // per-owner credential (InRealmOwnerApiKey); success is reported only after
     // the server confirms the persisted scene/revision.
-    void publishCurrentSceneToCloud(const std::string& title);
+    void submitCurrentSceneForReview(const std::string& title);
 
 
     InRealmModeController& controller() { return controller_; }
