@@ -3419,8 +3419,13 @@ namespace inrealm_gate
 
     void reset()
     {
+        // Leaving the authenticated parcel context (logout, no parcel, local
+        // pack or offline mode) must not carry a previous Full Mode session
+        // into the next context. The user can explicitly re-enter Full Mode
+        // after the new context is established.
         g_server_permission = inrealm_authoring::ServerBuildPermission::Unknown;
         g_server_gate_active = false;
+        forcePlayerMode();
     }
 }
 
