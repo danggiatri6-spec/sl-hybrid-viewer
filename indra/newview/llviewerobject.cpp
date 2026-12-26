@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 #include "hybridworld/hybridworld_controller.h"
 
 #include "llviewerobject.h"
@@ -5279,6 +5280,8 @@ void LLViewerObject::setNumTEs(const U8 num_tes)
 
 void LLViewerObject::sendMaterialUpdate() const
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // SL object state is not the HybridWorld authoring model.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
@@ -5301,6 +5304,8 @@ void LLViewerObject::sendMaterialUpdate() const
 //formerly send_object_shape(LLViewerObject *object)
 void LLViewerObject::sendShapeUpdate()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // SL object state is not the HybridWorld authoring model.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
@@ -5323,6 +5328,8 @@ void LLViewerObject::sendShapeUpdate()
 
 void LLViewerObject::sendTEUpdate() const
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // SL object state is not the HybridWorld authoring model.
     if (hybridworld::HybridWorldController::instance().isActive())
     {
