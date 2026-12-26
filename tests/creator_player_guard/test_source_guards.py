@@ -253,6 +253,8 @@ class SourceGuardTests(unittest.TestCase):
         for name in (
             "llviewermenufile.cpp", "llinventoryfunctions.cpp", "llviewerinventory.cpp",
             "llfloatermodelpreview.cpp", "llmaterialeditor.cpp", "llselectmgr.cpp", "lltoolmgr.cpp",
+            "llviewerobject.cpp", "llvovolume.cpp", "lltooldraganddrop.cpp", "lltoolplacer.cpp",
+            "llfloatergltfasseteditor.cpp",
         ):
             source = read(name)
             self.assertIn('#include "llinrealmcreatorgate.h"', source, name)
