@@ -85,6 +85,21 @@ def main() -> None:
     assert 'if(!c.target_id.empty()) return;' in adapter
     assert "!gAgent.getRegion()" in adapter and "gAgent.getID().isNull()" in adapter
 
+    # Mobile viewport requests resize the native Viewer window and restore
+    # the user's original desktop dimensions when the stream detaches.
+    bridge = (base / "inrealm/companion/inrealm_companion_bridge.cpp").read_text()
+    policy = (base / "inrealm/companion/inrealm_companion_control_policy.h").read_text()
+    assert 'if (type == "set_viewport")' in bridge
+    assert "InRealmCompanionSlAdapter::beginMobileStream()" in bridge
+    assert "InRealmCompanionSlAdapter::endMobileStream()" in bridge
+    assert "getWindow()->setSize(size)" in adapter
+    assert "s_saved_window_width" in adapter and "s_saved_window_height" in adapter
+    assert 'mode == "voice_only"' in policy and 'mode == "text_only"' in policy
+    assert "(width % 2) == 0" in policy and "(height % 2) == 0" in policy
+    assert '"portrait720p30": (720, 1280, 30)' in sidecar
+    assert 'mode == "text_only"' in sidecar and 'mode == "video"' in sidecar
+    assert "Native Viewer" in (base / "inrealm/companion/sidecar/README.md").read_text()
+
     # Owner credential is session-only; mobile control is disabled by default.
     xml_root = ET.parse(base / "app_settings/settings.xml").getroot()
     children = list(xml_root.find("map"))
