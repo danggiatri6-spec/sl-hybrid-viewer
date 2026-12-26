@@ -3363,6 +3363,10 @@ namespace inrealm_gate
             "live_material_editor",
             "script_colors",
             "preview_scriptedit",
+            "upload_image",
+            "upload_sound",
+            "upload_anim_anim",
+            "upload_anim_bvh",
             "upload_model",
             "upload_script"
         };
