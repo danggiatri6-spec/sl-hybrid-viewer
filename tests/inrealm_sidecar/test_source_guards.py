@@ -72,6 +72,12 @@ def main() -> None:
     assert "InRealmStreamController::instance().handleChatCommand(utf8_text)" in send_chat
     assert "Watch link: " in controller
     assert "spec.max_watchers = 1" in controller
+    chat_event_body = body(chat, "void LLFloaterIMNearbyChat::addMessage(")
+    assert "pushChatEvent(event)" in chat_event_body
+    assert "CHAT_SOURCE_AGENT" in chat_event_body and "CHAT_SOURCE_OBJECT" in chat_event_body
+    assert "CHAT_STYLE_HISTORY" in chat_event_body and "!chat.mMuted" in chat_event_body
+    assert "CHAT_TYPE_WHISPER" in chat_event_body and "CHAT_TYPE_SHOUT" in chat_event_body
+    assert "InRealmStreamAudioUplinkDevice" in controller
     assert "macOS screen capture is not implemented yet" in controller
     assert "No X11 DISPLAY is available" in controller
 
