@@ -69,10 +69,13 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   the normal Viewer reshape path to update the projection, viewport and UI
   layout. Desktop menus, toolbars, navigation/status bars and floaters are
   hidden while streaming because the phone page supplies its own controls; the
-  prior UI visibility and mouselook state are restored with the desktop window
-  size when the last watcher leaves or mobile stream control detaches. This reduces the rendered window area rather than merely
-  stretching a desktop frame, but it temporarily changes the visible desktop
-  Viewer window while mobile streaming is active.
+  prior UI visibility and camera mode are restored with the desktop window
+  size when the last watcher leaves or mobile stream control detaches. The
+  Sidecar reports whether the resize command was accepted by the local bridge;
+  actual HWND resize behavior still requires Windows runtime verification.
+  This reduces the rendered window area rather than merely stretching a
+  desktop frame, but it temporarily changes the visible desktop Viewer window
+  while mobile streaming is active.
 - Per-watcher Sidecar output dimensions remain independently tracked. If
   several watchers request different orientations, the native Viewer window
   follows the most recently applied viewport while each watcher receives its
