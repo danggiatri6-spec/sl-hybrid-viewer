@@ -352,8 +352,10 @@ class ScreenCaptureTrack(MediaStreamTrack):
         if not self._paused:
             return
         self._paused = False
-        self._started_at = 0.0
-        self._frame_index = 0
+        # Keep frame PTS monotonic across pause/resume. FFmpeg paces the
+        # restarted capture process; the old frame index is only the RTP clock.
+        self._started_at = time.monotonic()
+        self.started_at = self._started_at
         if self._pause_event is not None:
             self._pause_event.set()
 
@@ -508,8 +510,8 @@ class AudioCaptureTrack(MediaStreamTrack):
         if not self._paused:
             return
         self._paused = False
-        self._started_at = 0.0
-        self._frame_index = 0
+        # Keep audio sample PTS monotonic across pause/resume.
+        self._started_at = time.monotonic()
         if self._pause_event is not None:
             self._pause_event.set()
 
