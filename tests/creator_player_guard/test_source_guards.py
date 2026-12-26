@@ -131,6 +131,18 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolset::selectToolByIndex("))
         self.assertIn("is_inrealm_authoring_tool(tool)", func_body(tm, "void LLToolMgr::setCurrentTool("))
 
+    def test_build_floaters_and_startup_restore_use_effective_gate(self) -> None:
+        tools = read("llfloatertools.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', tools)
+        self.assertIn(GUARD, func_body(tools, "void LLFloaterTools::onOpen("))
+        self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', tools)
+
+        startup = read("llstartup.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', startup)
+        self.assertIn(GUARD, startup)
+        self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', startup)
+        self.assertIn("Full-Mode-only tools", startup)
+
     def test_policy_header_included_where_used(self) -> None:
         for name in ("llviewermenufile.cpp", "llinventoryfunctions.cpp", "llviewerinventory.cpp"):
             self.assertIn('#include "llinrealmauthoringpolicy.h"', read(name), name)
