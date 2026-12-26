@@ -270,6 +270,11 @@ class AudioUplinkPeerTests(unittest.TestCase):
             await peer._consume_microphone(track)
             self.assertEqual(len(peer.audio_uplink_sink.frames), 2)
             self.assertTrue(track.stopped)
+            peer.mode = "video"
+            muted_track = FakeTrack()
+            await peer._consume_microphone(muted_track)
+            self.assertEqual(len(peer.audio_uplink_sink.frames), 2)
+            self.assertTrue(muted_track.stopped)
             peer.pc = None
             peer.audio_uplink_sink = None
 
