@@ -870,6 +870,16 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     // build access, keep Full Mode closed for the active cloud parcel.
     inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
+    std::string region_name;
+    std::string region_corner;
+    if (LLViewerRegion* active_region = gAgent.getRegion())
+    {
+        region_name = active_region->getName();
+        const LLVector3d origin_global = active_region->getOriginGlobal();
+        std::ostringstream corner_ss;
+        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+        region_corner = corner_ss.str();
+    }
     if (identity_headers.empty())
     {
         // No verified viewer session bound to this SL avatar yet: inventory
@@ -990,7 +1000,7 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const uint64_t lifecycle_generation = lifecycle_generation_;
-    LLCoros::instance().launch("InRealmParcelBuildPermissionCoro", [this, api_base, parcel_uuid, identity_headers, lifecycle_generation]() {
+    LLCoros::instance().launch("InRealmParcelBuildPermissionCoro", [this, api_base, parcel_uuid, region_name, region_corner, identity_headers, lifecycle_generation]() {
         auto options = std::make_shared<LLCore::HttpOptions>();
         options->setFollowRedirects(false);
         auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -999,7 +1009,8 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmParcelBuildPermission", LLCore::HttpRequest::DEFAULT_POLICY_ID);
         auto request = std::make_shared<LLCore::HttpRequest>();
-        const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission";
+        const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission?region_name="
+            + LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
         if (!isLifecycleCurrent(lifecycle_generation)
             || active_parcel_uuid_ != parcel_uuid
