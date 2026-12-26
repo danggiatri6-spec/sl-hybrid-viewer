@@ -46,6 +46,9 @@ static bool s_remote_move_active = false;
 static bool s_saved_mobile_window_size = false;
 static S32 s_saved_window_width = 0;
 static S32 s_saved_window_height = 0;
+static bool s_saved_ui_visibility = true;
+static bool s_saved_hide_ui_controls = false;
+static bool s_saved_mouselook = false;
 
 void clearRemoteMovementFlags()
 {
@@ -110,6 +113,9 @@ void InRealmCompanionSlAdapter::beginMobileStream()
         s_saved_window_width = size.mX;
         s_saved_window_height = size.mY;
         s_saved_mobile_window_size = size.mX > 0 && size.mY > 0;
+        s_saved_ui_visibility = gViewerWindow->getUIVisibility();
+        s_saved_hide_ui_controls = gSavedSettings.getBOOL("HideUIControls");
+        s_saved_mouselook = gAgentCamera.cameraMouselook();
     }
 }
 
@@ -125,6 +131,12 @@ void InRealmCompanionSlAdapter::restoreMobileViewport()
         size.mX = s_saved_window_width;
         size.mY = s_saved_window_height;
         gViewerWindow->getWindow()->setSize(size);
+        gViewerWindow->setUIVisibility(s_saved_ui_visibility);
+        gSavedSettings.setBOOL("HideUIControls", s_saved_hide_ui_controls);
+        if (s_saved_mouselook)
+        {
+            gAgentCamera.changeCameraToMouselook();
+        }
     }
 }
 
@@ -141,6 +153,10 @@ void InRealmCompanionSlAdapter::applyMobileViewport(int width, int height)
     {
         return;
     }
+    // The mobile page supplies its own touch/chat controls. Hide desktop
+    // menus, toolbars and floaters so the captured HWND contains the world view.
+    gViewerWindow->setUIVisibility(false);
+    gSavedSettings.setBOOL("HideUIControls", true);
     LLCoordWindow size;
     size.mX = width;
     size.mY = height;
