@@ -415,8 +415,9 @@ class PerWatcherQualityTests(unittest.TestCase):
         self.assertTrue(track.set_viewport(320, 180))
         self.assertFalse(track.set_viewport(320, 178))
         self.assertFalse(track.set_viewport(320, 181))
+        self.assertTrue(track.set_viewport(540, 960))
         self.assertEqual((track.spec.width, track.spec.height), (540, 960))
-        self.assertEqual(track._capture_generation, generation + 1)
+        self.assertEqual(track._capture_generation, generation + 2)
         self.assertIn("crop=540:960", track.command)
         track.stop()
 
