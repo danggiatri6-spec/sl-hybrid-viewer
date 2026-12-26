@@ -1470,7 +1470,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
                        " without a local GLB source; attach a local GLB before submitting for review a new scene.");
             return;
         } else {
-            fail_early("Review submission failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be pending_review to Scene Pack v1.");
+            fail_early("Review submission failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be submitted for review to Scene Pack v1.");
             return;
         }
     }
@@ -1755,7 +1755,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
             }
         }
 
-        // 6. Confirm the server actually persisted the pending_review state: GET the scene.
+        // 6. Confirm the server actually persisted the pending-review state: GET the scene.
         LLSD res_get = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
             api_base + "/api/v1/scenes/" + scene_id,
@@ -1785,7 +1785,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
             }
         }
 
-        // 7. Confirm the pending_review revision content is persisted: GET the revision and
+        // 7. Confirm the submitted revision content is persisted: GET the revision and
         //    compare its manifest model count with what this scene contains.
         LLSD res_rev = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
@@ -1828,7 +1828,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
         }
 
         if (callback) {
-            callback(true, "Saved & Submit for reviewed: " + scene_id + " (revision " + std::to_string(revision_number) +
+            callback(true, "Submitted for InRealm admin review: " + scene_id + " (revision " + std::to_string(revision_number) +
                            ", " + std::to_string(expected_model_count) + " model" +
                            (expected_model_count == 1 ? "" : "s") + " verified on server; not live until an InRealm admin approves it)");
         }
