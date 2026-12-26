@@ -15,7 +15,7 @@ any capture, codec or network code to the Viewer itself:
   Gateway: create session, one-shot view ticket, signaling WebSocket
 
 By default the sidecar never accepts incoming connections (zero listening
-sockets). When started with explicit `--allow-control` it binds a loopback-only
+sockets). When started with explicit `--enable-companion-bridge` (or legacy `--allow-control`) it binds a loopback-only
 (127.0.0.1) HTTP bridge protected by a random token so the InRealm-enabled Second Life Viewer can
 poll Companion control commands and post Companion events back to mobile
 watchers. The publisher token is never written to disk and the operator gets the
@@ -798,7 +798,7 @@ async def _companion_auth_middleware(request: web.Request, handler: Any) -> web.
 class CompanionLoopbackBridge:
     """Loopback-only (127.0.0.1) HTTP bridge between Gateway WS and Viewer Companion.
 
-    - Only created when the operator explicitly passes ``--allow-control``.
+    - Created only when ``--enable-companion-bridge`` or legacy ``--allow-control`` is passed.
     - Requires header ``X-InRealm-Companion-Token`` on every request (prevents
       malicious web pages on the PC from driving localhost requests via CSRF).
     - Queues validated Companion envelopes and coalesces queued ``move`` vectors
@@ -1288,7 +1288,7 @@ class StreamSidecar:
                 return 1
 
             companion_info: dict[str, Any] = {"enabled": False}
-            if self.args.allow_control:
+            if self.args.allow_control or self.args.enable_companion_bridge:
                 token = self.args.companion_token or secrets.token_urlsafe(24)
                 self.loopback = CompanionLoopbackBridge(
                     port=self.args.companion_port, token=token, session_id=self.session_id,
@@ -1419,7 +1419,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--exit-on-watcher-leave", action="store_true")
     parser.add_argument("--ready-file", default=None, help="Write session_id/watch_url JSON when ready")
     parser.add_argument("--allow-control", action="store_true",
-                        help="Enable mobile touch control for this session and start a 127.0.0.1-only Companion bridge")
+                        help="Grant remote mobile gameplay control for this session")
+    parser.add_argument("--enable-companion-bridge", action="store_true",
+                        help="Enable authenticated 127.0.0.1 Viewer bridge for viewport and chat without granting gameplay control")
     parser.add_argument("--companion-port", type=int, default=int(os.environ.get("INREALM_COMPANION_PORT", "18741")),
                         help="Loopback TCP port for Viewer Companion polling (0 = ephemeral OS-assigned port)")
     parser.add_argument("--companion-token", default=os.environ.get("INREALM_COMPANION_TOKEN", ""),
