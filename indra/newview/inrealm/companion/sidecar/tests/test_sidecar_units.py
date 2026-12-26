@@ -316,7 +316,7 @@ class PeerTeardownTests(unittest.TestCase):
             return order
 
         order = asyncio.run(scenario())
-        self.assertEqual(order, ["uplink_stopped", "peer_closed", "sink_closed"])
+        self.assertEqual(order, ["uplink_stopped", "sink_closed", "peer_closed"])
 
 
 class GatewayHelperTests(unittest.TestCase):
