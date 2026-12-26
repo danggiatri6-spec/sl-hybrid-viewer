@@ -66,6 +66,15 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
 - Capture is desktop/window based, not an in-process render-target share; a
   hidden or minimized window cannot be captured with `gdigrab`/`x11grab`.
 
+## Windows Viewer packaging
+
+The Windows Viewer build workflow runs `build_windows.ps1` to produce a
+frozen `inrealm-stream-sidecar.exe` containing the Python runtime and WebRTC
+dependencies. It passes the output directory to `viewer_manifest.py` through
+`INREALM_SIDECAR_FROZEN_DIR`, so the executable is included in the packaged
+Viewer. FFmpeg remains an external executable and can be configured through
+`InRealmStreamFfmpegPath`.
+
 ## Safety invariants kept
 
 - No long-lived secret is written to any web page or URL. The watch link
