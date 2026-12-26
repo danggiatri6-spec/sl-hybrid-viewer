@@ -121,6 +121,7 @@ static bool isInRealmAuthoringMessage(const std::string& message_name)
         || message_name == "ObjectDescription"
         || message_name == "ObjectCategory"
         || message_name == "ObjectSaleInfo"
+        || message_name == "MultipleObjectUpdate"
         || message_name == "Undo"
         || message_name == "Redo";
 }
