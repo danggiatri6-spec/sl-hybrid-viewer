@@ -98,7 +98,11 @@ std::vector<wchar_t> buildChildEnvironmentBlock(const std::string& owner_key)
             const std::size_t equals = entry.find(L'=');
             const std::wstring key = equals == std::wstring::npos
                 ? entry : entry.substr(0, equals);
-            if (CompareStringOrdinal(key.c_str(), -1, L"INREALM_OWNER_API_KEY", -1, TRUE) != CSTR_EQUAL)
+            const bool is_owner_key =
+                CompareStringOrdinal(key.c_str(), -1, L"INREALM_OWNER_API_KEY", -1, TRUE) == CSTR_EQUAL;
+            const bool is_companion_token =
+                CompareStringOrdinal(key.c_str(), -1, L"INREALM_COMPANION_TOKEN", -1, TRUE) == CSTR_EQUAL;
+            if (!is_owner_key && !is_companion_token)
             {
                 entries.push_back(std::move(entry));
             }
