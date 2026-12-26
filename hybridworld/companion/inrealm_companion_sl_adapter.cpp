@@ -172,7 +172,7 @@ void InRealmCompanionSlAdapter::applyCamera(const MobileCameraCommand& c)
     if(!InRealmCompanionBridge::getInstance().isMobileStreamActive()) return;
     if(c.toggle_mouselook) { if(gAgentCamera.cameraMouselook())gAgentCamera.changeCameraToThirdPerson();else gAgentCamera.changeCameraToMouselook(); }
     gAgent.moveYaw(c.delta_yaw,false); gAgent.movePitch(c.delta_pitch);
-    gAgentCamera.mTargetCameraDistance=llclamp(gAgentCamera.mTargetCameraDistance-c.delta_zoom,0.5f,20.f);
+    gAgentCamera.scrollCamera(-c.delta_zoom);
 }
 void InRealmCompanionSlAdapter::pick(const MobileTapPickCommand& c)
 {
@@ -185,7 +185,7 @@ void InRealmCompanionSlAdapter::pick(const MobileTapPickCommand& c)
     const S32 y=llclamp(static_cast<S32>((1.0f-c.v)*h),0,h-1);
     LLPickInfo info=gViewerWindow->pickImmediate(x,y,true,true,false,true,false);
     // Never advertise remote pay: touch/sit only.
-    if(info.isValid()&&info.getObject()) { CompanionPickResult result;result.object_id=info.getObjectID().asString();result.name=info.getObject()->getName();result.actions={"touch","sit"};InRealmCompanionBridge::getInstance().pushPickResult(result); }
+    if(info.isValid()&&info.getObject()) { CompanionPickResult result;result.object_id=info.getObjectID().asString();result.name="Object";result.actions={"touch","sit"};InRealmCompanionBridge::getInstance().pushPickResult(result); }
 }
 void InRealmCompanionSlAdapter::performObjectAction(const MobileObjectActionCommand& c)
 {
