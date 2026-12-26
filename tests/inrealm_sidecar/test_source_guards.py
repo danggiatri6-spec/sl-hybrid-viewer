@@ -67,6 +67,7 @@ def main() -> None:
     # Mobile control allowlist has no legacy mode toggle or authoring operation.
     assert '"toggle_inrealm"' not in sidecar
     assert '"move"' in sidecar and '"camera"' in sidecar and '"tap_pick"' in sidecar
+    assert "if not args.owner_key and not args.check_deps" in sidecar
     assert "InRealmSlHostBridge" not in (base / "inrealm/companion/inrealm_companion_sl_adapter.cpp").read_text()
 
     # Owner credential is session-only; mobile control is disabled by default.
