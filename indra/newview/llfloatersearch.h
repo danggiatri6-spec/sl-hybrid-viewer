@@ -41,6 +41,7 @@ class LLFloaterSearch:
         LLFloaterSearch(const LLSD& key);
         ~LLFloaterSearch();
         void initiateSearch(const LLSD& tokens);
+        void onClickLegacySearch();
         bool postBuild() override;
 
         std::set<std::string> mSearchType;
