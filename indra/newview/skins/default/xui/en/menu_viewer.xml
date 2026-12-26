@@ -1165,8 +1165,8 @@ function="World.EnvPreset"
      tear_off="true"
      visible="true">
        <menu_item_check
-         label="Creator Mode"
-         name="Creator Mode">
+         label="Full Mode"
+         name="Full Mode">
          <menu_item_check.on_check
           function="CheckControl"
           parameter="InRealmCreatorMode" />
