@@ -4266,6 +4266,11 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         }
         if (lower_verb == "save_env")
         {
+            if (!inrealm_gate::isCreatorModeActive())
+            {
+                showSystemTipSafe("InRealm: saving shared scene environment requires Full Mode.");
+                return true;
+            }
             const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
             const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
             LLViewerRegion* region = gAgent.getRegion();
