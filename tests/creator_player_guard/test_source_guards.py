@@ -145,6 +145,20 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(f'"{message}"', message_guard if message not in ("MultipleObjectUpdate",) else sel)
         self.assertNotIn('message_name == "ObjectBuy"', message_guard)
 
+    def test_task_inventory_and_media_authoring_paths_guarded(self) -> None:
+        obj = read("llviewerobject.cpp")
+        for sig in (
+            "void LLViewerObject::saveScript(", "void LLViewerObject::createInventoryItem(",
+            "void LLViewerObject::moveInventory(", "void LLViewerObject::removeInventory(",
+            "void LLViewerObject::updateInventory(", "void LLViewerObject::updateFlags(bool physics_changed)",
+        ):
+            self.assertIn(GUARD, func_body(obj, sig), sig)
+        local_param_change = func_body(obj, "void LLViewerObject::parameterChanged(U16 param_type, LLNetworkData* data")
+        self.assertIn(GUARD, local_param_change)
+        vol = read("llvovolume.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', vol)
+        self.assertIn(GUARD, func_body(vol, "void LLVOVolume::sendMediaDataUpdate()"))
+
     def test_build_floaters_and_startup_restore_use_effective_gate(self) -> None:
         tools = read("llfloatertools.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', tools)
