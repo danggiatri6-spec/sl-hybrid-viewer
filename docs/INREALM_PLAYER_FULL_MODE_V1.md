@@ -72,7 +72,8 @@ Mobile touch/control permission is separate from Full Mode. Remote mobile contro
 - Denied, malformed, stale, or mismatched parcel permission responses keep Player Mode.
 - Parcel changes revoke the old grant before the next lookup.
 - Full-to-Player transition closes authoring UI and restores the normal tool.
-- Upload, inventory creation, model preview, GLTF/material editors, world-object drag/drop Rez, task-inventory changes, object deletion/linking/duplication, transform/property updates, shape/texture/material/media writes, undo/redo, and tool selection are guarded by the effective Full Mode state.
+- Upload, inventory creation, model preview, GLTF/material editors, primitive creation, world-object drag/drop Rez, task-inventory changes, object deletion/linking/duplication, transform/property updates, shape/texture/material/media writes, undo/redo, and tool selection are guarded by the effective Full Mode state.
+- Shared environment/radio saves target the server-approved scene bound to the current parcel and use the verified Viewer session. The backend re-checks the parcel's Full Mode ACL; the gateway's scene-use permission is not an edit grant.
 - Scene bridge copy, transform, delete, inventory placement, local export, and cloud publish are guarded by the effective Full Mode state.
 - Backend mutating endpoints independently enforce the parcel build ACL.
 - Player avatar/outfit, chat, voice, camera, movement, and scene viewing remain available.
