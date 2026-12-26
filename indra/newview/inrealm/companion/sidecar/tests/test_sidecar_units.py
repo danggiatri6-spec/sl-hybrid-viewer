@@ -531,6 +531,10 @@ class PerWatcherQualityTests(unittest.TestCase):
                 )
                 self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
                 self.assertIs(sc.peers["wA"], peer_a)
+                await sc.handle_frame({"v": 1, "type": "set_viewport", "payload": {"from": "wA", "width": 320, "height": 180}})
+                self.assertEqual(sc.watcher_viewports["wA"], (320, 180))
+                self.assertEqual(peer_a.viewport, (320, 180))
+                await sc.handle_frame({"v": 1, "type": "set_viewport", "payload": {"from": "wA", "width": 540, "height": 960}})
                 self.assertEqual(peer_a.viewport, (540, 960))
                 self.assertEqual(
                     fake_loopback.controls[-1],
