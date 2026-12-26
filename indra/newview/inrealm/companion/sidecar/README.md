@@ -62,9 +62,9 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   embedded viewer-overlay compositing. Mobile touch control is implemented
   through the authenticated loopback Companion bridge, but still needs a
   physical-phone end-to-end validation.
-- Windows/macOS capture paths are implemented as ffmpeg invocations
-  (`gdigrab`, window-title capture) but have only been verified on Linux/X11
-  in this change set.
+- Linux/X11 capture is the only path verified in this change set. Windows
+  `gdigrab` HWND capture is implemented but still needs a real Viewer test;
+  macOS screen capture is not implemented yet.
 - Capture is desktop/window based, not an in-process render-target share; a
   hidden or minimized window cannot be captured with `gdigrab`/`x11grab`.
 
