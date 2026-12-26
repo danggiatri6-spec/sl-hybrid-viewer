@@ -1863,6 +1863,8 @@ function="World.EnvPreset"
             <menu_item_call.on_visible
              function="Upload.CalculateCosts"
              parameter="Bulk Upload,texture" />
+            <menu_item_call.on_enable
+             function="File.EnableUploadBulk" />
             <menu_item_call.on_click
              function="File.UploadBulk"
              parameter="" />
@@ -1871,6 +1873,8 @@ function="World.EnvPreset"
            label="Folder..."
            layout="topleft"
            name="Bulk Upload Folder">
+            <menu_item_call.on_enable
+             function="File.EnableUploadBulk" />
             <menu_item_call.on_click
              function="File.UploadBulkFolder"
              parameter="" />
