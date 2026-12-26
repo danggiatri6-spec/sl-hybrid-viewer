@@ -158,6 +158,17 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('llinrealmcreatorgate.h"', bridge)
         self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 7)
         self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', bridge)
+        for signature in (
+            "void InRealmSlHostBridge::copyParcelInstanceAsync(",
+            "void InRealmSlHostBridge::updateParcelInstanceAsync(",
+            "void InRealmSlHostBridge::deleteParcelInstanceAsync(",
+            "void InRealmSlHostBridge::rezInventoryItemAsync(",
+            "bool InRealmSlHostBridge::exportLocalScenePackToFile(",
+            "void InRealmSlHostBridge::publishCurrentSceneToCloud(",
+        ):
+            body = func_body(bridge, signature)
+            self.assertIn("if (!inrealm_gate::isCreatorModeActive())", body, signature)
+
         for message in (
             "requires Full Mode (Player Mode is read-only)",
             "copying scene objects requires Full Mode",
