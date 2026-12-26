@@ -101,6 +101,12 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_native_script_queue_actions_guarded(self) -> None:
+        vm = read("llviewermenu.cpp")
+        body = func_body(vm, "bool queue_actions(LLFloaterScriptQueue* q, const std::string& msg)")
+        self.assertIn(GUARD, body)
+        self.assertIn("return false;", body)
+
     def test_script_editor_websocket_task_inventory_mutations_guarded(self) -> None:
         ws = read("llscripteditorws.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', ws)
