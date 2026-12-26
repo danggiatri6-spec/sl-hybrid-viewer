@@ -2351,6 +2351,10 @@ bool idle_startup()
         // floater restore pass can instantiate their XUI and backing objects.
         if (!inrealm_gate::isCreatorModeActive())
         {
+            // The saved value is a preference, not a session grant. Start in
+            // Player Mode until the active parcel is classified and the user
+            // explicitly opts into Full Mode after authorization.
+            gSavedSettings.setBOOL("InRealmCreatorMode", false);
             static const char* creator_floaters[] =
             {
                 "build",
