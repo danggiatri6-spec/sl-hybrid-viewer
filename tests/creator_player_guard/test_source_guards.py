@@ -607,6 +607,13 @@ class SourceGuardTests(unittest.TestCase):
         search = read("llfloatersearch.cpp")
         self.assertNotIn(GUARD, func_body(search, "void LLFloaterSearch::initiateSearch(const LLSD& tokens)"))
 
+    def test_login_reset_tears_down_previous_inrealm_session(self) -> None:
+        startup = read("llstartup.cpp")
+        reset = func_body(startup, "void reset_login()")
+        self.assertIn("InRealmSlHostBridge::instanceExists()", reset)
+        self.assertIn("InRealmSlHostBridge::instance().shutdown()", reset)
+        self.assertLess(reset.index("InRealmSlHostBridge::instance().shutdown()"), reset.index("gAgent.cleanup()"))
+
     def test_cloud_parcel_permission_fetch_is_fail_closed_and_generation_bound(self) -> None:
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
