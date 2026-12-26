@@ -53,12 +53,13 @@ import llsd
 
 def _add_inrealm_sidecar(manifest, sidecar_src_dir, frozen_src_dir=None):
     """Package only the Sidecar runtime files and optional frozen executable."""
-    if sidecar_src_dir and os.path.isdir(sidecar_src_dir):
+    import os as _os
+    if sidecar_src_dir and _os.path.isdir(sidecar_src_dir):
         with manifest.prefix(src=sidecar_src_dir, dst="sidecar"):
             for name in ("inrealm_stream_sidecar.py", "requirements.txt", "README.md"):
                 manifest.path(name)
     if frozen_src_dir and os.path.isdir(frozen_src_dir):
-        names = sorted(os.listdir(frozen_src_dir))
+        names = sorted(_os.listdir(frozen_src_dir))
         if any(name.startswith("inrealm-stream-sidecar") for name in names):
             with manifest.prefix(src=frozen_src_dir, dst="sidecar"):
                 for name in names:
