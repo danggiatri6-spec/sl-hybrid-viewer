@@ -352,6 +352,9 @@ class PerWatcherQualityTests(unittest.TestCase):
                 self.controls.append((watcher_id, command, args))
                 return True
 
+            def drop_watcher(self, watcher_id: str) -> None:
+                pass
+
         async def scenario() -> None:
             args = sidecar.parse_args(["--api-base", "https://api.example.test", "--owner-key", "k" * 24])
             sc = sidecar.StreamSidecar(args)
@@ -392,6 +395,9 @@ class PerWatcherQualityTests(unittest.TestCase):
                     ("wA", "set_viewport", {"width": 540, "height": 960, "portrait": True}),
                 )
                 self.assertTrue(all(command != "set_mode" for _, command, _ in fake_loopback.controls))
+                await sc.handle_frame({"v": 1, "type": "watcher_left", "payload": {"watcher_id": "wA"}})
+                self.assertNotIn("wA", sc.peers)
+                self.assertEqual(fake_loopback.controls[-1], ("wA", "reset_viewport", {}))
 
         asyncio.run(scenario())
 
