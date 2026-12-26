@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 #include "hybridworld/hybridworld_controller.h"
 
 // self header
@@ -159,6 +160,8 @@ bool LLToolPlacer::raycastForNewObjPos( S32 x, S32 y, LLViewerObject** hit_obj, 
 
 bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     if (hybridworld::HybridWorldController::instance().isActive())
     {
         auto& controller = hybridworld::HybridWorldController::instance();
@@ -524,6 +527,8 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 // Inspired by add_object().  JC
 bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     if (hybridworld::HybridWorldController::instance().isActive())
     {
         auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
@@ -627,6 +632,8 @@ bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 
 bool LLToolPlacer::placeObject(S32 x, S32 y, MASK mask)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     bool added = true;
 
     if (gSavedSettings.getBOOL("CreateToolCopySelection"))
