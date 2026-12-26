@@ -4,13 +4,13 @@ Reference implementation of the PC-side peer required by
 [`docs/contracts/mobile-web-stream-v1.md`](../../../../docs/contracts/mobile-web-stream-v1.md)
 and [`mobile-web-stream-gateway-v1.md`](../../../../docs/contracts/mobile-web-stream-gateway-v1.md).
 
-The Firestorm Viewer stays free of WebRTC, FFmpeg, codec libraries and
+The Second Life Viewer stays free of WebRTC, FFmpeg, codec libraries and
 `glReadPixels`; this **external process** does capture, encoding and WebRTC on
 the PC next to the Viewer and connects out to the Streaming Gateway. It never
 listens on a port.
 
 ```
-Firestorm Viewer window / desktop
+Second Life Viewer window / desktop
         |  ffmpeg x11grab | gdigrab | lavfi (self-test)   raw yuv420p frames
         v
 ScreenCaptureTrack  --VP8 (aiortc / libvpx)-->  RTCPeerConnection  --SRTP-->
@@ -84,12 +84,12 @@ pip install -r requirements.txt
 # Dev / E2E extras (Chrome CDP probe):
 # pip install -r requirements-dev.txt
 
-# Linux/X11 (Firestorm on the same desktop), owner key from the environment:
+# Linux/X11 (SL Viewer on the same desktop), owner key from the environment:
 INREALM_OWNER_API_KEY=... python inrealm_stream_sidecar.py \
     --api-base https://api.example --source x11 --display :0 \
     --preset 480p24 --duration 3600
 
-# Windows: capture only the Firestorm window (title match):
+# Windows: capture only the SL Viewer window (title match):
 python inrealm_stream_sidecar.py --api-base https://api.example \
     --source gdigrab --window-title "InRealm" --preset 540p30
 
