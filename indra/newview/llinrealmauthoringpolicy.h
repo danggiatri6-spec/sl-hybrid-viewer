@@ -29,9 +29,9 @@ namespace inrealm_authoring
         return action.compare(0, 7, "upload_") == 0;
     }
 
-    inline bool canPerformAuthoring(bool creator_mode_enabled, bool is_authoring_action)
+    inline bool canPerformAuthoring(bool full_mode_enabled, bool is_authoring_action)
     {
-        return !is_authoring_action || creator_mode_enabled;
+        return !is_authoring_action || full_mode_enabled;
     }
 
     // Server-computed parcel build permission (GET /api/v1/inrealm/parcels/{id}/build-permission).
@@ -51,18 +51,18 @@ namespace inrealm_authoring
         return !server_gate_active || permission == ServerBuildPermission::Allowed;
     }
 
-    // The persisted setting is only a UI preference, never an authorization grant.
+    // The persisted Full Mode setting is only a UI preference, never an authorization grant.
     inline bool effectiveCreatorModeEnabled(
-        bool setting_enabled,
+        bool full_mode_setting_enabled,
         bool server_gate_active,
         ServerBuildPermission permission)
     {
-        return setting_enabled && canEnterAuthoringMode(server_gate_active, permission);
+        return full_mode_setting_enabled && canEnterAuthoringMode(server_gate_active, permission);
     }
 
     // Whether a denied or unresolved active parcel permission should force-exit Full Mode.
-    inline bool shouldForceExitAuthoring(bool creator_mode_enabled, bool server_gate_active, ServerBuildPermission permission)
+    inline bool shouldForceExitAuthoring(bool full_mode_enabled, bool server_gate_active, ServerBuildPermission permission)
     {
-        return creator_mode_enabled && server_gate_active && permission != ServerBuildPermission::Allowed;
+        return full_mode_enabled && server_gate_active && permission != ServerBuildPermission::Allowed;
     }
 }
