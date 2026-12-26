@@ -32,6 +32,7 @@ def main() -> None:
     sidecar = (base / "inrealm/companion/sidecar/inrealm_stream_sidecar.py").read_text()
     cmake = (base / "CMakeLists.txt").read_text()
     manifest = (base / "viewer_manifest.py").read_text()
+    build_workflow = (ROOT / ".github/workflows/build.yaml").read_text()
 
     # Credentials are passed only in an explicit child environment block, never argv or parent env.
     argv_body = body(launch, "std::vector<std::string> buildSidecarArgv(")
@@ -90,6 +91,8 @@ def main() -> None:
 
     # Only explicit runtime files and optional frozen executable are packaged.
     assert "def _add_inrealm_sidecar" in manifest and 'dst="sidecar"' in manifest
+    assert "Build InRealm Stream Sidecar package (Windows)" in build_workflow
+    assert "INREALM_SIDECAR_FROZEN_DIR" in build_workflow
     assert "std::string watchUrl() const" in host_h
     print("clean InRealm Sidecar source guards OK")
 
