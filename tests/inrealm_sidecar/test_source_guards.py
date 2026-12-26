@@ -64,6 +64,8 @@ def main() -> None:
     send_chat = body(chat, "void LLFloaterIMNearbyChat::sendChatFromViewer(const LLWString &wtext")
     assert "InRealmStreamController::instance().handleChatCommand(utf8_text)" in send_chat
     assert "Watch link: " in controller
+    assert "macOS screen capture is not implemented yet" in controller
+    assert "No X11 DISPLAY is available" in controller
 
     # Mobile control allowlist has no legacy mode toggle or authoring operation.
     assert '"toggle_inrealm"' not in sidecar
