@@ -148,8 +148,16 @@ void InRealmCompanionSlAdapter::endMobileStream()
 
 void InRealmCompanionSlAdapter::applyMobileViewport(int width, int height)
 {
-    if (!s_saved_mobile_window_size || !gViewerWindow || !gViewerWindow->getWindow()
+    if (!gViewerWindow || !gViewerWindow->getWindow()
         || !policy::isValidMobileViewport(width, height))
+    {
+        return;
+    }
+    if (!s_saved_mobile_window_size)
+    {
+        beginMobileStream();
+    }
+    if (!s_saved_mobile_window_size)
     {
         return;
     }
@@ -178,7 +186,7 @@ void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::js
     else if(t=="send_chat") { MobileChatSendCommand c{stringValue(o,"channel"),stringValue(o,"target_id"),stringValue(o,"text")};sendChat(c); }
     else if(t=="reset_viewport")
     {
-        restoreMobileViewport();
+        endMobileStream();
     }
     else if(t=="set_viewport")
     {
