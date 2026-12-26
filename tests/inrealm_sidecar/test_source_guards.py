@@ -41,6 +41,8 @@ def main() -> None:
     assert "buildChildEnvironmentBlock(spec.owner_key)" in spawn
     assert "CREATE_UNICODE_ENVIRONMENT" in spawn and "STARTUPINFOW" in spawn
     assert "SetEnvironmentVariableA" not in host_cpp
+    assert "CreateFileA" not in host_cpp and "CreateFileW" in host_cpp
+    assert "std::filesystem::u8path" in host_cpp
     env = body(host_cpp, "std::vector<wchar_t> buildChildEnvironmentBlock(")
     assert "GetEnvironmentStringsW" in env and "FreeEnvironmentStringsW" in env
     preflight = body(host_cpp, "bool InRealmSidecarHost::preflightDependencies(")
