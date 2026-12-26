@@ -280,7 +280,7 @@ class SourceGuardTests(unittest.TestCase):
         # ObjectClickAction changes object configuration; Player clicks use grab/touch paths instead.
         for message in ("ObjectClickAction", "ObjectIncludeInSearch", "ObjectDelete", "ObjectDuplicate", "ObjectDuplicateOnRay", "ObjectLink", "ObjectDelink", "DeRezObject", "Undo", "Redo"):
             self.assertIn(f'"{message}"', message_guard)
-        self.assertIn('message_name == "MultipleObjectUpdate"', sel)
+        self.assertIn('"MultipleObjectUpdate"', message_guard)
         for player_message in ("ObjectBuy", "ObjectAttach", "ObjectDetach"):
             self.assertNotIn(f'message_name == "{player_message}"', message_guard)
         self.assertIn('message_name == "ObjectDrop"', message_guard)
@@ -408,7 +408,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('label="Full Mode"', menu_xml)
         self.assertNotIn('label="Creator Mode"', menu_xml)
         for locale in ("da", "de", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr", "zh"):
-            localized = read(f"indra/newview/skins/default/xui/{locale}/menu_viewer.xml")
+            localized = (NEWVIEW / "skins" / "default" / "xui" / locale / "menu_viewer.xml").read_text(encoding="utf-8")
             self.assertIn('name="Full Mode"', localized, locale)
             self.assertIn('function="InRealm.ToggleCreatorMode"', localized, locale)
             self.assertIn('parameter="InRealmCreatorMode"', localized, locale)
@@ -466,7 +466,7 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_creator_to_player_teardown_retained(self) -> None:
         vm = read("llviewermenu.cpp")
-        teardown = func_body(vm, "void forcePlayerMode()\n    {")
+        teardown = func_body(vm, "void forcePlayerMode()")
         self.assertNotIn('if (!gSavedSettings.getBOOL("InRealmCreatorMode"))', teardown)
         self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', teardown)
         self.assertIn("leaveBuildMode();", teardown)
@@ -483,7 +483,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('#include "llinrealmcreatorgate.h"', vm)
         self.assertIn("bool isCreatorModeActive()", vm)
         self.assertIn("effectiveCreatorModeEnabled(", func_body(vm, "bool isCreatorModeActive()"))
-        gate_toggle = func_body(vm, "void toggleCreatorMode()\n    {")
+        gate_toggle = func_body(vm, "void toggleCreatorMode()")
         self.assertIn("canEnterAuthoringMode(g_server_gate_active, g_server_permission)", gate_toggle)
         self.assertIn("checking Full Mode access for this parcel", gate_toggle)
         self.assertIn("does not grant your avatar Full Mode permission", gate_toggle)
