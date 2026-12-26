@@ -962,6 +962,10 @@ void InRealmSlHostBridge::fetchInventoryAsync()
 
 void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& parcel_uuid)
 {
+    // A separate generation is required: comparing only parcel UUIDs is unsafe
+    // for A -> B -> A transitions, where an old response for A could otherwise
+    // be mistaken for the current request.
+    const uint64_t permission_generation = ++build_permission_request_generation_;
     if (parcel_uuid.empty())
     {
         return;
@@ -997,7 +1001,9 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
         auto request = std::make_shared<LLCore::HttpRequest>();
         const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission";
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
-        if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
+        if (!isLifecycleCurrent(lifecycle_generation)
+            || active_parcel_uuid_ != parcel_uuid
+            || build_permission_request_generation_ != permission_generation) return;
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
@@ -1273,6 +1279,7 @@ void InRealmSlHostBridge::shutdown()
     hybridworld::companion::InRealmCompanionBridge::getInstance().setTransport(nullptr);
     ++lifecycle_generation_;
     ++parcel_request_generation_;
+    ++build_permission_request_generation_;
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     if (parcel_changed_conn_.connected())
     {
@@ -1314,8 +1321,10 @@ void InRealmSlHostBridge::processPendingGpuDeletes()
 
 void InRealmSlHostBridge::onAgentParcelChanged()
 {
-    // Invalidate any in-flight scene response immediately, including when no parcel is available.
+    // Invalidate in-flight scene and permission responses immediately, including
+    // A -> B -> A transitions and transitions to no parcel.
     ++parcel_request_generation_;
+    ++build_permission_request_generation_;
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
