@@ -4508,6 +4508,11 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     const std::string& region_corner,
     const std::string& command_message)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: scene placement commands require Full Mode.");
+        return;
+    }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const uint64_t lifecycle_generation = lifecycle_generation_;
