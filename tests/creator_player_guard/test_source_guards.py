@@ -495,7 +495,8 @@ class SourceGuardTests(unittest.TestCase):
         teardown = func_body(vm, "void forcePlayerMode()")
         self.assertNotIn('if (!gSavedSettings.getBOOL("InRealmCreatorMode"))', teardown)
         self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', teardown)
-        self.assertIn("leaveBuildMode();", teardown)
+        self.assertIn("setCurrentToolset(gBasicToolset)", teardown)
+        self.assertIn("gBasicToolset->selectTool(LLToolPie::getInstance())", teardown)
         self.assertIn("LLToolPie::getInstance()", teardown)
         self.assertIn('"preview_scriptedit"', teardown)
         for floater in ('"upload_image"', '"upload_sound"', '"upload_anim_anim"', '"upload_anim_bvh"'):
