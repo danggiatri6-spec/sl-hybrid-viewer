@@ -93,6 +93,8 @@ def main() -> None:
     assert "InRealmCompanionSlAdapter::beginMobileStream()" in bridge
     assert "InRealmCompanionSlAdapter::endMobileStream()" in bridge
     assert "getWindow()->setSize(size)" in adapter
+    assert "--enable-companion-bridge" in (base / "inrealm/companion/inrealm_sidecar_launch_policy.h").read_text()
+    assert "enable_companion_bridge_" in (base / "inrealm/companion/inrealm_sidecar_host.cpp").read_text()
     assert "restoreMobileViewport()" in adapter
     assert "reset_viewport" in adapter and "reset_viewport" in sidecar
     assert "s_saved_window_width" in adapter and "s_saved_window_height" in adapter
