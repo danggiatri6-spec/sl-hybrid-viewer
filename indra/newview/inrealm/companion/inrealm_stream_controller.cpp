@@ -181,6 +181,9 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
     if (spec.preset.empty()) spec.preset = "480p24";
     spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle");
     spec.ffmpeg_path = gSavedSettings.getString("InRealmStreamFfmpegPath");
+    spec.audio_source = gSavedSettings.getString("InRealmStreamAudioSource");
+    if (spec.audio_source.empty()) spec.audio_source = "none";
+    spec.audio_device = gSavedSettings.getString("InRealmStreamAudioDevice");
     spec.max_watchers = 1; // One single-use watch ticket is issued by the current Sidecar flow.
 
     bool allow_control = gSavedSettings.getBOOL("InRealmStreamAutoControl");
@@ -256,6 +259,7 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
 
     detail = std::string("InRealm Stream Sidecar starting (source=") + spec.source
         + ", quality=" + spec.preset
+        + ", audio=" + spec.audio_source
         + ", touch control=" + (allow_control ? "on" : "off") + ").";
     return true;
 }
