@@ -493,6 +493,7 @@ class AudioCaptureTrack(MediaStreamTrack):
         self._frame_index = 0
         self._started_at = 0.0
         self.frames_read = 0
+        self._capture_generation = 0
         self._paused = False
         self._pause_event: asyncio.Event | None = None
 
@@ -526,6 +527,9 @@ class AudioCaptureTrack(MediaStreamTrack):
         if self._paused:
             return
         self._paused = True
+        # Invalidate a blocking PCM read before closing its FFmpeg pipe. A
+        # quick switch back to video must not let that stale EOF end the track.
+        self._capture_generation += 1
         if self._pause_event is not None:
             self._pause_event.clear()
         self._stop_proc()
@@ -584,8 +588,11 @@ class AudioCaptureTrack(MediaStreamTrack):
         if self.readyState != "live":
             raise MediaStreamError
         self._start()
+        generation = self._capture_generation
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self._read_frame)
+        if generation != self._capture_generation and self.readyState == "live":
+            return await self.recv()
         if data is None:
             if self._paused and self.readyState == "live":
                 return await self.recv()
