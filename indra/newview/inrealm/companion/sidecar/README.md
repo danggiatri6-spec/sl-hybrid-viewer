@@ -65,8 +65,8 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   Companion bridge to the native Viewer. The Viewer temporarily resizes its
   native render window to the phone's even-pixel viewport dimensions, causing
   the normal Viewer reshape path to update the projection, viewport and UI
-  layout. The original desktop window size is restored when mobile stream
-  control detaches. This reduces the rendered window area rather than merely
+  layout. The original desktop window size is restored when the last watcher
+  leaves or mobile stream control detaches. This reduces the rendered window area rather than merely
   stretching a desktop frame, but it temporarily changes the visible desktop
   Viewer window while mobile streaming is active.
 - Per-watcher Sidecar output dimensions remain independently tracked. If
