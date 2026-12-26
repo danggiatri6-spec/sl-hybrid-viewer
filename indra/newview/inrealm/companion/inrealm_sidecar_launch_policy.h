@@ -115,6 +115,8 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
         return fail("invalid audio_device");
     if (s.audio_source == "none" && !s.audio_device.empty())
         return fail("audio_device requires an audio source");
+    if (s.audio_source == "dshow" && s.audio_device.empty())
+        return fail("dshow audio capture requires an explicit device");
     if (s.max_watchers < 1 || s.max_watchers > 4)
         return fail("max_watchers out of range 1..4");
     if (s.discovery_file.empty() || s.ready_file.empty() || s.log_file.empty())
