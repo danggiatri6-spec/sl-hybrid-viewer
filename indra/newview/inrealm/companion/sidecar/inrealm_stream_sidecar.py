@@ -1151,6 +1151,9 @@ class StreamSidecar:
             return
         if message_type == "watcher_left":
             watcher_id = str(payload.get("watcher_id", ""))
+            self.watcher_presets.pop(watcher_id, None)
+            self.watcher_modes.pop(watcher_id, None)
+            self.watcher_viewports.pop(watcher_id, None)
             if self.loopback is not None:
                 self.loopback.drop_watcher(watcher_id)
             peer = self.peers.pop(watcher_id, None)
@@ -1175,6 +1178,9 @@ class StreamSidecar:
             return
         if message_type == "bye":
             watcher_id = str(payload.get("from", ""))
+            self.watcher_presets.pop(watcher_id, None)
+            self.watcher_modes.pop(watcher_id, None)
+            self.watcher_viewports.pop(watcher_id, None)
             peer = self.peers.pop(watcher_id, None)
             if peer is not None:
                 await peer.stop()
