@@ -607,6 +607,42 @@ class AudioCaptureTrack(MediaStreamTrack):
         super().stop()
 
 
+class AudioUplinkSink:
+    """Route a remote WebRTC microphone track to a selected local playback device.
+
+    On Windows this is intended for a virtual cable playback endpoint (for example,
+    CABLE Input); the Viewer selects the matching recording endpoint (CABLE Output)
+    as its Voice input device. No physical speaker output is used.
+    """
+
+    def __init__(self, device: str):
+        if not device.strip():
+            raise ValueError("an explicit audio uplink output device is required")
+        sounddevice = importlib.import_module("sounddevice")
+        self._stream = sounddevice.RawOutputStream(
+            device=device, samplerate=AUDIO_SAMPLE_RATE, channels=1,
+            dtype="int16", blocksize=AUDIO_SAMPLES_PER_FRAME,
+        )
+        self._stream.start()
+        self._resampler = av.AudioResampler(format="s16", layout="mono", rate=AUDIO_SAMPLE_RATE)
+        self._closed = False
+
+    def write_frame(self, frame: av.AudioFrame) -> None:
+        if self._closed:
+            return
+        for output in self._resampler.resample(frame):
+            self._stream.write(output.to_ndarray().tobytes())
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._stream.stop()
+        finally:
+            self._stream.close()
+
+
 def _ice_server_objects(ice_servers: list[dict[str, Any]]) -> list[RTCIceServer]:
     servers: list[RTCIceServer] = []
     for entry in ice_servers or []:
@@ -706,6 +742,26 @@ class PeerSession:
                 pc.addTrack(audio_track)
             except Exception as exc:
                 self.sidecar.emit("audio_error", watcher_id=self.watcher_id, error=str(exc))
+        elif self.sidecar.audio_uplink_device:
+            # Offer a receive-only audio m-line so the browser can explicitly send
+            # a microphone track later without renegotiating the peer connection.
+            pc.addTransceiver("audio", direction="recvonly")
+        if self.sidecar.audio_uplink_device:
+            try:
+                self.audio_uplink_sink = AudioUplinkSink(self.sidecar.audio_uplink_device)
+            except Exception as exc:
+                self.sidecar.emit("audio_uplink_error", watcher_id=self.watcher_id, error=str(exc))
+                self.audio_uplink_sink = None
+
+        @pc.on("track")
+        def on_remote_track(remote_track: MediaStreamTrack) -> None:
+            if remote_track.kind != "audio" or self.audio_uplink_sink is None:
+                remote_track.stop()
+                return
+            if self.audio_uplink_task is not None:
+                self.audio_uplink_task.cancel()
+            self.audio_uplink_task = asyncio.create_task(self._consume_microphone(remote_track))
+
         self.set_mode(self.mode)
         _prefer_vp8(pc)
 
@@ -727,6 +783,18 @@ class PeerSession:
             "payload": {"to": self.watcher_id, "sdp": pc.localDescription.sdp},
         })
         self.stats_task = asyncio.create_task(self._sample_stats())
+
+    async def _consume_microphone(self, track: MediaStreamTrack) -> None:
+        try:
+            while self.pc is not None and self.audio_uplink_sink is not None:
+                frame = await track.recv()
+                await asyncio.to_thread(self.audio_uplink_sink.write_frame, frame)
+        except (MediaStreamError, asyncio.CancelledError):
+            pass
+        except Exception as exc:
+            self.sidecar.emit("audio_uplink_error", watcher_id=self.watcher_id, error=str(exc))
+        finally:
+            track.stop()
 
     async def handle_answer(self, sdp: str) -> None:
         if self.pc is None:
@@ -793,6 +861,12 @@ class PeerSession:
         if self.stats_task is not None:
             self.stats_task.cancel()
             self.stats_task = None
+        if self.audio_uplink_task is not None:
+            self.audio_uplink_task.cancel()
+            self.audio_uplink_task = None
+        sink, self.audio_uplink_sink = self.audio_uplink_sink, None
+        if sink is not None:
+            sink.close()
         pc, self.pc = self.pc, None
         if pc is not None:
             try:
@@ -1043,6 +1117,7 @@ class StreamSidecar:
             display=args.display or os.environ.get("DISPLAY", ":0"),
             x=args.x, y=args.y, window_title=args.window_title or "", window_handle=args.window_hwnd or "", ffmpeg=args.ffmpeg,
         )
+        self.audio_uplink_device = args.audio_uplink_device or ""
         self.audio_spec: AudioSpec | None = None
         if args.audio != "none":
             try:
@@ -1148,7 +1223,10 @@ class StreamSidecar:
                 "payload": {
                     "to": watcher_id,
                     "event_type": "media_capabilities",
-                    "data": {"audio_downlink": peer.audio_track is not None},
+                    "data": {
+                        "audio_downlink": peer.audio_track is not None,
+                        "audio_uplink": peer.audio_uplink_sink is not None,
+                    },
                 },
             })
         except Exception as exc:
@@ -1450,6 +1528,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--audio", choices=["none", "lavfi", "pulse", "alsa", "dshow"], default="none",
                         help="Optional audio capture source (lavfi is a self-test tone)")
     parser.add_argument("--audio-device", default="", help="Device name for pulse/alsa/dshow audio capture")
+    parser.add_argument("--audio-uplink-device", default=os.environ.get("INREALM_AUDIO_UPLINK_DEVICE", ""),
+                        help="Optional local playback device for browser microphone uplink; use a virtual cable input")
     parser.add_argument("--ffmpeg", default=os.environ.get("INREALM_FFMPEG", "ffmpeg"))
     parser.add_argument("--check-deps", action="store_true", help="Check runtime deps and exit without creating a session")
     parser.add_argument("--max-watchers", type=int, default=1, choices=[1, 2, 3, 4])
