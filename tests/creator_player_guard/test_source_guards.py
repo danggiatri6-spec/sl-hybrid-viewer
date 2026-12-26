@@ -607,5 +607,25 @@ class SourceGuardTests(unittest.TestCase):
         search = read("llfloatersearch.cpp")
         self.assertNotIn(GUARD, func_body(search, "void LLFloaterSearch::initiateSearch(const LLSD& tokens)"))
 
+    def test_cloud_parcel_permission_fetch_is_fail_closed_and_generation_bound(self) -> None:
+        bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
+        fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
+        self.assertIn("++build_permission_request_generation_", fetch)
+        self.assertIn("ServerBuildPermission::Unknown, true", fetch)
+        self.assertIn("identity_headers.empty()", fetch)
+        self.assertIn("build_permission_request_generation_ != permission_generation", fetch)
+        self.assertIn("active_parcel_uuid_ != parcel_uuid", fetch)
+        self.assertIn('object.if_contains("parcelUuid")', fetch)
+        self.assertIn('object.if_contains("canBuild")', fetch)
+        self.assertIn('object.if_contains("managed")', fetch)
+        self.assertIn("ServerBuildPermission::Allowed", fetch)
+        self.assertIn("ServerBuildPermission::Denied", fetch)
+        self.assertIn("Fail closed", fetch)
+
+        # Every cloud-parcel transition must request a fresh permission result;
+        # stale A -> B -> A callbacks are rejected by the independent generation.
+        changed = func_body(bridge, "void InRealmSlHostBridge::onParcelChanged(")
+        self.assertIn("fetchParcelBuildPermissionAsync(parcel_uuid)", changed)
+
 if __name__ == "__main__":
     unittest.main()
