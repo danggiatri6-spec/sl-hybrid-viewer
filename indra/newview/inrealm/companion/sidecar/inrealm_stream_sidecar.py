@@ -341,7 +341,7 @@ class ScreenCaptureTrack(MediaStreamTrack):
 
     def set_viewport(self, width: int, height: int) -> bool:
         """Reconfigure the capture dimensions without renegotiating the peer."""
-        if not (320 <= width <= 1920 and 320 <= height <= 1920 and width % 2 == 0 and height % 2 == 0):
+        if not (320 <= width <= 1920 and 180 <= height <= 1920 and width % 2 == 0 and height % 2 == 0):
             return False
         if self.spec.width == width and self.spec.height == height:
             return True
