@@ -187,6 +187,46 @@ class AudioCaptureTests(unittest.TestCase):
             sidecar.parse_args(["--owner-key", "k", "--audio", "wasapi"])
 
 
+
+class AudioUplinkSinkTests(unittest.TestCase):
+    def test_sink_opens_only_the_explicit_virtual_output_device_and_closes_once(self) -> None:
+        import types
+
+        class FakeOutputStream:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.started = 0
+                self.stopped = 0
+                self.closed = 0
+
+            def start(self):
+                self.started += 1
+
+            def stop(self):
+                self.stopped += 1
+
+            def close(self):
+                self.closed += 1
+
+        stream = FakeOutputStream()
+        fake_sounddevice = types.SimpleNamespace(RawOutputStream=lambda **kwargs: stream)
+        with patch("inrealm_stream_sidecar.importlib.import_module", return_value=fake_sounddevice):
+            sink = sidecar.AudioUplinkSink("CABLE Input")
+        self.assertEqual(stream.kwargs["device"], "CABLE Input")
+        self.assertEqual(stream.kwargs["samplerate"], 48000)
+        self.assertEqual(stream.kwargs["channels"], 1)
+        self.assertEqual(stream.kwargs["dtype"], "int16")
+        self.assertEqual(stream.started, 1)
+        sink.close()
+        sink.close()
+        self.assertEqual(stream.stopped, 1)
+        self.assertEqual(stream.closed, 1)
+
+    def test_sink_rejects_an_implicit_or_empty_device(self) -> None:
+        with self.assertRaisesRegex(ValueError, "explicit audio uplink output device"):
+            sidecar.AudioUplinkSink(" ")
+
+
 class GatewayHelperTests(unittest.TestCase):
     def test_signaling_url_maps_http_schemes(self) -> None:
         created = {"id": "ss_abc"}
