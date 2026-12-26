@@ -115,10 +115,12 @@ ENVELOPE_VERSION = 1
 # Mobile Companion commands allowed through the local loopback bridge (strict
 # non-authoring allowlist; no build/upload/delete/publish/pay command exists).
 COMPANION_COMMANDS = frozenset({
-    "move", "camera", "tap_pick", "object_action", "send_chat", "set_mode", "set_viewport", "reset_viewport",
+    "move", "camera", "tap_pick", "object_action", "send_chat", "request_friends", "set_mode", "set_viewport", "reset_viewport",
 })
 COMPANION_BRIDGE_EVENT_MAP = {
     "pick_result": "pick_result",
+    "friends_list": "friends_list",
+    "im_message": "im_message",
     "world_state": "world_state",
     "chat_event": "chat_event",
     "chat": "chat_event",
