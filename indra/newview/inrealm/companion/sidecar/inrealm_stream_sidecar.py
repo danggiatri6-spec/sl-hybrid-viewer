@@ -297,6 +297,39 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
     raise ValueError(f"Unsupported capture source: {spec.source}")
 
 
+def inspect_windows_hwnd(window_handle: str) -> tuple[bool, str, tuple[int, int]]:
+    """Validate a Windows HWND for gdigrab capture.
+
+    Returns ``(capturable, reason, (client_width, client_height))``.
+    On non-Windows hosts or empty handles, returns ``(True, "unchecked", (0, 0))``.
+    """
+    if not window_handle or sys.platform != "win32":
+        return True, "unchecked", (0, 0)
+    try:
+        hwnd_val = int(window_handle.strip(), 0)
+    except (ValueError, AttributeError):
+        return False, "invalid_hwnd", (0, 0)
+    if hwnd_val <= 0:
+        return False, "invalid_hwnd", (0, 0)
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    hwnd = wintypes.HWND(hwnd_val)
+    if not user32.IsWindow(hwnd):
+        return False, "window_closed", (0, 0)
+    if user32.IsIconic(hwnd):
+        return False, "window_minimized", (0, 0)
+    rect = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        return False, "rect_unavailable", (0, 0)
+    cw = max(0, int(rect.right - rect.left))
+    ch = max(0, int(rect.bottom - rect.top))
+    if cw < 2 or ch < 2:
+        return False, "zero_client_area", (cw, ch)
+    return True, "ok", (cw, ch)
+
+
 class ScreenCaptureTrack(MediaStreamTrack):
     """Paced raw-frame video track backed by an ffmpeg capture subprocess."""
 
@@ -457,6 +490,17 @@ class ScreenCaptureTrack(MediaStreamTrack):
                 await self._pause_event.wait()
             if self.readyState != "live":
                 raise MediaStreamError
+            if self.spec.source == "gdigrab" and self.spec.window_handle:
+                capturable, reason, _ = inspect_windows_hwnd(self.spec.window_handle)
+                if not capturable:
+                    if reason == "window_closed":
+                        self.stop()
+                        raise MediaStreamError
+                    # Minimized or zero-sized HWND causes ffmpeg gdigrab to abort
+                    # with I/O error; wait cleanly until restored.
+                    self._stop_proc()
+                    await asyncio.sleep(0.25)
+                    continue
             self._start()
             generation = self._capture_generation
             proc = self._proc

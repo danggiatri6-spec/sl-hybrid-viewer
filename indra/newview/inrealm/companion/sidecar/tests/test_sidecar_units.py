@@ -827,6 +827,22 @@ class SidecarLifecycleRegressionTests(unittest.TestCase):
         asyncio.run(session.stop())
         self.assertEqual(close_calls["n"], 1)
 
+    def test_inspect_windows_hwnd_rejects_invalid_and_closed_handles(self) -> None:
+        ok, reason, _ = sidecar.inspect_windows_hwnd("not-a-handle")
+        if sidecar.sys.platform == "win32":
+            self.assertFalse(ok)
+            self.assertEqual(reason, "invalid_hwnd")
+            ok_zero, reason_zero, _ = sidecar.inspect_windows_hwnd("0x0")
+            self.assertFalse(ok_zero)
+            self.assertEqual(reason_zero, "invalid_hwnd")
+            ok_live, reason_live, dims = sidecar.inspect_windows_hwnd("0xdeadbeef")
+            self.assertFalse(ok_live)
+            self.assertEqual(reason_live, "window_closed")
+            self.assertEqual(dims, (0, 0))
+        else:
+            self.assertTrue(ok)
+            self.assertEqual(reason, "unchecked")
+
 
 if __name__ == "__main__":
     unittest.main()
