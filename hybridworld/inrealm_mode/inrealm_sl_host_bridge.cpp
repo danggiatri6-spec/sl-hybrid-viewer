@@ -3641,7 +3641,7 @@ void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
 {
     if (!inrealm_gate::isCreatorModeActive())
     {
-        showSystemTipSafe("InRealm: scene publishing requires Full Mode (Player Mode is read-only).");
+        showSystemTipSafe("InRealm: submitting a scene for InRealm admin review requires Full Mode (Player Mode is read-only).");
         return;
     }
     std::string clean_title = title;
@@ -3655,7 +3655,7 @@ void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
     const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
     const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
     // Surfaces success only after backend confirms PATCH + revision + publish + GET verification.
-    scene_builder_.saveAndPublishSceneAsync(
+    scene_builder_.saveAndSubmitForReviewAsync(
         api_base, owner_key, clean_title,
         [](bool ok, const std::string& msg) {
             (void)ok;
@@ -4269,7 +4269,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         {
             if (!inrealm_gate::isCreatorModeActive())
             {
-                showSystemTipSafe("InRealm: scene publishing requires Full Mode (Player Mode is read-only).");
+                showSystemTipSafe("InRealm: submitting a scene for InRealm admin review requires Full Mode (Player Mode is read-only).");
                 return true;
             }
             std::string title;
@@ -4285,7 +4285,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             // Only surfaces success after the backend confirmed scene status,
             // revision and manifest on a verification GET; otherwise shows the
             // exact failure reason (HTTP status + server detail).
-            scene_builder_.saveAndPublishSceneAsync(
+            scene_builder_.saveAndSubmitForReviewAsync(
                 api_base, owner_key, title,
                 [](bool ok, const std::string& msg) {
                     (void)ok;
