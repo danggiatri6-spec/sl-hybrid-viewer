@@ -159,7 +159,7 @@ inline bool isValidViewMode(std::string_view mode)
 
 inline bool isValidMobileViewport(int width, int height)
 {
-    return width >= 320 && width <= 1920 && height >= 320 && height <= 1920
+    return width >= 320 && width <= 1920 && height >= 180 && height <= 1920
         && (width % 2) == 0 && (height % 2) == 0;
 }
 
