@@ -309,6 +309,7 @@ class ScreenCaptureTrack(MediaStreamTrack):
         self._started_at = 0.0
         self.frames_read = 0
         self.started_at = 0.0
+        self._capture_generation = 0
         self._paused = False
         self._pause_event: asyncio.Event | None = None
 
@@ -337,6 +338,21 @@ class ScreenCaptureTrack(MediaStreamTrack):
         if self._stderr_drain is not None:
             self._stderr_drain.join(timeout=1.0)
             self._stderr_drain = None
+
+    def set_viewport(self, width: int, height: int) -> bool:
+        """Reconfigure the capture dimensions without renegotiating the peer."""
+        if not (320 <= width <= 1920 and 320 <= height <= 1920 and width % 2 == 0 and height % 2 == 0):
+            return False
+        if self.spec.width == width and self.spec.height == height:
+            return True
+        # Invalidate any in-flight read before terminating FFmpeg. Its EOF is
+        # treated as a reconfiguration, not as a permanently ended media track.
+        self._capture_generation += 1
+        self._stop_proc()
+        self.spec.width = width
+        self.spec.height = height
+        self.command = build_capture_command(self.spec)
+        return True
 
     def pause(self) -> None:
         """Pause capture subprocess and frame emission without ending the track."""
@@ -428,10 +444,11 @@ class ScreenCaptureTrack(MediaStreamTrack):
         if self.readyState != "live":
             raise MediaStreamError
         self._start()
+        generation = self._capture_generation
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self._read_frame)
         if data is None:
-            if self._paused and self.readyState == "live":
+            if (self._paused or generation != self._capture_generation) and self.readyState == "live":
                 return await self.recv()
             self.stop()
             raise MediaStreamError
@@ -638,6 +655,11 @@ class PeerSession:
         self.mode = sidecar.watcher_modes.get(watcher_id, "video")
         self.state = "new"
         self.stats_task: asyncio.Task | None = None
+
+    def set_viewport(self, width: int, height: int) -> bool:
+        if self.track is None:
+            return False
+        return self.track.set_viewport(width, height)
 
     def set_mode(self, mode: str) -> bool:
         """Switch media policy without renegotiating or dropping the peer/data channel."""
@@ -1268,8 +1290,9 @@ class StreamSidecar:
                         # Let the native Viewer process the resize before gdigrab
                         # starts a new capture at the matching viewport.
                         await asyncio.sleep(0.35)
-                if self.peers.get(watcher_id) is not None:
-                    await self.start_peer(watcher_id)
+                peer = self.peers.get(watcher_id)
+                if peer is not None:
+                    applied = peer.set_viewport(width, height) and applied
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_viewport_result",
                 "payload": {
