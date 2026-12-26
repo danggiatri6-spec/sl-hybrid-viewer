@@ -3333,10 +3333,9 @@ namespace inrealm_gate
 
     void forcePlayerMode()
     {
-        if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
-        {
-            return;
-        }
+        // Always tear down authoring UI, even if the persisted preference was
+        // already cleared (for example after restart or a parcel permission
+        // change while a floater was restored).
         gSavedSettings.setBOOL("InRealmCreatorMode", false);
 
         // Leave the active toolset first so camera/tool state is restored
@@ -3393,7 +3392,7 @@ namespace inrealm_gate
             && !was_denied)
         {
             LLSD args;
-            args["MESSAGE"] = "InRealm: this parcel does not grant you build permission. Switched to Player mode.";
+            args["MESSAGE"] = "InRealm: this parcel does not grant you Full Mode permission. Switched to Player Mode.";
             LLNotificationsUtil::add("SystemMessageTip", args);
         }
     }
@@ -3404,7 +3403,7 @@ namespace inrealm_gate
         if (want_creator && !inrealm_authoring::canEnterAuthoringMode(g_server_gate_active, g_server_permission))
         {
             LLSD args;
-            args["MESSAGE"] = "InRealm: Player mode on this parcel - building is not permitted for your avatar.";
+            args["MESSAGE"] = "InRealm: Player Mode on this parcel - Full Mode is not permitted for your avatar.";
             LLNotificationsUtil::add("SystemMessageTip", args);
             return;
         }
