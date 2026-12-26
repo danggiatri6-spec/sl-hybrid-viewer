@@ -43,7 +43,7 @@ Full Mode is not a grant of payment, private-chat, account-administration, or un
 1. The persisted local setting is a UI preference, not an authorization token.
 2. Player Mode is the default.
 3. At process startup, the server parcel gate starts active and unresolved. A persisted Full Mode preference cannot enable authoring before the active parcel is checked.
-4. On a managed parcel, only an explicit server response with a matching parcel UUID, the current Viewer region name/corner, a boolean `managed` field, and `canBuild: true` enables Full Mode. Region-wide bindings with no parcel ID are resolved only against that exact region context; ambiguous bindings stay managed and denied.
+4. On a managed parcel, only an explicit server response with a matching parcel UUID, the current Viewer region name/corner, a boolean `managed` field, and `canBuild: true` enables Full Mode. Region-wide bindings with no parcel ID are resolved only against that exact region context; they require a matching region-owner grant (a parcel ACL cannot authorize a region-wide scene). Ambiguous or stale bindings stay managed and denied.
 5. A missing, malformed, stale, mismatched, or failed permission response remains **Unknown** and denies Full Mode.
 6. A managed parcel with `canBuild: false` denies Full Mode. The Viewer immediately returns to Player Mode, leaves Build mode, restores the normal selection/pie tool, and closes authoring floaters.
 7. An explicitly unmanaged parcel or offline/local scene does not use the InRealm parcel ACL; native SL build permissions continue to apply.
