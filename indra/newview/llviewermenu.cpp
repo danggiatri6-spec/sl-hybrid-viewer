@@ -3403,7 +3403,20 @@ namespace inrealm_gate
         if (want_creator && !inrealm_authoring::canEnterAuthoringMode(g_server_gate_active, g_server_permission))
         {
             LLSD args;
-            args["MESSAGE"] = "InRealm: Player Mode on this parcel - Full Mode is not permitted for your avatar.";
+            if (g_server_gate_active
+                && g_server_permission == inrealm_authoring::ServerBuildPermission::Unknown)
+            {
+                args["MESSAGE"] = "InRealm: checking Full Mode access for this parcel. Player Mode remains active until the server confirms permission.";
+            }
+            else if (g_server_gate_active
+                     && g_server_permission == inrealm_authoring::ServerBuildPermission::Denied)
+            {
+                args["MESSAGE"] = "InRealm: this parcel does not grant your avatar Full Mode permission. Player Mode remains active.";
+            }
+            else
+            {
+                args["MESSAGE"] = "InRealm: Full Mode is currently unavailable. Player Mode remains active.";
+            }
             LLNotificationsUtil::add("SystemMessageTip", args);
             return;
         }
