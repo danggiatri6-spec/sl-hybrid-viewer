@@ -756,6 +756,6 @@ std::string InRealmSidecarHost::statusSummary() const
         case SidecarHostState::Failed: name = "failed"; break;
         default: break;
     }
-    return std::string("state=") + name + ", control=" + (control_attached_ ? "attached" : "off") + (last_error_summary_.empty() ? "" : (", error=" + last_error_summary_));
+    return std::string("state=") + name + ", companion_bridge=" + (control_attached_ ? "attached" : "off") + (last_error_summary_.empty() ? "" : (", error=" + last_error_summary_));
 }
 } // namespace inrealm::companion
