@@ -873,12 +873,16 @@ class PeerSession:
         return summary
 
     async def stop(self) -> None:
-        if self.stats_task is not None:
-            self.stats_task.cancel()
-            self.stats_task = None
-        if self.audio_uplink_task is not None:
-            self.audio_uplink_task.cancel()
-            self.audio_uplink_task = None
+        stats_task, self.stats_task = self.stats_task, None
+        if stats_task is not None:
+            stats_task.cancel()
+            await asyncio.gather(stats_task, return_exceptions=True)
+        uplink_task, self.audio_uplink_task = self.audio_uplink_task, None
+        if uplink_task is not None:
+            # The consumer may be inside asyncio.to_thread(write_frame). Wait
+            # for its cancellation/finally path before closing the shared sink.
+            uplink_task.cancel()
+            await asyncio.gather(uplink_task, return_exceptions=True)
         sink, self.audio_uplink_sink = self.audio_uplink_sink, None
         if sink is not None:
             try:
