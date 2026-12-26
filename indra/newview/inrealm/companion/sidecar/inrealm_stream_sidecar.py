@@ -134,7 +134,7 @@ PRESETS: dict[str, tuple[int, int, int]] = {
     "540p30": (960, 540, 30),
     "720p30": (1280, 720, 30),
 }
-STREAM_VIEW_MODES = frozenset({"video", "chat_only"})
+STREAM_VIEW_MODES = frozenset({"video", "voice_only", "text_only"})
 
 MAX_MESSAGE_BYTES = 64 * 1024
 
@@ -465,6 +465,51 @@ class AudioCaptureTrack(MediaStreamTrack):
         self._frame_index = 0
         self._started_at = 0.0
         self.frames_read = 0
+        self._paused = False
+        self._pause_event: asyncio.Event | None = None
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def _stop_proc(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            finally:
+                for stream in (proc.stdout, proc.stderr):
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+        if self._stderr_drain is not None:
+            self._stderr_drain.join(timeout=1.0)
+            self._stderr_drain = None
+
+    def pause(self) -> None:
+        if self._paused:
+            return
+        self._paused = True
+        if self._pause_event is not None:
+            self._pause_event.clear()
+        self._stop_proc()
+
+    def resume(self) -> None:
+        if not self._paused:
+            return
+        self._paused = False
+        self._started_at = 0.0
+        self._frame_index = 0
+        if self._pause_event is not None:
+            self._pause_event.set()
 
     def _start(self) -> None:
         if self._proc is not None:
@@ -500,10 +545,22 @@ class AudioCaptureTrack(MediaStreamTrack):
     async def recv(self) -> av.AudioFrame:
         if self.readyState != "live":
             raise MediaStreamError
+        if self._pause_event is None:
+            self._pause_event = asyncio.Event()
+            if not self._paused:
+                self._pause_event.set()
+        while self._paused:
+            if self.readyState != "live":
+                raise MediaStreamError
+            await self._pause_event.wait()
+        if self.readyState != "live":
+            raise MediaStreamError
         self._start()
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self._read_frame)
         if data is None:
+            if self._paused and self.readyState == "live":
+                return await self.recv()
             self.stop()
             raise MediaStreamError
         frame = av.AudioFrame(format="s16", layout="stereo", samples=AUDIO_SAMPLES_PER_FRAME)
@@ -520,25 +577,10 @@ class AudioCaptureTrack(MediaStreamTrack):
         return frame
 
     def stop(self) -> None:
-        proc = self._proc
-        self._proc = None
-        if proc is not None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=2)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            finally:
-                for stream in (proc.stdout, proc.stderr):
-                    try:
-                        stream.close()
-                    except Exception:
-                        pass
-        if self._stderr_drain is not None:
-            self._stderr_drain.join(timeout=1.0)
+        self._paused = False
+        if self._pause_event is not None:
+            self._pause_event.set()
+        self._stop_proc()
         super().stop()
 
 
@@ -594,15 +636,20 @@ class PeerSession:
         self.stats_task: asyncio.Task | None = None
 
     def set_mode(self, mode: str) -> bool:
-        """Toggle between 'video' and 'chat_only' without dropping WebRTC or DataChannel."""
+        """Switch media policy without renegotiating or dropping the peer/data channel."""
         if mode not in STREAM_VIEW_MODES:
             return False
         self.mode = mode
         if self.track is not None:
-            if mode == "chat_only":
-                self.track.pause()
-            else:
+            if mode == "video":
                 self.track.resume()
+            else:
+                self.track.pause()
+        if self.audio_track is not None:
+            if mode == "text_only":
+                self.audio_track.pause()
+            else:
+                self.audio_track.resume()
         return True
 
     def _build_track(self) -> ScreenCaptureTrack:
@@ -628,6 +675,7 @@ class PeerSession:
                 pc.addTrack(audio_track)
             except Exception as exc:
                 self.sidecar.emit("audio_error", watcher_id=self.watcher_id, error=str(exc))
+        self.set_mode(self.mode)
         _prefer_vp8(pc)
 
         @pc.on("connectionstatechange")
