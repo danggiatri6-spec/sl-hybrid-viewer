@@ -1470,7 +1470,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
                        " without a local GLB source; attach a local GLB before submitting for review a new scene.");
             return;
         } else {
-            fail_early("Review submission failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be submit for reviewed to Scene Pack v1.");
+            fail_early("Review submission failed: placeholder item " + item.id + " (" + item.kind + ") has no GLB asset and cannot be pending_review to Scene Pack v1.");
             return;
         }
     }
@@ -1747,15 +1747,15 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
             }
             const std::string st = jstr(opub, "status");
             const long long cur_rev = jint(opub, "current_revision", -1);
-            if (st != "submit for reviewed" || cur_rev != revision_number || jstr(opub, "id") != scene_id) {
+            if (st != "pending_review" || cur_rev != revision_number || jstr(opub, "id") != scene_id) {
                 failMsg("Submit for review scene failed: server replied status='" + st + "', current_revision=" +
-                        std::to_string(cur_rev) + " (expected status='submit for reviewed', current_revision=" +
+                        std::to_string(cur_rev) + " (expected status='pending_review', current_revision=" +
                         std::to_string(revision_number) + ").");
                 return;
             }
         }
 
-        // 6. Confirm the server actually persisted the submit for reviewed state: GET the scene.
+        // 6. Confirm the server actually persisted the pending_review state: GET the scene.
         LLSD res_get = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
             api_base + "/api/v1/scenes/" + scene_id,
@@ -1774,9 +1774,9 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
             const std::string st = jstr(og, "status");
             const long long cur_rev = jint(og, "current_revision", -1);
             const std::string saved_title = jstr(og, "title");
-            if (jstr(og, "id") != scene_id || st != "submit for reviewed" || cur_rev != revision_number) {
+            if (jstr(og, "id") != scene_id || st != "pending_review" || cur_rev != revision_number) {
                 failMsg("Verify saved scene failed: server reports status='" + st + "', current_revision=" +
-                        std::to_string(cur_rev) + " (expected submit for reviewed / " + std::to_string(revision_number) + ").");
+                        std::to_string(cur_rev) + " (expected pending_review / " + std::to_string(revision_number) + ").");
                 return;
             }
             if (saved_title != clean_title) {
@@ -1785,7 +1785,7 @@ void InRealmSceneBuilder::saveAndSubmitForReviewAsync(
             }
         }
 
-        // 7. Confirm the submit for reviewed revision content is persisted: GET the revision and
+        // 7. Confirm the pending_review revision content is persisted: GET the revision and
         //    compare its manifest model count with what this scene contains.
         LLSD res_rev = adapter->getRawAndSuspend(
             std::make_shared<LLCore::HttpRequest>(),
