@@ -267,6 +267,21 @@ def resolve_preset(preset: str, size_override: str | None, fps_override: int | N
     return width, height, fps
 
 
+def compute_gdigrab_crop(window_handle: str, target_w: int, target_h: int) -> tuple[int, int, int, int, int, int] | None:
+    """Return ``(offset_x, offset_y, crop_w, crop_h, cw, ch)`` for portrait center-crop, or ``None`` for full window."""
+    if not window_handle or target_h <= target_w:
+        return None
+    ok, _reason, (cw, ch) = inspect_windows_hwnd(window_handle)
+    if not ok or cw <= 0 or ch <= 0:
+        return None
+    crop_h = ch & ~1
+    crop_w = min(cw & ~1, max(64, int(crop_h * target_w / target_h) & ~1))
+    if crop_w < cw:
+        offset_x = max(0, (cw - crop_w) // 2)
+        return (offset_x, 0, crop_w, crop_h, cw, ch)
+    return None
+
+
 def build_capture_command(spec: CaptureSpec) -> list[str]:
     """Build the ffmpeg command that emits raw yuv420p frames on stdout."""
     if spec.window_handle and spec.source != "gdigrab":
@@ -284,14 +299,10 @@ def build_capture_command(spec: CaptureSpec) -> list[str]:
     if spec.source == "gdigrab":
         target = f"hwnd={spec.window_handle}" if spec.window_handle else (f"title={spec.window_title}" if spec.window_title else "desktop")
         region_args: list[str] = []
-        if spec.window_handle and h > w:
-            ok, _reason, (cw, ch) = inspect_windows_hwnd(spec.window_handle)
-            if ok and cw > 0 and ch > 0:
-                crop_h = ch & ~1
-                crop_w = min(cw & ~1, max(64, int(crop_h * w / h) & ~1))
-                if crop_w < cw:
-                    offset_x = max(0, (cw - crop_w) // 2)
-                    region_args = ["-offset_x", str(offset_x), "-offset_y", "0", "-video_size", f"{crop_w}x{crop_h}"]
+        crop = compute_gdigrab_crop(spec.window_handle, w, h)
+        if crop is not None:
+            offset_x, offset_y, crop_w, crop_h, _cw, _ch = crop
+            region_args = ["-offset_x", str(offset_x), "-offset_y", str(offset_y), "-video_size", f"{crop_w}x{crop_h}"]
         return [
             spec.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "gdigrab", "-draw_mouse", "0", "-framerate", str(fps), *region_args, "-i", target,
@@ -1432,7 +1443,16 @@ class StreamSidecar:
             seq = payload.get("seq")
             client_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) else None
             if self.loopback is not None and isinstance(command, str) and command in COMPANION_COMMANDS and isinstance(args, dict):
-                if self.loopback.enqueue_control(watcher_id, command, args, client_seq):
+                forwarded_args = args
+                if command == "tap_pick" and isinstance(args.get("u"), (int, float)) and isinstance(args.get("v"), (int, float)):
+                    peer = self.peers.get(watcher_id)
+                    if peer is not None and peer.track.spec.source == "gdigrab":
+                        crop = compute_gdigrab_crop(peer.track.spec.window_handle, peer.track.spec.width, peer.track.spec.height)
+                        if crop is not None:
+                            offset_x, _offset_y, crop_w, _crop_h, cw, _ch = crop
+                            u_full = (offset_x + float(args["u"]) * crop_w) / float(cw)
+                            forwarded_args = {**args, "u": max(0.0, min(1.0, u_full))}
+                if self.loopback.enqueue_control(watcher_id, command, forwarded_args, client_seq):
                     self.control_forwarded_count += 1
             return
         if message_type == "set_quality":
@@ -1489,10 +1509,6 @@ class StreamSidecar:
                         watcher_id, "set_viewport",
                         {"width": width, "height": height, "portrait": height > width}, None,
                     )
-                    if native_viewer_queued:
-                        # Let the native Viewer process the resize before gdigrab
-                        # starts a new capture at the matching viewport.
-                        await asyncio.sleep(0.35)
                 peer = self.peers.get(watcher_id)
                 if peer is not None:
                     applied = peer.set_viewport(width, height) and applied
@@ -1503,7 +1519,15 @@ class StreamSidecar:
                     "applied": applied, "native_viewer_queued": native_viewer_queued,
                 },
             })
-            self.emit("viewport_changed", watcher_id=watcher_id, width=width, height=height, applied=applied)
+            self.emit(
+                "viewport_changed",
+                watcher_id=watcher_id,
+                width=width,
+                height=height,
+                orientation=("portrait" if height > width else "landscape"),
+                capture_mode=("center_crop" if height > width else "full_window"),
+                applied=applied,
+            )
 
     # -- main loop --------------------------------------------------------
 
