@@ -3596,6 +3596,7 @@ void update_camera()
 
 void handle_object_edit()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     update_camera();
 
     LLFloaterReg::showInstance("build");
@@ -3617,6 +3618,7 @@ void handle_object_edit()
 
 void handle_object_edit_gltf_material()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (!LLFloaterReg::instanceVisible("build"))
     {
         handle_object_edit(); // does update_camera();
@@ -3753,6 +3755,7 @@ class LLLandEnableBuyPass : public view_listener_t
 
 bool enable_object_edit()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
     if (!isAgentAvatarValid()) return false;
 
     // *HACK:  The new "prelude" Help Islands have a build sandbox area,
@@ -5153,6 +5156,7 @@ class LLViewToggleUI : public view_listener_t
 
 void handle_object_owner_permissive()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     // only send this if they're a god.
     if(gAgent.isGodlike())
     {
@@ -5164,6 +5168,7 @@ void handle_object_owner_permissive()
 
 void handle_object_owner_self()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     // only send this if they're a god.
     if(gAgent.isGodlike())
     {
@@ -5174,6 +5179,7 @@ void handle_object_owner_self()
 // Shortcut to set owner permissions to not editable.
 void handle_object_lock()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     LLSelectMgr::getInstance()->selectionSetObjectPermissions(PERM_OWNER, false, PERM_MODIFY);
 }
 
@@ -6634,6 +6640,7 @@ bool enable_spellcheck_add_to_ignore(const LLUICtrl* ctrl)
 
 bool enable_object_return()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
     return (!LLSelectMgr::getInstance()->getSelection()->isEmpty() &&
         (gAgent.isGodlike() || can_derez(DRD_RETURN_TO_OWNER)));
 }
@@ -6689,6 +6696,7 @@ static void return_objects(LLObjectsReturnPackage *objectsReturnPackage, const L
 
 void handle_object_return()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (!LLSelectMgr::getInstance()->getSelection()->isEmpty())
     {
         LLObjectsReturnPackage *objectsReturnPackage = new LLObjectsReturnPackage();
