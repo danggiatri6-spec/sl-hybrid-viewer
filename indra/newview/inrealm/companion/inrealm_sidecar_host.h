@@ -27,7 +27,7 @@ class InRealmSidecarHost
 public:
     static InRealmSidecarHost& instance();
 
-    bool start(const policy::SidecarLaunchSpec& spec, bool allow_control);
+    bool start(const policy::SidecarLaunchSpec& spec, bool allow_control, bool enable_companion_bridge = true);
     void stop();                                  // non-blocking graceful stop initiation
     void stopBlocking(double timeout_seconds = 6.0); // bounded shutdown (Viewer exit)
     void processFrameTick();                      // drive discovery attach & child reaping on main thread
@@ -58,6 +58,7 @@ private:
 
     SidecarHostState state_{SidecarHostState::Stopped};
     bool allow_control_{false};
+    bool enable_companion_bridge_{true};
     bool control_attached_{false};
     bool child_exited_{true};
     bool failure_logged_{false};
