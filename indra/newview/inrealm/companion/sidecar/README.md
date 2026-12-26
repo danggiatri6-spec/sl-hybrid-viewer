@@ -1,8 +1,8 @@
 # InRealm Stream Sidecar (Mobile Web Stream, phase 1: video only)
 
 Reference implementation of the PC-side peer required by
-[`docs/contracts/mobile-web-stream-v1.md`](../../../../docs/contracts/mobile-web-stream-v1.md)
-and [`mobile-web-stream-gateway-v1.md`](../../../../docs/contracts/mobile-web-stream-gateway-v1.md).
+[`docs/contracts/mobile-web-stream-v1.md`](../../../../../docs/contracts/mobile-web-stream-v1.md)
+and [`mobile-web-stream-gateway-v1.md`](../../../../../docs/contracts/mobile-web-stream-gateway-v1.md).
 
 The Second Life Viewer stays free of WebRTC, FFmpeg, codec libraries and
 `glReadPixels`; this **external process** does capture, encoding and WebRTC on
@@ -124,14 +124,14 @@ With `--allow-control`:
 4. Port/token are written atomically to `--companion-discovery-file` (default
    `<tempdir>/inrealm-companion-<pid>.json`) with mode `0600` and removed on clean exit.
 
-In the Viewer branch `feat/inrealm-dualmode-outfit-stream`, the C++ Companion
+In the clean Viewer integration branch, the C++ Companion
 bridge, authenticated loopback transport, Sidecar process host, and shutdown cleanup
 are present. Start a stream from local chat with
 `/inrealm stream on [480p24|540p30|720p30] [control]`; check it with
 `/inrealm stream status` (which displays the one-shot watch URL once ready),
 and stop it with `/inrealm stream off`. The Viewer
 main loop drives Sidecar discovery/attach, child reaping, remote-movement deadman
-cleanup, and Clean Feed recovery. With `control`, the Viewer attaches to the
+cleanup. With `control`, the Viewer attaches to the
 Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
 is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
 
