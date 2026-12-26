@@ -124,7 +124,10 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
     return true;
 }
 
-inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, bool allow_control)
+inline std::vector<std::string> buildSidecarArgv(
+    const SidecarLaunchSpec& s,
+    bool allow_control,
+    bool enable_companion_bridge = false)
 {
     std::vector<std::string> args = s.frozen_exe_path.empty()
         ? std::vector<std::string>{ s.python_path, s.script_path }
@@ -143,11 +146,15 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
     if (!s.window_handle.empty()) { args.push_back("--window-hwnd"); args.push_back(s.window_handle); }
     if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
     if (!s.audio_device.empty()) { args.push_back("--audio-device"); args.push_back(s.audio_device); }
+    if (enable_companion_bridge || allow_control)
+    {
+        rest.push_back("--enable-companion-bridge");
+        rest.push_back("--companion-port");
+        rest.push_back("0"); // OS-assigned free port on 127.0.0.1
+    }
     if (allow_control)
     {
         rest.push_back("--allow-control");
-        rest.push_back("--companion-port");
-        rest.push_back("0"); // OS-assigned free port on 127.0.0.1
     }
     for (auto& r : rest) args.push_back(std::move(r));
     return args;
