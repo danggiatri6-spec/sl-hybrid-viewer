@@ -1187,6 +1187,8 @@ class StreamSidecar:
             if peer is not None:
                 await peer.stop()
                 self.emit("watcher_bye", watcher_id=watcher_id)
+            if not self.peers and self.loopback is not None:
+                self.loopback.enqueue_control(watcher_id, "reset_viewport", {}, None)
             return
         if message_type == "control":
             # Gateway already validated type/ranges/rate/allow_control; re-check
