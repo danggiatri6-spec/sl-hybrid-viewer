@@ -107,6 +107,8 @@ class SourceGuardTests(unittest.TestCase):
             "void LLSelectMgr::selectDuplicate(", "void LLSelectMgr::repeatDuplicate()",
             "void LLSelectMgr::selectDuplicateOnRay(", "void LLSelectMgr::sendMultipleUpdate(U32 type)",
             "void LLSelectMgr::sendSelectionMove()",
+        ):
+            self.assertIn(GUARD, func_body(sel, sig), sig)
         for sig in (
             "bool LLSelectMgr::linkObjects()", "bool LLSelectMgr::unlinkObjects()",
             "void LLSelectMgr::confirmUnlinkObjects(", "void LLSelectMgr::sendLink()", "void LLSelectMgr::sendDelink()",
