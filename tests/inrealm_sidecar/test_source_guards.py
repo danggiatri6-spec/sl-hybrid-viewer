@@ -99,6 +99,8 @@ def main() -> None:
     # Only explicit runtime files and optional frozen executable are packaged.
     assert "def _add_inrealm_sidecar" in manifest and 'dst="sidecar"' in manifest
     assert "Build InRealm Stream Sidecar package (Windows)" in build_workflow
+    assert "Run InRealm Sidecar contract tests (Linux)" in build_workflow
+    assert "test_source_guards.py" in build_workflow and "test_manifest_packaging.py" in build_workflow
     assert "INREALM_SIDECAR_FROZEN_DIR" in build_workflow
     assert "std::string watchUrl() const" in host_h
     print("clean InRealm Sidecar source guards OK")
