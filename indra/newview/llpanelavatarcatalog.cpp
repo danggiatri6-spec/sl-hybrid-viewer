@@ -17,6 +17,7 @@
 
 #include "llavatarcatalogstorage.h"
 #include "llinventorymodel.h"
+#include "llstring.h"
 #include "llviewerfoldertype.h"
 #include "lltextbox.h"
 #include "llui.h"
