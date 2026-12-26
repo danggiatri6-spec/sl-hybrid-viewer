@@ -153,12 +153,13 @@ inline bool isValidQualityPreset(std::string_view preset)
 
 inline bool isValidViewMode(std::string_view mode)
 {
-    return mode == "video" || mode == "chat_only";
+    return mode == "video" || mode == "voice_only" || mode == "text_only";
 }
 
 inline bool isValidMobileViewport(int width, int height)
 {
-    return width >= 320 && width <= 1920 && height >= 320 && height <= 1920;
+    return width >= 320 && width <= 1920 && height >= 320 && height <= 1920
+        && (width % 2) == 0 && (height % 2) == 0;
 }
 
 inline bool isValidLoopbackToken(std::string_view token)
