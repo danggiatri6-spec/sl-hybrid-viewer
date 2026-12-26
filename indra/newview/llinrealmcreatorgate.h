@@ -22,7 +22,7 @@ namespace inrealm_gate
 
     inrealm_authoring::ServerBuildPermission serverPermission();
     bool serverGateActive();
-    // Effective Creator capability; also enforces the active server parcel gate.
+    // Effective Full Mode capability; also enforces the active server parcel gate.
     bool isCreatorModeActive();
 
     // UI toggle: refuses to enter Full Mode when the server denied building.
