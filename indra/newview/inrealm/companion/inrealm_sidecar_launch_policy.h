@@ -37,6 +37,7 @@ struct SidecarLaunchSpec
     std::string ffmpeg_path; // optional absolute path to bundled/system FFmpeg
     std::string audio_source{"none"}; // none | dshow | pulse | alsa | lavfi
     std::string audio_device; // explicit device name; never inferred or enabled by default
+    std::string audio_uplink_device; // optional virtual playback device receiving phone microphone PCM
     std::string ready_file;
     std::string discovery_file;
     std::string log_file;
@@ -148,6 +149,7 @@ inline std::vector<std::string> buildSidecarArgv(
     if (!s.window_handle.empty()) { args.push_back("--window-hwnd"); args.push_back(s.window_handle); }
     if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
     if (!s.audio_device.empty()) { args.push_back("--audio-device"); args.push_back(s.audio_device); }
+    if (!s.audio_uplink_device.empty()) { args.push_back("--audio-uplink-device"); args.push_back(s.audio_uplink_device); }
     if (enable_companion_bridge || allow_control)
     {
         rest.push_back("--enable-companion-bridge");
