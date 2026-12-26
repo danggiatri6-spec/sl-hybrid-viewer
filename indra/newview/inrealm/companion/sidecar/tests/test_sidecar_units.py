@@ -22,6 +22,14 @@ import inrealm_stream_sidecar as sidecar  # noqa: E402
 
 
 class CapturePlanningTests(unittest.TestCase):
+    def test_companion_bridge_can_be_enabled_without_gameplay_permission(self) -> None:
+        args = sidecar.parse_args([
+            "--api-base", "https://api.example.test", "--owner-key", "k" * 24,
+            "--enable-companion-bridge",
+        ])
+        self.assertTrue(args.enable_companion_bridge)
+        self.assertFalse(args.allow_control)
+
     def test_dependency_preflight_does_not_require_owner_api_key(self) -> None:
         with patch.dict(os.environ, {"INREALM_OWNER_API_KEY": ""}):
             args = sidecar.parse_args(["--check-deps", "--ffmpeg", "ffmpeg"])
