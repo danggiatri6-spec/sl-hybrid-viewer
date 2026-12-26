@@ -1256,7 +1256,7 @@ class StreamSidecar:
                 and width % 2 == 0 and height % 2 == 0
             )
             applied = bool(watcher_id) and valid_ints
-            native_viewer_applied = False
+            native_viewer_queued = False
             if applied:
                 self.watcher_viewports[watcher_id] = (width, height)
                 if self.loopback is not None:
