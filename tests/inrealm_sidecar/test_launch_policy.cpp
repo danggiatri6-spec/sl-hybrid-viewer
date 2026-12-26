@@ -53,6 +53,24 @@ int main()
     for (size_t i = 0; i + 1 < argv_on.size(); ++i)
         if (argv_on[i] == "--companion-port") assert(argv_on[i + 1] == "0");
 
+    // Audio capture is opt-in; explicit device names are passed as argv values.
+    assert(containsArg(argv_off, "none"));
+    SidecarLaunchSpec audio_spec = spec;
+    audio_spec.audio_source = "dshow";
+    audio_spec.audio_device = "Stereo Mix (Realtek(R) Audio)";
+    assert(validateSidecarLaunchSpec(audio_spec));
+    const auto audio_argv = buildSidecarArgv(audio_spec, false);
+    assert(containsArg(audio_argv, "--audio"));
+    assert(containsArg(audio_argv, "dshow"));
+    assert(containsArg(audio_argv, "--audio-device"));
+    assert(containsArg(audio_argv, "Stereo Mix (Realtek(R) Audio)"));
+    SidecarLaunchSpec bad_audio = audio_spec;
+    bad_audio.audio_source = "dshow;malicious";
+    assert(!validateSidecarLaunchSpec(bad_audio));
+    bad_audio = spec;
+    bad_audio.audio_device = "device";
+    assert(!validateSidecarLaunchSpec(bad_audio));
+
     // Native HWND targeting is passed as a separate argv value.
     SidecarLaunchSpec hwnd_spec = spec;
     hwnd_spec.window_title.clear();
