@@ -259,6 +259,10 @@ class SourceGuardTests(unittest.TestCase):
             "void LLSelectMgr::selectionSetObjectPermissions(", "void LLSelectMgr::selectionSetObjectName(",
             "void LLSelectMgr::selectionSetObjectDescription(", "void LLSelectMgr::selectionSetObjectCategory(",
             "void LLSelectMgr::selectionSetObjectSaleInfo(",
+            "void LLSelectMgr::selectionRevertColors(", "void LLSelectMgr::selectionRevertShinyColors(",
+            "bool LLSelectMgr::selectionRevertTextures(", "void LLSelectMgr::selectionRevertGLTFMaterials(",
+            "void LLSelectMgr::selectionRemoveMaterial(", "void LLSelectMgr::selectDelete(",
+            "void LLSelectMgr::selectDuplicate(",
         ):
             body = func_body(sel, sig)
             self.assertIn(GUARD, body, sig)
