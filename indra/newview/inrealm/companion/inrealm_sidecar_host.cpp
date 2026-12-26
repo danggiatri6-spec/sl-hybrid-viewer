@@ -159,7 +159,7 @@ InRealmSidecarHost::~InRealmSidecarHost()
     }
 }
 
-bool InRealmSidecarHost::start(const policy::SidecarLaunchSpec& spec, bool allow_control)
+bool InRealmSidecarHost::start(const policy::SidecarLaunchSpec& spec, bool allow_control, bool enable_companion_bridge)
 {
     if (isActive())
     {
@@ -189,6 +189,7 @@ bool InRealmSidecarHost::start(const policy::SidecarLaunchSpec& spec, bool allow
         return false;
     }
     allow_control_ = allow_control;
+    enable_companion_bridge_ = enable_companion_bridge || allow_control;
     control_attached_ = false;
     child_exited_ = false;
     failure_logged_ = false;
@@ -205,7 +206,8 @@ bool InRealmSidecarHost::start(const policy::SidecarLaunchSpec& spec, bool allow
     start_ms_ = nowMs();
     state_ = SidecarHostState::Starting;
     LL_INFOS("InRealmSidecar") << "Started Sidecar child pid=" << child_pid_
-        << " allow_control=" << (allow_control ? "true" : "false") << LL_ENDL;
+        << " allow_control=" << (allow_control ? "true" : "false")
+        << " companion_bridge=" << (enable_companion_bridge_ ? "true" : "false") << LL_ENDL;
     return true;
 }
 
@@ -286,7 +288,7 @@ void InRealmSidecarHost::processFrameTick()
             }
         }
 
-        if (allow_control_ && !control_attached_)
+        if (enable_companion_bridge_ && !control_attached_)
         {
             tryAttachLoopbackControl();
         }
@@ -319,7 +321,7 @@ void InRealmSidecarHost::processFrameTick()
 
 bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
 {
-    const std::vector<std::string> args = policy::buildSidecarArgv(spec, allow_control_);
+    const std::vector<std::string> args = policy::buildSidecarArgv(spec, allow_control_, enable_companion_bridge_);
     std::vector<char*> raw_argv;
     raw_argv.reserve(args.size() + 1);
     for (const std::string& a : args) raw_argv.push_back(const_cast<char*>(a.c_str()));
