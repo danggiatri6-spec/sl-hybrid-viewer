@@ -181,6 +181,8 @@ class AudioCaptureTests(unittest.TestCase):
         self.assertEqual(parsed.audio, "none")
         parsed = sidecar.parse_args(["--owner-key", "k", "--audio", "lavfi"])
         self.assertEqual(parsed.audio, "lavfi")
+        uplink = sidecar.parse_args(["--owner-key", "k", "--audio-uplink-device", "CABLE Input"])
+        self.assertEqual(uplink.audio_uplink_device, "CABLE Input")
         with self.assertRaises(SystemExit):
             sidecar.parse_args(["--owner-key", "k", "--audio", "wasapi"])
 
@@ -345,6 +347,7 @@ class PerWatcherQualityTests(unittest.TestCase):
                 self.mode = sc.watcher_modes.get(watcher_id, "video")
                 self.track = FakeTrack()
                 self.audio_track = FakeTrack()
+                self.audio_uplink_sink = None
                 self.viewport = None
 
             async def start(self) -> None:
@@ -398,6 +401,7 @@ class PerWatcherQualityTests(unittest.TestCase):
                 capabilities = [frame for frame in ws.sent if frame["type"] == "control_event"]
                 self.assertEqual(capabilities[-1]["payload"]["event_type"], "media_capabilities")
                 self.assertTrue(capabilities[-1]["payload"]["data"]["audio_downlink"])
+                self.assertFalse(capabilities[-1]["payload"]["data"]["audio_uplink"])
                 await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "voice_only"}})
                 self.assertIs(sc.peers["wA"], peer_a)
                 self.assertEqual(peer_a.mode, "voice_only")
