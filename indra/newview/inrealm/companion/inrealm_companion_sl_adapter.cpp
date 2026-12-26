@@ -10,8 +10,6 @@
 #include "inrealm_companion_sl_adapter.h"
 #include "inrealm_companion_bridge.h"
 #include "inrealm_companion_control_policy.h"
-#include "inrealm_clean_feed_runtime.h"
-#include "../inrealm_mode/inrealm_sl_host_bridge.h"
 #include "../../llagent.h"
 #include "../../llagentcamera.h"
 #include "../../llviewerwindow.h"
@@ -104,10 +102,8 @@ void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::js
     if(t=="move") { MobileMoveCommand c; F32 x=0,y=0; if(!number(o,"x",x)||!number(o,"y",y)||!boolean(o,"run",c.run)||!boolean(o,"fly",c.fly)||!boolean(o,"stand_up",c.stand_up))return; c.x=x;c.y=y;applyMove(c); }
     else if(t=="camera") { MobileCameraCommand c; if(!number(o,"delta_yaw",c.delta_yaw)||!number(o,"delta_pitch",c.delta_pitch)||!number(o,"delta_zoom",c.delta_zoom)||!boolean(o,"toggle_mouselook",c.toggle_mouselook))return;applyCamera(c); }
     else if(t=="tap_pick") { MobileTapPickCommand c; if(!number(o,"u",c.u)||!number(o,"v",c.v))return;pick(c); }
-    else if(t=="toggle_inrealm") { bool enabled=false;if(boolean(o,"enabled",enabled))toggleInRealm(enabled); }
     else if(t=="object_action") { MobileObjectActionCommand c{stringValue(o,"object_id"),stringValue(o,"action")};performObjectAction(c); }
     else if(t=="send_chat") { MobileChatSendCommand c{stringValue(o,"channel"),stringValue(o,"target_id"),stringValue(o,"text")};sendChat(c); }
-    else if(t=="set_quality") { const auto q=stringValue(o,"preset");setQuality(q=="540p30"?StreamQualityPreset::P540_30fps:q=="720p30"?StreamQualityPreset::P720_30fps:q=="idle5"?StreamQualityPreset::Idle_5fps:StreamQualityPreset::P480_24fps); }
 }
 void InRealmCompanionSlAdapter::applyMove(const MobileMoveCommand& c)
 {
@@ -254,10 +250,6 @@ void InRealmCompanionSlAdapter::sendChat(const MobileChatSendCommand& c)
     }
     send_chat_from_viewer(c.text, CHAT_TYPE_NORMAL, channel);
 }
-void InRealmCompanionSlAdapter::toggleInRealm(bool enabled)
-{ if(!InRealmCompanionBridge::getInstance().isMobileStreamActive())return; auto& host=hybridworld::inrealm::InRealmSlHostBridge::instance();if(enabled)host.enableInRealmModeManually();else host.exitToStandardSlManually(); }
-void InRealmCompanionSlAdapter::setQuality(StreamQualityPreset preset)
-{ if(!InRealmCompanionBridge::getInstance().isMobileStreamActive())return; InRealmCleanFeedRuntime::instance().applyLocalQualityPreset(preset); }
 void InRealmCompanionSlAdapter::releaseAllControls()
 {
     clearRemoteMovementFlags();
