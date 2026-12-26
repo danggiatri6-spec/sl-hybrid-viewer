@@ -105,7 +105,7 @@ class LLFileEnableUploadModel : public view_listener_t
     {
         if (!inrealm_gate::isCreatorModeActive())
         {
-            return true;
+            return false;
         }
         LLFloaterModelPreview* fmp = (LLFloaterModelPreview*) LLFloaterReg::findInstance("upload_model");
         if (fmp && !fmp->isDead() && fmp->isModelLoading())
@@ -123,7 +123,7 @@ class LLFileEnableUploadMaterial : public view_listener_t
     {
         if (!inrealm_gate::isCreatorModeActive())
         {
-            return true;
+            return false;
         }
         if (gAgent.getRegionCapability("UpdateMaterialAgentInventory").empty())
         {
