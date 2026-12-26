@@ -588,5 +588,15 @@ class SourceGuardTests(unittest.TestCase):
         buy = read("llfloaterbuy.cpp")
         self.assertNotIn(GUARD, func_body(buy, "void LLFloaterBuy::onClickBuy()"))
 
+        # Native chat and search are player services, not scene-authoring APIs.
+        im = read("llfloaterimsession.cpp")
+        self.assertNotIn(GUARD, func_body(im, "void LLFloaterIMSession::sendMsg(const std::string& msg)"))
+
+        nearby = read("llfloaterimnearbychat.cpp")
+        self.assertNotIn(GUARD, func_body(nearby, "void LLFloaterIMNearbyChat::sendChatFromViewer(const LLWString &wtext, EChatType type, bool animate)"))
+
+        search = read("llfloatersearch.cpp")
+        self.assertNotIn(GUARD, func_body(search, "void LLFloaterSearch::initiateSearch(const LLSD& tokens)"))
+
 if __name__ == "__main__":
     unittest.main()
