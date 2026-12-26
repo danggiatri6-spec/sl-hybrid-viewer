@@ -179,6 +179,8 @@ private:
     bool viewer_session_verified_{false};
     bool viewer_session_warning_shown_{false};
     std::string active_parcel_uuid_;
+    // Server-approved active scene bound to the current parcel; used for Full Mode writes.
+    std::string active_scene_id_;
     mutable std::mutex inventory_mtx_;
     std::vector<InRealmInventoryEntry> inventory_items_;
     std::function<void()> inventory_updated_callback_;
