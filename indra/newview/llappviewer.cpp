@@ -1828,6 +1828,7 @@ bool LLAppViewer::cleanup()
 {
     // Stop the child and release remote controls before Agent and event-pump teardown.
     inrealm::companion::InRealmSidecarHost::instance().stopBlocking();
+    gSavedSettings.setString("InRealmOwnerApiKey", "");
 
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
@@ -6290,6 +6291,7 @@ void LLAppViewer::disconnectViewer()
 {
     // Stop mobile control before the SL Agent begins disconnect cleanup.
     inrealm::companion::InRealmSidecarHost::instance().stop();
+    gSavedSettings.setString("InRealmOwnerApiKey", "");
 
     // Must release the Region Changed subscription before gAgent.cleanup().
     getInRealmSessionOwner().stop();
