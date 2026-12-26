@@ -126,10 +126,15 @@ With `--allow-control`:
 
 In the clean Viewer integration branch, the C++ Companion
 bridge, authenticated loopback transport, Sidecar process host, and shutdown cleanup
-are present. Start a stream from local chat with
-`/inrealm stream on [480p24|540p30|720p30] [control]`; check it with
-`/inrealm stream status` (which displays the one-shot watch URL once ready),
-and stop it with `/inrealm stream off`. The Viewer
+are present. Set the session-only `InRealmOwnerApiKey` Viewer debug setting before
+starting a stream; it is deliberately not persisted to disk. The default API
+base is `https://inrealm2-api.onrender.com` and can be overridden with
+`InRealmCloudApiBase`.
+
+Start a stream from local chat with
+`/inrealm stream on [gdigrab|x11|lavfi] [480p24|540p30|720p30|idle5] [control]`;
+check it with `/inrealm stream status` (which displays the one-shot watch URL
+once ready), and stop it with `/inrealm stream off`. The Viewer
 main loop drives Sidecar discovery/attach, child reaping, remote-movement deadman
 cleanup. With `control`, the Viewer attaches to the
 Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
