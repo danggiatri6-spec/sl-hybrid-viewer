@@ -155,7 +155,7 @@ INREALM_OWNER_API_KEY=... python inrealm_stream_sidecar.py \
 
 # Windows: capture only the SL Viewer window (title match):
 python inrealm_stream_sidecar.py --api-base https://api.example \
-    --source gdigrab --window-title "InRealm" --preset 540p30
+    --source gdigrab --window-title "InRealm" --preset 540p30\n\n# Optional mobile microphone uplink via a virtual audio cable:\npython inrealm_stream_sidecar.py --api-base https://api.example \\\n    --source gdigrab --window-title "InRealm" --audio dshow \\\n    --audio-device "Microphone (USB)" --audio-uplink-device "CABLE Input"
 
 # Self-test without any display or viewer:
 python inrealm_stream_sidecar.py --api-base http://127.0.0.1:8000 \
