@@ -1360,7 +1360,7 @@ class StreamSidecar:
             valid_ints = (
                 isinstance(width, int) and not isinstance(width, bool)
                 and isinstance(height, int) and not isinstance(height, bool)
-                and 320 <= width <= 1920 and 320 <= height <= 1920
+                and 320 <= width <= 1920 and 180 <= height <= 1920
                 and width % 2 == 0 and height % 2 == 0
             )
             applied = bool(watcher_id) and valid_ints
