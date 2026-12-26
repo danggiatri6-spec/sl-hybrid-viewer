@@ -151,7 +151,14 @@ namespace InRealm
             chunk.elevations = elevations;
             chunk.version = terrain_version;
             std::lock_guard<std::mutex> lock(mMutex);
-            mChunks[std::make_pair(chunk_x, chunk_y)] = std::move(chunk);
+            const auto key = std::make_pair(chunk_x, chunk_y);
+            const auto current = mChunks.find(key);
+            // Out-of-order chunk responses must never roll terrain back.
+            if (current != mChunks.end() && terrain_version <= current->second.version)
+            {
+                return false;
+            }
+            mChunks[key] = std::move(chunk);
             return true;
         }
 
