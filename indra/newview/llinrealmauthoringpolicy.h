@@ -24,9 +24,12 @@ namespace inrealm_authoring
 
     inline bool isUploadLocationAction(const std::string& action)
     {
-        // Matches upload_texture/upload_sound/upload_model/upload_bulk and any
-        // future upload_* context action; leaves def_* folder prefs alone.
-        return action.compare(0, 7, "upload_") == 0;
+        // Personal inventory assets remain available in Player Mode. Scene
+        // assets and unknown future upload types default to Full Mode.
+        return action.compare(0, 7, "upload_") == 0
+            && action != "upload_texture"
+            && action != "upload_sound"
+            && action != "upload_animation";
     }
 
     inline bool canPerformAuthoring(bool full_mode_enabled, bool is_authoring_action)
