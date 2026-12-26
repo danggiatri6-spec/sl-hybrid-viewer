@@ -114,6 +114,24 @@ class SourceGuardTests(unittest.TestCase):
         sel = read("llselectmgr.cpp")
         self.assertIn(GUARD, func_body(sel, "void LLSelectMgr::sendGodlikeRequest("))
 
+    def test_parcel_instance_mutations_send_exact_region_context(self) -> None:
+        bridge = read("hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp")
+        self.assertIn("bool getCurrentViewerRegionContext(", bridge)
+        for sig in (
+            "void InRealmSlHostBridge::copyParcelInstanceAsync(",
+            "void InRealmSlHostBridge::updateParcelInstanceAsync(",
+            "void InRealmSlHostBridge::deleteParcelInstanceAsync(",
+            "void InRealmSlHostBridge::rezInventoryItemAsync(",
+        ):
+            body = func_body(bridge, sig)
+            self.assertIn("getCurrentViewerRegionContext(region_name, region_corner)", body, sig)
+            self.assertIn("region_name", body, sig)
+            self.assertIn("region_corner", body, sig)
+            self.assertIn("parcel_request_generation_", body, sig)
+        delete_body = func_body(bridge, "void InRealmSlHostBridge::deleteParcelInstanceAsync(")
+        self.assertIn('LLURI::escape(region_name)', delete_body)
+        self.assertIn('LLURI::escape(region_corner)', delete_body)
+
     def test_scene_builder_export_and_review_apis_guarded(self) -> None:
         builder = read("hybridworld/inrealm_mode/inrealm_scene_builder.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', builder)
