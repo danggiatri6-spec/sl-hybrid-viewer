@@ -95,6 +95,7 @@
 #include "llappviewer.h"
 #include "llstartup.h"
 #include "llinrealmcreatorgate.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 #if LL_VELOPACK && LL_WINDOWS
 #include "llvelopack.h"
@@ -3384,6 +3385,15 @@ void LLStartUp::postStartupState()
 
 void reset_login()
 {
+    // A login reset can happen without terminating the Viewer process (failed login,
+    // logout, or returning to the login panel). Tear down the old InRealm session
+    // before gAgent/world state is cleared so stale permissions and coroutines
+    // cannot survive into the next avatar session.
+    if (hybridworld::inrealm::InRealmSlHostBridge::instanceExists())
+    {
+        hybridworld::inrealm::InRealmSlHostBridge::instance().shutdown();
+    }
+
     gAgentWearables.cleanup();
     gAgentCamera.cleanup();
     gAgent.cleanup();
