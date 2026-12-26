@@ -116,6 +116,7 @@ static bool isInRealmAuthoringMessage(const std::string& message_name)
         || message_name == "ObjectOwner"
         || message_name == "ObjectGroup"
         || message_name == "ObjectPermissions"
+        || message_name == "ObjectDrop"
         || message_name == "ObjectName"
         || message_name == "ObjectDescription"
         || message_name == "ObjectCategory"
