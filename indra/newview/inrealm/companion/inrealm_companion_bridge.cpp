@@ -127,6 +127,23 @@ bool valid(std::string_view type, const boost::json::value& payload)
         return policy::isValidQualityPreset(std::string_view(preset.c_str(), preset.size()));
     }
 
+    if (type == "set_viewport")
+    {
+        const auto* width = object.if_contains("width");
+        const auto* height = object.if_contains("height");
+        if (!width || !height || !width->is_int64() || !height->is_int64())
+        {
+            return false;
+        }
+        const auto w = width->as_int64();
+        const auto h = height->as_int64();
+        if (w < 0 || h < 0 || w > 1920 || h > 1920)
+        {
+            return false;
+        }
+        return policy::isValidMobileViewport(static_cast<int>(w), static_cast<int>(h));
+    }
+
     // Unknown command types are never forwarded to the Viewer adapter.
     return false;
 }
