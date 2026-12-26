@@ -59,12 +59,15 @@ try {
         "--collect-all", "aioice",
         "--collect-all", "pylibsrtp",
         "--collect-all", "cryptography",
+        "--collect-all", "sounddevice",
+        "--collect-all", "_sounddevice_data",
         "--hidden-import", "aiohttp",
         "--hidden-import", "av",
         "--hidden-import", "aiortc",
         "--hidden-import", "aioice",
         "--hidden-import", "pylibsrtp",
         "--hidden-import", "cryptography.hazmat.bindings._rust",
+        "--hidden-import", "sounddevice",
         $Entry
     )
     & $VenvPython -m PyInstaller @PyInstallerArgs
