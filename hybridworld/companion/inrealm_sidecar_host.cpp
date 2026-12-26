@@ -16,6 +16,8 @@
 #include "llbuffer.h"
 #include <boost/json.hpp>
 #include <cerrno>
+#include <algorithm>
+#include <cwctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -76,6 +78,52 @@ std::wstring widenUtf8(const std::string& utf8)
     MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, wide.data(), n);
     if (!wide.empty() && wide.back() == L'\0') wide.pop_back();
     return wide;
+}
+
+// Build an explicit child environment block. Temporarily changing the Viewer
+// process environment with SetEnvironmentVariable is racy: unrelated child
+// processes could inherit the Owner API key during that window.
+std::vector<wchar_t> buildChildEnvironmentBlock(const std::string& owner_key)
+{
+    std::vector<std::wstring> entries;
+    LPWCH inherited = GetEnvironmentStringsW();
+    if (inherited)
+    {
+        for (const wchar_t* cursor = inherited; *cursor;)
+        {
+            std::wstring entry(cursor);
+            cursor += entry.size() + 1;
+            const std::size_t equals = entry.find(L'=');
+            const std::wstring key = equals == std::wstring::npos
+                ? entry : entry.substr(0, equals);
+            if (_wcsicmp(key.c_str(), L"INREALM_OWNER_API_KEY") != 0)
+            {
+                entries.push_back(std::move(entry));
+            }
+        }
+        FreeEnvironmentStringsW(inherited);
+    }
+
+    if (!owner_key.empty())
+    {
+        entries.push_back(L"INREALM_OWNER_API_KEY=" + widenUtf8(owner_key));
+    }
+
+    std::sort(entries.begin(), entries.end(),
+        [](const std::wstring& lhs, const std::wstring& rhs)
+        {
+            return _wcsicmp(lhs.c_str(), rhs.c_str()) < 0;
+        });
+
+    std::vector<wchar_t> block;
+    for (const auto& entry : entries)
+    {
+        block.insert(block.end(), entry.begin(), entry.end());
+        block.push_back(L'\\0');
+    }
+    block.push_back(L'\\0');
+    if (entries.empty()) block.push_back(L'\\0');
+    return block;
 }
 #endif
 } // namespace
@@ -285,13 +333,7 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
     std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
     cmd_buf.push_back(L'\0');
 
-    char old_env[4096];
-    const DWORD old_len = GetEnvironmentVariableA("INREALM_OWNER_API_KEY", old_env, sizeof(old_env));
-    const bool had_old_env = (old_len > 0 && old_len < sizeof(old_env));
-    if (!spec.owner_key.empty())
-    {
-        SetEnvironmentVariableA("INREALM_OWNER_API_KEY", spec.owner_key.c_str());
-    }
+    std::vector<wchar_t> child_environment = buildChildEnvironmentBlock(spec.owner_key);
 
     STARTUPINFOA si;
     ZeroMemory(&si, sizeof(si));
@@ -303,10 +345,10 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
     PROCESS_INFORMATION pi;
     ZeroMemory(&pi, sizeof(pi));
 
-    // lpEnvironment = nullptr inherits current process environment (with key above).
+    // Only the child receives the Owner API key; the Viewer process environment
+    // is never mutated and unrelated subprocesses cannot inherit this credential.
     const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
-    SetEnvironmentVariableA("INREALM_OWNER_API_KEY", had_old_env ? old_env : nullptr);
+        CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, child_environment.data(), nullptr, &si, &pi);
     CloseHandle(hLog);
 
     if (!ok)
