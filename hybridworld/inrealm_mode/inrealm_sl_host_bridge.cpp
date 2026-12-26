@@ -1138,8 +1138,7 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                     asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
                     LLSD asset_result = adapter->getRawAndSuspend(
                         asset_request, asset_url, options, asset_headers);
-                    if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
-                || parcel_request_generation_ != parcel_generation) return;
+                    if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
                     LLSD asset_http_results = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
                     LLCore::HttpStatus asset_status =
                         LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(asset_http_results);
@@ -1415,8 +1414,7 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
         [this, region_name, region_corner, parcel_uuid, parcel_local_id, lifecycle_generation]() {
-            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
-                || parcel_request_generation_ != parcel_generation) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
             this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
         }
     );
@@ -3096,7 +3094,8 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id + "/transform",
                 body, options, headers);
-            if (!isLifecycleCurrent(lifecycle_generation)) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -3211,7 +3210,8 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
             LLSD result = adapter->postRawAndSuspend(
                 request, api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances",
                 body, options, headers);
-            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
