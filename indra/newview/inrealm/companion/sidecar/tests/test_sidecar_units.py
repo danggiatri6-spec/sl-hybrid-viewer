@@ -405,7 +405,7 @@ class PerWatcherQualityTests(unittest.TestCase):
                     vp_results[-1]["payload"],
                     {
                         "to": "wA", "width": 540, "height": 960,
-                        "applied": True, "native_viewer_applied": True,
+                        "applied": True, "native_viewer_queued": True,
                     },
                 )
                 self.assertEqual(sc.watcher_viewports["wA"], (540, 960))
