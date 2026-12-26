@@ -42,7 +42,13 @@ def main() -> int:
     argv_fn = extract_body(build_argv_src, "std::vector<std::string> buildSidecarArgv(")
     assert "owner_key" not in argv_fn
     spawn_body = extract_body(host_cpp, "bool InRealmSidecarHost::spawnChild(")
-    assert "setenv(\"INREALM_OWNER_API_KEY\"" in spawn_body and "SetEnvironmentVariableA" in spawn_body
+    assert "setenv(\"INREALM_OWNER_API_KEY\"" in spawn_body
+    assert "buildChildEnvironmentBlock(spec.owner_key)" in spawn_body
+    assert "SetEnvironmentVariableA" not in host_cpp
+    assert "CREATE_UNICODE_ENVIRONMENT" in spawn_body and "STARTUPINFOW" in spawn_body
+    env_body = extract_body(host_cpp, "std::vector<wchar_t> buildChildEnvironmentBlock(")
+    assert "INREALM_OWNER_API_KEY" in env_body
+    assert "GetEnvironmentStringsW" in env_body and "FreeEnvironmentStringsW" in env_body
 
     # 3. Child stdout/stderr go to log file (never unconsumed PIPE).
     assert "O_WRONLY | O_CREAT | O_TRUNC" in spawn_body
