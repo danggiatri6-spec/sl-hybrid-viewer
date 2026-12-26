@@ -33,6 +33,7 @@ def main() -> None:
     cmake = (base / "CMakeLists.txt").read_text()
     manifest = (base / "viewer_manifest.py").read_text()
     build_workflow = (ROOT / ".github/workflows/build.yaml").read_text()
+    windows_build = (base / "inrealm/companion/sidecar/build_windows.ps1").read_text()
 
     # Credentials are passed only in an explicit child environment block, never argv or parent env.
     argv_body = body(launch, "std::vector<std::string> buildSidecarArgv(")
@@ -102,6 +103,7 @@ def main() -> None:
     assert "Run InRealm Sidecar contract tests (Linux)" in build_workflow
     assert "test_source_guards.py" in build_workflow and "test_manifest_packaging.py" in build_workflow
     assert "INREALM_SIDECAR_FROZEN_DIR" in build_workflow
+    assert ".venv-build" in windows_build and "$VenvPython" in windows_build
     assert "std::string watchUrl() const" in host_h
     print("clean InRealm Sidecar source guards OK")
 
