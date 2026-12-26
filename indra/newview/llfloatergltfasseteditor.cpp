@@ -26,6 +26,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llfloatergltfasseteditor.h"
 
@@ -146,6 +147,11 @@ void LLFloaterGLTFAssetEditor::initFolderRoot()
 
 void LLFloaterGLTFAssetEditor::onOpen(const LLSD& key)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        closeFloater();
+        return;
+    }
     gIdleCallbacks.addFunction(idle, this);
     loadFromSelection();
 }
@@ -486,6 +492,7 @@ void LLFloaterGLTFAssetEditor::loadNodeTransforms(S32 node_id)
 
 void LLFloaterGLTFAssetEditor::onCommitTransform()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
     if (!mFolderRoot)
     {
         LL_ERRS() << "Folder root not initialized" << LL_ENDL;
