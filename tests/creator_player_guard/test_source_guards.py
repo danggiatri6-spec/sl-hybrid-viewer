@@ -141,6 +141,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('#include "llinrealmcreatorgate.h"', startup)
         self.assertIn(GUARD, startup)
         self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', startup)
+        self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', startup)
         self.assertIn("Full-Mode-only tools", startup)
 
     def test_policy_header_included_where_used(self) -> None:
