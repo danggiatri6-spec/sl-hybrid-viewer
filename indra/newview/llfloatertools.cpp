@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloatertools.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llfontgl.h"
 #include "llcoord.h"
@@ -870,7 +871,7 @@ bool LLFloaterTools::canClose()
 void LLFloaterTools::onOpen(const LLSD& key)
 {
     // Defense in depth: block any direct floater invocation while Player mode is active.
-    if (!gSavedSettings.getBOOL("InRealmCreatorMode"))
+    if (!inrealm_gate::isCreatorModeActive())
     {
         closeFloater();
         return;
