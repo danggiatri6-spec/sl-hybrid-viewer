@@ -2551,6 +2551,8 @@ EAcceptance LLToolDragAndDrop::dad3dRezObjectOnObject(
 EAcceptance LLToolDragAndDrop::dad3dRezScript(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     LL_DEBUGS() << "LLToolDragAndDrop::dad3dRezScript()" << LL_ENDL;
 
     // *HACK: In order to resolve SL-22177, we need to block drags
@@ -2785,6 +2787,8 @@ EAcceptance LLToolDragAndDrop::dad3dMaterialObject(
 EAcceptance LLToolDragAndDrop::dad3dMeshObject(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     return dad3dApplyToObject(obj, face, mask, drop, DAD_MESH);
 }
 
@@ -2959,6 +2963,8 @@ EAcceptance LLToolDragAndDrop::dad3dWearCategory(
 EAcceptance LLToolDragAndDrop::dad3dUpdateInventory(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     LL_DEBUGS() << "LLToolDragAndDrop::dadUpdateInventory()" << LL_ENDL;
 
     // *HACK: In order to resolve SL-22177, we need to block drags
@@ -3002,6 +3008,8 @@ bool LLToolDragAndDrop::dadUpdateInventory(LLViewerObject* obj, bool drop)
 EAcceptance LLToolDragAndDrop::dad3dUpdateInventoryCategory(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     LL_DEBUGS() << "LLToolDragAndDrop::dad3dUpdateInventoryCategory()" << LL_ENDL;
     if (obj == NULL)
     {
@@ -3118,6 +3126,8 @@ EAcceptance LLToolDragAndDrop::dad3dUpdateInventoryCategory(
 EAcceptance LLToolDragAndDrop::dad3dRezCategoryOnObject(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     if ((mask & MASK_CONTROL))
     {
         return dad3dUpdateInventoryCategory(obj, face, mask, drop);
