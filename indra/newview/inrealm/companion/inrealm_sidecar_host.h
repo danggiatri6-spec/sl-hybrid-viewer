@@ -10,7 +10,7 @@
 
 // Viewer-managed Python Sidecar process lifecycle.
 // - Spawns the Sidecar without a shell (argv vector on POSIX, quoted CommandLine on Win).
-// - Default never enables remote control (zero listening Companion port).
+// - Remote gameplay control is disabled by default; the optional local bridge binds only to 127.0.0.1.
 // - Passes Owner API key via child environment only (never in argv / `ps`).
 // - Reaps on stream stop and Viewer shutdown; SIGKILLs after grace timeout.
 
