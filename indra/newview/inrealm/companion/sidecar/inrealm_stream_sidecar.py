@@ -1242,9 +1242,11 @@ class StreamSidecar:
                 self.watcher_viewports[watcher_id] = (width, height)
                 if self.peers.get(watcher_id) is not None:
                     await self.start_peer(watcher_id)
-                # Viewport currently controls the Sidecar's per-watcher encoded
-                # output dimensions. Native Viewer render-target switching is a
-                # separate integration step; do not enqueue an unsupported command.
+                if self.loopback is not None:
+                    self.loopback.enqueue_control(
+                        watcher_id, "set_viewport",
+                        {"width": width, "height": height, "portrait": height > width}, None,
+                    )
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_viewport_result",
                 "payload": {"to": watcher_id, "width": width, "height": height, "applied": applied},
