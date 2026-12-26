@@ -4302,9 +4302,10 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
             const std::string scene_id = active_scene_id_;
+            const std::string parcel_uuid = active_parcel_uuid_;
             const auto identity_headers = buildSlIdentityHeaders();
             LLViewerRegion* region = gAgent.getRegion();
-            if (live_api.empty() || scene_id.empty() || identity_headers.empty() || !region)
+            if (live_api.empty() || scene_id.empty() || parcel_uuid.empty() || identity_headers.empty() || !region)
             {
                 showSystemTipSafe("InRealm: saving requires an active approved scene and a verified Viewer session.");
                 return true;
@@ -4355,6 +4356,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             std::ostringstream corner_ss;
             corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
             payload["region_corner"] = corner_ss.str();
+            payload["parcel_uuid"] = parcel_uuid;
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
             const std::string body_str = boost::json::serialize(payload);
@@ -4367,10 +4369,11 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             LLCoros::instance().launch(
                 "InRealmSaveEnvCoro",
-                [this, url, body_str, identity_headers, scene_id, lifecycle_generation, parcel_generation]() {
+                [this, url, body_str, identity_headers, scene_id, parcel_uuid, lifecycle_generation, parcel_generation]() {
                     if (!isLifecycleCurrent(lifecycle_generation)
                         || parcel_request_generation_ != parcel_generation
                         || active_scene_id_ != scene_id
+                        || active_parcel_uuid_ != parcel_uuid
                         || !inrealm_gate::isCreatorModeActive()) return;
                     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
                     raw_body->append(body_str.data(), body_str.size());
@@ -4386,7 +4389,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
                     if (!isLifecycleCurrent(lifecycle_generation)
                         || parcel_request_generation_ != parcel_generation
-                        || active_scene_id_ != scene_id) return;
+                        || active_scene_id_ != scene_id
+                        || active_parcel_uuid_ != parcel_uuid) return;
                     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(result);
                     if (status)
                     {
