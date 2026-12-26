@@ -170,7 +170,7 @@ class SourceGuardTests(unittest.TestCase):
 
     def test_scene_builder_export_and_review_apis_guarded(self) -> None:
         builder = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_scene_builder.cpp").read_text(encoding="utf-8")
-        self.assertIn('#include "llinrealmcreatorgate.h"', builder)
+        self.assertIn('#include "../../indra/newview/llinrealmcreatorgate.h"', builder)
         for sig in (
             "bool InRealmSceneBuilder::exportLayoutJson(",
             "bool InRealmSceneBuilder::exportLocalPack(",
