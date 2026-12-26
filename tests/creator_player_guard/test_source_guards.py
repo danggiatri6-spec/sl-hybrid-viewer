@@ -101,6 +101,10 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_selectmgr_godlike_object_requests_guarded(self) -> None:
+        sel = read("llselectmgr.cpp")
+        self.assertIn(GUARD, func_body(sel, "void LLSelectMgr::sendGodlikeRequest("))
+
     def test_godtools_arbitrary_object_and_region_requests_guarded(self) -> None:
         god = read("llfloatergodtools.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', god)
