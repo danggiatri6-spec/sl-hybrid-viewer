@@ -120,10 +120,10 @@ std::vector<wchar_t> buildChildEnvironmentBlock(const std::string& owner_key)
     for (const auto& entry : entries)
     {
         block.insert(block.end(), entry.begin(), entry.end());
-        block.push_back(L'\\0');
+        block.push_back(L'\0');
     }
-    block.push_back(L'\\0');
-    if (entries.empty()) block.push_back(L'\\0');
+    block.push_back(L'\0');
+    if (entries.empty()) block.push_back(L'\0');
     return block;
 }
 #endif
@@ -555,7 +555,7 @@ bool InRealmSidecarHost::preflightDependencies(const policy::SidecarLaunchSpec& 
     ZeroMemory(&pi, sizeof(pi));
     std::wstring cmdline = widenUtf8(policy::buildWindowsCommandLine(args));
     std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
-    cmd_buf.push_back(L'\\0');
+    cmd_buf.push_back(L'\0');
     // Do NOT pass the Owner API key to the dependency-only preflight process.
     std::vector<wchar_t> preflight_environment = buildChildEnvironmentBlock({});
     const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
