@@ -186,11 +186,19 @@ bool InRealmCompanionBridge::startTransport(uint16_t port)
 
 void InRealmCompanionBridge::setControlMode(ViewerControlMode m)
 {
+    if (m == ViewerControlMode::MobileWebStream && mode_ != ViewerControlMode::MobileWebStream)
+    {
+        InRealmCompanionSlAdapter::beginMobileStream();
+    }
     if (m != ViewerControlMode::MobileWebStream)
     {
         // Releasing remote movement keys BEFORE desktop reclaims input prevents
         // stuck walking/running when control is handed back or stream stops.
         InRealmCompanionSlAdapter::releaseAllControls();
+        if (mode_ == ViewerControlMode::MobileWebStream)
+        {
+            InRealmCompanionSlAdapter::endMobileStream();
+        }
     }
     mode_ = m;
 }
