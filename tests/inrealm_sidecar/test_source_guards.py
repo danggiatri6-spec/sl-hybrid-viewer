@@ -57,8 +57,10 @@ def main() -> None:
     assert "InRealmCompanionSlAdapter::processFrameTick()" in app
     cleanup = body(app, "bool LLAppViewer::cleanup()")
     assert 0 <= cleanup.find("InRealmSidecarHost::instance().stopBlocking") < cleanup.find("LLEventPumps::instance().reset")
+    assert 'gSavedSettings.setString("InRealmOwnerApiKey", "")' in cleanup
     disconnect = body(app, "void LLAppViewer::disconnectViewer()")
     assert 0 <= disconnect.find("InRealmSidecarHost::instance().stop()") < disconnect.find("getInRealmSessionOwner().stop()")
+    assert 'gSavedSettings.setString("InRealmOwnerApiKey", "")' in disconnect
 
     # Local chat commands are intercepted before ordinary SL chat dispatch.
     send_chat = body(chat, "void LLFloaterIMNearbyChat::sendChatFromViewer(const LLWString &wtext")
