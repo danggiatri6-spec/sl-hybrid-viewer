@@ -53,6 +53,7 @@
 #include "llfirstuse.h"
 #include "llfloaterimnearbychat.h"
 #include "inrealm/companion/inrealm_stream_controller.h"
+#include "inrealm/companion/inrealm_companion_bridge.h"
 #include "llfloaterimnearbychatlistener.h"
 #include "llagent.h" // gAgent
 #include "llgesturemgr.h"
@@ -737,6 +738,24 @@ void LLFloaterIMNearbyChat::sendChat( EChatType type )
 
 void LLFloaterIMNearbyChat::addMessage(const LLChat& chat,bool archive,const LLSD &args)
 {
+    // Mirror only public nearby chat to the active mobile stream. Private IMs,
+    // system notices, muted messages and replayed history stay on the desktop.
+    auto& companion = inrealm::companion::InRealmCompanionBridge::getInstance();
+    if (companion.isMobileStreamActive()
+        && !chat.mMuted
+        && chat.mChatStyle != CHAT_STYLE_HISTORY
+        && (chat.mSourceType == CHAT_SOURCE_AGENT || chat.mSourceType == CHAT_SOURCE_OBJECT)
+        && (chat.mChatType == CHAT_TYPE_WHISPER || chat.mChatType == CHAT_TYPE_NORMAL
+            || chat.mChatType == CHAT_TYPE_SHOUT))
+    {
+        inrealm::companion::CompanionChatEvent event;
+        event.channel = "local";
+        event.sender_id = chat.mFromID.asString();
+        event.sender_name = chat.mFromName;
+        event.text = chat.mText;
+        companion.pushChatEvent(event);
+    }
+
     appendMessage(chat, args);
 
     if(archive)
