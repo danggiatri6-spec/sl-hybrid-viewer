@@ -51,7 +51,7 @@ GUARD = 'inrealm_gate::isCreatorModeActive()'
 
 
 class SourceGuardTests(unittest.TestCase):
-    def test_creator_mode_defaults_to_player(self) -> None:
+    def test_full_mode_defaults_to_player(self) -> None:
         settings = (NEWVIEW / "app_settings" / "settings.xml").read_text(encoding="utf-8")
         m = re.search(r"<key>InRealmCreatorMode</key>.*?<key>Value</key>\s*<integer>(\d+)</integer>", settings, re.S)
         self.assertIsNotNone(m)
