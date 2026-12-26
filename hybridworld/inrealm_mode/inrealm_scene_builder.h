@@ -102,7 +102,7 @@ public:
     static std::string localPackSceneIdForTitle(const std::string& title);
 
     // Upload local GLBs + manifest & publish to InRealm2 backend
-    void saveAndPublishSceneAsync(
+    void saveAndSubmitForReviewAsync(
         const std::string& cloud_api_base,
         const std::string& api_key,
         const std::string& title,
