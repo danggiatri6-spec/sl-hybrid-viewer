@@ -243,9 +243,17 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn("if (!inrealm_gate::isCreatorModeActive())", body, signature)
 
         save_env_start = bridge.index('if (lower_verb == "save_env")')
-        save_env_block = bridge[save_env_start:save_env_start + 350]
+        save_env_end = bridge.index('if (lower_verb == "aurora"', save_env_start)
+        save_env_block = bridge[save_env_start:save_env_end]
         self.assertIn("if (!inrealm_gate::isCreatorModeActive())", save_env_block)
         self.assertIn("saving shared scene environment requires Full Mode", save_env_block)
+        self.assertIn("buildSlIdentityHeaders()", save_env_block)
+        self.assertIn('/api/v1/inrealm/scenes/" + scene_id + "/placement', save_env_block)
+        self.assertIn("active_scene_id_", save_env_block)
+        self.assertNotIn("X-InRealm-Gateway", save_env_block)
+        self.assertIn("active_scene_id_ = approved_scene_id;", bridge)
+        bridge_header = read("inrealm_sl_host_bridge.h")
+        self.assertIn("std::string active_scene_id_;", bridge_header)
         for message in (
             "requires Full Mode (Player Mode is read-only)",
             "copying scene objects requires Full Mode",
