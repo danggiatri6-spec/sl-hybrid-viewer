@@ -105,6 +105,19 @@ class SourceGuardTests(unittest.TestCase):
         sel = read("llselectmgr.cpp")
         self.assertIn(GUARD, func_body(sel, "void LLSelectMgr::sendGodlikeRequest("))
 
+    def test_godtools_estate_object_deletion_and_region_flag_writes_guarded(self) -> None:
+        god = read("llfloatergodtools.cpp")
+        for sig in (
+            "void LLPanelObjectTools::onClickDeletePublicOwnedBy()",
+            "void LLPanelObjectTools::onClickDeleteAllScriptedOwnedBy()",
+            "void LLPanelObjectTools::onClickDeleteAllOwnedBy()",
+            "void LLPanelObjectTools::onApplyChanges()",
+        ):
+            self.assertIn(GUARD, func_body(god, sig), sig)
+        callback = func_body(god, "bool LLPanelObjectTools::callbackSimWideDeletes(")
+        self.assertIn(GUARD, callback)
+        self.assertIn("return false;", callback)
+
     def test_godtools_arbitrary_object_and_region_requests_guarded(self) -> None:
         god = read("llfloatergodtools.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', god)
