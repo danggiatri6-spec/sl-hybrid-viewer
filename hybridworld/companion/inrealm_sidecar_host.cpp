@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -96,7 +97,7 @@ std::vector<wchar_t> buildChildEnvironmentBlock(const std::string& owner_key)
             const std::size_t equals = entry.find(L'=');
             const std::wstring key = equals == std::wstring::npos
                 ? entry : entry.substr(0, equals);
-            if (_wcsicmp(key.c_str(), L"INREALM_OWNER_API_KEY") != 0)
+            if (CompareStringOrdinal(key.c_str(), -1, L"INREALM_OWNER_API_KEY", -1, TRUE) != CSTR_EQUAL)
             {
                 entries.push_back(std::move(entry));
             }
@@ -112,7 +113,7 @@ std::vector<wchar_t> buildChildEnvironmentBlock(const std::string& owner_key)
     std::sort(entries.begin(), entries.end(),
         [](const std::wstring& lhs, const std::wstring& rhs)
         {
-            return _wcsicmp(lhs.c_str(), rhs.c_str()) < 0;
+            return CompareStringOrdinal(lhs.c_str(), -1, rhs.c_str(), -1, TRUE) == CSTR_LESS_THAN;
         });
 
     std::vector<wchar_t> block;
@@ -335,7 +336,7 @@ bool InRealmSidecarHost::spawnChild(const policy::SidecarLaunchSpec& spec)
 
     std::vector<wchar_t> child_environment = buildChildEnvironmentBlock(spec.owner_key);
 
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
