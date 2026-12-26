@@ -83,6 +83,11 @@ endif ()
 configure_file(llversioninfovars.h.in llversioninfovars.h @ONLY)
 
 set(viewer_SOURCE_FILES
+    inrealm/companion/inrealm_companion_bridge.cpp
+    inrealm/companion/inrealm_companion_sl_adapter.cpp
+    inrealm/companion/inrealm_local_transport.cpp
+    inrealm/companion/inrealm_sidecar_host.cpp
+    inrealm/companion/inrealm_stream_controller.cpp
     inrealm/llinrealmsessionowner.cpp
     inrealm/llinrealmstate.cpp
     inrealm/llinrealmvisibility.cpp
@@ -773,6 +778,14 @@ set(VIEWER_BINARY_NAME "secondlife-bin" CACHE STRING
     "The name of the viewer executable to create.")
 
 set(viewer_HEADER_FILES
+    inrealm/companion/inrealm_companion_bridge.h
+    inrealm/companion/inrealm_companion_control_policy.h
+    inrealm/companion/inrealm_companion_sl_adapter.h
+    inrealm/companion/inrealm_companion_types.h
+    inrealm/companion/inrealm_local_transport.h
+    inrealm/companion/inrealm_sidecar_host.h
+    inrealm/companion/inrealm_sidecar_launch_policy.h
+    inrealm/companion/inrealm_stream_controller.h
     CMakeLists.txt
     ViewerInstall.cmake
     gltfscenemanager.h

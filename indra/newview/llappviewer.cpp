@@ -104,6 +104,8 @@
 #include "lllogininstance.h"
 #include "llvvmquery.h"
 #include "inrealm/llinrealmsessionowner.h"
+#include "inrealm/companion/inrealm_sidecar_host.h"
+#include "inrealm/companion/inrealm_companion_sl_adapter.h"
 
 #if LL_VELOPACK
 #include "llvelopack.h"
@@ -1578,6 +1580,10 @@ bool LLAppViewer::doFrame()
                     idle();
                 }
 
+                // Drive Sidecar lifecycle and the remote-control deadman on the Viewer main thread.
+                inrealm::companion::InRealmSidecarHost::instance().processFrameTick();
+                inrealm::companion::InRealmCompanionSlAdapter::processFrameTick();
+
                 {
                     LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df resumeMainloopTimeout");
                     resumeMainloopTimeout("df idle");
@@ -1820,6 +1826,10 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    // Stop the child and release remote controls before Agent and event-pump teardown.
+    inrealm::companion::InRealmSidecarHost::instance().stopBlocking();
+    gSavedSettings.setString("InRealmOwnerApiKey", "");
+
 #if LL_VELOPACK
     // Apply any pending Velopack update before shutdown
     if (velopack_is_update_pending())
@@ -6279,6 +6289,10 @@ void LLAppViewer::idleNetwork()
 
 void LLAppViewer::disconnectViewer()
 {
+    // Stop mobile control before the SL Agent begins disconnect cleanup.
+    inrealm::companion::InRealmSidecarHost::instance().stop();
+    gSavedSettings.setString("InRealmOwnerApiKey", "");
+
     // Must release the Region Changed subscription before gAgent.cleanup().
     getInRealmSessionOwner().stop();
 

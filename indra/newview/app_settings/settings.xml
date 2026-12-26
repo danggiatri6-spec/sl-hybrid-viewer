@@ -3720,6 +3720,138 @@
       <key>Value</key>
       <string>default</string>
     </map>
+    <key>InRealmCloudApiBase</key>
+    <map>
+      <key>Comment</key>
+      <string>Public InRealm API base URL used by the mobile stream Sidecar.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>https://inrealm2-api.onrender.com</string>
+    </map>
+    <key>InRealmOwnerApiKey</key>
+    <map>
+      <key>Comment</key>
+      <string>Owner API credential for creating stream sessions. Not persisted to disk; enter it for the current Viewer session only.</string>
+      <key>Persist</key>
+      <integer>0</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamAutoControl</key>
+    <map>
+      <key>Comment</key>
+      <string>Allow mobile watchers to send authenticated touch controls to the local SL Viewer. Disabled by default.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>InRealmStreamAudioSource</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional audio capture source for mobile voice-only streaming. Use none unless audio capture is explicitly configured.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>none</string>
+    </map>
+    <key>InRealmStreamAudioDevice</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional explicit audio device name for dshow/pulse/alsa capture. No device is selected automatically.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamAudioUplinkDevice</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional virtual playback device receiving phone microphone audio for SL Voice input routing. Disabled by default.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamFfmpegPath</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional absolute path to FFmpeg used by the InRealm stream Sidecar.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamPreset</key>
+    <map>
+      <key>Comment</key>
+      <string>Default InRealm mobile stream quality preset.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>480p24</string>
+    </map>
+    <key>InRealmStreamPythonPath</key>
+    <map>
+      <key>Comment</key>
+      <string>Python executable used when the frozen InRealm Sidecar is not packaged.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamSidecarScript</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional explicit path to inrealm_stream_sidecar.py. Leave empty to search the packaged sidecar folder.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamSidecarSource</key>
+    <map>
+      <key>Comment</key>
+      <string>Capture source for the InRealm stream Sidecar. Empty auto-detects the platform source.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmStreamWindowTitle</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional window title for gdigrab capture. The native Viewer HWND is preferred when empty.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
     <key>InventoryAutoOpenDelay</key>
     <map>
       <key>Comment</key>

@@ -139,6 +139,34 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Run InRealm Sidecar contract tests (Linux)
+        if: runner.os == 'Linux' && matrix.build_variant == 'Tests'
+        shell: bash
+        run: |
+          python -m venv /tmp/inrealm-sidecar-venv
+          /tmp/inrealm-sidecar-venv/bin/python -m pip install -r indra/newview/inrealm/companion/sidecar/requirements-dev.txt
+          /tmp/inrealm-sidecar-venv/bin/python -m unittest discover -s indra/newview/inrealm/companion/sidecar/tests -p "test_*.py" -v
+          /tmp/inrealm-sidecar-venv/bin/python tests/inrealm_sidecar/test_source_guards.py
+          /tmp/inrealm-sidecar-venv/bin/python tests/inrealm_sidecar/test_manifest_packaging.py
+          g++ -std=c++17 -Wall -Wextra -pedantic \
+            -Iindra/newview/inrealm/companion \
+            tests/inrealm_sidecar/test_launch_policy.cpp \
+            -o /tmp/inrealm-sidecar-policy-tests
+          /tmp/inrealm-sidecar-policy-tests
+
+      - name: Build InRealm Stream Sidecar package (Windows)
+        if: runner.os == 'Windows' && matrix.build_variant == 'Viewer'
+        shell: pwsh
+        run: |
+          $sidecarDir = Join-Path $env:GITHUB_WORKSPACE "indra/newview/inrealm/companion/sidecar"
+          & (Join-Path $sidecarDir "build_windows.ps1") -Python "python" -Ffmpeg "ffmpeg"
+          if ($LASTEXITCODE -ne 0) { throw "InRealm Sidecar package build failed ($LASTEXITCODE)." }
+          $frozenDir = Join-Path $sidecarDir "dist/inrealm-sidecar-package"
+          if (-not (Test-Path (Join-Path $frozenDir "inrealm-stream-sidecar.exe"))) {
+            throw "Frozen InRealm Sidecar executable is missing."
+          }
+          "INREALM_SIDECAR_FROZEN_DIR=$frozenDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Checkout build variables
         uses: actions/checkout@v7
         with:
