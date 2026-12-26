@@ -56,10 +56,19 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
   `set_viewport` dimensions are supported. Capture scales while preserving
   aspect ratio and center-crops to the requested output size rather than
   stretching the desktop image.
-- Viewport changes currently change the Sidecar's encoded output dimensions.
-  They do **not yet** create a separate native Viewer render target or reduce
-  the Viewer renderer's internal workload; that requires a dedicated Viewer
-  render-target/window integration and must not be described as complete.
+- A mobile viewport request is passed through the authenticated loopback
+  Companion bridge to the native Viewer. The Viewer temporarily resizes its
+  native render window to the phone's even-pixel viewport dimensions, causing
+  the normal Viewer reshape path to update the projection, viewport and UI
+  layout. The original desktop window size is restored when mobile stream
+  control detaches. This reduces the rendered window area rather than merely
+  stretching a desktop frame, but it temporarily changes the visible desktop
+  Viewer window while mobile streaming is active.
+- Per-watcher Sidecar output dimensions remain independently tracked. If
+  several watchers request different orientations, the native Viewer window
+  follows the most recently applied viewport while each watcher receives its
+  own aspect-preserving crop; a future multi-view render target would be
+  required to render multiple orientations simultaneously.
 
 - Publisher sends periodic application `ping` frames (at 75% of the gateway's
   `heartbeat_seconds`) so gateway presence TTL (including Redis publisher
