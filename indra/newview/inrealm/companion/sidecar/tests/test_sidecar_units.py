@@ -277,6 +277,28 @@ class PerWatcherQualityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_audio_track_pause_resume_preserves_track_and_monotonic_pts(self) -> None:
+        track = sidecar.AudioCaptureTrack(sidecar.AudioSpec(source="lavfi"))
+        track._frame_index = 9600
+        track.pause()
+        self.assertTrue(track.paused)
+        track.resume()
+        self.assertFalse(track.paused)
+        self.assertEqual(track._frame_index, 9600)
+        track.stop()
+
+    def test_video_track_pause_resume_preserves_monotonic_pts(self) -> None:
+        track = sidecar.ScreenCaptureTrack(
+            sidecar.CaptureSpec(source="lavfi", width=320, height=180, fps=5)
+        )
+        track._frame_index = 25
+        track.pause()
+        self.assertTrue(track.paused)
+        track.resume()
+        self.assertFalse(track.paused)
+        self.assertEqual(track._frame_index, 25)
+        track.stop()
+
     def test_set_mode_pauses_and_resumes_existing_peer_without_reconnect(self) -> None:
         class FakeWebSocket:
             def __init__(self) -> None:
