@@ -1248,6 +1248,22 @@ class StreamSidecar:
             return json.loads(text) if text else {}
 
     async def create_session(self, http: aiohttp.ClientSession) -> None:
+        if self.args.room_code and self.args.room_password:
+            body = {
+                "room_code": self.args.room_code,
+                "password": self.args.room_password,
+                "quality_preset": self.args.preset,
+                "allow_control": bool(self.args.allow_control),
+            }
+            async with http.post(
+                self.api_base + "/api/v1/stream/public-sessions",
+                headers={"Accept": "application/json"},
+                json=body,
+            ) as response:
+                data = await self._read_json(response, "create public session")
+            self.session_id = str(data["id"])
+            self.publisher_token = str(data["publisher_token"])
+            return
         body = {
             "quality_preset": self.args.preset,
             "max_watchers": self.args.max_watchers,
@@ -1499,7 +1515,13 @@ class StreamSidecar:
         async with aiohttp.ClientSession(timeout=timeout) as http:
             try:
                 await self.create_session(http)
-                ticket = await self.issue_watch_link(http)
+                if self.args.room_code and self.args.room_password:
+                    ticket = {
+                        "watch_url": f"https://inrealm2-web.onrender.com/watch/#r={self.args.room_code}",
+                        "expires_at": "",
+                    }
+                else:
+                    ticket = await self.issue_watch_link(http)
             except Exception as exc:
                 self.emit("fatal", error=str(exc))
                 return 1
@@ -1617,6 +1639,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="InRealm Mobile Web Stream Sidecar (video, optional audio)")
     parser.add_argument("--api-base", default=os.environ.get("INREALM_API_BASE", "http://127.0.0.1:8000"))
     parser.add_argument("--owner-key", default=os.environ.get("INREALM_OWNER_API_KEY", ""))
+    parser.add_argument("--room-code", default=os.environ.get("INREALM_ROOM_CODE", ""),
+                        help="Permanent room code (svr_...) for zero-key password-protected streaming")
+    parser.add_argument("--room-password", default=os.environ.get("INREALM_ROOM_PASSWORD", ""),
+                        help="User-chosen password (env INREALM_ROOM_PASSWORD) for zero-key room mode")
     parser.add_argument("--preset", choices=sorted(PRESETS), default="480p24")
     parser.add_argument("--size", default=None, help="Capture size override WxH (even dimensions)")
     parser.add_argument("--fps", type=int, default=None, help="Capture fps override")
@@ -1648,8 +1674,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--companion-discovery-file", default=None,
                         help="Path of 0600 JSON file with loopback port/token for the Viewer (default: tempdir)")
     args = parser.parse_args(argv)
-    if not args.owner_key and not args.check_deps:
-        parser.error("--owner-key or INREALM_OWNER_API_KEY is required unless running dependency preflight")
+    if not args.owner_key and not (args.room_code and args.room_password) and not args.check_deps:
+        parser.error("--owner-key/INREALM_OWNER_API_KEY or --room-code + INREALM_ROOM_PASSWORD is required")
     if not (0 <= args.companion_port <= 65535):
         parser.error("--companion-port must be between 0 and 65535")
     if args.companion_token and (len(args.companion_token) < 16 or not args.companion_token.isascii()):
