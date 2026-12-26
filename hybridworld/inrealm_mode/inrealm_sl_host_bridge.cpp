@@ -93,6 +93,21 @@ void setInRealmGroundBiome(int biome_mode);
 
 namespace {
 
+bool getCurrentViewerRegionContext(std::string& region_name, std::string& region_corner)
+{
+    region_name.clear();
+    region_corner.clear();
+    if (LLViewerRegion* active_region = gAgent.getRegion())
+    {
+        region_name = active_region->getName();
+        const LLVector3d origin_global = active_region->getOriginGlobal();
+        std::ostringstream corner_ss;
+        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+        region_corner = corner_ss.str();
+    }
+    return !region_name.empty() && !region_corner.empty();
+}
+
 struct FloorLayerInfo {
     float anchor_z_region = 0.0f;
     float layer_radius_z = 30.0f;
@@ -1123,7 +1138,8 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                     asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
                     LLSD asset_result = adapter->getRawAndSuspend(
                         asset_request, asset_url, options, asset_headers);
-                    if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
+                    if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
                     LLSD asset_http_results = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
                     LLCore::HttpStatus asset_status =
                         LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(asset_http_results);
@@ -1399,7 +1415,8 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
         [this, region_name, region_corner, parcel_uuid, parcel_local_id, lifecycle_generation]() {
-            if (!isLifecycleCurrent(lifecycle_generation)) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
         }
     );
@@ -2964,14 +2981,22 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
         return;
     }
     if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner))
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        return;
+    }
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) { scene_builder_.removeItemById(local_item_id); return; }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
     const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmCopyParcelInstanceCoro",
-        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, identity_headers, lifecycle_generation]() {
+        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -2980,6 +3005,8 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
             headers->append("Accept", "application/json");
             boost::json::object payload;
             payload["offset"] = boost::json::array{offset[0], offset[1], offset[2]};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
             auto body = std::make_shared<LLCore::BufferArray>();
             body->append(body_text.data(), body_text.size());
@@ -2990,7 +3017,8 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + source_instance_id + "/copy",
                 body, options, headers);
-            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -3035,14 +3063,17 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
         return;
     }
     if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
     const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmUpdateParcelInstanceCoro",
-        [this, api_base, parcel_uuid, item, identity_headers, lifecycle_generation]() {
+        [this, api_base, parcel_uuid, item, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -3053,6 +3084,8 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
             payload["position"] = boost::json::array{item.position[0], item.position[1], item.position[2]};
             payload["rotation"] = boost::json::array{item.rotation_deg[0], item.rotation_deg[1], item.rotation_deg[2]};
             payload["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
             auto body = std::make_shared<LLCore::BufferArray>();
             body->append(body_text.data(), body_text.size());
@@ -3084,14 +3117,17 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
         return;
     }
     if (active_parcel_uuid_.empty() || cloud_instance_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
     const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmDeleteParcelInstanceCoro",
-        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, identity_headers, lifecycle_generation]() {
+        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -3101,9 +3137,12 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
             auto request = std::make_shared<LLCore::HttpRequest>();
             LLSD result = adapter->deleteAndSuspend(
                 request,
-                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id
+                    + "?region_name=" + LLURI::escape(region_name)
+                    + "&region_corner=" + LLURI::escape(region_corner),
                 options, headers);
-            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -3133,6 +3172,8 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
         return;
     }
     if (active_parcel_uuid_.empty() || inventory_item_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
@@ -3140,13 +3181,14 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
     const std::string parcel_uuid = active_parcel_uuid_;
     const auto anchor = scene_builder_.anchorPosition();
     const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     const std::array<float, 3> local_position{
         world_position[0] - anchor[0],
         world_position[1] - anchor[1],
         world_position[2] - anchor[2]
     };
     LLCoros::instance().launch("InRealmRezInventoryItemCoro",
-        [this, api_base, parcel_uuid, inventory_item_id, local_position, identity_headers, lifecycle_generation]() {
+        [this, api_base, parcel_uuid, inventory_item_id, local_position, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
             auto options = std::make_shared<LLCore::HttpOptions>();
             options->setFollowRedirects(false);
             auto headers = std::make_shared<LLCore::HttpHeaders>();
@@ -3158,6 +3200,8 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
             payload["position"] = boost::json::array{local_position[0], local_position[1], local_position[2]};
             payload["rotation"] = boost::json::array{0.0, 0.0, 0.0};
             payload["scale"] = boost::json::array{1.0, 1.0, 1.0};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
             auto body = std::make_shared<LLCore::BufferArray>();
             body->append(body_text.data(), body_text.size());
