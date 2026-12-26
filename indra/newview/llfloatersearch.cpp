@@ -95,6 +95,15 @@ void LLFloaterSearch::onClickLegacySearch()
 
 void LLFloaterSearch::onOpen(const LLSD& tokens)
 {
+    // If CEF did not create a browser control or the grid has no Search URL,
+    // open the native directory instead of leaving an unusable blank floater.
+    if (!mWebBrowser || gSavedSettings.getString("SearchURL").empty())
+    {
+        LLFloaterReg::showInstance("legacy_search");
+        closeFloater();
+        return;
+    }
+
     initiateSearch(tokens);
     if (mWebBrowser)
     {
