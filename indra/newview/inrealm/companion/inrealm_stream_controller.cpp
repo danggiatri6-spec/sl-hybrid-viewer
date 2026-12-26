@@ -164,9 +164,17 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
     {
 #ifdef _WIN32
         spec.source = "gdigrab";
+#elif defined(__APPLE__)
+        detail = "macOS screen capture is not implemented yet. Use a supported Windows or Linux/X11 Viewer build.";
+        return false;
 #else
         const char* display = std::getenv("DISPLAY");
-        spec.source = (display && display[0]) ? "x11" : "lavfi";
+        if (!display || !display[0])
+        {
+            detail = "No X11 DISPLAY is available. Set InRealmStreamSidecarSource=lavfi only for a synthetic self-test.";
+            return false;
+        }
+        spec.source = "x11";
 #endif
     }
     spec.preset = gSavedSettings.getString("InRealmStreamPreset");
