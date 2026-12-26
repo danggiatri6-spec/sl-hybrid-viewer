@@ -62,7 +62,9 @@ class SourceGuardTests(unittest.TestCase):
         s = read("llviewermenufile.cpp")
         self.assertIn("return true;", class_body(s, "LLFileEnableUpload"))
         for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
-            self.assertIn(GUARD, class_body(s, cls))
+            body = class_body(s, cls)
+            self.assertIn(GUARD, body)
+            self.assertIn("return false;", body)
         for cls in ("LLFileUploadModel", "LLFileUploadMaterial", "LLFileUploadBulk", "LLFileUploadBulkFolder"):
             self.assertIn(GUARD, class_body(s, cls), cls)
         for cls in ("LLFileUploadImage", "LLFileUploadSound", "LLFileUploadAnim"):
