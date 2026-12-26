@@ -1119,6 +1119,14 @@ class StreamSidecar:
                   size=f"{width}x{height}@{fps}")
         try:
             await peer.start()
+            await self.send({
+                "v": ENVELOPE_VERSION, "type": "control_event",
+                "payload": {
+                    "to": watcher_id,
+                    "event_type": "media_capabilities",
+                    "data": {"audio_downlink": peer.audio_track is not None},
+                },
+            })
         except Exception as exc:
             self.emit("peer_error", watcher_id=watcher_id, error=str(exc))
             self.peers.pop(watcher_id, None)
