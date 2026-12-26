@@ -101,6 +101,15 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body)
             self.assertIn("return false;", body)
 
+    def test_godtools_arbitrary_object_and_region_requests_guarded(self) -> None:
+        god = read("llfloatergodtools.cpp")
+        self.assertIn('#include "llinrealmcreatorgate.h"', god)
+        for sig in (
+            "void LLPanelRequestTools::sendRequest(const std::string& request,",
+            "void LLPanelRequestTools::onClickRequest()",
+        ):
+            self.assertIn(GUARD, func_body(god, sig), sig)
+
     def test_native_script_queue_actions_guarded(self) -> None:
         vm = read("llviewermenu.cpp")
         body = func_body(vm, "bool queue_actions(LLFloaterScriptQueue* q, const std::string& msg)")
