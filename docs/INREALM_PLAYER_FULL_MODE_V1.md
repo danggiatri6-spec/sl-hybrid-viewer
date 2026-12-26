@@ -24,7 +24,7 @@ Player Mode does not authorize scene authoring:
 - No Build / edit tools, land sculpt/paint tools, face/material editing, or object transform tools.
 - No scene object create, rez, duplicate, link/unlink, transform, or delete operations.
 - No scene GLB/model or material uploads and no creation of scene scripts/material assets.
-- No local scene-pack export or cloud scene publication.
+- No local scene-pack export or cloud scene submission for review.
 - No inventory-object placement into the InRealm parcel.
 
 ## Full Mode
@@ -34,7 +34,7 @@ Full Mode includes all Player Mode capabilities and permits the authoring action
 - Enter native build/edit tools and use authorized terrain/object editing controls.
 - Create, import, position, rotate, scale, duplicate, and delete scene content.
 - Place authorized InRealm inventory assets and update or remove owned parcel instances.
-- Upload supported scene assets, create supported scripts/materials, export a local `.inrealm` pack, and publish a scene to the cloud.
+- Upload supported scene assets, create supported scripts/materials, export a local `.inrealm` pack, and submit a scene to the cloud for InRealm administrator review. Submission does not publish the scene live; approval remains a separate administrator action.
 
 Full Mode is not a grant of payment, private-chat, account-administration, or unrelated owner-console privileges.
 
@@ -75,7 +75,7 @@ Mobile touch/control permission is separate from Full Mode. Remote mobile contro
 - Upload, inventory creation, model preview, GLTF/material editors, primitive creation, world-object drag/drop Rez, task-inventory changes (including the script-editor WebSocket save/create/delete/modify and script run/reset/recompile paths), object deletion/linking/duplication, transform/property updates, shape/texture/material/media writes, undo/redo, and tool selection are guarded by the effective Full Mode state.
 - Shared environment/radio saves target the server-approved scene bound to the current parcel and use the verified Viewer session. The backend re-checks the parcel's Full Mode ACL; the gateway's scene-use permission is not an edit grant.
 - Parcel Full Mode access does not transfer ownership of placed instances. The current backend continues to enforce per-instance ownership for copy/modify/delete; a parcel builder's ability to create new instances is separate from another avatar's instance ownership.
-- Scene bridge copy, transform, delete, inventory placement, local export, and cloud publish are guarded by the effective Full Mode state.
+- Scene bridge copy, transform, delete, inventory placement, local export, and cloud review submission are guarded by the effective Full Mode state.
 - Backend mutating endpoints independently enforce the parcel build ACL.
 - Player avatar/outfit, chat, voice, camera, movement, and scene viewing remain available.
 
