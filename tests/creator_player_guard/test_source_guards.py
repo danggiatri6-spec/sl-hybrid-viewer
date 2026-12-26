@@ -61,6 +61,9 @@ class SourceGuardTests(unittest.TestCase):
     def test_menufile_upload_listeners_and_picker_callbacks_guarded(self) -> None:
         s = read("llviewermenufile.cpp")
         self.assertIn("return true;", class_body(s, "LLFileEnableUpload"))
+        self.assertIn("return inrealm_gate::isCreatorModeActive();", class_body(s, "LLFileEnableUploadBulk"))
+        self.assertIn('function="File.EnableUploadBulk"', read("indra/newview/skins/default/xui/en/menu_viewer.xml"))
+
         for cls in ("LLFileEnableUploadModel", "LLFileEnableUploadMaterial"):
             body = class_body(s, cls)
             self.assertIn(GUARD, body)
