@@ -97,6 +97,32 @@ class SourceGuardTests(unittest.TestCase):
         inv_item = read("llviewerinventory.cpp")
         self.assertIn("isInventoryAuthoringType(type_name)", func_body(inv_item, "void menu_create_inventory_item(LLInventoryPanel* panel, LLUUID dest_id"))
 
+    def test_player_personal_appearance_and_attachment_actions_remain_available(self) -> None:
+        # Player Mode is read-only for shared scene authoring, not for the
+        # avatar's own inventory, outfit, wearable, or attachment state.
+        appearance = read("llappearancemgr.cpp")
+        for sig in (
+            "void LLAppearanceMgr::wearItemsOnAvatar(",
+            "void LLAppearanceMgr::wearItemOnAvatar(",
+            "void LLAppearanceMgr::changeOutfit(",
+            "void LLAppearanceMgr::takeOffOutfit(",
+            "void LLAppearanceMgr::removeItemsFromAvatar(",
+            "void LLAppearanceMgr::removeItemFromAvatar(",
+        ):
+            body = func_body(appearance, sig)
+            self.assertNotIn("inrealm_gate::isCreatorModeActive()", body, sig)
+
+        avatar = read("llvoavatarself.cpp")
+        for sig in (
+            "bool LLVOAvatarSelf::detachObject(",
+            "bool LLVOAvatarSelf::detachAttachmentIntoInventory(",
+        ):
+            body = func_body(avatar, sig)
+            self.assertNotIn("inrealm_gate::isCreatorModeActive()", body, sig)
+
+        attachments = read("llattachmentsmgr.cpp")
+        self.assertNotIn("inrealm_gate::isCreatorModeActive()", attachments)
+
     def test_model_preview_and_material_editor_entry_points_guarded(self) -> None:
         mp = read("llfloatermodelpreview.cpp")
         for sig in ("void LLFloaterModelPreview::showModelPreview(", "void LLFloaterModelPreview::loadHighLodModel()", "void LLFloaterModelPreview::onOpen("):
