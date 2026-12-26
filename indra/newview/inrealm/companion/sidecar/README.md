@@ -84,6 +84,14 @@ Viewer. FFmpeg remains an external executable and can be configured through
   short-lived view credential.
 - Publisher token and view credential are never written to disk or logs;
   `--ready-file` contains only `session_id` and the one-time `watch_url`.
+- The Viewer Owner API key is passed only in the Sidecar child environment;
+  it is absent from argv/logs, removed from preflight children, and cleared on
+  Viewer logout/shutdown. The parent process environment is never mutated.
+- Mobile touch control is opt-in and requires an active SL region. The command
+  allowlist covers movement, view, pick, touch/sit, and nearby chat; it does not
+  allow payment, private chat, build/edit, or InRealm mode switching.
+- The current Viewer flow issues one single-use watch ticket, so it supports
+  one watcher until multi-link rotation is added.
 - The sidecar makes outbound connections only.
 - Media is never relayed, recorded or transcoded by the gateway.
 
