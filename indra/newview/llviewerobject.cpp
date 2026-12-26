@@ -2827,6 +2827,8 @@ void LLViewerObject::doUpdateInventory(
 void LLViewerObject::saveScript(const LLViewerInventoryItem* item,
     bool active, bool is_new, const LLUUID& template_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     /*
      * XXXPAM Investigate not making this copy.  Seems unecessary, but I'm unsure about the
      * interaction with doUpdateInventory() called below.
@@ -2879,6 +2881,8 @@ void LLViewerObject::createInventoryItem(
     const LLSD& params,
     std::function<void(bool, const LLSD&)> callback)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!mRegionp)
     {
         if (callback) callback(false, LLSD().with("message", "No region"));
@@ -2955,6 +2959,8 @@ void LLViewerObject::createInventoryItemCoro(
 void LLViewerObject::moveInventory(const LLUUID& folder_id,
                                    const LLUUID& item_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LL_DEBUGS() << "LLViewerObject::moveInventory " << item_id << LL_ENDL;
     LLMessageSystem* msg = gMessageSystem;
     msg->newMessageFast(_PREHASH_MoveTaskInventory);
@@ -3665,6 +3671,8 @@ void LLViewerObject::doInventoryCallback()
 
 void LLViewerObject::removeInventory(const LLUUID& item_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // close associated floater properties
     LLSD params;
     params["id"] = item_id;
@@ -3737,6 +3745,8 @@ void LLViewerObject::updateInventory(
     U8 key,
     bool is_new)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // This slices the object into what we're concerned about on the
     // viewer. The simulator will take the permissions and transfer
     // ownership.
@@ -6877,6 +6887,8 @@ void LLViewerObject::parameterChanged(U16 param_type, LLNetworkData* data, bool 
 {
     if (local_origin)
     {
+        if (!inrealm_gate::isCreatorModeActive()) return;
+
         // *NOTE: Do not send the render material ID in this way as it will get
         // out-of-sync with other sent client data.
         // See LLViewerObject::setRenderMaterialID and LLGLTFMaterialList
@@ -7271,6 +7283,8 @@ bool LLViewerObject::specialHoverCursor() const
 
 void LLViewerObject::updateFlags(bool physics_changed)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLViewerRegion* regionp = getRegion();
     if(!regionp) return;
     gMessageSystem->newMessage("ObjectFlagUpdate");
