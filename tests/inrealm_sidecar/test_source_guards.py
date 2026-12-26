@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Static integration and credential-isolation guards for the clean Viewer Sidecar port."""
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def body(source: str, signature: str) -> str:
+    start = source.find(signature)
+    assert start >= 0, f"missing {signature}"
+    brace = source.find("{", start)
+    depth = 0
+    for i in range(brace, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:i + 1]
+    raise AssertionError(f"unbalanced body: {signature}")
+
+
+def main() -> None:
+    base = ROOT / "indra/newview"
+    host_cpp = (base / "inrealm/companion/inrealm_sidecar_host.cpp").read_text()
+    host_h = (base / "inrealm/companion/inrealm_sidecar_host.h").read_text()
+    launch = (base / "inrealm/companion/inrealm_sidecar_launch_policy.h").read_text()
+    app = (base / "llappviewer.cpp").read_text()
+    chat = (base / "llfloaterimnearbychat.cpp").read_text()
+    controller = (base / "inrealm/companion/inrealm_stream_controller.cpp").read_text()
+    sidecar = (base / "inrealm/companion/sidecar/inrealm_stream_sidecar.py").read_text()
+    cmake = (base / "CMakeLists.txt").read_text()
+    manifest = (base / "viewer_manifest.py").read_text()
+
+    # Credentials are passed only in an explicit child environment block, never argv or parent env.
+    argv_body = body(launch, "std::vector<std::string> buildSidecarArgv(")
+    assert "owner_key" not in argv_body
+    spawn = body(host_cpp, "bool InRealmSidecarHost::spawnChild(")
+    assert "buildChildEnvironmentBlock(spec.owner_key)" in spawn
+    assert "CREATE_UNICODE_ENVIRONMENT" in spawn and "STARTUPINFOW" in spawn
+    assert "SetEnvironmentVariableA" not in host_cpp
+    env = body(host_cpp, "std::vector<wchar_t> buildChildEnvironmentBlock(")
+    assert "GetEnvironmentStringsW" in env and "FreeEnvironmentStringsW" in env
+    preflight = body(host_cpp, "bool InRealmSidecarHost::preflightDependencies(")
+    assert "buildChildEnvironmentBlock({})" in preflight
+    assert "CREATE_UNICODE_ENVIRONMENT" in preflight and "STARTUPINFOW" in preflight
+
+    # Process lifecycle and remote-control watchdog run on the Viewer main thread.
+    assert "inrealm/companion/inrealm_sidecar_host.cpp" in cmake
+    assert "inrealm/companion/inrealm_stream_controller.cpp" in cmake
+    idle = app.find("                    idle();")
+    sidecar_tick = app.find("InRealmSidecarHost::instance().processFrameTick()", idle)
+    resume = app.find('LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df resumeMainloopTimeout")', idle)
+    assert idle >= 0 and idle < sidecar_tick < resume
+    assert "InRealmCompanionSlAdapter::processFrameTick()" in app
+    cleanup = body(app, "bool LLAppViewer::cleanup()")
+    assert 0 <= cleanup.find("InRealmSidecarHost::instance().stopBlocking") < cleanup.find("LLEventPumps::instance().reset")
+    disconnect = body(app, "void LLAppViewer::disconnectViewer()")
+    assert 0 <= disconnect.find("InRealmSidecarHost::instance().stop()") < disconnect.find("getInRealmSessionOwner().stop()")
+
+    # Local chat commands are intercepted before ordinary SL chat dispatch.
+    send_chat = body(chat, "void LLFloaterIMNearbyChat::sendChatFromViewer(const LLWString &wtext")
+    assert "InRealmStreamController::instance().handleChatCommand(utf8_text)" in send_chat
+    assert "Watch link: " in controller
+
+    # Mobile control allowlist has no legacy mode toggle or authoring operation.
+    assert '"toggle_inrealm"' not in sidecar
+    assert '"move"' in sidecar and '"camera"' in sidecar and '"tap_pick"' in sidecar
+    assert "InRealmSlHostBridge" not in (base / "inrealm/companion/inrealm_companion_sl_adapter.cpp").read_text()
+
+    # Owner credential is session-only; mobile control is disabled by default.
+    xml_root = ET.parse(base / "app_settings/settings.xml").getroot()
+    children = list(xml_root.find("map"))
+    entries = {}
+    for i in range(0, len(children) - 1, 2):
+        if children[i].tag == "key" and children[i + 1].tag == "map":
+            inner = list(children[i + 1])
+            entries[children[i].text] = {
+                inner[j].text: (inner[j + 1].text or "")
+                for j in range(0, len(inner) - 1, 2)
+                if inner[j].tag == "key"
+            }
+    assert entries["InRealmOwnerApiKey"]["Persist"] == "0"
+    assert entries["InRealmStreamAutoControl"]["Value"] == "0"
+
+    # Only explicit runtime files and optional frozen executable are packaged.
+    assert "def _add_inrealm_sidecar" in manifest and 'dst="sidecar"' in manifest
+    assert "std::string watchUrl() const" in host_h
+    print("clean InRealm Sidecar source guards OK")
+
+
+if __name__ == "__main__":
+    main()
