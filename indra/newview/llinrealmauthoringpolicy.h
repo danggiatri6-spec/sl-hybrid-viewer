@@ -39,13 +39,13 @@ namespace inrealm_authoring
     {
         Unknown = 0, // pending or failed lookup while a managed parcel may be active: deny Creator
         Allowed = 1, // server says this avatar can build on the active InRealm parcel
-        Denied = 2   // server says this avatar is a Player here: Creator mode must stay off
+        Denied = 2   // server says this avatar is a Player here: Full Mode must stay off
     };
 
     // Viewer can work offline / standalone without InRealm cloud: when no server
     // gate applies (cloud not configured or no active InRealm parcel), the local
-    // Creator toggle behaves exactly like a stock Firestorm build entitlement.
-    // When the gate applies, only an explicit Allowed permits Creator mode.
+    // Full Mode toggle behaves exactly like a stock Firestorm build entitlement.
+    // When the gate applies, only an explicit Allowed permits Full Mode.
     inline bool canEnterAuthoringMode(bool server_gate_active, ServerBuildPermission permission)
     {
         return !server_gate_active || permission == ServerBuildPermission::Allowed;
@@ -60,7 +60,7 @@ namespace inrealm_authoring
         return setting_enabled && canEnterAuthoringMode(server_gate_active, permission);
     }
 
-    // Whether a denied or unresolved active parcel permission should force-exit Creator mode.
+    // Whether a denied or unresolved active parcel permission should force-exit Full Mode.
     inline bool shouldForceExitAuthoring(bool creator_mode_enabled, bool server_gate_active, ServerBuildPermission permission)
     {
         return creator_mode_enabled && server_gate_active && permission != ServerBuildPermission::Allowed;
