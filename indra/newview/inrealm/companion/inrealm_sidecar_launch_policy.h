@@ -114,6 +114,8 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
         return fail("invalid audio_source");
     if (!s.audio_device.empty() && containsControlOrSpace(s.audio_device, true))
         return fail("invalid audio_device");
+    if (!s.audio_uplink_device.empty() && containsControlOrSpace(s.audio_uplink_device, true))
+        return fail("invalid audio_uplink_device");
     if (s.audio_source == "none" && !s.audio_device.empty())
         return fail("audio_device requires an audio source");
     if (s.audio_source == "dshow" && s.audio_device.empty())
