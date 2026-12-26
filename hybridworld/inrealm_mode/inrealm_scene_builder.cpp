@@ -8,7 +8,7 @@
 
 #include "../../indra/newview/llviewerprecompiledheaders.h"
 #include "inrealm_scene_builder.h"
-#include "llinrealmcreatorgate.h"
+#include "../../indra/newview/llinrealmcreatorgate.h"
 #include "inrealm_scene_pack_policy.h"
 #include "inrealm_asset_limits_policy.h"
 #include "inrealm_local_scene_pack.h"
