@@ -161,7 +161,8 @@ python inrealm_stream_sidecar.py --api-base https://api.example \
     --source gdigrab --window-title "InRealm" --preset 540p30
 
 # Optional mobile microphone uplink via a virtual audio cable:
-python inrealm_stream_sidecar.py --api-base https://api.example \\\n    --source gdigrab --window-title "InRealm" --audio dshow \
+python inrealm_stream_sidecar.py --api-base https://api.example \
+    --source gdigrab --window-title "InRealm" --audio dshow \
     --audio-device "Microphone (USB)" --audio-uplink-device "CABLE Input"
 
 # Self-test without any display or viewer:
