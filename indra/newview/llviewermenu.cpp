@@ -8404,6 +8404,8 @@ namespace
 
 bool queue_actions(LLFloaterScriptQueue* q, const std::string& msg)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     QueueObjects func(q);
     LLSelectMgr *mgr = LLSelectMgr::getInstance();
     LLObjectSelectionHandle selectHandle = mgr->getSelection();
