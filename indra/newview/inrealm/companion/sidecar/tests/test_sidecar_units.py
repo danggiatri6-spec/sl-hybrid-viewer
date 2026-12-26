@@ -224,7 +224,6 @@ class AudioUplinkSinkTests(unittest.TestCase):
 
     def test_sink_close_waits_for_inflight_worker_thread_write(self) -> None:
         import threading
-        import types
 
         started = threading.Event()
         release = threading.Event()
