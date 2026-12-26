@@ -1240,13 +1240,16 @@ class StreamSidecar:
             applied = bool(watcher_id) and valid_ints
             if applied:
                 self.watcher_viewports[watcher_id] = (width, height)
-                if self.peers.get(watcher_id) is not None:
-                    await self.start_peer(watcher_id)
                 if self.loopback is not None:
                     self.loopback.enqueue_control(
                         watcher_id, "set_viewport",
                         {"width": width, "height": height, "portrait": height > width}, None,
                     )
+                    # Let the native Viewer process the resize before gdigrab
+                    # starts a new capture at the matching viewport.
+                    await asyncio.sleep(0.35)
+                if self.peers.get(watcher_id) is not None:
+                    await self.start_peer(watcher_id)
             await self.send({
                 "v": ENVELOPE_VERSION, "type": "set_viewport_result",
                 "payload": {"to": watcher_id, "width": width, "height": height, "applied": applied},
