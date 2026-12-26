@@ -447,8 +447,10 @@ class ScreenCaptureTrack(MediaStreamTrack):
         generation = self._capture_generation
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self._read_frame)
+        if generation != self._capture_generation and self.readyState == "live":
+            return await self.recv()
         if data is None:
-            if (self._paused or generation != self._capture_generation) and self.readyState == "live":
+            if self._paused and self.readyState == "live":
                 return await self.recv()
             self.stop()
             raise MediaStreamError
