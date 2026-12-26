@@ -216,6 +216,15 @@ class SourceGuardTests(unittest.TestCase):
             self.assertIn(GUARD, body, sig)
             self.assertIn("return false;", body, sig)
 
+    def test_scene_save_submits_for_review_without_auto_publishing(self) -> None:
+        builder = read("inrealm_scene_builder.cpp")
+        self.assertIn("saveAndSubmitForReviewAsync", builder)
+        submit = func_body(builder, "void InRealmSceneBuilder::saveAndSubmitForReviewAsync(")
+        self.assertIn("/submit-review", submit)
+        self.assertIn('st != "pending_review"', submit)
+        self.assertNotIn('"/publish"', submit)
+        self.assertIn("not live until an InRealm admin approves it", submit)
+
     def test_world_object_drag_drop_authoring_paths_guarded(self) -> None:
         dnd = read("lltooldraganddrop.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', dnd)
@@ -316,7 +325,7 @@ class SourceGuardTests(unittest.TestCase):
         save_scene_end = bridge.index('if (lower_verb == "save_env"', save_scene_start)
         save_scene_block = bridge[save_scene_start:save_scene_end]
         self.assertIn("if (!inrealm_gate::isCreatorModeActive())", save_scene_block)
-        self.assertIn("scene publishing requires Full Mode", save_scene_block)
+        self.assertIn("submitting a scene for InRealm admin review requires Full Mode", save_scene_block)
 
         save_env_start = bridge.index('if (lower_verb == "save_env")')
         save_env_end = bridge.index('if (lower_verb == "aurora"', save_env_start)
