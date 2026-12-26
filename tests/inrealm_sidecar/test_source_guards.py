@@ -116,6 +116,14 @@ def main() -> None:
     assert 'mode == "text_only"' in sidecar and 'mode == "video"' in sidecar
     assert "native Viewer" in (base / "inrealm/companion/sidecar/README.md").read_text()
 
+    # Cross-component mobile E2E covers frozen-frame mode and both chat directions.
+    mobile_e2e = (base / "inrealm/companion/sidecar/tests/e2e_mobile_control_loopback.py").read_text()
+    assert "text_mode_freezes_last_video_frame" in mobile_e2e
+    assert "text_mode_shows_chat_panel" in mobile_e2e
+    assert "viewer_nearby_chat_echo_returns_to_mobile" in mobile_e2e
+    assert "video_mode_removes_frozen_frame_after_resume" in mobile_e2e
+    assert 'elif inner.get("type") == "send_chat"' in mobile_e2e
+
     # Owner credential is session-only; mobile control is disabled by default.
     xml_root = ET.parse(base / "app_settings/settings.xml").getroot()
     children = list(xml_root.find("map"))
