@@ -567,5 +567,26 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("void toggleCreatorMode();", header)
 
 
+    def test_player_native_touch_sit_buy_pay_and_media_click_paths_remain_available(self) -> None:
+        # Read-only scene authoring must not disable ordinary Second Life
+        # interactions: touch/grab, sit/stand, object purchases, payments,
+        # and configured object click actions.
+        pie = read("lltoolpie.cpp")
+        self.assertNotIn(GUARD, func_body(pie, "bool LLToolPie::handleLeftClickPick()"))
+        self.assertNotIn(GUARD, func_body(pie, "void LLToolPie::selectionPropertiesReceived()"))
+
+        menu = read("llviewermenu.cpp")
+        for sig in (
+            "void handle_object_touch()",
+            "void handle_object_sit_or_stand()",
+            "void handle_buy()",
+            "void handle_give_money_dialog()",
+            "void handle_buy_object(LLSaleInfo sale_info)",
+        ):
+            self.assertNotIn(GUARD, func_body(menu, sig), sig)
+
+        buy = read("llfloaterbuy.cpp")
+        self.assertNotIn(GUARD, func_body(buy, "void LLFloaterBuy::onClickBuy()"))
+
 if __name__ == "__main__":
     unittest.main()
