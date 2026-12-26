@@ -148,7 +148,7 @@ void InRealmCompanionSlAdapter::endMobileStream()
 
 void InRealmCompanionSlAdapter::applyMobileViewport(int width, int height)
 {
-    if (!gViewerWindow || !gViewerWindow->getWindow()
+    if (!s_saved_mobile_window_size || !gViewerWindow || !gViewerWindow->getWindow()
         || !policy::isValidMobileViewport(width, height))
     {
         return;
