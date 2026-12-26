@@ -189,6 +189,8 @@ private:
     // invalidates suspended work across shutdown/reinitialize without cross-thread access.
     uint64_t lifecycle_generation_{0};
     uint64_t parcel_request_generation_{0};
+    // Invalidates stale ACL replies even when the avatar leaves a parcel and later returns to the same UUID.
+    uint64_t build_permission_request_generation_{0};
     boost::signals2::connection parcel_changed_conn_;
 
     // InRealm Local offline scene pack state (main thread only).
