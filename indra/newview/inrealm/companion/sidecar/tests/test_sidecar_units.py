@@ -272,6 +272,73 @@ class PerWatcherQualityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_set_mode_pauses_and_resumes_existing_peer_without_reconnect(self) -> None:
+        class FakeWebSocket:
+            def __init__(self) -> None:
+                self.sent: list[dict] = []
+
+            async def send_json(self, frame: dict) -> None:
+                self.sent.append(frame)
+
+        class FakeTrack:
+            def __init__(self) -> None:
+                self.paused = False
+
+            def pause(self) -> None:
+                self.paused = True
+
+            def resume(self) -> None:
+                self.paused = False
+
+        class FakePeer:
+            def __init__(self, sc: sidecar.StreamSidecar, watcher_id: str) -> None:
+                self.watcher_id = watcher_id
+                self.mode = sc.watcher_modes.get(watcher_id, "video")
+                self.track = FakeTrack()
+
+            async def start(self) -> None:
+                pass
+
+            async def stop(self) -> None:
+                pass
+
+            def set_mode(self, mode: str) -> bool:
+                if mode not in sidecar.STREAM_VIEW_MODES:
+                    return False
+                self.mode = mode
+                if mode == "chat_only":
+                    self.track.pause()
+                else:
+                    self.track.resume()
+                return True
+
+        async def scenario() -> None:
+            args = sidecar.parse_args(["--api-base", "https://api.example.test", "--owner-key", "k" * 24])
+            sc = sidecar.StreamSidecar(args)
+            ws = FakeWebSocket()
+            sc.ws = ws
+            with mock.patch.object(sidecar, "PeerSession", FakePeer):
+                await sc.handle_frame({"v": 1, "type": "watcher_ready", "payload": {"watcher_id": "wA"}})
+                peer_a = sc.peers["wA"]
+                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "chat_only"}})
+                self.assertIs(sc.peers["wA"], peer_a)
+                self.assertEqual(peer_a.mode, "chat_only")
+                self.assertTrue(peer_a.track.paused)
+                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "video"}})
+                self.assertIs(sc.peers["wA"], peer_a)
+                self.assertEqual(peer_a.mode, "video")
+                self.assertFalse(peer_a.track.paused)
+                await sc.handle_frame({"v": 1, "type": "set_mode", "payload": {"from": "wA", "mode": "invalid"}})
+                self.assertEqual(peer_a.mode, "video")
+                results = [f for f in ws.sent if f["type"] == "set_mode_result"]
+                self.assertEqual(results[-1]["payload"], {"to": "wA", "mode": "invalid", "applied": False})
+
+                await sc.handle_frame({"v": 1, "type": "set_viewport", "payload": {"from": "wA", "width": 540, "height": 960}})
+                vp_results = [f for f in ws.sent if f["type"] == "set_viewport_result"]
+                self.assertEqual(vp_results[-1]["payload"], {"to": "wA", "width": 540, "height": 960, "applied": True})
+
+        asyncio.run(scenario())
+
 
 class StderrDrainTests(unittest.TestCase):
     def test_drain_prevents_stderr_pipe_deadlock(self) -> None:

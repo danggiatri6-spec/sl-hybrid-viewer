@@ -13,6 +13,9 @@
 #include <vector>
 namespace inrealm::companion {
 enum class ViewerControlMode { DesktopLocal, MobileWebStream };
+enum class StreamViewMode { Video, ChatOnly };
+inline const char* toString(StreamViewMode m) { return m == StreamViewMode::ChatOnly ? "chat_only" : "video"; }
+struct MobileViewportSpec { int width{}; int height{}; bool portrait{}; };
 enum class StreamQualityPreset { P480_24fps, P540_30fps, P720_30fps, Idle_5fps };
 inline const char* toString(StreamQualityPreset p) { switch(p){case StreamQualityPreset::P480_24fps:return "480p24";case StreamQualityPreset::P540_30fps:return "540p30";case StreamQualityPreset::P720_30fps:return "720p30";default:return "idle5";} }
 struct MobileMoveCommand { float x{},y{}; bool run{},fly{},stand_up{}; };

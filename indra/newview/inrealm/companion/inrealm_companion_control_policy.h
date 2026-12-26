@@ -151,6 +151,16 @@ inline bool isValidQualityPreset(std::string_view preset)
     return preset == "480p24" || preset == "540p30" || preset == "720p30" || preset == "idle5";
 }
 
+inline bool isValidViewMode(std::string_view mode)
+{
+    return mode == "video" || mode == "chat_only";
+}
+
+inline bool isValidMobileViewport(int width, int height)
+{
+    return width >= 320 && width <= 1920 && height >= 320 && height <= 1920;
+}
+
 inline bool isValidLoopbackToken(std::string_view token)
 {
     if (token.size() < 16 || token.size() > 256)

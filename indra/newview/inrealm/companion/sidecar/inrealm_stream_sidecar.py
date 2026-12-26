@@ -115,7 +115,7 @@ ENVELOPE_VERSION = 1
 # Mobile Companion commands allowed through the local loopback bridge (strict
 # non-authoring allowlist; no build/upload/delete/publish/pay command exists).
 COMPANION_COMMANDS = frozenset({
-    "move", "camera", "tap_pick", "object_action", "send_chat",
+    "move", "camera", "tap_pick", "object_action", "send_chat", "set_mode", "set_viewport",
 })
 COMPANION_BRIDGE_EVENT_MAP = {
     "pick_result": "pick_result",
@@ -134,6 +134,7 @@ PRESETS: dict[str, tuple[int, int, int]] = {
     "540p30": (960, 540, 30),
     "720p30": (1280, 720, 30),
 }
+STREAM_VIEW_MODES = frozenset({"video", "chat_only"})
 
 MAX_MESSAGE_BYTES = 64 * 1024
 
@@ -306,6 +307,53 @@ class ScreenCaptureTrack(MediaStreamTrack):
         self._started_at = 0.0
         self.frames_read = 0
         self.started_at = 0.0
+        self._paused = False
+        self._pause_event: asyncio.Event | None = None
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def _stop_proc(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            finally:
+                for stream in (proc.stdout, proc.stderr):
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+        if self._stderr_drain is not None:
+            self._stderr_drain.join(timeout=1.0)
+            self._stderr_drain = None
+
+    def pause(self) -> None:
+        """Pause capture subprocess and frame emission without ending the track."""
+        if self._paused:
+            return
+        self._paused = True
+        if self._pause_event is not None:
+            self._pause_event.clear()
+        self._stop_proc()
+
+    def resume(self) -> None:
+        """Resume capture immediately on the existing live WebRTC track."""
+        if not self._paused:
+            return
+        self._paused = False
+        self._started_at = 0.0
+        self._frame_index = 0
+        if self._pause_event is not None:
+            self._pause_event.set()
 
     def _start(self) -> None:
         if self._proc is not None:
@@ -365,10 +413,22 @@ class ScreenCaptureTrack(MediaStreamTrack):
     async def recv(self) -> av.VideoFrame:
         if self.readyState != "live":
             raise MediaStreamError
+        if self._pause_event is None:
+            self._pause_event = asyncio.Event()
+            if not self._paused:
+                self._pause_event.set()
+        while self._paused:
+            if self.readyState != "live":
+                raise MediaStreamError
+            await self._pause_event.wait()
+        if self.readyState != "live":
+            raise MediaStreamError
         self._start()
         loop = asyncio.get_running_loop()
         data = await loop.run_in_executor(None, self._read_frame)
         if data is None:
+            if self._paused and self.readyState == "live":
+                return await self.recv()
             self.stop()
             raise MediaStreamError
         frame = self._frame_from_yuv(data)
@@ -384,25 +444,10 @@ class ScreenCaptureTrack(MediaStreamTrack):
         return frame
 
     def stop(self) -> None:
-        proc = self._proc
-        self._proc = None
-        if proc is not None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=2)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            finally:
-                for stream in (proc.stdout, proc.stderr):
-                    try:
-                        stream.close()
-                    except Exception:
-                        pass
-        if self._stderr_drain is not None:
-            self._stderr_drain.join(timeout=1.0)
+        self._paused = False
+        if self._pause_event is not None:
+            self._pause_event.set()
+        self._stop_proc()
         super().stop()
 
 
@@ -544,8 +589,21 @@ class PeerSession:
         self.track: ScreenCaptureTrack | None = None
         self.audio_track: AudioCaptureTrack | None = None
         self.preset = sidecar.watcher_presets.get(watcher_id, sidecar.preset)
+        self.mode = sidecar.watcher_modes.get(watcher_id, "video")
         self.state = "new"
         self.stats_task: asyncio.Task | None = None
+
+    def set_mode(self, mode: str) -> bool:
+        """Toggle between 'video' and 'chat_only' without dropping WebRTC or DataChannel."""
+        if mode not in STREAM_VIEW_MODES:
+            return False
+        self.mode = mode
+        if self.track is not None:
+            if mode == "chat_only":
+                self.track.pause()
+            else:
+                self.track.resume()
+        return True
 
     def _build_track(self) -> ScreenCaptureTrack:
         w, h, fps = resolve_preset(self.preset, self.sidecar.args.size, self.sidecar.args.fps)
@@ -887,6 +945,7 @@ class StreamSidecar:
         self.args = args
         self.preset = args.preset
         self.watcher_presets: dict[str, str] = {}
+        self.watcher_modes: dict[str, str] = {}
         self._heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL
         self._last_ping_at = 0.0
         self.ice_servers: list[dict[str, Any]] = []
@@ -1094,6 +1153,44 @@ class StreamSidecar:
                 "payload": {"to": watcher_id, "preset": preset, "applied": applied},
             })
             self.emit("quality_changed", watcher_id=watcher_id, preset=preset, applied=applied)
+            return
+        if message_type == "set_mode":
+            watcher_id = str(payload.get("from", ""))
+            mode = str(payload.get("mode", ""))
+            applied = bool(watcher_id) and mode in STREAM_VIEW_MODES
+            if applied:
+                self.watcher_modes[watcher_id] = mode
+                peer = self.peers.get(watcher_id)
+                if peer is not None:
+                    peer.set_mode(mode)
+                if self.loopback is not None:
+                    self.loopback.enqueue_control(watcher_id, "set_mode", {"mode": mode}, None)
+            await self.send({
+                "v": ENVELOPE_VERSION, "type": "set_mode_result",
+                "payload": {"to": watcher_id, "mode": mode, "applied": applied},
+            })
+            self.emit("mode_changed", watcher_id=watcher_id, mode=mode, applied=applied)
+            return
+        if message_type == "set_viewport":
+            watcher_id = str(payload.get("from", ""))
+            width = payload.get("width")
+            height = payload.get("height")
+            valid_ints = (
+                isinstance(width, int) and not isinstance(width, bool)
+                and isinstance(height, int) and not isinstance(height, bool)
+                and 320 <= width <= 1920 and 320 <= height <= 1920
+            )
+            applied = bool(watcher_id) and valid_ints
+            if applied and self.loopback is not None:
+                self.loopback.enqueue_control(
+                    watcher_id, "set_viewport",
+                    {"width": width, "height": height, "portrait": height > width}, None,
+                )
+            await self.send({
+                "v": ENVELOPE_VERSION, "type": "set_viewport_result",
+                "payload": {"to": watcher_id, "width": width, "height": height, "applied": applied},
+            })
+            self.emit("viewport_changed", watcher_id=watcher_id, width=width, height=height, applied=applied)
 
     # -- main loop --------------------------------------------------------
 
