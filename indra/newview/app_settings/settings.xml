@@ -3753,6 +3753,28 @@
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>InRealmStreamAudioSource</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional audio capture source for mobile voice-only streaming. Use none unless audio capture is explicitly configured.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string>none</string>
+    </map>
+    <key>InRealmStreamAudioDevice</key>
+    <map>
+      <key>Comment</key>
+      <string>Optional explicit audio device name for dshow/pulse/alsa capture. No device is selected automatically.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
     <key>InRealmStreamFfmpegPath</key>
     <map>
       <key>Comment</key>
