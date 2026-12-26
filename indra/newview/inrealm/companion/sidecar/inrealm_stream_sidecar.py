@@ -248,6 +248,8 @@ def build_audio_capture_command(spec: AudioSpec) -> list[str]:
             "-f", "dshow", "-i", f"audio={device}",
             *common_out,
         ]
+    if spec.source == "loopback":
+        return []
     raise ValueError(f"Unsupported audio source: {spec.source}")
 
 
@@ -370,6 +372,12 @@ class ScreenCaptureTrack(MediaStreamTrack):
         self._capture_generation = 0
         self._paused = False
         self._pause_event: asyncio.Event | None = None
+        self._loopback_pa: Any = None
+        self._loopback_stream: Any = None
+        self._loopback_buf = bytearray()
+        self._loopback_lock = threading.Lock()
+        self._loopback_rate = AUDIO_SAMPLE_RATE
+        self._loopback_channels = AUDIO_CHANNELS
 
     @property
     def paused(self) -> bool:
@@ -396,6 +404,23 @@ class ScreenCaptureTrack(MediaStreamTrack):
         if self._stderr_drain is not None:
             self._stderr_drain.join(timeout=1.0)
             self._stderr_drain = None
+        stream = self._loopback_stream
+        self._loopback_stream = None
+        if stream is not None:
+            try:
+                stream.stop_stream()
+                stream.close()
+            except Exception:
+                pass
+        pa = self._loopback_pa
+        self._loopback_pa = None
+        if pa is not None:
+            try:
+                pa.terminate()
+            except Exception:
+                pass
+        with self._loopback_lock:
+            self._loopback_buf.clear()
 
     def set_viewport(self, width: int, height: int) -> bool:
         """Reconfigure the capture dimensions without renegotiating the peer."""
@@ -574,6 +599,12 @@ class AudioCaptureTrack(MediaStreamTrack):
         self._capture_generation = 0
         self._paused = False
         self._pause_event: asyncio.Event | None = None
+        self._loopback_pa: Any = None
+        self._loopback_stream: Any = None
+        self._loopback_buf = bytearray()
+        self._loopback_lock = threading.Lock()
+        self._loopback_rate = AUDIO_SAMPLE_RATE
+        self._loopback_channels = AUDIO_CHANNELS
 
     @property
     def paused(self) -> bool:
@@ -600,6 +631,23 @@ class AudioCaptureTrack(MediaStreamTrack):
         if self._stderr_drain is not None:
             self._stderr_drain.join(timeout=1.0)
             self._stderr_drain = None
+        stream = self._loopback_stream
+        self._loopback_stream = None
+        if stream is not None:
+            try:
+                stream.stop_stream()
+                stream.close()
+            except Exception:
+                pass
+        pa = self._loopback_pa
+        self._loopback_pa = None
+        if pa is not None:
+            try:
+                pa.terminate()
+            except Exception:
+                pass
+        with self._loopback_lock:
+            self._loopback_buf.clear()
 
     def pause(self) -> None:
         if self._paused:
@@ -622,6 +670,61 @@ class AudioCaptureTrack(MediaStreamTrack):
             self._pause_event.set()
 
     def _start(self) -> None:
+        if self.spec.source == "loopback":
+            if self._loopback_stream is not None:
+                return
+            pyaudio = importlib.import_module("pyaudiowpatch")
+            pa = pyaudio.PyAudio()
+            try:
+                wasapi = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+                default_out = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
+                loopback_dev = None
+                for lb in pa.get_loopback_device_info_generator():
+                    if default_out["name"] in lb["name"]:
+                        loopback_dev = lb
+                        break
+                if loopback_dev is None:
+                    for lb in pa.get_loopback_device_info_generator():
+                        loopback_dev = lb
+                        break
+                if loopback_dev is None:
+                    raise RuntimeError("No Windows WASAPI loopback audio device found")
+                rate = int(round(float(loopback_dev.get("defaultSampleRate", AUDIO_SAMPLE_RATE))))
+                channels = max(1, min(2, int(loopback_dev.get("maxInputChannels", AUDIO_CHANNELS))))
+                self._loopback_rate = rate
+                self._loopback_channels = channels
+                frames_per_buf = max(256, int(rate * 0.02))
+                max_buf_bytes = AUDIO_BYTES_PER_FRAME * 12
+
+                def _cb(in_data: bytes, _frame_count: int, _time_info: Any, _status: int) -> tuple[None, int]:
+                    if in_data:
+                        with self._loopback_lock:
+                            self._loopback_buf.extend(in_data)
+                            if len(self._loopback_buf) > max_buf_bytes:
+                                del self._loopback_buf[: len(self._loopback_buf) - max_buf_bytes]
+                    return (None, pyaudio.paContinue)
+
+                self._loopback_pa = pa
+                self._loopback_stream = pa.open(
+                    format=pyaudio.paInt16,
+                    channels=channels,
+                    rate=rate,
+                    input=True,
+                    input_device_index=int(loopback_dev["index"]),
+                    frames_per_buffer=frames_per_buf,
+                    stream_callback=_cb,
+                )
+                self._loopback_stream.start_stream()
+                self._started_at = time.monotonic()
+            except Exception:
+                try:
+                    pa.terminate()
+                except Exception:
+                    pass
+                self._loopback_pa = None
+                self._loopback_stream = None
+                raise
+            return
         if self._proc is not None:
             return
         if shutil.which(self.spec.ffmpeg) is None:
@@ -636,6 +739,35 @@ class AudioCaptureTrack(MediaStreamTrack):
         self._stderr_drain = StderrDrain(self._proc.stderr)
         self._stderr_drain.start()
         self._started_at = time.monotonic()
+
+    def _read_loopback_frame(self) -> bytes:
+        src_rate = self._loopback_rate
+        src_ch = self._loopback_channels
+        src_samples = max(1, int(round(src_rate * 0.02)))
+        src_bytes = src_samples * src_ch * 2
+        with self._loopback_lock:
+            if len(self._loopback_buf) >= src_bytes:
+                raw = bytes(self._loopback_buf[:src_bytes])
+                del self._loopback_buf[:src_bytes]
+            else:
+                return b"\x00" * AUDIO_BYTES_PER_FRAME
+        if src_rate == AUDIO_SAMPLE_RATE and src_ch == AUDIO_CHANNELS and len(raw) == AUDIO_BYTES_PER_FRAME:
+            return raw
+        # Resample / upmix to 48 kHz stereo s16le if the playback device uses 44.1 kHz or mono.
+        import array
+        samples = array.array("h")
+        samples.frombytes(raw)
+        out = array.array("h", [0] * (AUDIO_SAMPLES_PER_FRAME * AUDIO_CHANNELS))
+        for i in range(AUDIO_SAMPLES_PER_FRAME):
+            src_i = min(src_samples - 1, int(i * src_samples / AUDIO_SAMPLES_PER_FRAME))
+            if src_ch == 1:
+                v = samples[src_i]
+                out[i * 2] = v
+                out[i * 2 + 1] = v
+            else:
+                out[i * 2] = samples[src_i * src_ch]
+                out[i * 2 + 1] = samples[src_i * src_ch + 1]
+        return out.tobytes()
 
     def _read_frame(self, proc: subprocess.Popen[bytes] | None = None) -> bytes | None:
         if proc is None:
@@ -669,9 +801,12 @@ class AudioCaptureTrack(MediaStreamTrack):
                 raise MediaStreamError
             self._start()
             generation = self._capture_generation
-            proc = self._proc
-            loop = asyncio.get_running_loop()
-            data = await loop.run_in_executor(None, self._read_frame, proc)
+            if self.spec.source == "loopback":
+                data = self._read_loopback_frame()
+            else:
+                proc = self._proc
+                loop = asyncio.get_running_loop()
+                data = await loop.run_in_executor(None, self._read_frame, proc)
             if generation != self._capture_generation and self.readyState == "live":
                 continue
             if data is None:
@@ -1682,7 +1817,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--y", type=int, default=0)
     parser.add_argument("--window-title", default="", help="gdigrab: capture only the window with this title")
     parser.add_argument("--window-hwnd", default="", help="gdigrab: capture only the native Windows window handle (hex or decimal)")
-    parser.add_argument("--audio", choices=["none", "lavfi", "pulse", "alsa", "dshow"], default="none",
+    parser.add_argument("--audio", choices=["none", "lavfi", "pulse", "alsa", "dshow", "loopback"], default="none",
                         help="Optional audio capture source (lavfi is a self-test tone)")
     parser.add_argument("--audio-device", default="", help="Device name for pulse/alsa/dshow audio capture")
     parser.add_argument("--audio-uplink-device", default=os.environ.get("INREALM_AUDIO_UPLINK_DEVICE", ""),
