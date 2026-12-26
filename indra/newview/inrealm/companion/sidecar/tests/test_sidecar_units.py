@@ -222,6 +222,58 @@ class AudioUplinkSinkTests(unittest.TestCase):
         self.assertEqual(stream.stopped, 1)
         self.assertEqual(stream.closed, 1)
 
+    def test_sink_close_waits_for_inflight_worker_thread_write(self) -> None:
+        import threading
+        import types
+
+        started = threading.Event()
+        release = threading.Event()
+        closed = threading.Event()
+        order: list[str] = []
+
+        class FakeArray:
+            def tobytes(self) -> bytes:
+                return b"pcm"
+
+        class FakeFrame:
+            def to_ndarray(self) -> FakeArray:
+                return FakeArray()
+
+        class FakeResampler:
+            def resample(self, frame):
+                return [FakeFrame()]
+
+        class FakeStream:
+            def write(self, data: bytes) -> None:
+                started.set()
+                release.wait(timeout=2)
+                order.append("write_finished")
+
+            def stop(self) -> None:
+                order.append("stopped")
+
+            def close(self) -> None:
+                order.append("closed")
+                closed.set()
+
+        sink = sidecar.AudioUplinkSink.__new__(sidecar.AudioUplinkSink)
+        sink._stream = FakeStream()
+        sink._resampler = FakeResampler()
+        sink._closed = False
+        sink._lock = threading.Lock()
+        writer = threading.Thread(target=sink.write_frame, args=(object(),))
+        closer = threading.Thread(target=sink.close)
+        writer.start()
+        self.assertTrue(started.wait(timeout=1))
+        closer.start()
+        self.assertFalse(closed.wait(timeout=0.05))
+        release.set()
+        writer.join(timeout=1)
+        closer.join(timeout=1)
+        self.assertFalse(writer.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(order, ["write_finished", "stopped", "closed"])
+
     def test_sink_rejects_an_implicit_or_empty_device(self) -> None:
         with self.assertRaisesRegex(ValueError, "explicit audio uplink output device"):
             sidecar.AudioUplinkSink(" ")
