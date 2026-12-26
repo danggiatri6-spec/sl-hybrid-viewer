@@ -227,6 +227,54 @@ class AudioUplinkSinkTests(unittest.TestCase):
             sidecar.AudioUplinkSink(" ")
 
 
+
+class AudioUplinkPeerTests(unittest.TestCase):
+    def test_remote_microphone_frames_are_forwarded_to_the_configured_sink(self) -> None:
+        import asyncio
+        import types
+
+        emitted = []
+
+        class FakeTrack:
+            kind = "audio"
+
+            def __init__(self):
+                self.frames = [object(), object()]
+                self.stopped = False
+
+            async def recv(self):
+                if self.frames:
+                    return self.frames.pop(0)
+                raise sidecar.MediaStreamError
+
+            def stop(self):
+                self.stopped = True
+
+        class FakeSink:
+            def __init__(self):
+                self.frames = []
+
+            def write_frame(self, frame):
+                self.frames.append(frame)
+
+        async def scenario():
+            fake_sidecar = types.SimpleNamespace(
+                watcher_presets={}, watcher_modes={}, preset="480p24",
+                emit=lambda event, **fields: emitted.append((event, fields)),
+            )
+            peer = sidecar.PeerSession(fake_sidecar, "watcher-1")
+            peer.pc = object()
+            peer.audio_uplink_sink = FakeSink()
+            track = FakeTrack()
+            await peer._consume_microphone(track)
+            self.assertEqual(len(peer.audio_uplink_sink.frames), 2)
+            self.assertTrue(track.stopped)
+            peer.pc = None
+            peer.audio_uplink_sink = None
+
+        asyncio.run(scenario())
+
+
 class GatewayHelperTests(unittest.TestCase):
     def test_signaling_url_maps_http_schemes(self) -> None:
         created = {"id": "ss_abc"}
