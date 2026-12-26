@@ -130,6 +130,8 @@ def main() -> None:
             }
     assert entries["InRealmOwnerApiKey"]["Persist"] == "0"
     assert entries["InRealmStreamAutoControl"]["Value"] == "0"
+    assert entries["InRealmStreamAudioSource"]["Value"] == "none"
+    assert entries["InRealmStreamAudioUplinkDevice"]["Value"] == ""
 
     # Only explicit runtime files and optional frozen executable are packaged.
     assert "def _add_inrealm_sidecar" in manifest and 'dst="sidecar"' in manifest
