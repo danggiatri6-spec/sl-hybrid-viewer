@@ -170,6 +170,7 @@ class SourceGuardTests(unittest.TestCase):
     def test_creator_to_player_teardown_retained(self) -> None:
         vm = read("llviewermenu.cpp")
         teardown = func_body(vm, "void forcePlayerMode()\n    {")
+        self.assertNotIn('if (!gSavedSettings.getBOOL("InRealmCreatorMode"))', teardown)
         self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', teardown)
         self.assertIn("leaveBuildMode();", teardown)
         self.assertIn("LLToolPie::getInstance()", teardown)
@@ -202,7 +203,10 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("ServerBuildPermission::Denied", fetch)
         self.assertIn("ServerBuildPermission::Unknown, true", fetch)
         self.assertIn("ServerBuildPermission::Allowed", fetch)
-        self.assertIn('json_get_bool(object, "managed", false)', fetch)
+        self.assertIn('object.if_contains("managed")', fetch)
+        self.assertIn("!managed_value || !managed_value->is_bool()", fetch)
+        self.assertIn("returned_parcel.empty()", fetch)
+        self.assertIn("managed_value->as_bool()", fetch)
         self.assertIn("managed);", fetch)
         self.assertIn("inrealm_gate::reset();", fetch)  # offline path
         change = func_body(bridge, "void InRealmSlHostBridge::onAgentParcelChanged()")
