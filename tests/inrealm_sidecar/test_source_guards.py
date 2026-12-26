@@ -98,7 +98,7 @@ def main() -> None:
     assert "(width % 2) == 0" in policy and "(height % 2) == 0" in policy
     assert '"portrait720p30": (720, 1280, 30)' in sidecar
     assert 'mode == "text_only"' in sidecar and 'mode == "video"' in sidecar
-    assert "Native Viewer" in (base / "inrealm/companion/sidecar/README.md").read_text()
+    assert "native Viewer" in (base / "inrealm/companion/sidecar/README.md").read_text()
 
     # Owner credential is session-only; mobile control is disabled by default.
     xml_root = ET.parse(base / "app_settings/settings.xml").getroot()
