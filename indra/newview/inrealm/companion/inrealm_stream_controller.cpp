@@ -181,7 +181,7 @@ bool InRealmStreamController::start(const std::string& options, std::string& det
     if (spec.preset.empty()) spec.preset = "480p24";
     spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle");
     spec.ffmpeg_path = gSavedSettings.getString("InRealmStreamFfmpegPath");
-    spec.max_watchers = 4;
+    spec.max_watchers = 1; // One single-use watch ticket is issued by the current Sidecar flow.
 
     bool allow_control = gSavedSettings.getBOOL("InRealmStreamAutoControl");
     std::istringstream options_stream(options);
