@@ -146,7 +146,7 @@ AUDIO_SAMPLES_PER_FRAME = 960  # 20 ms at 48 kHz, as required by Opus/WebRTC
 AUDIO_BYTES_PER_FRAME = AUDIO_SAMPLES_PER_FRAME * AUDIO_CHANNELS * 2  # s16le
 
 # Application-level ping cadence; refreshed from gateway heartbeat_seconds.
-DEFAULT_HEARTBEAT_INTERVAL = 15.0
+DEFAULT_HEARTBEAT_INTERVAL = 10.0
 
 
 class StderrDrain:
@@ -1567,7 +1567,7 @@ class StreamSidecar:
                     }, handle)
 
             try:
-                async with http.ws_connect(self.ws_url, heartbeat=20, max_msg_size=MAX_MESSAGE_BYTES) as ws:
+                async with http.ws_connect(self.ws_url, heartbeat=10, max_msg_size=MAX_MESSAGE_BYTES) as ws:
                     self.ws = ws
                     await self.send({
                         "v": ENVELOPE_VERSION, "type": "hello",
