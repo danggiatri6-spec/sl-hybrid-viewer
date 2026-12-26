@@ -298,6 +298,9 @@ class SourceGuardTests(unittest.TestCase):
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         # bridge cpp lives outside indra/newview, so it includes the gate header by relative path
         self.assertIn('llinrealmcreatorgate.h"', bridge)
+        anchor_cmd = func_body(bridge, "void InRealmSlHostBridge::applyAnchorChatCommandAsync(")
+        self.assertIn("if (!inrealm_gate::isCreatorModeActive())", anchor_cmd)
+        self.assertIn("scene placement commands require Full Mode", anchor_cmd)
         fetch = func_body(bridge, "void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(")
         self.assertIn('"/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission"', fetch)
         self.assertIn("getRawAndSuspend(", fetch)
