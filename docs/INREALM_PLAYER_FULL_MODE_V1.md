@@ -16,7 +16,7 @@ Player Mode retains normal use of the Viewer:
 - Enter and view an approved InRealm scene.
 - Walk, fly, use the native view controls, and interact with permitted SL content.
 - Use nearby chat, voice/audio, social features, and permitted scene media.
-- View and manage personal avatar appearance, outfits, wearables, gestures, and inventory that do not create or alter scene content.
+- View and manage personal avatar appearance, outfits, wearables, gestures, and inventory that do not create or alter scene content. Personal texture, sound, and animation uploads to inventory remain available.
 - View terrain, water, environment, and deployed scene objects.
 
 Player Mode does not authorize scene authoring:
@@ -72,12 +72,12 @@ Mobile touch/control permission is separate from Full Mode. Remote mobile contro
 - Denied, malformed, stale, or mismatched parcel permission responses keep Player Mode.
 - Parcel changes revoke the old grant before the next lookup.
 - Full-to-Player transition closes authoring UI and restores the normal tool.
-- Upload, inventory creation, model preview, GLTF/material editors, primitive creation, world-object drag/drop Rez, task-inventory changes (including script-editor WebSocket save/create/delete/modify and script run/reset/recompile paths), object deletion/linking/duplication/drop-to-world, estate-wide object deletion, region-flag writes, transform/property updates, shape/texture/material/media writes, undo/redo, godlike object requests, and tool selection are guarded by the effective Full Mode state.
+- Scene model/material/script/bulk uploads, inventory creation for scene assets, model preview, GLTF/material editors, primitive creation, world-object drag/drop Rez, task-inventory changes (including script-editor WebSocket save/create/delete/modify and script run/reset/recompile paths), object deletion/linking/duplication/drop-to-world, estate-wide object deletion, region-flag writes, transform/property updates, shape/texture/material/media writes, undo/redo, godlike object requests, and tool selection are guarded by the effective Full Mode state.
 - Shared environment/radio saves target the server-approved scene bound to the current parcel and use the verified Viewer session. The backend re-checks the parcel's Full Mode ACL; the gateway's scene-use permission is not an edit grant.
 - Saving a new cloud scene creates a revision and submits it as `pending_review`; it is not live or deployable until a separate InRealm administrator approves it. Full Mode is not publication approval. Scene-pack submission still requires the configured per-owner API credential; the parcel ACL does not mint or replace that credential.
 - Parcel Full Mode access does not transfer ownership of placed instances. The current backend continues to enforce per-instance ownership for copy/modify/delete; a parcel builder's ability to create new instances is separate from another avatar's instance ownership.
 - Scene bridge copy, transform, delete, inventory placement, local export, and cloud review submission are guarded by the effective Full Mode state.
 - Backend mutating endpoints independently enforce the parcel build ACL.
-- Player avatar/outfit, chat, voice, camera, movement, and scene viewing remain available.
+- Personal texture/sound/animation uploads, avatar/outfit, chat, voice, camera, movement, and scene viewing remain available in Player Mode.
 
 A passing source-guard or policy unit test is not a substitute for the full Viewer build and an in-world Windows regression session.
