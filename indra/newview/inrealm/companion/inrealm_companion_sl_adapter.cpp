@@ -97,7 +97,11 @@ std::string stringValue(const boost::json::object& o,const char* k)
 }
 void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::json::value& p)
 {
-    if(!InRealmCompanionBridge::getInstance().isMobileStreamActive()||!p.is_object()) return;
+    if(!InRealmCompanionBridge::getInstance().isMobileStreamActive()
+        || !p.is_object() || !gAgent.getRegion() || gAgent.getID().isNull())
+    {
+        return;
+    }
     const auto& o=p.as_object();
     if(t=="move") { MobileMoveCommand c; F32 x=0,y=0; if(!number(o,"x",x)||!number(o,"y",y)||!boolean(o,"run",c.run)||!boolean(o,"fly",c.fly)||!boolean(o,"stand_up",c.stand_up))return; c.x=x;c.y=y;applyMove(c); }
     else if(t=="camera") { MobileCameraCommand c; if(!number(o,"delta_yaw",c.delta_yaw)||!number(o,"delta_pitch",c.delta_pitch)||!number(o,"delta_zoom",c.delta_zoom)||!boolean(o,"toggle_mouselook",c.toggle_mouselook))return;applyCamera(c); }
