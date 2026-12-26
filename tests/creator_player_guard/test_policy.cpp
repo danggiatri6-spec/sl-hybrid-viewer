@@ -6,7 +6,7 @@
  * $/LicenseInfo$
  */
 
-// Standalone unit test for Player-mode authoring classification policy.
+// Standalone unit test for Player Mode / Full Mode authoring classification policy.
 // Compiles without any Firestorm/LL libraries on Linux, Windows or macOS.
 #include "llinrealmauthoringpolicy.h"
 
@@ -63,7 +63,7 @@ int main()
         check(canPerformAuthoring(false, isUploadLocationAction(action)), "player allowed folder setting action");
     }
 
-    // Creator mode allows every authoring action in the policy.
+    // Full Mode allows every authoring action in the policy.
     check(canPerformAuthoring(true, true), "creator allowed lsl/material");
 
     // Server build-permission gate (offline / no cloud parcel => local toggle governs).
@@ -71,18 +71,18 @@ int main()
     check(canEnterAuthoringMode(false, P::Unknown), "offline: local toggle allowed");
     check(canEnterAuthoringMode(false, P::Denied), "no active gate: stale Denied ignored");
     check(canEnterAuthoringMode(false, P::Allowed), "offline allowed");
-    check(!canEnterAuthoringMode(true, P::Unknown), "pending server answer: Creator denied until explicitly allowed");
+    check(!canEnterAuthoringMode(true, P::Unknown), "pending server answer: Full Mode denied until explicitly allowed");
     check(canEnterAuthoringMode(true, P::Allowed), "server allowed: toggle allowed");
-    check(!canEnterAuthoringMode(true, P::Denied), "server denied: cannot enter Creator mode");
+    check(!canEnterAuthoringMode(true, P::Denied), "server denied: cannot enter Full Mode");
     check(!effectiveCreatorModeEnabled(true, true, P::Unknown), "raw setting cannot bypass unresolved server gate");
     check(!effectiveCreatorModeEnabled(true, true, P::Denied), "raw setting cannot bypass server denial");
-    check(effectiveCreatorModeEnabled(true, true, P::Allowed), "explicit server grant enables Creator state");
+    check(effectiveCreatorModeEnabled(true, true, P::Allowed), "explicit server grant enables Full Mode state");
     check(!effectiveCreatorModeEnabled(false, true, P::Allowed), "disabled setting keeps Player state");
-    check(effectiveCreatorModeEnabled(true, false, P::Unknown), "offline local Creator setting remains available");
+    check(effectiveCreatorModeEnabled(true, false, P::Unknown), "offline local Full Mode setting remains available");
 
     check(!shouldForceExitAuthoring(false, true, P::Denied), "player already off: nothing to force");
     check(!shouldForceExitAuthoring(true, false, P::Denied), "gate inactive: never force exit");
-    check(!shouldForceExitAuthoring(true, true, P::Allowed), "allowed keeps Creator mode");
+    check(!shouldForceExitAuthoring(true, true, P::Allowed), "allowed keeps Full Mode");
     check(shouldForceExitAuthoring(true, true, P::Unknown), "unknown permission forces Player during parcel transition");
     check(shouldForceExitAuthoring(true, true, P::Denied), "creator on denied parcel: force exit");
     return 0;
