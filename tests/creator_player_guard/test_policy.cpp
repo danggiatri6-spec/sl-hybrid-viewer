@@ -34,9 +34,14 @@ int main()
     check(!canPerformAuthoring(false, isInventoryAuthoringType("material")), "player blocked from new material");
 
     const char* upload_actions[] = {
-        "upload_texture", "upload_sound", "upload_animation", "upload_model",
-        "upload_pbr_material", "upload_bulk", "upload_future_mesh"
+        "upload_model", "upload_pbr_material", "upload_bulk", "upload_script", "upload_future_mesh"
     };
+    const char* personal_upload_actions[] = { "upload_texture", "upload_sound", "upload_animation" };
+    for (const char* action : personal_upload_actions)
+    {
+        check(!isUploadLocationAction(action), "personal inventory upload remains available in Player Mode");
+        check(canPerformAuthoring(false, isUploadLocationAction(action)), "player allowed personal inventory upload");
+    }
     for (const char* action : upload_actions)
     {
         check(isUploadLocationAction(action), "upload action classified as authoring");
