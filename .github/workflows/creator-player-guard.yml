@@ -1,5 +1,9 @@
 name: InRealm Full Mode / Player Mode Guard
 
+concurrency:
+  group: inrealm-full-player-guard-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
