@@ -870,16 +870,6 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     // build access, keep Full Mode closed for the active cloud parcel.
     inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
-    std::string region_name;
-    std::string region_corner;
-    if (LLViewerRegion* active_region = gAgent.getRegion())
-    {
-        region_name = active_region->getName();
-        const LLVector3d origin_global = active_region->getOriginGlobal();
-        std::ostringstream corner_ss;
-        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
-        region_corner = corner_ss.str();
-    }
     if (identity_headers.empty())
     {
         // No verified viewer session bound to this SL avatar yet: inventory
@@ -991,6 +981,16 @@ void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& par
     // period before the viewer session has finished verification.
     inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
+    std::string region_name;
+    std::string region_corner;
+    if (LLViewerRegion* active_region = gAgent.getRegion())
+    {
+        region_name = active_region->getName();
+        const LLVector3d origin_global = active_region->getOriginGlobal();
+        std::ostringstream corner_ss;
+        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+        region_corner = corner_ss.str();
+    }
     if (identity_headers.empty())
     {
         // Verified viewer session not ready yet: verifyViewerSessionAsync re-runs
