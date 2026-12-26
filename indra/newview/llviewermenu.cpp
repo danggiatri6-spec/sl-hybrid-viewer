@@ -3310,7 +3310,9 @@ namespace inrealm_gate
     {
         inrealm_authoring::ServerBuildPermission g_server_permission =
             inrealm_authoring::ServerBuildPermission::Unknown;
-        bool g_server_gate_active = false;
+        // A persisted Full Mode preference must never grant authoring before the
+        // active parcel has been proven unmanaged or explicitly build-enabled.
+        bool g_server_gate_active = true;
     }
 
     inrealm_authoring::ServerBuildPermission serverPermission()
@@ -3349,7 +3351,7 @@ namespace inrealm_gate
             gBasicToolset->selectTool(LLToolPie::getInstance());
         }
 
-        // Close every Creator-only floater that may have been opened before
+        // Close every Full-Mode-only floater that may have been opened before
         // switching modes. Handler guards remain the second line of defense;
         // this prevents stale authoring UI from remaining interactive/visible.
         static const char* creator_floaters[] =
