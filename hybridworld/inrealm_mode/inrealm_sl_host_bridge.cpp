@@ -3637,7 +3637,7 @@ bool InRealmSlHostBridge::exportLocalScenePackToFile(const std::string& title, c
     return true;
 }
 
-void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
+void InRealmSlHostBridge::submitCurrentSceneForReview(const std::string& title)
 {
     if (!inrealm_gate::isCreatorModeActive())
     {
@@ -3654,7 +3654,7 @@ void InRealmSlHostBridge::publishCurrentSceneToCloud(const std::string& title)
     }
     const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
     const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
-    // Surfaces success only after backend confirms PATCH + revision + publish + GET verification.
+    // Surfaces success only after backend confirms PATCH + revision + admin-review submission + GET verification.
     scene_builder_.saveAndSubmitForReviewAsync(
         api_base, owner_key, clean_title,
         [](bool ok, const std::string& msg) {
