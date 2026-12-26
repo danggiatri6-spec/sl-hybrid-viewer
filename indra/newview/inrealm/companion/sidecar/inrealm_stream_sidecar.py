@@ -689,6 +689,8 @@ class PeerSession:
         self.pc: RTCPeerConnection | None = None
         self.track: ScreenCaptureTrack | None = None
         self.audio_track: AudioCaptureTrack | None = None
+        self.audio_uplink_sink: AudioUplinkSink | None = None
+        self.audio_uplink_task: asyncio.Task | None = None
         self.preset = sidecar.watcher_presets.get(watcher_id, sidecar.preset)
         self.mode = sidecar.watcher_modes.get(watcher_id, "video")
         self.state = "new"
