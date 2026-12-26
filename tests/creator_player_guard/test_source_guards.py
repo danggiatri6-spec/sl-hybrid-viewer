@@ -145,6 +145,28 @@ class SourceGuardTests(unittest.TestCase):
             self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', source, name)
 
 
+    def test_full_mode_starts_fail_closed_and_uses_product_label(self) -> None:
+        vm = read("llviewermenu.cpp")
+        self.assertIn("bool g_server_gate_active = true;", vm)
+        self.assertIn("effectiveCreatorModeEnabled(", func_body(vm, "bool isCreatorModeActive()"))
+        menu_xml = (NEWVIEW / "skins" / "default" / "xui" / "en" / "menu_viewer.xml").read_text(encoding="utf-8")
+        self.assertIn('label="Full Mode"', menu_xml)
+        self.assertNotIn('label="Creator Mode"', menu_xml)
+
+    def test_scene_mutation_bridge_uses_effective_full_mode_gate(self) -> None:
+        bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
+        self.assertIn('llinrealmcreatorgate.h"', bridge)
+        self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 7)
+        self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', bridge)
+        for message in (
+            "requires Full Mode (Player Mode is read-only)",
+            "copying scene objects requires Full Mode",
+            "editing scene objects requires Full Mode",
+            "deleting scene objects requires Full Mode",
+            "placing inventory objects requires Full Mode",
+        ):
+            self.assertIn(message, bridge)
+
     def test_creator_to_player_teardown_retained(self) -> None:
         vm = read("llviewermenu.cpp")
         teardown = func_body(vm, "void forcePlayerMode()\n    {")
