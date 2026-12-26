@@ -115,7 +115,7 @@ ENVELOPE_VERSION = 1
 # Mobile Companion commands allowed through the local loopback bridge (strict
 # non-authoring allowlist; no build/upload/delete/publish/pay command exists).
 COMPANION_COMMANDS = frozenset({
-    "move", "camera", "tap_pick", "object_action", "send_chat", "set_mode", "set_viewport",
+    "move", "camera", "tap_pick", "object_action", "send_chat", "set_mode", "set_viewport", "reset_viewport",
 })
 COMPANION_BRIDGE_EVENT_MAP = {
     "pick_result": "pick_result",
@@ -1161,6 +1161,8 @@ class StreamSidecar:
                 stats = await peer.emit_stats()
                 self.last_stats[watcher_id] = stats
                 await peer.stop()
+            if not self.peers and self.loopback is not None:
+                self.loopback.enqueue_control(watcher_id, "reset_viewport", {}, None)
             self.emit("watcher_left", watcher_id=watcher_id)
             if self.args.exit_on_watcher_leave and self.watchers_seen > 0 and not self.peers:
                 self.stop_event.set()
