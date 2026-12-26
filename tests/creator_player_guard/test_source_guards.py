@@ -342,7 +342,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn('gSavedSettings.setBOOL("InRealmCreatorMode", false);', teardown)
         self.assertIn("leaveBuildMode();", teardown)
         self.assertIn("LLToolPie::getInstance()", teardown)
-        self.assertIn('"preview_script"', teardown)
+        self.assertIn('"preview_scriptedit"', teardown)
         self.assertIn('LLFloaterReg::hideInstance(floater_name);', teardown)
         toggle = class_body(vm, "LLInRealmToggleCreatorMode")
         self.assertIn("inrealm_gate::toggleCreatorMode()", toggle)
