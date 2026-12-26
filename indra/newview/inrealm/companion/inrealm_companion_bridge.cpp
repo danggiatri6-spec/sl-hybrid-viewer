@@ -127,6 +127,11 @@ bool valid(std::string_view type, const boost::json::value& payload)
         return policy::isValidQualityPreset(std::string_view(preset.c_str(), preset.size()));
     }
 
+    if (type == "reset_viewport")
+    {
+        return object.empty();
+    }
+
     if (type == "set_viewport")
     {
         const auto* width = object.if_contains("width");
