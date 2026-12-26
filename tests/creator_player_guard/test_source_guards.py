@@ -299,7 +299,7 @@ class SourceGuardTests(unittest.TestCase):
     def test_scene_mutation_bridge_uses_effective_full_mode_gate(self) -> None:
         bridge = (ROOT / "hybridworld" / "inrealm_mode" / "inrealm_sl_host_bridge.cpp").read_text(encoding="utf-8")
         self.assertIn('llinrealmcreatorgate.h"', bridge)
-        self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 8)
+        self.assertEqual(bridge.count("if (!inrealm_gate::isCreatorModeActive())"), 9)
         self.assertNotIn('gSavedSettings.getBOOL("InRealmCreatorMode")', bridge)
         for signature in (
             "void InRealmSlHostBridge::copyParcelInstanceAsync(",
@@ -311,6 +311,12 @@ class SourceGuardTests(unittest.TestCase):
         ):
             body = func_body(bridge, signature)
             self.assertIn("if (!inrealm_gate::isCreatorModeActive())", body, signature)
+
+        save_scene_start = bridge.index('if (lower_verb == "save_scene")')
+        save_scene_end = bridge.index('if (lower_verb == "save_env"', save_scene_start)
+        save_scene_block = bridge[save_scene_start:save_scene_end]
+        self.assertIn("if (!inrealm_gate::isCreatorModeActive())", save_scene_block)
+        self.assertIn("scene publishing requires Full Mode", save_scene_block)
 
         save_env_start = bridge.index('if (lower_verb == "save_env")')
         save_env_end = bridge.index('if (lower_verb == "aurora"', save_env_start)
