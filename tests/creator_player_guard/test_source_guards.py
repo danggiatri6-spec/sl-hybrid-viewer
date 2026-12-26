@@ -243,6 +243,27 @@ class SourceGuardTests(unittest.TestCase):
             self.assertNotIn(f'message_name == "{player_message}"', message_guard)
         self.assertIn('message_name == "ObjectDrop"', message_guard)
 
+    def test_selection_property_setters_guarded(self) -> None:
+        sel = read("llselectmgr.cpp")
+        for sig in (
+            "bool LLSelectMgr::selectionSetImage(", "bool LLSelectMgr::selectionSetGLTFMaterial(",
+            "void LLSelectMgr::selectionSetColor(", "void LLSelectMgr::selectionSetColorOnly(",
+            "void LLSelectMgr::selectionSetAlphaOnly(", "void LLSelectMgr::selectionSetBumpmap(",
+            "void LLSelectMgr::selectionSetTexGen(", "void LLSelectMgr::selectionSetShiny(",
+            "void LLSelectMgr::selectionSetFullbright(", "void LLSelectMgr::selectionSetMedia(",
+            "void LLSelectMgr::selectionSetGlow(", "void LLSelectMgr::selectionSetMaterialParams(",
+            "void LLSelectMgr::selectionSetPhysicsType(", "void LLSelectMgr::selectionSetFriction(",
+            "void LLSelectMgr::selectionSetGravity(", "void LLSelectMgr::selectionSetDensity(",
+            "void LLSelectMgr::selectionSetRestitution(", "void LLSelectMgr::selectionSetMaterial(",
+            "void LLSelectMgr::selectionSetIncludeInSearch(", "void LLSelectMgr::selectionSetClickAction(",
+            "void LLSelectMgr::selectionSetObjectPermissions(", "void LLSelectMgr::selectionSetObjectName(",
+            "void LLSelectMgr::selectionSetObjectDescription(", "void LLSelectMgr::selectionSetObjectCategory(",
+            "void LLSelectMgr::selectionSetObjectSaleInfo(",
+        ):
+            body = func_body(sel, sig)
+            self.assertIn(GUARD, body, sig)
+            self.assertIn("return false;" if sig.startswith("bool ") else "return;", body, sig)
+
     def test_native_primitive_creation_and_duplicate_guarded(self) -> None:
         placer = read("lltoolplacer.cpp")
         self.assertIn('#include "llinrealmcreatorgate.h"', placer)
