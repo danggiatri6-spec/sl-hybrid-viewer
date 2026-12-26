@@ -1232,7 +1232,7 @@ std::string InRealmSceneBuilder::buildManifestJson(const std::string& scene_id, 
             asset_path = item.cloud_asset_path;
         } else {
             // Placeholders without a model asset are not valid Scene Pack models;
-            // saveAndPublishSceneAsync rejects them before creating a scene.
+            // saveAndSubmitForReviewAsync rejects them before creating a scene.
             continue;
         }
         if (!isValidModelAssetPath(asset_path)) continue;
