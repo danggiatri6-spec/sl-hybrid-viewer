@@ -1256,8 +1256,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--companion-discovery-file", default=None,
                         help="Path of 0600 JSON file with loopback port/token for the Viewer (default: tempdir)")
     args = parser.parse_args(argv)
-    if not args.owner_key:
-        parser.error("--owner-key or INREALM_OWNER_API_KEY is required")
+    if not args.owner_key and not args.check_deps:
+        parser.error("--owner-key or INREALM_OWNER_API_KEY is required unless running dependency preflight")
     if not (0 <= args.companion_port <= 65535):
         parser.error("--companion-port must be between 0 and 65535")
     if args.companion_token and (len(args.companion_token) < 16 or not args.companion_token.isascii()):
