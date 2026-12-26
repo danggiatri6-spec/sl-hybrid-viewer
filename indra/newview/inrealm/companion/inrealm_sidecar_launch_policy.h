@@ -35,6 +35,8 @@ struct SidecarLaunchSpec
     std::string window_title;
     std::string window_handle; // native Windows HWND encoded as 0x... for gdigrab
     std::string ffmpeg_path; // optional absolute path to bundled/system FFmpeg
+    std::string audio_source{"none"}; // none | dshow | pulse | alsa | lavfi
+    std::string audio_device; // explicit device name; never inferred or enabled by default
     std::string ready_file;
     std::string discovery_file;
     std::string log_file;
@@ -60,6 +62,12 @@ inline bool containsControlOrSpace(std::string_view text, bool allow_space)
 inline bool isValidSidecarSource(std::string_view source)
 {
     return source == "x11" || source == "gdigrab" || source == "lavfi";
+}
+
+inline bool isValidAudioSource(std::string_view source)
+{
+    return source == "none" || source == "dshow" || source == "pulse"
+        || source == "alsa" || source == "lavfi";
 }
 
 inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* reason = nullptr)
@@ -101,6 +109,12 @@ inline bool validateSidecarLaunchSpec(const SidecarLaunchSpec& s, std::string* r
     }
     if (!s.ffmpeg_path.empty() && containsControlOrSpace(s.ffmpeg_path, true))
         return fail("invalid ffmpeg_path");
+    if (!isValidAudioSource(s.audio_source))
+        return fail("invalid audio_source");
+    if (!s.audio_device.empty() && containsControlOrSpace(s.audio_device, true))
+        return fail("invalid audio_device");
+    if (s.audio_source == "none" && !s.audio_device.empty())
+        return fail("audio_device requires an audio source");
     if (s.max_watchers < 1 || s.max_watchers > 4)
         return fail("max_watchers out of range 1..4");
     if (s.discovery_file.empty() || s.ready_file.empty() || s.log_file.empty())
@@ -119,7 +133,7 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
         "--api-base", s.api_base,
         "--source", s.source,
         "--preset", s.preset,
-        "--audio", "none",
+        "--audio", s.audio_source,
         "--max-watchers", std::to_string(s.max_watchers),
         "--ready-file", s.ready_file,
         "--companion-discovery-file", s.discovery_file
@@ -128,6 +142,7 @@ inline std::vector<std::string> buildSidecarArgv(const SidecarLaunchSpec& s, boo
     if (!s.window_title.empty()) { args.push_back("--window-title"); args.push_back(s.window_title); }
     if (!s.window_handle.empty()) { args.push_back("--window-hwnd"); args.push_back(s.window_handle); }
     if (!s.ffmpeg_path.empty()) { args.push_back("--ffmpeg"); args.push_back(s.ffmpeg_path); }
+    if (!s.audio_device.empty()) { args.push_back("--audio-device"); args.push_back(s.audio_device); }
     if (allow_control)
     {
         rest.push_back("--allow-control");
