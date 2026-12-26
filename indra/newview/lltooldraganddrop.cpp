@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 #include "lltooldraganddrop.h"
 
 // library headers
@@ -938,6 +939,8 @@ bool LLToolDragAndDrop::handleDropMaterialProtections(LLViewerObject* hit_obj,
                                                      LLToolDragAndDrop::ESource source,
                                                      const LLUUID& src_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     if (!item) return false;
 
     // Always succeed if....
@@ -1163,6 +1166,8 @@ void LLToolDragAndDrop::dropTextureAllFaces(LLViewerObject* hit_obj,
                                             const LLUUID& src_id,
                                             bool remove_pbr)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!item)
     {
         LL_WARNS() << "LLToolDragAndDrop::dropTextureAllFaces no texture item." << LL_ENDL;
@@ -1556,6 +1561,8 @@ void LLToolDragAndDrop::dropMesh(LLViewerObject* hit_obj,
                                  LLToolDragAndDrop::ESource source,
                                  const LLUUID& src_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!item)
     {
         LL_WARNS() << "no inventory item." << LL_ENDL;
@@ -1584,6 +1591,8 @@ void LLToolDragAndDrop::dropTexture(LLViewerObject* hit_obj,
                                     bool remove_pbr,
                                     S32 tex_channel)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLSelectNode* nodep = nullptr;
     if (hit_obj->isSelected())
     {
@@ -1687,6 +1696,8 @@ void LLToolDragAndDrop::dropTextureOneFace(LLViewerObject* hit_obj,
                                            bool remove_pbr,
                                            S32 tex_channel)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (hit_face == -1) return;
     if (!item)
     {
@@ -1848,6 +1859,8 @@ void LLToolDragAndDrop::dropObject(LLViewerObject* raycast_target,
                    bool from_task_inventory,
                    bool remove_from_inventory)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLViewerRegion* regionp = LLWorld::getInstance()->getRegionFromPosGlobal(mLastHitPos);
     if (!regionp)
     {
@@ -2011,6 +2024,8 @@ void LLToolDragAndDrop::dropInventory(LLViewerObject* hit_obj,
                                       LLToolDragAndDrop::ESource source,
                                       const LLUUID& src_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // *HACK: In order to resolve SL-22177, we need to block drags
     // from notecards and objects onto other objects.
     if ((SOURCE_WORLD == LLToolDragAndDrop::getInstance()->mSource)
@@ -2393,6 +2408,8 @@ EAcceptance LLToolDragAndDrop::dad3dRezAttachmentFromInv(
 EAcceptance LLToolDragAndDrop::dad3dRezObjectOnLand(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     if (mSource == SOURCE_WORLD)
     {
         return dad3dRezFromObjectOnLand(obj, face, mask, drop);
@@ -2454,6 +2471,8 @@ EAcceptance LLToolDragAndDrop::dad3dRezObjectOnLand(
 EAcceptance LLToolDragAndDrop::dad3dRezObjectOnObject(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     // handle objects coming from object inventory
     if (mSource == SOURCE_WORLD)
     {
@@ -3199,6 +3218,8 @@ EAcceptance LLToolDragAndDrop::dad3dGiveInventoryCategory(
 EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnLand(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     LL_DEBUGS() << "LLToolDragAndDrop::dad3dRezFromObjectOnLand()" << LL_ENDL;
     LLViewerInventoryItem* item = NULL;
     LLViewerInventoryCategory* cat = NULL;
@@ -3220,6 +3241,8 @@ EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnLand(
 EAcceptance LLToolDragAndDrop::dad3dRezFromObjectOnObject(
     LLViewerObject* obj, S32 face, MASK mask, bool drop)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return ACCEPT_NO;
+
     LL_DEBUGS() << "LLToolDragAndDrop::dad3dRezFromObjectOnObject()" << LL_ENDL;
     LLViewerInventoryItem* item;
     LLViewerInventoryCategory* cat;
