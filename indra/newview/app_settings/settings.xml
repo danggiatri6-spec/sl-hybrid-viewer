@@ -5,7 +5,7 @@
   <key>InRealmCreatorMode</key>
   <map>
     <key>Comment</key>
-    <string>Enable Creator mode tools. Player mode remains the default and retains avatar appearance, animation, environment, audio, social, and scene playback features.</string>
+    <string>Enable Full Mode authoring tools. Player Mode remains the default and retains avatar appearance, animation, environment, audio, social, and scene playback features.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>HideFromEditor</key>
