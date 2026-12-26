@@ -3362,6 +3362,7 @@ namespace inrealm_gate
             "material_editor",
             "live_material_editor",
             "script_colors",
+            "preview_script",
             "upload_model",
             "upload_script"
         };
