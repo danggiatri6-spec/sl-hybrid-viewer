@@ -78,7 +78,7 @@ class CapturePlanningTests(unittest.TestCase):
         command = sidecar.build_capture_command(spec)
         self.assertIn("hwnd=0x1234", command)
         self.assertNotIn("title=Ignored title", command)
-        self.assertIn("crop=854:480", command)
+        self.assertTrue(any("crop=854:480" in arg for arg in command), command)
 
     def test_gdigrab_without_window_selector_uses_desktop_only_for_explicit_fallback(self) -> None:
         desktop = sidecar.build_capture_command(sidecar.CaptureSpec(source="gdigrab", width=854, height=480, fps=24))
@@ -208,10 +208,17 @@ class AudioUplinkSinkTests(unittest.TestCase):
             def close(self):
                 self.closed += 1
 
-        stream = FakeOutputStream()
-        fake_sounddevice = types.SimpleNamespace(RawOutputStream=lambda **kwargs: stream)
+        created: list[FakeOutputStream] = []
+
+        def make_stream(**kwargs):
+            s = FakeOutputStream(**kwargs)
+            created.append(s)
+            return s
+
+        fake_sounddevice = types.SimpleNamespace(RawOutputStream=make_stream)
         with patch("inrealm_stream_sidecar.importlib.import_module", return_value=fake_sounddevice):
             sink = sidecar.AudioUplinkSink("CABLE Input")
+        stream = created[0]
         self.assertEqual(stream.kwargs["device"], "CABLE Input")
         self.assertEqual(stream.kwargs["samplerate"], 48000)
         self.assertEqual(stream.kwargs["channels"], 1)
@@ -513,17 +520,25 @@ class PerWatcherQualityTests(unittest.TestCase):
         self.assertFalse(track.set_viewport(320, 181))
         self.assertTrue(track.set_viewport(540, 960))
         self.assertEqual((track.spec.width, track.spec.height), (540, 960))
-        self.assertEqual(track._capture_generation, generation + 2)
-        self.assertIn("crop=540:960", track.command)
+        self.assertEqual(track._capture_generation, generation + 3)
+        self.assertTrue(any("crop=540:960" in arg for arg in track.command), track.command)
         track.stop()
 
     def test_set_mode_pauses_and_resumes_existing_peer_without_reconnect(self) -> None:
+        import asyncio
+        import unittest.mock as mock
+
         class FakeWebSocket:
+            closed = False
+
             def __init__(self) -> None:
                 self.sent: list[dict] = []
 
             async def send_json(self, frame: dict) -> None:
                 self.sent.append(frame)
+
+            async def send_str(self, text: str) -> None:
+                self.sent.append(sidecar.json.loads(text))
 
         class FakeTrack:
             def __init__(self) -> None:
@@ -590,7 +605,7 @@ class PerWatcherQualityTests(unittest.TestCase):
             fake_loopback = FakeLoopback()
             sc.loopback = fake_loopback
             with mock.patch.object(sidecar, "PeerSession", FakePeer):
-                await sc.handle_frame({"v": 1, "type": "watcher_ready", "payload": {"watcher_id": "wA"}})
+                await sc.handle_frame({"v": 1, "type": "watcher_joined", "payload": {"watcher_id": "wA"}})
                 peer_a = sc.peers["wA"]
                 capabilities = [frame for frame in ws.sent if frame["type"] == "control_event"]
                 self.assertEqual(capabilities[-1]["payload"]["event_type"], "media_capabilities")
