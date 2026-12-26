@@ -113,7 +113,7 @@ void InRealmCompanionSlAdapter::beginMobileStream()
     }
 }
 
-void InRealmCompanionSlAdapter::endMobileStream()
+void InRealmCompanionSlAdapter::restoreMobileViewport()
 {
     if (!s_saved_mobile_window_size)
     {
@@ -126,6 +126,11 @@ void InRealmCompanionSlAdapter::endMobileStream()
         size.mY = s_saved_window_height;
         gViewerWindow->getWindow()->setSize(size);
     }
+}
+
+void InRealmCompanionSlAdapter::endMobileStream()
+{
+    restoreMobileViewport();
     s_saved_mobile_window_size = false;
 }
 
@@ -155,6 +160,10 @@ void InRealmCompanionSlAdapter::handleCommand(std::string_view t,const boost::js
     else if(t=="tap_pick") { MobileTapPickCommand c; if(!number(o,"u",c.u)||!number(o,"v",c.v))return;pick(c); }
     else if(t=="object_action") { MobileObjectActionCommand c{stringValue(o,"object_id"),stringValue(o,"action")};performObjectAction(c); }
     else if(t=="send_chat") { MobileChatSendCommand c{stringValue(o,"channel"),stringValue(o,"target_id"),stringValue(o,"text")};sendChat(c); }
+    else if(t=="reset_viewport")
+    {
+        restoreMobileViewport();
+    }
     else if(t=="set_viewport")
     {
         const auto* width = o.if_contains("width");
