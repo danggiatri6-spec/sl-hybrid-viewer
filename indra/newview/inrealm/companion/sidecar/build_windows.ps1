@@ -95,7 +95,7 @@ try {
 InRealm Stream Sidecar Windows package
 ======================================
 
-The executable bundles the Python runtime and WebRTC Python dependencies.
+The executable bundles the Python runtime, WebRTC dependencies, and optional PortAudio/sounddevice support for mobile microphone uplink.
 FFmpeg is intentionally external: install a Windows FFmpeg build and configure
 InRealmStreamFfmpegPath in the Viewer debug settings to the full ffmpeg.exe path.
 
