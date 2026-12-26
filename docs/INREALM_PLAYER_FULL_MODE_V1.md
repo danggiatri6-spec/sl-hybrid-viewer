@@ -23,7 +23,7 @@ Player Mode does not authorize scene authoring:
 
 - No Build / edit tools, land sculpt/paint tools, face/material editing, or object transform tools.
 - No scene object create, rez, duplicate, link/unlink, transform, or delete operations.
-- No scene GLB/model or material uploads and no creation of scene scripts/material assets.
+- No scene GLB/model, PBR material, script, or bulk uploads, and no creation of scene scripts/material assets.
 - No local scene-pack export or cloud scene submission for review.
 - No inventory-object placement into the InRealm parcel.
 
