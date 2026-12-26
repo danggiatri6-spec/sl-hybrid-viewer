@@ -121,6 +121,19 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn(GUARD, can_del)
         self.assertIn("return false;", can_del)
 
+    def test_object_edit_owner_and_return_menu_handlers_guarded(self) -> None:
+        vm = read("llviewermenu.cpp")
+        for sig in (
+            "void handle_object_owner_permissive()", "void handle_object_owner_self()",
+            "void handle_object_lock()", "void handle_object_edit()",
+            "void handle_object_edit_gltf_material()", "void handle_object_return()",
+        ):
+            self.assertIn(GUARD, func_body(vm, sig), sig)
+        for sig in ("bool enable_object_edit()", "bool enable_object_return()"):
+            body = func_body(vm, sig)
+            self.assertIn(GUARD, body, sig)
+            self.assertIn("return false;", body, sig)
+
     def test_view_menu_delete_and_toolmgr_central_guards(self) -> None:
         vm = read("llviewermenu.cpp")
         self.assertIn(GUARD, func_body(vm, "void handle_object_delete()\n{"))
