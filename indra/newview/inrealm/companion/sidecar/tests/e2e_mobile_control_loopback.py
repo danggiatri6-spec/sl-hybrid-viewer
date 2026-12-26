@@ -205,6 +205,10 @@ async def main():
                             if inner.get("type") == "tap_pick":
                                 ev = {"v": 1, "type": "pick_result", "payload": {"object_id": "a1b2c3-obj1", "name": "E2E Cube", "actions": ["touch", "sit"]}}
                                 await ms.post(f"http://127.0.0.1:{port}/events", json=ev, headers=hdr)
+                            elif inner.get("type") == "send_chat" and inner.get("payload", {}).get("text") == "hello from mobile":
+                                # Mock the Viewer echoing a public Nearby Chat event back to the phone.
+                                ev = {"v": 1, "type": "chat_event", "payload": {"channel": "local", "sender_id": "viewer-resident", "sender_name": "Viewer Resident", "text": "hello from mobile", "ts": int(time.time())}}
+                                await ms.post(f"http://127.0.0.1:{port}/events", json=ev, headers=hdr)
                     except Exception:
                         await asyncio.sleep(0.3)
 
@@ -293,7 +297,13 @@ async def main():
             check("touch_button_sends_object_action_touch", any(o.get("action") == "touch" and o.get("object_id") == "a1b2c3-obj1" for o in oa), str(oa))
             check("no_pay_command_received_by_viewer", all(m["payload"].get("action") != "pay" for m in received if m.get("type") == "object_action"))
 
-            # E. Chat send via UI
+            # E. Text-only mode keeps the last video frame and enables chat.
+            await cdp.eval("document.getElementById('modeText').click()")
+            await asyncio.sleep(0.4)
+            check("text_mode_freezes_last_video_frame", await cdp.eval("document.getElementById('frozenFrame').classList.contains('visible')"))
+            check("text_mode_shows_chat_panel", await cdp.eval("document.getElementById('chatPanel').classList.contains('visible')"))
+
+            # F. Chat send via UI; mock Viewer echoes a public Nearby Chat event.
             await cdp.eval("document.getElementById('chatBtn').click()")
             await cdp.eval("""
               (() => {
@@ -304,6 +314,23 @@ async def main():
             await asyncio.sleep(0.6)
             chats = [m["payload"] for m in received if m.get("type") == "send_chat"]
             check("chat_ui_sends_send_chat", any(c.get("text") == "hello from mobile" for c in chats), str(chats))
+            echo_visible = False
+            for _ in range(20):
+                echo_visible = await cdp.eval("document.getElementById('chatMessages').textContent.includes('Viewer Resident') && document.getElementById('chatMessages').textContent.includes('hello from mobile')")
+                if echo_visible:
+                    break
+                await asyncio.sleep(0.25)
+            check("viewer_nearby_chat_echo_returns_to_mobile", echo_visible)
+
+            # Return to video mode; live video should replace the frozen still.
+            await cdp.eval("document.getElementById('modeVideo').click()")
+            resumed = False
+            for _ in range(20):
+                resumed = not await cdp.eval("document.getElementById('frozenFrame').classList.contains('visible')")
+                if resumed:
+                    break
+                await asyncio.sleep(0.25)
+            check("video_mode_removes_frozen_frame_after_resume", resumed)
 
             # F. Raw Python watcher WS negative tests: pay, build, rate-limit non-fatal
             async with session.post(f"{API_BASE}/api/v1/stream/sessions/{sid}/view-tickets", headers={"X-API-Key": OWNER_KEY}, json={}) as r:
