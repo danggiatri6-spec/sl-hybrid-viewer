@@ -148,7 +148,8 @@ inline bool isValidObjectActionText(std::string_view object_id, std::string_view
 
 inline bool isValidQualityPreset(std::string_view preset)
 {
-    return preset == "480p24" || preset == "540p30" || preset == "720p30" || preset == "idle5";
+    return preset == "480p24" || preset == "540p30" || preset == "720p30"
+        || preset == "portrait480p24" || preset == "portrait720p30" || preset == "idle5";
 }
 
 inline bool isValidViewMode(std::string_view mode)
