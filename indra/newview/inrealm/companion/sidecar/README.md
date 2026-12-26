@@ -64,7 +64,9 @@ Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> p
 - Portrait presets (`portrait480p24`, `portrait720p30`) and per-watcher
   `set_viewport` dimensions are supported. The mobile watch page defaults to
   a 1280-pixel long edge (720p-class) and preserves the actual video-stage
-  aspect ratio. Capture scales and center-crops rather than stretching the
+  aspect ratio. Requests are even-pixel bounded to 320–1920 wide and 180–1920
+  high so compact landscape phone layouts do not get forced into a square-ish
+  minimum. Capture scales and center-crops rather than stretching the
   desktop image. The existing video track is reconfigured in place, so an
   orientation change does not replace the WebRTC peer or DataChannel.
 - A mobile viewport request is passed through the authenticated loopback
