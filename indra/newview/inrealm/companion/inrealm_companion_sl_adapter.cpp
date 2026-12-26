@@ -48,7 +48,7 @@ static S32 s_saved_window_width = 0;
 static S32 s_saved_window_height = 0;
 static bool s_saved_ui_visibility = true;
 static bool s_saved_hide_ui_controls = false;
-static bool s_saved_mouselook = false;
+static ECameraMode s_saved_camera_mode = CAMERA_MODE_THIRD_PERSON;
 
 void clearRemoteMovementFlags()
 {
@@ -115,7 +115,7 @@ void InRealmCompanionSlAdapter::beginMobileStream()
         s_saved_mobile_window_size = size.mX > 0 && size.mY > 0;
         s_saved_ui_visibility = gViewerWindow->getUIVisibility();
         s_saved_hide_ui_controls = gSavedSettings.getBOOL("HideUIControls");
-        s_saved_mouselook = gAgentCamera.cameraMouselook();
+        s_saved_camera_mode = gAgentCamera.getCameraMode();
     }
 }
 
@@ -133,9 +133,21 @@ void InRealmCompanionSlAdapter::restoreMobileViewport()
         gViewerWindow->getWindow()->setSize(size);
         gViewerWindow->setUIVisibility(s_saved_ui_visibility);
         gSavedSettings.setBOOL("HideUIControls", s_saved_hide_ui_controls);
-        if (s_saved_mouselook)
+        switch (s_saved_camera_mode)
         {
-            gAgentCamera.changeCameraToMouselook();
+            case CAMERA_MODE_MOUSELOOK:
+                gAgentCamera.changeCameraToMouselook();
+                break;
+            case CAMERA_MODE_CUSTOMIZE_AVATAR:
+                gAgentCamera.changeCameraToCustomizeAvatar();
+                break;
+            case CAMERA_MODE_FOLLOW:
+                gAgentCamera.changeCameraToFollow();
+                break;
+            case CAMERA_MODE_THIRD_PERSON:
+            default:
+                gAgentCamera.changeCameraToThirdPerson();
+                break;
         }
     }
 }
