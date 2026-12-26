@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llfloatergodtools.h"
 
@@ -1277,6 +1278,8 @@ void LLPanelRequestTools::sendRequest(const std::string& request,
                                       const std::string& parameter,
                                       const LLHost& host)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LL_INFOS() << "Sending request '" << request << "', '"
             << parameter << "' to " << host << LL_ENDL;
     LLMessageSystem* msg = gMessageSystem;
@@ -1295,6 +1298,8 @@ void LLPanelRequestTools::sendRequest(const std::string& request,
 
 void LLPanelRequestTools::onClickRequest()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     const std::string dest = getChild<LLUICtrl>("destination")->getValue().asString();
     if(dest == SELECTION)
     {
