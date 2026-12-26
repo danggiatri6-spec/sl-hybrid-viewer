@@ -359,6 +359,11 @@ class ScreenCaptureTrack(MediaStreamTrack):
         if self._paused:
             return
         self._paused = True
+        # A recv() may still be awaiting a blocking read on the old FFmpeg
+        # stdout pipe. Invalidate that read before stopping the process so its
+        # EOF cannot be mistaken for a permanent end-of-track if the user
+        # switches back to video before the executor thread returns.
+        self._capture_generation += 1
         if self._pause_event is not None:
             self._pause_event.clear()
         self._stop_proc()
