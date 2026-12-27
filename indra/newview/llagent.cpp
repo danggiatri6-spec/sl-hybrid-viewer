@@ -35,6 +35,7 @@
 #include "llagentaccess.h"
 #include "llagentbenefits.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llagentlistener.h"
 #include "llagentwearables.h"
 #include "llagentui.h"
@@ -2256,7 +2257,8 @@ std::ostream& operator<<(std::ostream &s, const LLAgent &agent)
 //-----------------------------------------------------------------------------
 bool LLAgent::needsRenderAvatar()
 {
-    if (gAgentCamera.isHidingAvatarForFirstPerson() && !LLVOAvatar::sVisibleInFirstPerson)
+    const bool immersive_fp = LLInRealmImmersiveFP::instance().isActiveMouselook();
+    if (gAgentCamera.isHidingAvatarForFirstPerson() && !LLVOAvatar::sVisibleInFirstPerson && !immersive_fp)
     {
         return false;
     }
@@ -2267,6 +2269,19 @@ bool LLAgent::needsRenderAvatar()
 // true if we need to render your own avatar's head.
 bool LLAgent::needsRenderHead()
 {
+    if (LLInRealmImmersiveFP::instance().isActiveMouselook())
+    {
+        // Immersive first person keeps the body visible in the main Mouselook
+        // pass but culls system head/eyes/hair there; shadow, reflection,
+        // impostor and mirror/probe passes keep the full head so shadows and
+        // reflections stay complete.
+        if (LLPipeline::sShadowRender || LLPipeline::sReflectionRender ||
+            LLPipeline::sImpostorRender || gPipeline.mHeroProbeManager.isMirrorPass())
+        {
+            return true;
+        }
+        return mShowAvatar && !gAgentCamera.isHidingAvatarForFirstPerson();
+    }
     return (LLVOAvatar::sVisibleInFirstPerson && LLPipeline::sReflectionRender) || (mShowAvatar && !gAgentCamera.isHidingAvatarForFirstPerson());
 }
 

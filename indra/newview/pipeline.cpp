@@ -52,6 +52,7 @@
 // newview includes
 #include "llagent.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llappviewer.h"
 #include "lltexturecache.h"
 #include "lltexturefetch.h"
@@ -10049,7 +10050,9 @@ void LLPipeline::generateSunShadow(LLCamera& camera)
     LLDisableOcclusionCulling no_occlusion;
 
     bool skip_avatar_update = false;
-    if (!isAgentAvatarValid() || gAgentCamera.getCameraAnimating() || gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK || !LLVOAvatar::sVisibleInFirstPerson)
+    const bool immersive_self_visible = LLInRealmImmersiveFP::instance().isActiveMouselook();
+    if (!isAgentAvatarValid() || gAgentCamera.getCameraAnimating() || gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK ||
+        (!LLVOAvatar::sVisibleInFirstPerson && !immersive_self_visible))
     {
         skip_avatar_update = true;
     }

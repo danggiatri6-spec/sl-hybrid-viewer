@@ -158,6 +158,72 @@
     <key>Value</key>
     <string></string>
   </map>
+  <key>InRealmImmersiveFP</key>
+  <map>
+    <key>Comment</key>
+    <string>Enable InRealm immersive first person in Mouselook (true body without head clipping, procedural motion, dynamic FOV, local footsteps). Off restores native Mouselook with no residual state.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>0</integer>
+  </map>
+  <key>InRealmImmersiveMotionStrength</key>
+  <map>
+    <key>Comment</key>
+    <string>Immersive first-person motion strength in percent (0-100). 0 keeps true body and dynamic FOV only; default 50.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Integer</string>
+    <key>Value</key>
+    <integer>50</integer>
+  </map>
+  <key>InRealmImmersiveHeadOffsetCm</key>
+  <map>
+    <key>Comment</key>
+    <string>Immersive first-person camera forward offset in centimeters (0-10), for different mesh body proportions; default 5 cm.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Integer</string>
+    <key>Value</key>
+    <integer>5</integer>
+  </map>
+  <key>InRealmImmersiveDynamicFov</key>
+  <map>
+    <key>Comment</key>
+    <string>Enable dynamic FOV kick in immersive first person (about 65 to 70 degrees while running).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>1</integer>
+  </map>
+  <key>InRealmImmersiveFootsteps</key>
+  <map>
+    <key>Comment</key>
+    <string>Enable local client-side footsteps driven by the immersive first-person walk phase.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>1</integer>
+  </map>
+  <key>InRealmImmersiveCollapseMeshHead</key>
+  <map>
+    <key>Comment</key>
+    <string>Collapse the self avatar head joint in the main immersive first-person pass so combined mesh bodies (Ruth/Roth, AK) do not clip into the camera. Shadows/reflections keep the full head.</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <integer>1</integer>
+  </map>
   <key>ImporterDebugVerboseLogging</key>
   <map>
     <key>Comment</key>

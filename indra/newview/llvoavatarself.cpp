@@ -34,6 +34,7 @@
 #include "llagent.h" //  Get state values from here
 #include "llattachmentsmgr.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llagentwearables.h"
 #include "llhudeffecttrail.h"
 #include "llhudmanager.h"
@@ -1087,9 +1088,20 @@ void LLVOAvatarSelf::updateAttachmentVisibility(U32 camera_mode)
             switch (camera_mode)
             {
                 case CAMERA_MODE_MOUSELOOK:
+                {
                     // Flycam entered from mouselook stops hiding the avatar once
                     // it's out of view (see LLAgentCamera::mFlycamHidingAvatar).
-                    if (!gAgentCamera.isHidingAvatarForFirstPerson()
+                    if (LLInRealmImmersiveFP::instance().isActiveMouselook())
+                    {
+                        // Immersive first person keeps torso/arms/hands visible.
+                        // In the main pass only head-region attachments are
+                        // culled; shadow/reflection/impostor/mirror passes keep
+                        // the whole avatar so shadows/reflections stay intact.
+                        const bool hide_head = LLInRealmImmersiveFP::instance().isMainPassActive() &&
+                            hybridworld::inrealm::isHeadAttachmentPoint((int)iter->first);
+                        attachment->setAttachmentVisibility(!hide_head);
+                    }
+                    else if (!gAgentCamera.isHidingAvatarForFirstPerson()
                         || (LLVOAvatar::sVisibleInFirstPerson && attachment->getVisibleInFirstPerson())
                         || gPipeline.mHeroProbeManager.isMirrorPass())
                     {
@@ -1100,6 +1112,7 @@ void LLVOAvatarSelf::updateAttachmentVisibility(U32 camera_mode)
                         attachment->setAttachmentVisibility(false);
                     }
                     break;
+                }
                 default:
                     attachment->setAttachmentVisibility(true);
                     break;

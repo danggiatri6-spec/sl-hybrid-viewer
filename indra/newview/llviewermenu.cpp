@@ -3456,6 +3456,15 @@ class LLInRealmToggleCreatorMode : public view_listener_t
     }
 };
 
+class LLInRealmOpenImmersiveFP : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        LLFloaterReg::showInstance("inrealm_immersive_fp");
+        return true;
+    }
+};
+
 // InRealm Local: pick a ".inrealm" scene pack from disk and open it offline.
 // The pack is imported into the local scene library first (replacing the same
 // scene id if present), so no cloud sign-in or network access is involved.
@@ -10851,6 +10860,7 @@ void initialize_menus()
 
     view_listener_t::addMenu(new LLFloaterVisible(), "FloaterVisible");
     view_listener_t::addMenu(new LLInRealmToggleCreatorMode(), "InRealm.ToggleCreatorMode");
+    view_listener_t::addMenu(new LLInRealmOpenImmersiveFP(), "InRealm.OpenImmersiveFP");
     view_listener_t::addMenu(new LLInRealmOpenLocalScene(), "InRealm.OpenLocalScene");
     view_listener_t::addMenu(new LLInRealmCloseLocalScene(), "InRealm.CloseLocalScene");
     view_listener_t::addMenu(new LLInRealmExportLocalScene(), "InRealm.ExportLocalScene");

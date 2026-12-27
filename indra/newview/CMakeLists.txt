@@ -107,6 +107,7 @@ set(viewer_SOURCE_FILES
     ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp
     ../../hybridworld/inrealm_mode/inrealm_local_scene_pack.cpp
     ../../hybridworld/inrealm_mode/inrealm_visibility_policy.cpp
+    ../../hybridworld/inrealm_mode/inrealm_immersive_fp.cpp
     ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.cpp
     ../../hybridworld/inrealm_mode/inrealm_water_renderer.cpp
     ../../hybridworld/companion/inrealm_companion_bridge.cpp
@@ -234,6 +235,8 @@ set(viewer_SOURCE_FILES
     llfloateravatarrendersettings.cpp
     llfloateravatartextures.cpp
     llfloaterbanduration.cpp
+    llfloaterinrealmimmersivefp.cpp
+    llinrealmimmersivefp.cpp
     llfloaterbeacons.cpp
     llfloaterbuildoptions.cpp
     llfloaterbulkpermission.cpp
@@ -819,6 +822,7 @@ set(viewer_HEADER_FILES
     ../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h
     ../../hybridworld/inrealm_mode/inrealm_local_scene_pack.h
     ../../hybridworld/inrealm_mode/inrealm_visibility_policy.h
+    ../../hybridworld/inrealm_mode/inrealm_immersive_fp.h
     ../../hybridworld/inrealm_mode/inrealm_terrain_renderer.h
     ../../hybridworld/inrealm_mode/inrealm_water_renderer.h
     ../../hybridworld/companion/inrealm_clean_feed_controller.h
@@ -973,6 +977,8 @@ set(viewer_HEADER_FILES
     llfloateravatarrendersettings.h
     llfloateravatartextures.h
     llfloaterbanduration.h
+    llfloaterinrealmimmersivefp.h
+    llinrealmimmersivefp.h
     llfloaterbeacons.h
     llfloaterbuildoptions.h
     llfloaterbulkpermission.h

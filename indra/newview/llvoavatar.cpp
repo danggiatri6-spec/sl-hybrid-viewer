@@ -40,6 +40,7 @@
 #include "llagent.h" //  Get state values from here
 #include "llagentbenefits.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llagentwearables.h"
 #include "llanimationstates.h"
 #include "llappviewer.h"
@@ -4548,7 +4549,7 @@ void LLVOAvatar::updateFootstepSounds()
         mWasOnGroundLeft = onGroundLeft;
         mWasOnGroundRight = onGroundRight;
 
-        if ( playSound )
+        if ( playSound && !LLInRealmImmersiveFP::instance().shouldUseCoreFootsteps() )
         {
             const F32 STEP_VOLUME = 0.1f;
             const LLUUID& step_sound_id = getStepSound();
@@ -4561,6 +4562,26 @@ void LLVOAvatar::updateFootstepSounds()
                 gAudiop->triggerSound(step_sound_id, getID(), STEP_VOLUME, LLAudioEngine::AUDIO_TYPE_AMBIENT, foot_pos_global);
             }
         }
+    }
+}
+
+void LLVOAvatar::triggerInRealmFootstep(bool left_foot)
+{
+    if (mIsDummy || !gAudiop)
+    {
+        return;
+    }
+
+    LLJoint* foot = left_foot ? mFootLeftp : mFootRightp;
+    LLVector3 foot_pos_agent = foot ? foot->getWorldPosition() : getRenderPosition();
+    LLVector3d foot_pos_global = gAgent.getPosGlobalFromAgent(foot_pos_agent);
+
+    if (LLViewerParcelMgr::getInstance()->canHearSound(foot_pos_global)
+        && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds))
+    {
+        const F32 STEP_VOLUME = 0.1f;
+        gAudiop->triggerSound(getStepSound(), getID(), STEP_VOLUME,
+                              LLAudioEngine::AUDIO_TYPE_AMBIENT, foot_pos_global);
     }
 }
 
@@ -5423,6 +5444,47 @@ bool LLVOAvatar::shouldAlphaMask()
 
 }
 
+namespace
+{
+// Temporarily collapses the self avatar's head joint for the main immersive
+// first-person pass. Combined mesh bodies (Ruth/Roth, AK, etc.) are a single
+// skinned mesh, so head attachments cannot simply be hidden; shrinking the
+// head bone to 0.001 keeps torso/arms/hands while preventing head/neck
+// clipping. The original scale and world matrices are restored on scope exit;
+// shadow/reflection passes never enable this.
+class InRealmImmersiveHeadCollapseGuard
+{
+public:
+    InRealmImmersiveHeadCollapseGuard(LLJoint* head, LLJoint* root, bool enable)
+        : mHead(head), mRoot(root), mSavedScale(0.f, 0.f, 0.f), mActive(false)
+    {
+        if (!enable || !mHead || !mRoot)
+        {
+            return;
+        }
+        mSavedScale = mHead->getScale();
+        mHead->setScale(LLVector3(0.001f, 0.001f, 0.001f));
+        mRoot->updateWorldMatrixChildren();
+        mActive = true;
+    }
+
+    ~InRealmImmersiveHeadCollapseGuard()
+    {
+        if (mActive)
+        {
+            mHead->setScale(mSavedScale);
+            mRoot->updateWorldMatrixChildren();
+        }
+    }
+
+private:
+    LLJoint* mHead;
+    LLJoint* mRoot;
+    LLVector3 mSavedScale;
+    bool mActive;
+};
+} // namespace
+
 //-----------------------------------------------------------------------------
 // renderSkinned()
 //-----------------------------------------------------------------------------
@@ -5551,6 +5613,10 @@ U32 LLVOAvatar::renderSkinned()
     {
         return num_indices;
     }
+
+    InRealmImmersiveHeadCollapseGuard head_collapse_guard(
+        mHeadp, mRoot,
+        isSelf() && LLInRealmImmersiveFP::instance().shouldCollapseHeadBoneInMainPass());
 
     //--------------------------------------------------------------------
     // render all geometry attached to the skeleton

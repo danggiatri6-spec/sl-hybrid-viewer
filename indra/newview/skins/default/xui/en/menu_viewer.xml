@@ -669,6 +669,12 @@
              function="InRealm.PublishScene" />
         </menu_item_call>
         <menu_item_call
+         label="沉浸第一人称..."
+         name="InRealm Immersive FP">
+            <menu_item_call.on_click
+             function="InRealm.OpenImmersiveFP" />
+        </menu_item_call>
+        <menu_item_call
          label="Landmark This Place"
          name="Create Landmark Here">
             <menu_item_call.on_click
