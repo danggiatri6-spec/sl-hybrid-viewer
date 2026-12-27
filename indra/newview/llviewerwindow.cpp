@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
+#include "../../hybridworld/inrealm_mode/inrealm_mode_controller.h"
 
 
 // system library includes
@@ -46,6 +47,7 @@
 #include "llpanellogin.h"
 #include "llsetkeybinddialog.h"
 #include "llviewerinput.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "llviewermenu.h"
 
 #include "llviewquery.h"
@@ -1302,12 +1304,29 @@ bool LLViewerWindow::handleMouseUp(LLWindow *window,  LLCoordGL pos, MASK mask)
 }
 bool LLViewerWindow::handleRightMouseDown(LLWindow *window,  LLCoordGL pos, MASK mask)
 {
+    const S32 mouse_x = ll_round(static_cast<F32>(pos.mX) / mDisplayScale.mV[VX]);
+    const S32 mouse_y = ll_round(static_cast<F32>(pos.mY) / mDisplayScale.mV[VY]);
+    if (hybridworld::HybridWorldController::instance().isActive() &&
+        !gFocusMgr.getMouseCapture() && !gFocusMgr.getTopCtrl() &&
+        getWorldViewRectScaled().pointInRect(mouse_x, mouse_y))
+    {
+        mHybridWorldCameraDragging = true;
+        mHybridWorldCameraLastPoint = LLCoordGL(mouse_x, mouse_y);
+        window->captureMouse();
+        return true;
+    }
     bool down = true;
     return gViewerInput.handleMouse(window, pos, mask, CLICK_RIGHT, down);
 }
 
 bool LLViewerWindow::handleRightMouseUp(LLWindow *window,  LLCoordGL pos, MASK mask)
 {
+    if (mHybridWorldCameraDragging)
+    {
+        mHybridWorldCameraDragging = false;
+        window->releaseMouse();
+        return true;
+    }
     bool down = false;
     return gViewerInput.handleMouse(window, pos, mask, CLICK_RIGHT, down);
 }
@@ -1514,6 +1533,25 @@ void LLViewerWindow::handleMouseMove(LLWindow *window,  LLCoordGL pos, MASK mask
 
     mMouseInWindow = true;
 
+    if (mHybridWorldCameraDragging)
+    {
+        if (!hybridworld::HybridWorldController::instance().isActive())
+        {
+            mHybridWorldCameraDragging = false;
+            window->releaseMouse();
+        }
+        else
+        {
+            const S32 dx = x - mHybridWorldCameraLastPoint.mX;
+            const S32 dy = y - mHybridWorldCameraLastPoint.mY;
+            constexpr F32 orbit_sensitivity = 0.006f;
+            hybridworld::HybridWorldController::instance().orbitCamera(
+                -static_cast<F32>(dx) * orbit_sensitivity,
+                -static_cast<F32>(dy) * orbit_sensitivity);
+            mHybridWorldCameraLastPoint = LLCoordGL(x, y);
+        }
+    }
+
     // Save mouse point for access during idle() and display()
 
     LLCoordGL mouse_point(x, y);
@@ -1698,6 +1736,9 @@ void LLViewerWindow::handleFocus(LLWindow *window)
 // The top-level window has lost focus (e.g. via ALT-TAB)
 void LLViewerWindow::handleFocusLost(LLWindow *window)
 {
+    // Some platforms report focus loss through this callback rather than
+    // handleActivate(false); clear held HybridWorld inputs in either path.
+    hybridworld::HybridWorldController::instance().inputRouter().onWindowFocusLost();
     gFocusMgr.setAppHasFocus(false);
     //LLModalDialog::onAppFocusLost();
     LLToolMgr::getInstance()->onAppFocusLost();
@@ -1750,8 +1791,24 @@ bool LLViewerWindow::handleTranslatedKeyDown(KEY key,  MASK mask, bool repeated)
         // RIDER: although, at times some of the controlls (in particular the CEF viewer
         // would like to know about the KEYDOWN for an enter key... so ask and pass it along.
         LLFocusableElement* keyboard_focus = gFocusMgr.getKeyboardFocus();
+
         if (keyboard_focus && !keyboard_focus->wantsReturnKey())
             return false;
+    }
+
+    // F6 toggles the InRealm camera mode only when no text field or floater
+    // owns focus. Native SL input remains untouched outside HybridWorld.
+    if (key == KEY_F6 && hybridworld::HybridWorldController::instance().isActive() &&
+        !gFocusMgr.getKeyboardFocus() && !gFocusMgr.getTopCtrl() &&
+        !(mask & (MASK_CONTROL | MASK_ALT | MASK_SHIFT)))
+    {
+        auto& controller = hybridworld::HybridWorldController::instance();
+        controller.setCameraMode(
+            controller.cameraMode() == hybridworld::HybridWorldCameraMode::ThirdPerson
+                ? hybridworld::HybridWorldCameraMode::FirstPerson
+                : hybridworld::HybridWorldCameraMode::ThirdPerson);
+        LLViewerEventRecorder::instance().logKeyEvent(key, mask);
+        return true;
     }
 
     // remaps, handles ignored cases and returns back to viewer window.
@@ -1798,6 +1855,10 @@ bool LLViewerWindow::handleActivate(LLWindow *window, bool activated)
     else
     {
         mActive = false;
+
+        // A window deactivation may prevent key-up events from reaching the viewer.
+        // Clear HybridWorld movement state so a held key cannot keep moving the avatar.
+        hybridworld::HybridWorldController::instance().inputRouter().onWindowFocusLost();
 
         // if the user has chosen to go Away automatically after some time, then go Away when minimizing
         static LLCachedControl<S32> afk_time(gSavedSettings, "AFKTimeout", 300);
@@ -2604,6 +2665,9 @@ void LLViewerWindow::shutdownViews()
 
 void LLViewerWindow::shutdownGL()
 {
+    // Release InRealm-owned GL objects while the viewer context is still current.
+    hybridworld::inrealm::releaseInRealmGpuResources();
+
     //--------------------------------------------------------
     // Shutdown GL cleanly.  Order is very important here.
     //--------------------------------------------------------
@@ -3470,8 +3534,17 @@ void LLViewerWindow::handleScrollWheel(S32 clicks)
         LL_INFOS("Window") << "Scroll Wheel not handled by view" << LL_ENDL;
     }
 
-    // Zoom the camera in and out behavior
+    // InRealm owns its camera only while HybridWorld is active. UI controls above
+    // retain first refusal, preserving scroll behavior for chat, panels and menus.
+    if (hybridworld::HybridWorldController::instance().isActive() &&
+        top_ctrl == 0 &&
+        getWorldViewRectScaled().pointInRect(mCurrentMousePoint.mX, mCurrentMousePoint.mY))
+    {
+        hybridworld::HybridWorldController::instance().zoomCamera(-0.5f * static_cast<F32>(clicks));
+        return;
+    }
 
+    // Native SL camera zoom remains unchanged outside HybridWorld.
     if(top_ctrl == 0
         && getWorldViewRectScaled().pointInRect(mCurrentMousePoint.mX, mCurrentMousePoint.mY)
         && gAgentCamera.isInitialized())

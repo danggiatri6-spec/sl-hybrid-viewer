@@ -529,6 +529,8 @@ private:
     bool            mLeftMouseDown;
     bool            mMiddleMouseDown;
     bool            mRightMouseDown;
+    bool            mHybridWorldCameraDragging = false;
+    LLCoordGL       mHybridWorldCameraLastPoint;
 
     LLProgressView  *mProgressView;
 

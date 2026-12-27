@@ -1,0 +1,51 @@
+name: InRealm Companion and Sidecar tests
+
+on:
+  push:
+    branches:
+      - feat/inrealm-dualmode-outfit-stream
+    paths:
+      - "hybridworld/companion/**"
+      - "hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp"
+      - "indra/newview/llappviewer.cpp"
+      - "indra/newview/app_settings/settings.xml"
+      - "tests/companion_*/**"
+      - ".github/workflows/companion-sidecar-tests.yml"
+  pull_request:
+    paths:
+      - "hybridworld/companion/**"
+      - "hybridworld/inrealm_mode/inrealm_sl_host_bridge.cpp"
+      - "indra/newview/llappviewer.cpp"
+      - "indra/newview/app_settings/settings.xml"
+      - "tests/companion_*/**"
+      - ".github/workflows/companion-sidecar-tests.yml"
+
+jobs:
+  companion-sidecar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: hybridworld/companion/sidecar/requirements.txt
+      - name: Install Sidecar dependencies
+        run: python -m pip install -r hybridworld/companion/sidecar/requirements.txt
+      - name: Run Sidecar unit tests
+        working-directory: hybridworld/companion/sidecar
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Run Viewer Sidecar lifecycle and launch-policy tests
+        run: bash tests/companion_sidecar_lifecycle/run.sh
+      - name: Run Clean Feed tests
+        run: bash tests/companion_clean_feed/run.sh
+      - name: Run Companion control-policy tests
+        run: bash tests/companion_control_policy/run.sh
+      - name: Run Companion remote-transport source guards
+        run: bash tests/companion_remote_transport/run.sh

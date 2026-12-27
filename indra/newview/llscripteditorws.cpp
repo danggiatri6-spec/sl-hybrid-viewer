@@ -28,6 +28,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 #include "llscripteditorws.h"
 
 #include "llagent.h"
@@ -775,6 +776,9 @@ LLSD LLScriptEditorWSServer::handleObjectList() const
 
 LLSD LLScriptEditorWSServer::handleObjectScriptSetRunning(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID prim_id = params["prim_id"].asUUID();
     LLUUID item_id = params["item_id"].asUUID();
     bool running = params["running"].asBoolean();
@@ -819,6 +823,9 @@ LLSD LLScriptEditorWSServer::handleObjectScriptSetRunning(U32 connection_id, con
 
 LLSD LLScriptEditorWSServer::handleObjectScriptReset(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID prim_id = params["prim_id"].asUUID();
     LLUUID item_id = params["item_id"].asUUID();
 
@@ -861,6 +868,9 @@ LLSD LLScriptEditorWSServer::handleObjectScriptReset(U32 connection_id, const LL
 
 LLSD LLScriptEditorWSServer::handleObjectScriptResetAll(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID prim_id = params["object_id"].asUUID();
     if (prim_id.isNull())
     {
@@ -923,6 +933,9 @@ LLSD LLScriptEditorWSServer::handleObjectScriptResetAll(U32 connection_id, const
 LLSD LLScriptEditorWSServer::handleObjectScriptRecompileAll(
     U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID object_id = params["object_id"].asUUID();
     if (object_id.isNull())
     {
@@ -1001,6 +1014,9 @@ LLSD LLScriptEditorWSServer::handleObjectScriptRecompileAll(
 
 LLSD LLScriptEditorWSServer::handleObjectModify(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     // Step 1: Parameter Validation
     LLUUID prim_id = params["prim_id"].asUUID();
     if (prim_id.isNull())
@@ -1086,6 +1102,9 @@ LLSD LLScriptEditorWSServer::handleObjectModify(U32 connection_id, const LLSD& p
 
 LLSD LLScriptEditorWSServer::handleObjectItemModify(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     // Step 1: Parameter Validation
     if (!params.has("prim_id") || !params.has("item_id"))
         throw LLJSONRPCConnection::InvalidParams("prim_id and item_id are required");
@@ -1149,6 +1168,9 @@ bool LLScriptEditorWSConnection::hasFeature(const std::string& feature) const
 
 LLSD LLScriptEditorWSServer::handleSaveBackToObjectContents(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID object_id = params["object_id"].asUUID();
     if (object_id.isNull())
     {
@@ -1694,6 +1716,9 @@ LLSD LLScriptEditorWSServer::handleObjectContentGet(const std::string& method, c
 
 LLSD LLScriptEditorWSServer::handleObjectContentSave(const std::string& method, const LLSD& id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     std::string content = params["content"].asString();
     if (content.empty())
         throw LLJSONRPCConnection::InvalidParams("content is required");
@@ -1713,6 +1738,9 @@ LLSD LLScriptEditorWSServer::handleObjectContentSave(const std::string& method, 
 LLSD LLScriptEditorWSServer::saveScript(LLViewerObject* prim, LLInventoryItem* item,
                                          const std::string& content, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     // Determine compile target
     std::string compile_target;
     if (params.has("vm"))
@@ -1853,6 +1881,9 @@ LLSD LLScriptEditorWSServer::saveScript(LLViewerObject* prim, LLInventoryItem* i
 LLSD LLScriptEditorWSServer::saveNotecard(LLViewerObject* prim, LLInventoryItem* item,
                                            const std::string& content)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     // The task inventory can be refreshed while the upload is in flight,
     // invalidating the raw item pointer returned by validatePublishedItem().
     // Keep stable identifiers for use after await_async_result().
@@ -1910,6 +1941,9 @@ LLSD LLScriptEditorWSServer::saveNotecard(LLViewerObject* prim, LLInventoryItem*
 
 LLSD LLScriptEditorWSServer::handleObjectItemDelete(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     auto v = validatePublishedItem(params, PERM_MODIFY);
 
     const LLUUID prim_id = v.prim->getID();
@@ -1939,6 +1973,9 @@ LLSD LLScriptEditorWSServer::handleObjectItemDelete(U32 connection_id, const LLS
 
 LLSD LLScriptEditorWSServer::handleObjectUnpublish(U32 connection_id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     LLUUID object_id = params["object_id"].asUUID();
     if (object_id.isNull())
     {
@@ -1960,6 +1997,9 @@ LLSD LLScriptEditorWSServer::handleObjectUnpublish(U32 connection_id, const LLSD
 
 LLSD LLScriptEditorWSServer::handleObjectItemCreate(const std::string& method, const LLSD& id, const LLSD& params)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+        throw LLJSONRPCConnection::ForbiddenError("Full Mode is required for scene script and task-inventory changes");
+
     std::string type = params["type"].asString();
     if (type != "script" && type != "notecard")
     {

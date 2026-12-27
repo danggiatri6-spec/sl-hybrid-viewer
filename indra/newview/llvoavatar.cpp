@@ -40,6 +40,7 @@
 #include "llagent.h" //  Get state values from here
 #include "llagentbenefits.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llagentwearables.h"
 #include "llanimationstates.h"
 #include "llappviewer.h"
@@ -73,6 +74,7 @@
 #include "llmutelist.h"
 #include "llmoveview.h"
 #include "llnotificationsutil.h"
+#include "hybridworld/hybridworld_controller.h"
 #include "llphysicsshapebuilderutil.h"
 #include "llquantize.h"
 #include "llrand.h"
@@ -659,6 +661,9 @@ LLVOAvatar::LLVOAvatar(const LLUUID& id,
     mTurning(false),
     mLastSkeletonSerialNum( 0 ),
     mIsSitting(false),
+    mHybridWorldPresentationOffset(LLVector3::zero),
+    mHybridWorldPresentationRotationDelta(LLQuaternion::DEFAULT),
+    mHybridWorldPresentationTransformApplied(false),
     mTimeVisible(),
     mTyping(false),
     mMeshValid(false),
@@ -3018,6 +3023,83 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, const F64 &time)
     mLastRootPos = mRoot->getWorldPosition();
     bool detailed_update = updateCharacter(agent);
 
+    {
+        auto& hw = hybridworld::HybridWorldController::instance();
+        if (mRoot && hw.isActive())
+        {
+            // Remove the previous presentation transform before recording the
+            // SL-authoritative pose. This prevents presentation position/rotation
+            // from feeding back into the SL anchor on the next frame.
+            LLVector3 sl_pos = mRoot->getWorldPosition();
+            LLQuaternion sl_rot = mRoot->getWorldRotation();
+            if (mHybridWorldPresentationTransformApplied)
+            {
+                sl_pos -= mHybridWorldPresentationOffset;
+                sl_rot = (~mHybridWorldPresentationRotationDelta) * sl_rot;
+            }
+            hybridworld::HybridTransform sl_pose{
+                {sl_pos.mV[VX], sl_pos.mV[VY], sl_pos.mV[VZ]},
+                {sl_rot.mQ[VX], sl_rot.mQ[VY], sl_rot.mQ[VZ], sl_rot.mQ[VW]}
+            };
+            const std::string av_id = getID().asString();
+            hw.state().updateSLAuthoritativePose(av_id, sl_pose, !isDead());
+
+            hybridworld::AvatarWorldState avatar_state;
+            const bool has_world_pose =
+                hw.state().getAvatarState(av_id, avatar_state) &&
+                avatar_state.use_world_transform && avatar_state.sl_presence_valid;
+            if (has_world_pose)
+            {
+                const auto& target = avatar_state.presentation_transform;
+                const LLVector3 presentation_pos(target.position.x, target.position.y, target.position.z);
+                const LLQuaternion presentation_rot(
+                    target.rotation.x, target.rotation.y, target.rotation.z, target.rotation.w);
+                const LLVector3 new_offset = presentation_pos - sl_pos;
+                const LLQuaternion rotation_delta = presentation_rot * (~sl_rot);
+
+                mRoot->touch();
+                mRoot->setWorldPosition(presentation_pos);
+                mRoot->setWorldRotation(presentation_rot);
+                mRoot->updateWorldMatrixChildren();
+                mLastRootPos = presentation_pos;
+                mHybridWorldPresentationOffset = new_offset;
+                mHybridWorldPresentationRotationDelta = rotation_delta;
+                mHybridWorldPresentationTransformApplied = true;
+                mNeedsSkin = true;
+            }
+            else if (mHybridWorldPresentationTransformApplied)
+            {
+                // No active InRealm pose: restore both components of the SL pose.
+                mRoot->touch();
+                mRoot->setWorldPosition(sl_pos);
+                mRoot->setWorldRotation(sl_rot);
+                mRoot->updateWorldMatrixChildren();
+                mLastRootPos = sl_pos;
+                mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+                mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
+                mHybridWorldPresentationTransformApplied = false;
+                mNeedsSkin = true;
+            }
+        }
+        else if (mRoot && mHybridWorldPresentationTransformApplied)
+        {
+            // Restore the SL skeleton root on explicit exit, teleport recovery,
+            // or any other transition that deactivates HybridWorld.
+            const LLVector3 sl_pos = mRoot->getWorldPosition() - mHybridWorldPresentationOffset;
+            const LLQuaternion sl_rot =
+                (~mHybridWorldPresentationRotationDelta) * mRoot->getWorldRotation();
+            mRoot->touch();
+            mRoot->setWorldPosition(sl_pos);
+            mRoot->setWorldRotation(sl_rot);
+            mRoot->updateWorldMatrixChildren();
+            mLastRootPos = sl_pos;
+            mHybridWorldPresentationOffset.setVec(0.f, 0.f, 0.f);
+            mHybridWorldPresentationRotationDelta = LLQuaternion::DEFAULT;
+            mHybridWorldPresentationTransformApplied = false;
+            mNeedsSkin = true;
+        }
+    }
+
     static LLUICachedControl<bool> visualizers_in_calls("ShowVoiceVisualizersInCalls", false);
     bool voice_enabled = (visualizers_in_calls || LLVoiceClient::getInstance()->inProximalChannel()) &&
                          LLVoiceClient::getInstance()->getVoiceEnabled(mID);
@@ -4467,7 +4549,7 @@ void LLVOAvatar::updateFootstepSounds()
         mWasOnGroundLeft = onGroundLeft;
         mWasOnGroundRight = onGroundRight;
 
-        if ( playSound )
+        if ( playSound && !LLInRealmImmersiveFP::instance().shouldUseCoreFootsteps() )
         {
             const F32 STEP_VOLUME = 0.1f;
             const LLUUID& step_sound_id = getStepSound();
@@ -4480,6 +4562,26 @@ void LLVOAvatar::updateFootstepSounds()
                 gAudiop->triggerSound(step_sound_id, getID(), STEP_VOLUME, LLAudioEngine::AUDIO_TYPE_AMBIENT, foot_pos_global);
             }
         }
+    }
+}
+
+void LLVOAvatar::triggerInRealmFootstep(bool left_foot)
+{
+    if (mIsDummy || !gAudiop)
+    {
+        return;
+    }
+
+    LLJoint* foot = left_foot ? mFootLeftp : mFootRightp;
+    LLVector3 foot_pos_agent = foot ? foot->getWorldPosition() : getRenderPosition();
+    LLVector3d foot_pos_global = gAgent.getPosGlobalFromAgent(foot_pos_agent);
+
+    if (LLViewerParcelMgr::getInstance()->canHearSound(foot_pos_global)
+        && !LLMuteList::getInstance()->isMuted(getID(), LLMute::flagObjectSounds))
+    {
+        const F32 STEP_VOLUME = 0.1f;
+        gAudiop->triggerSound(getStepSound(), getID(), STEP_VOLUME,
+                              LLAudioEngine::AUDIO_TYPE_AMBIENT, foot_pos_global);
     }
 }
 
@@ -5342,6 +5444,47 @@ bool LLVOAvatar::shouldAlphaMask()
 
 }
 
+namespace
+{
+// Temporarily collapses the self avatar's head joint for the main immersive
+// first-person pass. Combined mesh bodies (Ruth/Roth, AK, etc.) are a single
+// skinned mesh, so head attachments cannot simply be hidden; shrinking the
+// head bone to 0.001 keeps torso/arms/hands while preventing head/neck
+// clipping. The original scale and world matrices are restored on scope exit;
+// shadow/reflection passes never enable this.
+class InRealmImmersiveHeadCollapseGuard
+{
+public:
+    InRealmImmersiveHeadCollapseGuard(LLJoint* head, LLJoint* root, bool enable)
+        : mHead(head), mRoot(root), mSavedScale(0.f, 0.f, 0.f), mActive(false)
+    {
+        if (!enable || !mHead || !mRoot)
+        {
+            return;
+        }
+        mSavedScale = mHead->getScale();
+        mHead->setScale(LLVector3(0.001f, 0.001f, 0.001f));
+        mRoot->updateWorldMatrixChildren();
+        mActive = true;
+    }
+
+    ~InRealmImmersiveHeadCollapseGuard()
+    {
+        if (mActive)
+        {
+            mHead->setScale(mSavedScale);
+            mRoot->updateWorldMatrixChildren();
+        }
+    }
+
+private:
+    LLJoint* mHead;
+    LLJoint* mRoot;
+    LLVector3 mSavedScale;
+    bool mActive;
+};
+} // namespace
+
 //-----------------------------------------------------------------------------
 // renderSkinned()
 //-----------------------------------------------------------------------------
@@ -5470,6 +5613,10 @@ U32 LLVOAvatar::renderSkinned()
     {
         return num_indices;
     }
+
+    InRealmImmersiveHeadCollapseGuard head_collapse_guard(
+        mHeadp, mRoot,
+        isSelf() && LLInRealmImmersiveFP::instance().shouldCollapseHeadBoneInMainPass());
 
     //--------------------------------------------------------------------
     // render all geometry attached to the skeleton

@@ -41,6 +41,7 @@
 #include "llsmoothstep.h"
 #include "lltoolmgr.h"
 #include "llviewercamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llviewercontrol.h"
 #include "llviewerjoystick.h"
 #include "llviewermenu.h"
@@ -1547,8 +1548,10 @@ void LLAgentCamera::updateCamera()
     if (!LLViewerCamera::getInstance()->updateCameraLocation(position_agent, mCameraUpVector, focus_agent))
         return;
 
-    // Change FOV
-    LLViewerCamera::getInstance()->setView(LLViewerCamera::getInstance()->getDefaultFOV() / (1.f + mCameraCurrentFOVZoomFactor));
+    // Change FOV (InRealm immersive first person applies a dynamic FOV kick
+    // later without spamming AgentFOV; applyCameraFov keeps silent base restore).
+    const F32 inrealm_base_fov = LLViewerCamera::getInstance()->getDefaultFOV() / (1.f + mCameraCurrentFOVZoomFactor);
+    LLInRealmImmersiveFP::instance().applyCameraFov(inrealm_base_fov);
 
     // follow camera when in customize mode
     if (cameraCustomizeAvatar())
@@ -1664,6 +1667,11 @@ void LLAgentCamera::updateCamera()
     LLViewerCamera::instance().mXAxis = LLVector3(mat.mMatrix[0]);
     LLViewerCamera::instance().mYAxis = LLVector3(mat.mMatrix[1]);
     LLViewerCamera::instance().mZAxis = LLVector3(mat.mMatrix[2]);
+
+    // InRealm immersive first person: procedural breathing/walk bob, strafe
+    // roll, dynamic FOV and local footsteps. Master switch off => reset and
+    // zero residual state (native Mouselook is restored untouched).
+    LLInRealmImmersiveFP::instance().applyCameraMotion(LLFrameTimer::getFrameDeltaTimeF32(), inrealm_base_fov);
 }
 
 void LLAgentCamera::updateLastCamera()

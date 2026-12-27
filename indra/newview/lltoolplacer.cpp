@@ -25,6 +25,8 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // self header
 #include "lltoolplacer.h"
@@ -158,6 +160,87 @@ bool LLToolPlacer::raycastForNewObjPos( S32 x, S32 y, LLViewerObject** hit_obj, 
 
 bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        auto& controller = hybridworld::HybridWorldController::instance();
+        auto* scene = controller.getHybridWorldScene();
+        if (!scene || !controller.hasSpaceTransform()) return false;
+
+        hybridworld::HybridWorldPrimitiveShape shape = hybridworld::HybridWorldPrimitiveShape::Box;
+        switch (pcode)
+        {
+            case LL_PCODE_SPHERE:
+                shape = hybridworld::HybridWorldPrimitiveShape::Sphere;
+                break;
+            case LL_PCODE_CYLINDER:
+                shape = hybridworld::HybridWorldPrimitiveShape::Cylinder;
+                break;
+            case LL_PCODE_CONE:
+                shape = hybridworld::HybridWorldPrimitiveShape::Cone;
+                break;
+            case LL_PCODE_TORUS:
+            case LLViewerObject::LL_VO_SQUARE_TORUS:
+            case LLViewerObject::LL_VO_TRIANGLE_TORUS:
+                shape = hybridworld::HybridWorldPrimitiveShape::Torus;
+                break;
+            case LL_PCODE_CUBE:
+            default:
+                shape = hybridworld::HybridWorldPrimitiveShape::Box;
+                break;
+        }
+
+        // Place on the HybridWorld local ground plane. This ray is relative to the
+        // same SL Agent anchor used by the scene renderer and native select tool.
+        LLVector3 screen_point;
+        LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
+        const auto& sl_anchor = controller.spaceTransform().getAnchor();
+        const LLVector3 anchor_origin(sl_anchor.position.x, sl_anchor.position.y, sl_anchor.position.z);
+        LLVector3 direction = screen_point - camera_origin;
+        if (direction.normalize() < 0.0001f) return false;
+        const F32 dir_z = direction.mV[VZ];
+        F32 distance = 5.0f;
+        bool intersects_anchor_plane = false;
+        if (llabs(dir_z) > 0.0001f)
+        {
+            const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
+            if (t > 0.0f && t <= 64.0f)
+            {
+                distance = t;
+                intersects_anchor_plane = true;
+            }
+        }
+
+        LLVector3 placement = camera_origin + direction * distance;
+        if (!intersects_anchor_plane)
+            placement.mV[VZ] = anchor_origin.mV[VZ];
+        hybridworld::HybridWorldObjectTransform transform;
+        hybridworld::HybridTransform sl_placement;
+        sl_placement.position = hybridworld::HWVec3(
+            placement.mV[VX], placement.mV[VY], placement.mV[VZ]);
+        hybridworld::HybridTransform realm_placement;
+        if (!controller.spaceTransform().slToRealm(sl_placement, realm_placement))
+            return false;
+        transform.position = realm_placement.position;
+        // Primitive orientation is world-aligned in InRealm coordinates.
+        transform.rotation = hybridworld::HWQuat();
+        transform.scale = hybridworld::HWVec3(0.5f, 0.5f, 0.5f);
+
+        // Until the server issues authoritative IDs, this UUID is a local pending
+        // object identity only. It is not an ownership or authorization claim.
+        const std::string pending_id = LLUUID::generateNewID().asString();
+        std::string error;
+        if (!scene->createPrimitive(pending_id, shape, transform, error))
+        {
+            LL_WARNS("HybridWorld") << "Could not create local primitive: " << error << LL_ENDL;
+            return false;
+        }
+        // The server assigns the authoritative UUID; the create response selects it.
+        return true;
+    }
+
     LLVector3 ray_start_region;
     LLVector3 ray_end_region;
     LLViewerRegion* regionp = NULL;
@@ -444,6 +527,57 @@ bool LLToolPlacer::addObject( LLPCode pcode, S32 x, S32 y, U8 use_physics )
 // Inspired by add_object().  JC
 bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        auto* scene = hybridworld::HybridWorldController::instance().getHybridWorldScene();
+        if (!scene) return false;
+        const hybridworld::HybridWorldObject* source = scene->getSelectedObject();
+        if (!source) return false;
+
+        LLVector3 screen_point;
+        LLViewerCamera::getInstance()->projectScreenToPosAgent(x, y, &screen_point);
+        const LLVector3 camera_origin = LLViewerCamera::getInstance()->getOrigin();
+        const LLVector3 anchor_origin = gAgent.getPositionAgent();
+        LLVector3 direction = screen_point - camera_origin;
+        if (direction.normalize() < 0.0001f) return false;
+
+        F32 distance = 5.0f;
+        const F32 dir_z = direction.mV[VZ];
+        if (llabs(dir_z) > 0.0001f)
+        {
+            const F32 t = (anchor_origin.mV[VZ] - camera_origin.mV[VZ]) / dir_z;
+            if (t > 0.0f) distance = llclamp(t, 2.0f, 64.0f);
+        }
+        const LLVector3 placement = camera_origin + direction * distance;
+
+        hybridworld::HybridWorldObjectTransform transform = source->transform;
+        transform.position = hybridworld::HWVec3(
+            placement.mV[VX] - anchor_origin.mV[VX],
+            placement.mV[VY] - anchor_origin.mV[VY],
+            placement.mV[VZ] - anchor_origin.mV[VZ]);
+
+        const std::string pending_id = LLUUID::generateNewID().asString();
+        std::string error;
+        bool created = false;
+        if (source->kind == hybridworld::HybridWorldObjectKind::GltfInstance)
+        {
+            created = scene->createGltfInstance(pending_id, source->asset_uri, transform, error);
+        }
+        else
+        {
+            created = scene->createPrimitive(pending_id, source->primitive_shape, transform, error);
+        }
+        if (!created)
+        {
+            LL_WARNS("HybridWorld") << "Could not duplicate local object: " << error << LL_ENDL;
+            return false;
+        }
+        scene->selectObject(pending_id);
+        return true;
+    }
+
     LLVector3 ray_start_region;
     LLVector3 ray_end_region;
     LLViewerRegion* regionp = NULL;
@@ -498,6 +632,8 @@ bool LLToolPlacer::addDuplicate(S32 x, S32 y)
 
 bool LLToolPlacer::placeObject(S32 x, S32 y, MASK mask)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     bool added = true;
 
     if (gSavedSettings.getBOOL("CreateToolCopySelection"))

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<panel
+   background_visible="false"
+   bg_alpha_color="DkGray"
+   border="false"
+   follows="all"
+   height="430"
+   name="Avatar Catalog"
+   layout="topleft"
+   left="0"
+   top="0"
+   width="312">
+  <text
+     type="string"
+     follows="left|top|right"
+     layout="topleft"
+     left="12"
+     right="-12"
+     top="12"
+     height="28"
+     font="SansSerifLarge"
+     name="catalog_title">
+    Local Avatar Catalog
+  </text>
+  <text
+     type="string"
+     follows="left|top|right"
+     layout="topleft"
+     left="12"
+     right="-12"
+     top="48"
+     height="76"
+     wrap="true"
+     name="catalog_description">
+    Browse locally stored outfit presets and personal looks. A preset becomes wearable only when it is linked to an outfit or items available in your current Second Life Inventory. No InRealm account or cloud service is required.
+  </text>
+  <text
+     type="string"
+     follows="left|top|right"
+     layout="topleft"
+     left="12"
+     right="-12"
+     top="132"
+     height="64"
+     wrap="true"
+     name="catalog_empty_state">
+    Your local catalog is empty. Local preset metadata and cover images will appear here when the catalog library is added.
+  </text>
+</panel>

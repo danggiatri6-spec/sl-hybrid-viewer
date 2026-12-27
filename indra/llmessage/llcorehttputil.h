@@ -545,6 +545,22 @@ public:
             std::make_shared<LLCore::HttpOptions>(), headers);
     }
 
+    /// Execute a PATCH transaction with a raw (already encoded) request body on
+    /// the supplied URL and yield execution of the coroutine until a result is
+    /// available. Unlike patchAndSuspend(LLSD) the body is sent verbatim, so an
+    /// application/json payload reaches the server as JSON.
+    LLSD patchRawAndSuspend(LLCore::HttpRequest::ptr_t request,
+        const std::string & url, LLCore::BufferArray::ptr_t rawbody,
+        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>(),
+        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>());
+    LLSD patchRawAndSuspend(LLCore::HttpRequest::ptr_t &request,
+        const std::string & url, LLCore::BufferArray::ptr_t &rawbody,
+        LLCore::HttpHeaders::ptr_t &headers)
+    {
+        return patchRawAndSuspend(request, url, rawbody,
+            std::make_shared<LLCore::HttpOptions>(), headers);
+    }
+
     /// Execute a COPY transaction on the supplied URL and yield execution of
     /// the coroutine until a result is available.
     ///
@@ -657,6 +673,11 @@ private:
 
     LLSD patchAndSuspend_(LLCore::HttpRequest::ptr_t &request,
         const std::string & url, const LLSD & body,
+        LLCore::HttpOptions::ptr_t &options, LLCore::HttpHeaders::ptr_t &headers,
+        HttpCoroHandler::ptr_t &handler);
+
+    LLSD patchRawAndSuspend_(LLCore::HttpRequest::ptr_t &request,
+        const std::string & url, LLCore::BufferArray::ptr_t &rawbody,
         LLCore::HttpOptions::ptr_t &options, LLCore::HttpHeaders::ptr_t &headers,
         HttpCoroHandler::ptr_t &handler);
 

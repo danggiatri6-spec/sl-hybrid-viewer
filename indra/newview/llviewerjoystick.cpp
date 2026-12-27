@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerjoystick.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llviewercontrol.h"
 #include "llviewerwindow.h"
@@ -977,6 +978,15 @@ void LLViewerJoystick::moveObjects(bool reset)
 // -----------------------------------------------------------------------------
 void LLViewerJoystick::moveAvatar(bool reset)
 {
+    // SpaceNavigator/3D-mouse avatar axes bypass LLViewerInput::scanKey().
+    // While HybridWorld owns locomotion, discard these native Agent deltas and
+    // keep the reset flag set so stale axis values cannot move SL after exit.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        mResetFlag = true;
+        return;
+    }
+
     if (!gFocusMgr.getAppHasFocus() || mDriverState != JDS_INITIALIZED
         || !gSavedSettings.getBOOL("JoystickEnabled") || !gSavedSettings.getBOOL("JoystickAvatarEnabled"))
     {

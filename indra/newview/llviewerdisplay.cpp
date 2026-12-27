@@ -25,6 +25,11 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "../../hybridworld/companion/inrealm_companion_sl_adapter.h"
+#include "../../hybridworld/companion/inrealm_companion_bridge.h"
+#include "../../hybridworld/companion/inrealm_sidecar_host.h"
+#include "../../hybridworld/companion/inrealm_clean_feed_runtime.h"
+#include "../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 
 #include "llviewerdisplay.h"
 
@@ -512,6 +517,26 @@ void display(bool rebuild, F32 zoom_factor, int subfield, bool for_snapshot)
         }
         return;
     }
+
+    // Ensure the InRealm host bridge exists and is initialized once the agent is in a region
+    // (Standard SL mode stays the default until a parcel actually binds an InRealm scene).
+    {
+        auto& inrealm_bridge = hybridworld::inrealm::InRealmSlHostBridge::instance();
+        inrealm_bridge.ensureRuntimeInitialized();
+        // Drain deferred InRealm GL deletions once per active viewer frame without
+        // invoking any InRealm scene rendering while Standard SL mode is selected.
+        inrealm_bridge.processPendingGpuDeletes();
+    }
+
+    // Watchdog for remote mobile touch movement (auto-release on stalled network).
+    if (hybridworld::companion::InRealmCompanionBridge::getInstance().isMobileStreamActive())
+    {
+        hybridworld::companion::InRealmCompanionSlAdapter::processFrameTick();
+    }
+
+    // Drive Viewer-managed Sidecar child process state machine (attach/reap/stop).
+    hybridworld::companion::InRealmSidecarHost::instance().processFrameTick();
+    hybridworld::companion::InRealmCleanFeedRuntime::instance().processFrameTick();
 
     gViewerWindow->checkSettings();
 

@@ -277,6 +277,9 @@ public:
     virtual bool    computeNeedsUpdate();
     virtual bool    updateCharacter(LLAgent &agent);
     void            updateFootstepSounds();
+    // Local-only footstep used by InRealm immersive first person; reuses the
+    // current ground material sound and parcel/mute checks.
+    void            triggerInRealmFootstep(bool left_foot);
     void            computeUpdatePeriod();
     void            updateOrientation(LLAgent &agent, F32 speed, F32 delta_time);
     void            updateTimeStep();
@@ -1189,6 +1192,10 @@ private:
     bool            mIsSitting;
     // position backup in case of missing data
     LLVector3       mLastRootPos;
+    // Tracks the presentation-only translation applied to the skeleton root.
+    LLVector3       mHybridWorldPresentationOffset;
+    LLQuaternion    mHybridWorldPresentationRotationDelta;
+    bool            mHybridWorldPresentationTransformApplied;
 
 /**                    Hierarchy
  **                                                                            **

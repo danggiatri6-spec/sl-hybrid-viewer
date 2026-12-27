@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llmaniprotate.h"
 
@@ -363,6 +364,11 @@ void LLManipRotate::render()
 
 bool LLManipRotate::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
+
     bool    handled = false;
 
     LLViewerObject* first_object = mObjectSelection->getFirstMoveableObject(true);
@@ -460,6 +466,14 @@ LLVector3 LLManipRotate::findNearestPointOnRing( S32 x, S32 y, const LLVector3& 
 
 bool LLManipRotate::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return LLManip::handleMouseUp(x, y, mask);
+    }
+
     // first, perform normal processing in case this was a quick-click
     handleHover(x, y, mask);
 
@@ -498,6 +512,14 @@ bool LLManipRotate::handleMouseUp(S32 x, S32 y, MASK mask)
 
 bool LLManipRotate::handleHover(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return true;
+    }
+
     if( hasMouseCapture() )
     {
         if( mObjectSelection->isEmpty() )

@@ -25,6 +25,8 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llviewerobject.h"
 #include "llscripteditorws.h"
@@ -2825,6 +2827,8 @@ void LLViewerObject::doUpdateInventory(
 void LLViewerObject::saveScript(const LLViewerInventoryItem* item,
     bool active, bool is_new, const LLUUID& template_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     /*
      * XXXPAM Investigate not making this copy.  Seems unecessary, but I'm unsure about the
      * interaction with doUpdateInventory() called below.
@@ -2877,6 +2881,8 @@ void LLViewerObject::createInventoryItem(
     const LLSD& params,
     std::function<void(bool, const LLSD&)> callback)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     if (!mRegionp)
     {
         if (callback) callback(false, LLSD().with("message", "No region"));
@@ -2953,6 +2959,8 @@ void LLViewerObject::createInventoryItemCoro(
 void LLViewerObject::moveInventory(const LLUUID& folder_id,
                                    const LLUUID& item_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LL_DEBUGS() << "LLViewerObject::moveInventory " << item_id << LL_ENDL;
     LLMessageSystem* msg = gMessageSystem;
     msg->newMessageFast(_PREHASH_MoveTaskInventory);
@@ -3663,6 +3671,8 @@ void LLViewerObject::doInventoryCallback()
 
 void LLViewerObject::removeInventory(const LLUUID& item_id)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // close associated floater properties
     LLSD params;
     params["id"] = item_id;
@@ -3735,6 +3745,8 @@ void LLViewerObject::updateInventory(
     U8 key,
     bool is_new)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // This slices the object into what we're concerned about on the
     // viewer. The simulator will take the permissions and transfer
     // ownership.
@@ -5278,6 +5290,14 @@ void LLViewerObject::setNumTEs(const U8 num_tes)
 
 void LLViewerObject::sendMaterialUpdate() const
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerRegion* regionp = getRegion();
     if(!regionp) return;
     gMessageSystem->newMessageFast(_PREHASH_ObjectMaterial);
@@ -5294,6 +5314,14 @@ void LLViewerObject::sendMaterialUpdate() const
 //formerly send_object_shape(LLViewerObject *object)
 void LLViewerObject::sendShapeUpdate()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     gMessageSystem->newMessageFast(_PREHASH_ObjectShape);
     gMessageSystem->nextBlockFast(_PREHASH_AgentData);
     gMessageSystem->addUUIDFast(_PREHASH_AgentID, gAgent.getID() );
@@ -5310,6 +5338,14 @@ void LLViewerObject::sendShapeUpdate()
 
 void LLViewerObject::sendTEUpdate() const
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
+    // SL object state is not the HybridWorld authoring model.
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLMessageSystem* msg = gMessageSystem;
     msg->newMessageFast(_PREHASH_ObjectImage);
 
@@ -6851,6 +6887,8 @@ void LLViewerObject::parameterChanged(U16 param_type, LLNetworkData* data, bool 
 {
     if (local_origin)
     {
+        if (!inrealm_gate::isCreatorModeActive()) return;
+
         // *NOTE: Do not send the render material ID in this way as it will get
         // out-of-sync with other sent client data.
         // See LLViewerObject::setRenderMaterialID and LLGLTFMaterialList
@@ -7245,6 +7283,8 @@ bool LLViewerObject::specialHoverCursor() const
 
 void LLViewerObject::updateFlags(bool physics_changed)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLViewerRegion* regionp = getRegion();
     if(!regionp) return;
     gMessageSystem->newMessage("ObjectFlagUpdate");

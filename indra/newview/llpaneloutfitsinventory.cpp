@@ -40,6 +40,7 @@
 #include "lloutfitslist.h"
 #include "llpanelappearancetab.h"
 #include "llpanelwearing.h"
+#include "llpanelavatarcatalog.h"
 #include "llsidepanelappearance.h"
 #include "lltabcontainer.h"
 #include "llviewercontrol.h"
@@ -48,6 +49,7 @@
 static const std::string OUTFITS_TAB_NAME = "outfitslist_tab";
 static const std::string OUTFIT_GALLERY_TAB_NAME = "outfit_gallery_tab";
 static const std::string COF_TAB_NAME = "cof_tab";
+static const std::string CATALOG_TAB_NAME = "avatar_catalog_tab";
 
 static const std::string SAVE_AS_BTN("save_as_btn");
 static const std::string SAVE_BTN("save_btn");
@@ -58,6 +60,8 @@ LLPanelOutfitsInventory::LLPanelOutfitsInventory()
     : mMyOutfitsPanel(nullptr)
     , mCurrentOutfitPanel(nullptr)
     , mActivePanel(nullptr)
+    , mOutfitGalleryPanel(nullptr)
+    , mCatalogPanel(nullptr)
     , mAppearanceTabs(nullptr)
     , mInitialized(false)
     , mGearMenu(nullptr)
@@ -285,6 +289,18 @@ void LLPanelOutfitsInventory::setMenuButtons(LLMenuButton* gear_menu, LLMenuButt
 
 void LLPanelOutfitsInventory::updateListCommands()
 {
+    if (isCatalogPanelActive())
+    {
+        if (mListCommands)
+        {
+            mListCommands->setVisible(false);
+        }
+        return;
+    }
+    if (mListCommands)
+    {
+        mListCommands->setVisible(true);
+    }
     bool trash_enabled = isActionEnabled("delete");
     bool wear_enabled =  isActionEnabled("wear");
     bool wear_visible = !isCOFPanelActive();
@@ -340,6 +356,8 @@ void LLPanelOutfitsInventory::initTabPanels()
     mOutfitGalleryPanel = findChild<LLOutfitGallery>(OUTFIT_GALLERY_TAB_NAME);
     mOutfitGalleryPanel->setSelectionChangeCallback(boost::bind(&LLPanelOutfitsInventory::updateVerbs, this));
 
+    mCatalogPanel = findChild<LLPanelAvatarCatalog>(CATALOG_TAB_NAME);
+
     mAppearanceTabs = getChild<LLTabContainer>("appearance_tabs");
     mAppearanceTabs->setCommitCallback(boost::bind(&LLPanelOutfitsInventory::onTabChange, this));
 }
@@ -355,7 +373,18 @@ void LLPanelOutfitsInventory::onTabChange()
 
     if (mGearMenu)
     {
-        mGearMenu->setMenu(mActivePanel->getGearMenu(), LLMenuButton::MP_BOTTOM_LEFT);
+        LLToggleableMenu* menu = mActivePanel->getGearMenu();
+        if (menu)
+        {
+            mGearMenu->setMenu(menu, LLMenuButton::MP_BOTTOM_LEFT);
+        }
+        // LLMenuButton::setMenu(nullptr, ...) is intentionally a no-op.
+        // Hide the whole layout panel so a previous tab's menu cannot remain
+        // visible or leave an empty toolbar slot in the local Catalog tab.
+        if (mGearMenu->getParent())
+        {
+            mGearMenu->getParent()->setVisible(menu != nullptr);
+        }
     }
     if (mSortMenu && mSortMenuPanel)
     {
@@ -397,6 +426,13 @@ bool LLPanelOutfitsInventory::isOutfitsGalleryPanelActive() const
     if (!mActivePanel) return false;
 
     return mActivePanel->getName() == OUTFIT_GALLERY_TAB_NAME;
+}
+
+bool LLPanelOutfitsInventory::isCatalogPanelActive() const
+{
+    if (!mActivePanel) return false;
+
+    return mActivePanel->getName() == CATALOG_TAB_NAME;
 }
 
 void LLPanelOutfitsInventory::setWearablesLoading(bool val)

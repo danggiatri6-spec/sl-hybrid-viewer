@@ -1,31 +1,54 @@
-#include "llviewerprecompiledheaders.h"
-#include "inrealm_sl_host_bridge.h"
+/*
+ * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+ * InRealm Viewer Source Code
+ * Copyright (C) 2026, InRealm contributors.
+ * Licensed under the GNU Lesser General Public License, version 2.1.
+ * $/LicenseInfo$
+ */
 
-#include "llagent.h"
+#include "../../indra/newview/llviewerprecompiledheaders.h"
+#include "inrealm_sl_host_bridge.h"
+#include "inrealm_asset_limits_policy.h"
+#include "inrealm_visibility_policy.h"
+
+#include "../../indra/newview/llagent.h"
 #include "llavatarnamecache.h"
 #include "llstring.h"
 #include "llaudioengine.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
-#include "llenvironment.h"
+#include "../../indra/newview/llenvironment.h"
+#include "lldir.h"
 #include "llgl.h"
 #include "llglslshader.h"
 #include "llnotificationsutil.h"
 #include "llparcel.h"
 #include "llrender.h"
-#include "llsurface.h"
+#include "../../indra/newview/llsurface.h"
 #include "lluri.h"
-#include "llviewercontrol.h"
-#include "llviewerobject.h"
-#include "llviewerparcelmgr.h"
-#include "llviewerregion.h"
-#include "llviewertexture.h"
-#include "llvoavatar.h"
-#include "llvoavatarself.h"
-#include "llworld.h"
+#include "../../indra/newview/llviewercontrol.h"
+#include "../../indra/newview/llviewerwindow.h"
+#include "../companion/inrealm_companion_bridge.h"
+#include "../companion/inrealm_local_transport.h"
+#include "../companion/inrealm_companion_control_policy.h"
+#include "../companion/inrealm_sidecar_host.h"
+#include "../companion/inrealm_clean_feed_runtime.h"
+#include <chrono>
+#include <cstdlib>
+#include <cstdint>
+#include <fstream>
+#include <filesystem>
+#include "../../indra/newview/llviewerobject.h"
+#include "../../indra/newview/llviewerparcelmgr.h"
+#include "../../indra/newview/llviewerregion.h"
+#include "../../indra/newview/llviewertexture.h"
+#include "../../indra/newview/llvoavatar.h"
+#include "../../indra/newview/llvoavatarself.h"
+#include "../../indra/newview/llworld.h"
 
 #include <boost/json.hpp>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
@@ -34,6 +57,9 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+
+#include "inrealm_scene_pack_policy.h"
+#include "../../indra/newview/llinrealmcreatorgate.h"
 
 namespace hybridworld::inrealm {
 
@@ -67,15 +93,43 @@ void setInRealmGroundBiome(int biome_mode);
 
 namespace {
 
+bool getCurrentViewerRegionContext(std::string& region_name, std::string& region_corner)
+{
+    region_name.clear();
+    region_corner.clear();
+    if (LLViewerRegion* active_region = gAgent.getRegion())
+    {
+        region_name = active_region->getName();
+        const LLVector3d origin_global = active_region->getOriginGlobal();
+        std::ostringstream corner_ss;
+        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+        region_corner = corner_ss.str();
+    }
+    return !region_name.empty() && !region_corner.empty();
+}
+
 struct FloorLayerInfo {
     float anchor_z_region = 0.0f;
     float layer_radius_z = 30.0f;
+    // Per-layer vertical range (region-local Z). Derived from this layer's own
+    // content (terrain height range + skirt, water level, GLB model bounds), an
+    // explicit server hint (min_z / max_z), or the layer_radius_z fallback.
+    // There is deliberately no shared anchor-relative band across layers.
+    bool has_z_bounds = false;
+    float min_z_region = 0.0f;
+    float max_z_region = 0.0f;
+    // Optional region-local XY footprint polygon; empty = no extra XY limit
+    // beyond the active SL parcel (which may itself be irregular).
+    std::vector<std::array<float, 2>> polygon_xy_region;
     std::string audio_stream_url;
 };
 
 struct FloorState {
     std::mutex mtx;
     std::vector<FloorLayerInfo> layers;
+    // Immutable geometry snapshot for per-frame visibility checks; avoids
+    // taking the mutex while evaluating many objects / avatars.
+    std::shared_ptr<const std::vector<visibility::Layer>> visibility_layers;
     std::string active_stream_url;
     std::string local_override_url;
     double last_audio_check_sec = -1.0;
@@ -87,41 +141,156 @@ FloorState& floorState()
     return st;
 }
 
-bool isRegionZWithinVerticalBand(float z_region)
+visibility::Layer visibilityLayerFromFloor(const FloorLayerInfo& info)
 {
-    std::lock_guard<std::mutex> lock(floorState().mtx);
-    if (floorState().layers.empty())
-    {
-        return true;
-    }
-    // Visible if within [anchor_z - 50m, anchor_z + 80m] of any active InRealm scene layer
-    for (const FloorLayerInfo& l : floorState().layers)
-    {
-        if (z_region >= (l.anchor_z_region - 50.0f) && z_region <= (l.anchor_z_region + 80.0f))
-        {
-            return true;
-        }
-    }
-    return false;
+    visibility::Layer layer;
+    layer.polygon_xy = info.polygon_xy_region;
+    layer.min_z = info.min_z_region;
+    layer.max_z = info.max_z_region;
+    return layer;
 }
 
-bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
+// Rebuilds the immutable visibility snapshot. Caller must hold floorState().mtx.
+void rebuildVisibilitySnapshotLocked(FloorState& fs)
+{
+    auto snapshot = std::make_shared<std::vector<visibility::Layer>>();
+    snapshot->reserve(fs.layers.size());
+    for (const FloorLayerInfo& l : fs.layers)
+    {
+        if (l.has_z_bounds && l.max_z_region > l.min_z_region)
+        {
+            snapshot->push_back(visibilityLayerFromFloor(l));
+        }
+    }
+    fs.visibility_layers = std::move(snapshot);
+}
+
+void clearFloorVisibilityState()
+{
+    FloorState& fs = floorState();
+    std::lock_guard<std::mutex> lock(fs.mtx);
+    fs.layers.clear();
+    rebuildVisibilitySnapshotLocked(fs);
+}
+
+std::shared_ptr<const std::vector<visibility::Layer>> snapshotVisibilityLayers()
 {
     std::lock_guard<std::mutex> lock(floorState().mtx);
-    if (floorState().layers.empty())
+    return floorState().visibility_layers;
+}
+
+bool isRegionPointVisibleInActiveLayers(float x_region, float y_region, float z_region)
+{
+    const auto layers = snapshotVisibilityLayers();
+    if (!layers || layers->empty())
     {
         return true;
     }
-    for (const FloorLayerInfo& l : floorState().layers)
+    return visibility::anyLayerContainsPoint(*layers, x_region, y_region, z_region);
+}
+
+bool isRegionBoundsVisibleInActiveLayers(float min_x_region, float min_y_region, float min_z_region,
+                                         float max_x_region, float max_y_region, float max_z_region)
+{
+    const auto layers = snapshotVisibilityLayers();
+    if (!layers || layers->empty())
     {
-        const float band_min = l.anchor_z_region - 50.0f;
-        const float band_max = l.anchor_z_region + 80.0f;
-        if (max_z_region >= band_min && min_z_region <= band_max)
-        {
-            return true;
-        }
+        return true;
     }
-    return false;
+    return visibility::anyLayerIntersectsBounds(*layers,
+        min_x_region, min_y_region, min_z_region, max_x_region, max_y_region, max_z_region);
+}
+
+// Used by the per-layer floor radio check (runs while holding floorState().mtx).
+bool floorLayerContainsAgent(const FloorLayerInfo& l, float x_region, float y_region, float z_region)
+{
+    if (l.has_z_bounds && l.max_z_region > l.min_z_region)
+    {
+        return visibility::layerContainsPoint(visibilityLayerFromFloor(l), x_region, y_region, z_region);
+    }
+    const float r = std::max(l.layer_radius_z, 1.0f);
+    if (z_region < (l.anchor_z_region - r) || z_region > (l.anchor_z_region + r)) return false;
+    if (l.polygon_xy_region.empty()) return true;
+    return visibility::pointInPolygon(l.polygon_xy_region, x_region, y_region);
+}
+
+// Margin around a layer's own content bounds:
+//   * below: tolerance for terrain skirt / model undersides;
+//   * above: headroom for native SL objects (buildings, attachments) that stand
+//     on the layer's ground or water and are taller than the InRealm content.
+// Unlike the old anchor-50/+80 band these are applied to each layer's measured
+// content extent, so stacked sky layers never share one vertical window.
+constexpr float kLayerBelowContentMarginMeters = 10.0f;
+constexpr float kLayerAboveContentHeadroomMeters = 50.0f;
+
+void includeZRange(InRealmLayerContentBounds& bounds, float lo, float hi)
+{
+    if (!std::isfinite(lo) || !std::isfinite(hi)) return;
+    if (hi < lo) std::swap(lo, hi);
+    if (!bounds.valid)
+    {
+        bounds.valid = true;
+        bounds.min_z = lo;
+        bounds.max_z = hi;
+        return;
+    }
+    bounds.min_z = std::min(bounds.min_z, lo);
+    bounds.max_z = std::max(bounds.max_z, hi);
+}
+
+bool deriveLayerVerticalBounds(float anchor_z_region,
+                               float layer_radius_z,
+                               bool explicit_z_valid,
+                               float explicit_min_z,
+                               float explicit_max_z,
+                               const InRealmLayerContentBounds& content,
+                               float& out_min_z,
+                               float& out_max_z)
+{
+    if (explicit_z_valid && explicit_max_z > explicit_min_z)
+    {
+        out_min_z = explicit_min_z;
+        out_max_z = explicit_max_z;
+        return true;
+    }
+    if (content.valid && content.max_z > content.min_z)
+    {
+        out_min_z = content.min_z - kLayerBelowContentMarginMeters;
+        out_max_z = content.max_z + kLayerAboveContentHeadroomMeters;
+        return true;
+    }
+    // No content measurement and no explicit range: fall back to the layer's
+    // own radius hint around its anchor.
+    const float r = std::max(layer_radius_z, 1.0f);
+    out_min_z = anchor_z_region - r;
+    out_max_z = anchor_z_region + r;
+    return true;
+}
+
+bool agentParcelOverlayReady(LLViewerParcelMgr* pm)
+{
+    if (!pm || !gAgent.getRegion() || !pm->getAgentParcel())
+    {
+        return false;
+    }
+    // The agent is by definition inside its own parcel. If the overlay bitmap
+    // does not contain the agent position yet, it has not arrived / is stale.
+    return pm->inAgentParcel(gAgent.getPositionGlobal());
+}
+
+// Parcel footprint test: accurate bitmap shape (supports irregular / concave
+// parcels) when the SL parcel overlay is ready, otherwise the parcel local-id
+// comparison used by the isolation filter.
+bool isGlobalPosInAgentParcelFootprint(const LLVector3d& pos_global,
+                                       int32_t fallback_parcel_local_id,
+                                       int32_t active_parcel_local_id)
+{
+    LLViewerParcelMgr* pm = LLViewerParcelMgr::getInstance();
+    if (agentParcelOverlayReady(pm))
+    {
+        return pm->inAgentParcel(pos_global);
+    }
+    return active_parcel_local_id >= 0 && fallback_parcel_local_id == active_parcel_local_id;
 }
 
 void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
@@ -155,20 +324,22 @@ void updateFloorStreamAudio(double elapsed_seconds, bool inrealm_active)
     }
 
     LLViewerRegion* cur_region = gAgent.getRegion();
-    const float agent_z = cur_region
-        ? cur_region->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ]
-        : gAgent.getPositionAgent().mV[VZ];
+    const LLVector3 agent_region_pos = cur_region
+        ? cur_region->getPosRegionFromGlobal(gAgent.getPositionGlobal())
+        : gAgent.getPositionAgent();
+    const float agent_x = agent_region_pos.mV[VX];
+    const float agent_y = agent_region_pos.mV[VY];
+    const float agent_z = agent_region_pos.mV[VZ];
     std::string target_url;
     std::string prev_url;
     {
         std::lock_guard<std::mutex> lock(fs.mtx);
         prev_url = fs.active_stream_url;
-        // Always enforce vertical floor band [anchor_z - layer_radius_z, anchor_z + layer_radius_z],
-        // even for a locally started stream override!
+        // Always enforce the layer's own XY footprint + vertical range, even
+        // for a locally started stream override!
         for (const FloorLayerInfo& l : fs.layers)
         {
-            const float r = std::max(l.layer_radius_z, 1.0f);
-            if (agent_z >= (l.anchor_z_region - r) && agent_z <= (l.anchor_z_region + r))
+            if (floorLayerContainsAgent(l, agent_x, agent_y, agent_z))
             {
                 if (!fs.local_override_url.empty())
                 {
@@ -454,102 +625,292 @@ int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
     return -1;
 }
 
+
+// Applies a shared InRealm environment tuning block (sky / ocean / aurora / filter)
+// to the live renderer state. Used for cloud layer "env_settings" and for local
+// ".inrealm" manifests that embed the same block.
+void applySharedEnvSettingsObject(const boost::json::object& o)
+{
+    if (o.empty()) return;
+    {
+                    LiveEnvState& env = liveEnvState();
+                    if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
+                    if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
+                    if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
+                    if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
+                    if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
+                    if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
+                    if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
+                    if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
+                    if (o.if_contains("glass_sea"))       setLiveOceanGlassSea(json_get_float(o, "glass_sea", 0.0f));
+                    if (o.if_contains("seabed"))          setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 1.0f));
+                    if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
+                    if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
+                    if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon_elev"))       env.moon_elev = std::clamp(json_get_float(o, "moon_elev", 0.42f), 0.05f, 0.92f);
+                    if (o.if_contains("moon_azim"))       env.moon_azim_deg = std::clamp(json_get_float(o, "moon_azim", 48.0f), 0.0f, 360.0f);
+                    if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
+                    if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
+                    if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
+                    if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
+                    if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
+                    if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
+                    if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.zenith_rgb[i] = json_to_float(z->as_array()[i], env.zenith_rgb[i]);
+                    }
+                    if (const auto* h = o.if_contains("horizon_rgb"); h && h->is_array() && h->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.horizon_rgb[i] = json_to_float(h->as_array()[i], env.horizon_rgb[i]);
+                    }
+                    if (const auto* s = o.if_contains("sun_rgb"); s && s->is_array() && s->as_array().size() == 3)
+                    {
+                        for (int i = 0; i < 3; ++i) env.sun_rgb[i] = json_to_float(s->as_array()[i], env.sun_rgb[i]);
+                    }
+    }
+    syncEnvToOcean();
+}
+
+// Shared explicit per-layer visibility hints: optional min_z/max_z (region-local Z)
+// and optional footprint_xy polygon. Used by cloud layers and local manifests.
+void parseLayerVisibilityExtensions(const boost::json::object& layer,
+                                    FloorLayerInfo& fl,
+                                    bool& out_explicit_z_valid,
+                                    float& out_explicit_min_z,
+                                    float& out_explicit_max_z)
+{
+    bool explicit_min_z_present = false;
+    bool explicit_max_z_present = false;
+    float explicit_min_z = 0.0f;
+    float explicit_max_z = 0.0f;
+    if (const auto* v = layer.if_contains("min_z"); v && v->is_number())
+    {
+        const float z = json_to_float(*v, 0.0f);
+        if (std::isfinite(z)) { explicit_min_z = z; explicit_min_z_present = true; }
+    }
+    if (const auto* v = layer.if_contains("max_z"); v && v->is_number())
+    {
+        const float z = json_to_float(*v, 0.0f);
+        if (std::isfinite(z)) { explicit_max_z = z; explicit_max_z_present = true; }
+    }
+    out_explicit_min_z = explicit_min_z;
+    out_explicit_max_z = explicit_max_z;
+    out_explicit_z_valid = explicit_min_z_present && explicit_max_z_present && explicit_max_z > explicit_min_z;
+
+    if (const auto* fp = layer.if_contains("footprint_xy"); fp && fp->is_array())
+    {
+        std::vector<std::array<float, 2>> polygon;
+        for (const auto& pt : fp->as_array())
+        {
+            if (!pt.is_array() || pt.as_array().size() < 2) continue;
+            polygon.push_back({json_to_float(pt.as_array()[0], 0.0f), json_to_float(pt.as_array()[1], 0.0f)});
+        }
+        if (visibility::sanitizePolygon(polygon))
+        {
+            fl.polygon_xy_region = std::move(polygon);
+        }
+        else
+        {
+            LL_WARNS("InRealm") << "Ignoring invalid layer footprint_xy (need >=3 finite non-collinear region-local [x,y] points)" << LL_ENDL;
+        }
+    }
+}
+
+// Reads one verified-by-import asset from an installed local ".inrealm" scene
+// directory, enforcing the same per-file byte limits as the cloud download path.
+bool readLocalPackAssetFile(const std::string& root,
+                            const std::string& rel_path,
+                            size_t max_bytes,
+                            std::vector<uint8_t>& out_bytes,
+                            std::string& out_error)
+{
+    out_bytes.clear();
+    if (root.empty() || rel_path.empty() || !local_pack::isSafeAssetPath(rel_path))
+    {
+        out_error = "local scene pack contains an unsafe asset path";
+        return false;
+    }
+    std::error_code ec;
+    const std::filesystem::path full = std::filesystem::path(root) / std::filesystem::path(rel_path);
+    const std::uintmax_t size = std::filesystem::file_size(full, ec);
+    if (ec)
+    {
+        out_error = "local scene asset missing: " + rel_path;
+        return false;
+    }
+    if (size > max_bytes)
+    {
+        out_error = "local scene asset exceeds size limit: " + rel_path;
+        return false;
+    }
+    const size_t size_sz = static_cast<size_t>(size);
+    if (size_sz == 0)
+    {
+        out_bytes.clear();
+        return true;
+    }
+    std::ifstream in(full, std::ios::binary);
+    if (!in)
+    {
+        out_error = "cannot open local scene asset: " + rel_path;
+        return false;
+    }
+    out_bytes.resize(size_sz);
+    in.read(reinterpret_cast<char*>(out_bytes.data()), static_cast<std::streamsize>(size_sz));
+    if (static_cast<size_t>(in.gcount()) != size_sz)
+    {
+        out_bytes.clear();
+        out_error = "failed to read local scene asset: " + rel_path;
+        return false;
+    }
+    return true;
+}
+
+
 } // namespace
 
 
 std::vector<std::pair<std::string, std::string>> InRealmSlHostBridge::buildSlIdentityHeaders() const
 {
+    // SL identity is carried ONLY by a server-issued per-session bearer token.
+    // No shared HMAC secret is embedded in the Viewer and no client-asserted
+    // avatar UUID / username / signature headers are sent: the backend derives
+    // the avatar from the session row. The token is used only after the backend
+    // confirmed it is bound to the SL avatar currently logged in here.
     std::vector<std::pair<std::string, std::string>> headers;
-    if (self_avatar_id_.isNull() || sl_username_.empty())
+    if (viewer_session_token_.empty() || !viewer_session_verified_ || self_avatar_id_.isNull())
     {
         return headers;
     }
-
-    std::string avatar_uuid = self_avatar_id_.asString();
-    LLStringUtil::toLower(avatar_uuid);
-    headers.emplace_back("X-InRealm-SL-Avatar-UUID", avatar_uuid);
-    headers.emplace_back("X-InRealm-SL-Username", sl_username_);
-
-    if (viewer_secret_.empty())
+    std::string local_avatar = self_avatar_id_.asString();
+    LLStringUtil::toLower(local_avatar);
+    if (viewer_session_bound_avatar_.empty() || viewer_session_bound_avatar_ != local_avatar)
     {
-        return headers; // Development only; production Cloud rejects unsigned viewer requests.
+        return headers;
     }
-
-    const std::string timestamp = std::to_string(static_cast<long long>(std::time(nullptr)));
-    std::array<unsigned char, 16> nonce_bytes{};
-    if (RAND_bytes(nonce_bytes.data(), static_cast<int>(nonce_bytes.size())) != 1)
-    {
-        LL_WARNS("InRealm") << "Unable to create SL request nonce" << LL_ENDL;
-        return {};
-    }
-    std::ostringstream nonce_stream;
-    nonce_stream << std::hex << std::setfill('0');
-    for (unsigned char byte : nonce_bytes)
-    {
-        nonce_stream << std::setw(2) << static_cast<unsigned int>(byte);
-    }
-    const std::string nonce = nonce_stream.str();
-    const std::string payload = avatar_uuid + "|" + sl_username_ + "|" + timestamp + "|" + nonce;
-
-    unsigned char digest[EVP_MAX_MD_SIZE]{};
-    unsigned int digest_len = 0;
-    if (!HMAC(
-            EVP_sha256(),
-            viewer_secret_.data(),
-            static_cast<int>(viewer_secret_.size()),
-            reinterpret_cast<const unsigned char*>(payload.data()),
-            payload.size(),
-            digest,
-            &digest_len))
-    {
-        LL_WARNS("InRealm") << "Unable to sign SL identity request" << LL_ENDL;
-        return {};
-    }
-
-    std::ostringstream signature;
-    signature << std::hex << std::setfill('0');
-    for (unsigned int i = 0; i < digest_len; ++i)
-    {
-        signature << std::setw(2) << static_cast<unsigned int>(digest[i]);
-    }
-
-    headers.emplace_back("X-InRealm-SL-Timestamp", timestamp);
-    headers.emplace_back("X-InRealm-SL-Signature", signature.str());
-    headers.emplace_back("X-InRealm-SL-Nonce", nonce);
+    headers.emplace_back("Authorization", "Bearer " + viewer_session_token_);
     return headers;
 }
 
-void InRealmSlHostBridge::fetchInventoryAsync()
+void InRealmSlHostBridge::verifyViewerSessionAsync()
 {
-    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty())
+    // GET /api/v1/viewer/session tells us which SL avatar the configured session
+    // is bound to. If it does not match the locally logged-in SL avatar (e.g. a
+    // different SL account is used with a copied settings file), the token is
+    // not used for any SL identity request.
+    viewer_session_verified_ = false;
+    viewer_session_bound_avatar_.clear();
+    const std::string token = viewer_session_token_;
+    if (token.empty() || cloud_api_base_.empty() || self_avatar_id_.isNull())
     {
         return;
     }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    std::string local_avatar = self_avatar_id_.asString();
+    LLStringUtil::toLower(local_avatar);
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    LLCoros::instance().launch("InRealmViewerSessionVerifyCoro",
+        [this, api_base, token, local_avatar, lifecycle_generation]() {
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
+            options->setFollowRedirects(false);
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
+            headers->append("Authorization", "Bearer " + token);
+            headers->append("Accept", "application/json");
+            auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                "InRealmViewerSessionVerify", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+            LLSD result = adapter->getRawAndSuspend(
+                request, api_base + "/api/v1/viewer/session", options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || viewer_session_token_ != token) return;
+            LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+            LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+            if (!status)
+            {
+                LL_WARNS("InRealm") << "Viewer session check failed; SL identity features disabled: "
+                                    << status.toString() << LL_ENDL;
+                if (!viewer_session_warning_shown_)
+                {
+                    viewer_session_warning_shown_ = true;
+                    showSystemTipSafe("InRealm: viewer session is missing, expired or revoked. SL identity features are disabled until a valid session is provisioned.");
+                }
+                return;
+            }
+            const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            const std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
+            try
+            {
+                const auto parsed = boost::json::parse(json);
+                if (!parsed.is_object()) return;
+                std::string bound = json_get_string(parsed.as_object(), "avatar_uuid");
+                LLStringUtil::toLower(bound);
+                if (bound.empty()) return;
+                if (bound != local_avatar)
+                {
+                    LL_WARNS("InRealm") << "Viewer session is bound to a different SL avatar than the one logged in; SL identity features disabled." << LL_ENDL;
+                    if (!viewer_session_warning_shown_)
+                    {
+                        viewer_session_warning_shown_ = true;
+                        showSystemTipSafe("InRealm: this viewer session belongs to a different SL avatar. SL identity features are disabled for this account.");
+                    }
+                    return;
+                }
+                viewer_session_bound_avatar_ = bound;
+                viewer_session_verified_ = true;
+                viewer_session_warning_shown_ = false;
+                LL_INFOS("InRealm") << "Viewer session verified for bound SL avatar " << bound << LL_ENDL;
+                fetchInventoryAsync();
+                if (!active_parcel_uuid_.empty())
+                {
+                    fetchParcelInstancesAsync(active_parcel_uuid_);
+                    fetchParcelBuildPermissionAsync(active_parcel_uuid_);
+                }
+            }
+            catch (const std::exception& e)
+            {
+                LL_WARNS("InRealm") << "Invalid viewer session response: " << e.what() << LL_ENDL;
+            }
+        });
+}
+
+void InRealmSlHostBridge::fetchInventoryAsync()
+{
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull())
+    {
+        return;
+    }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    // Until the server proves this parcel is unmanaged or explicitly grants
+    // build access, keep Full Mode closed for the active cloud parcel.
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty())
     {
-        LL_WARNS("InRealm") << "SL inventory sync skipped: identity headers unavailable" << LL_ENDL;
+        // No verified viewer session bound to this SL avatar yet: inventory
+        // sync is skipped (offline/local features keep working).
+        LL_WARNS("InRealm") << "SL inventory sync skipped: verified viewer session unavailable" << LL_ENDL;
         return;
     }
     const std::string requested_avatar_uuid = self_avatar_id_.asString();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
 
-    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid]() {
-        auto options = std::make_shared<LLCore::HttpOptions>();
+    LLCoros::instance().launch("InRealmInventoryCoro", [this, api_base, identity_headers, requested_avatar_uuid, lifecycle_generation]() {
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
         options->setFollowRedirects(false);
-        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
         headers->append("Accept", "application/json");
 
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmInventory", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-        auto request = std::make_shared<LLCore::HttpRequest>();
-        auto body = std::make_shared<LLCore::BufferArray>();
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+        auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
         const std::string empty_json = "{}";
         body->append(empty_json.data(), empty_json.size());
         LLSD claim_result = adapter->postRawAndSuspend(
             request, api_base + "/api/v1/inrealm/sl-claim", body, options, headers);
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         LLSD claim_status = claim_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus claim_http_status =
             LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(claim_status);
@@ -559,12 +920,13 @@ void InRealmSlHostBridge::fetchInventoryAsync()
             return;
         }
 
-        auto get_request = std::make_shared<LLCore::HttpRequest>();
-        auto get_headers = std::make_shared<LLCore::HttpHeaders>();
-        for (const auto& entry : this->buildSlIdentityHeaders()) get_headers->append(entry.first, entry.second);
+        auto get_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+        auto get_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
+        for (const auto& entry : identity_headers) get_headers->append(entry.first, entry.second);
         get_headers->append("Accept", "application/json");
         LLSD result = adapter->getRawAndSuspend(
             get_request, api_base + "/api/v1/inrealm/inventory", options, get_headers);
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
@@ -613,9 +975,106 @@ void InRealmSlHostBridge::fetchInventoryAsync()
     });
 }
 
+void InRealmSlHostBridge::fetchParcelBuildPermissionAsync(const std::string& parcel_uuid)
+{
+    // A separate generation is required: comparing only parcel UUIDs is unsafe
+    // for A -> B -> A transitions, where an old response for A could otherwise
+    // be mistaken for the current request.
+    const uint64_t permission_generation = ++build_permission_request_generation_;
+    if (parcel_uuid.empty())
+    {
+        return;
+    }
+    // Offline / not configured: no server gate, local Full Mode toggle keeps working.
+    if (cloud_api_base_.empty())
+    {
+        inrealm_gate::reset();
+        return;
+    }
+    // A cloud parcel is gated until the server proves it is unmanaged or
+    // explicitly grants this avatar build permission. This also covers the
+    // period before the viewer session has finished verification.
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
+    const auto identity_headers = buildSlIdentityHeaders();
+    std::string region_name;
+    std::string region_corner;
+    if (LLViewerRegion* active_region = gAgent.getRegion())
+    {
+        region_name = active_region->getName();
+        const LLVector3d origin_global = active_region->getOriginGlobal();
+        std::ostringstream corner_ss;
+        corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+        region_corner = corner_ss.str();
+    }
+    if (identity_headers.empty())
+    {
+        // Verified viewer session not ready yet: verifyViewerSessionAsync re-runs
+        // this fetch once the session is confirmed for the logged-in avatar.
+        return;
+    }
+    std::string api_base = cloud_api_base_;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    LLCoros::instance().launch("InRealmParcelBuildPermissionCoro", [this, api_base, parcel_uuid, region_name, region_corner, identity_headers, lifecycle_generation, permission_generation]() {
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
+        options->setFollowRedirects(false);
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
+        for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
+        headers->append("Accept", "application/json");
+        auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+            "InRealmParcelBuildPermission", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+        const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/build-permission?region_name="
+            + LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
+        LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
+        if (!isLifecycleCurrent(lifecycle_generation)
+            || active_parcel_uuid_ != parcel_uuid
+            || build_permission_request_generation_ != permission_generation) return;
+        LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+        LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
+        if (!status)
+        {
+            // Fail closed: an unavailable permission service must not grant
+            // Full Mode on a cloud-managed parcel. Keep Unknown + active gate.
+            LL_WARNS("InRealm") << "Parcel build-permission fetch failed: " << status.toString() << LL_ENDL;
+            return;
+        }
+        const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        const std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
+        try
+        {
+            const auto parsed = boost::json::parse(json);
+            if (!parsed.is_object()) return;
+            const auto& object = parsed.as_object();
+            const std::string returned_parcel = json_get_string(object, "parcelUuid");
+            // Never accept an unbound or partially shaped permission response.
+            // Missing identity fields leave the active gate in Unknown (deny).
+            if (returned_parcel.empty()
+                || LLStringUtil::compareInsensitive(returned_parcel, parcel_uuid) != 0) return;
+            const auto* can_build = object.if_contains("canBuild");
+            const auto* managed_value = object.if_contains("managed");
+            if (!can_build || !can_build->is_bool()
+                || !managed_value || !managed_value->is_bool()) return;
+            if (active_parcel_uuid_ != parcel_uuid) return;
+            // Only an explicit server response can classify a parcel as managed
+            // or unmanaged. Missing fields never silently disable the gate.
+            const bool managed = managed_value->as_bool();
+            inrealm_gate::applyServerPermission(
+                can_build->as_bool()
+                    ? inrealm_authoring::ServerBuildPermission::Allowed
+                    : inrealm_authoring::ServerBuildPermission::Denied,
+                managed);
+        }
+        catch (const std::exception& e)
+        {
+            LL_WARNS("InRealm") << "Invalid parcel build-permission JSON: " << e.what() << LL_ENDL;
+        }
+    });
+}
+
 void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uuid)
 {
-    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || sl_username_.empty() || parcel_uuid.empty())
+    if (cloud_api_base_.empty() || self_avatar_id_.isNull() || parcel_uuid.empty())
     {
         return;
     }
@@ -627,17 +1086,19 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
         return;
     }
 
-    LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers]() {
-        auto options = std::make_shared<LLCore::HttpOptions>();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    LLCoros::instance().launch("InRealmParcelInstancesCoro", [this, api_base, parcel_uuid, identity_headers, lifecycle_generation]() {
+        auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
         options->setFollowRedirects(false);
-        auto headers = std::make_shared<LLCore::HttpHeaders>();
+        auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
         for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
         headers->append("Accept", "application/json");
         auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
             "InRealmParcelInstances", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-        auto request = std::make_shared<LLCore::HttpRequest>();
+        auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
         const std::string url = api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances";
         LLSD result = adapter->getRawAndSuspend(request, url, options, headers);
+        if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
         LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
         LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
         if (!status)
@@ -672,11 +1133,12 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
                 auto cached = asset_cache.find(asset_id);
                 if (cached == asset_cache.end())
                 {
-                    auto asset_request = std::make_shared<LLCore::HttpRequest>();
-                    auto asset_headers = std::make_shared<LLCore::HttpHeaders>();
+                    auto asset_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+                    auto asset_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
                     asset_headers->append("Accept", "model/gltf-binary, application/octet-stream");
                     LLSD asset_result = adapter->getRawAndSuspend(
                         asset_request, asset_url, options, asset_headers);
+                    if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
                     LLSD asset_http_results = asset_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
                     LLCore::HttpStatus asset_status =
                         LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(asset_http_results);
@@ -733,23 +1195,78 @@ void InRealmSlHostBridge::fetchParcelInstancesAsync(const std::string& parcel_uu
 
 InRealmSlHostBridge::InRealmSlHostBridge() = default;
 
+bool InRealmSlHostBridge::isLifecycleCurrent(uint64_t generation) const
+{
+    return initialized_ && lifecycle_generation_ == generation;
+}
+
+void InRealmSlHostBridge::ensureRuntimeInitialized()
+{
+    if (!gAgent.getID().notNull() || !gAgent.getRegion())
+    {
+        return;
+    }
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
+    const std::string live_viewer_session = gSavedSettings.getString("InRealmViewerSessionToken");
+
+    if (initialized_ && self_avatar_id_ == gAgent.getID())
+    {
+        if (live_api != cloud_api_base_ || live_token != gateway_token_ || live_viewer_session != viewer_session_token_)
+        {
+            // A bearer token is trusted only for the API origin that verified it.
+            // Re-introspect when either the token OR its verification endpoint changes.
+            const bool verification_target_changed =
+                (live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_);
+            cloud_api_base_ = live_api;
+            gateway_token_ = live_token;
+            viewer_session_token_ = live_viewer_session;
+            if (verification_target_changed)
+            {
+                viewer_session_warning_shown_ = false;
+                verifyViewerSessionAsync();
+            }
+            onAgentParcelChanged();
+        }
+        return;
+    }
+    if (initialized_)
+    {
+        shutdown();
+    }
+    initialize(live_api, live_token, gAgent.getID());
+}
+
 void InRealmSlHostBridge::initialize(
     const std::string& cloud_api_base,
     const std::string& gateway_token,
     const LLUUID& self_avatar_id)
 {
+    const bool needs_parcel_connection = !initialized_;
+    ++lifecycle_generation_;
+    initialized_ = true;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     cloud_api_base_ = cloud_api_base;
     gateway_token_ = gateway_token;
     self_avatar_id_ = self_avatar_id;
     active_parcel_uuid_.clear();
-    viewer_secret_ = gSavedSettings.getString("InRealmViewerSecret");
+    viewer_session_token_ = gSavedSettings.getString("InRealmViewerSessionToken");
+    viewer_session_bound_avatar_.clear();
+    viewer_session_verified_ = false;
+    viewer_session_warning_shown_ = false;
+    verifyViewerSessionAsync();
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
-    avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this](const LLUUID&, const LLAvatarName& avatar_name) {
+    avatar_name_conn_ = LLAvatarNameCache::get(self_avatar_id_, [this, lifecycle_generation](const LLUUID&, const LLAvatarName& avatar_name) {
+        if (!isLifecycleCurrent(lifecycle_generation)) return;
         sl_username_ = avatar_name.getAccountName();
         LLStringUtil::toLower(sl_username_);
         LL_INFOS("InRealm") << "Resolved SL username for cloud bridge: " << sl_username_ << LL_ENDL;
         fetchInventoryAsync();
-        if (!active_parcel_uuid_.empty()) fetchParcelInstancesAsync(active_parcel_uuid_);
+        if (!active_parcel_uuid_.empty())
+        {
+            fetchParcelInstancesAsync(active_parcel_uuid_);
+            fetchParcelBuildPermissionAsync(active_parcel_uuid_);
+        }
     });
 
     ParcelIsolationConfig cfg = controller_.parcelFilter().config();
@@ -766,12 +1283,11 @@ void InRealmSlHostBridge::initialize(
                         << " token_set=" << (!gateway_token_.empty())
                         << " self=" << self_avatar_id_ << LL_ENDL;
 
-    if (!initialized_)
+    if (needs_parcel_connection)
     {
         parcel_changed_conn_ = gAgent.addParcelChangedCallback(
             [this]() { this->onAgentParcelChanged(); }
         );
-        initialized_ = true;
     }
 
     onAgentParcelChanged();
@@ -779,7 +1295,17 @@ void InRealmSlHostBridge::initialize(
 
 void InRealmSlHostBridge::shutdown()
 {
+    // Stop managed Sidecar child process and its loopback control cleanly.
+    hybridworld::companion::InRealmSidecarHost::instance().stopBlocking(6.0);
+    // Restore desktop UI state after Sidecar has exited (snapshot restore is durable).
+    hybridworld::companion::InRealmCleanFeedRuntime::instance().exitCleanFeed();
+    // Tear down remote mobile control before releasing bridge resources:
+    // DesktopLocal first (releases movement flags), then stop loopback transport.
+    hybridworld::companion::InRealmCompanionBridge::getInstance().stopTransport();
+    hybridworld::companion::InRealmCompanionBridge::getInstance().setTransport(nullptr);
+    ++lifecycle_generation_;
     ++parcel_request_generation_;
+    ++build_permission_request_generation_;
     if (avatar_name_conn_.connected()) avatar_name_conn_.disconnect();
     if (parcel_changed_conn_.connected())
     {
@@ -787,7 +1313,13 @@ void InRealmSlHostBridge::shutdown()
     }
     initialized_ = false;
     active_parcel_uuid_.clear();
+    clearLocalScenePackState();
     sl_username_.clear();
+    viewer_session_token_.clear();
+    viewer_session_bound_avatar_.clear();
+    viewer_session_verified_ = false;
+    viewer_session_warning_shown_ = false;
+    inrealm_gate::reset();
     water_override_active_ = false;
     for (const auto& kv : saved_region_water_heights_)
     {
@@ -803,15 +1335,32 @@ void InRealmSlHostBridge::shutdown()
     }
     controller_.terrainRenderer().clearAll();
     controller_.waterRenderer().clearAll();
+    clearFloorVisibilityState();
+    // Reset mode to Standard SL and disable parcel filter (clears manual opt-out lock via parcel reset).
+    controller_.onParcelChanged("", -1, false, "");
+}
+
+void InRealmSlHostBridge::processPendingGpuDeletes()
+{
+    controller_.terrainRenderer().processPendingGpuDeletes();
 }
 
 void InRealmSlHostBridge::onAgentParcelChanged()
 {
+    // Invalidate in-flight scene and permission responses immediately, including
+    // A -> B -> A transitions and transitions to no parcel.
+    ++parcel_request_generation_;
+    ++build_permission_request_generation_;
+    active_scene_id_.clear();
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
     {
         active_parcel_uuid_.clear();
+        // Left any InRealm parcel: the server build-permission gate no longer applies.
+        inrealm_gate::reset();
+        clearFloorVisibilityState();
+        clearLocalScenePackState();
         controller_.onParcelChanged("", -1, false, "");
         return;
     }
@@ -825,8 +1374,27 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     const int32_t parcel_local_id = parcel->getLocalID();
     active_parcel_uuid_ = parcel_uuid;
 
+    // InRealm Local: an offline pack stays authoritative for this session. It needs
+    // no cloud API base, token or InRealm sign-in; cloud scene/instance queries are
+    // skipped and the local layer keeps following the agent's current SL parcel.
+    if (local_pack_active_)
+    {
+        // Local packs are explicitly offline and do not use cloud parcel ACLs.
+        inrealm_gate::reset();
+        ParcelIsolationConfig local_cfg = controller_.parcelFilter().config();
+        local_cfg.hide_outside_objects = local_pack_hide_outside_;
+        local_cfg.hide_outside_avatars = local_pack_hide_outside_;
+        controller_.parcelFilter().setConfig(local_cfg);
+        controller_.onParcelChanged(parcel_uuid, parcel_local_id, true, "Local: " + local_pack_title_);
+        LL_INFOS("InRealm") << "Local InRealm scene active (id=" << local_pack_scene_id_
+                            << "); skipping cloud query on parcel " << parcel_local_id
+                            << " (" << region_name << ")." << LL_ENDL;
+        return;
+    }
+
     if (cloud_api_base_.empty())
     {
+        inrealm_gate::reset();
         controller_.onParcelChanged(parcel_uuid, parcel_local_id, false, "");
         LL_INFOS("InRealm") << "Skipping InRealm scene fetch on parcel " << parcel_local_id
                             << " (" << region_name << "): InRealmCloudApiBase is empty."
@@ -838,10 +1406,15 @@ void InRealmSlHostBridge::onAgentParcelChanged()
     // so crossing parcel boundaries inside the same region never flickers or drops water.
 
     const std::string region_corner = corner_ss.str();
+    // Reset the previous parcel's answer immediately; the fresh response decides.
+    inrealm_gate::applyServerPermission(inrealm_authoring::ServerBuildPermission::Unknown, true);
     fetchParcelInstancesAsync(parcel_uuid);
+    fetchParcelBuildPermissionAsync(parcel_uuid);
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
-        [this, region_name, region_corner, parcel_uuid, parcel_local_id]() {
+        [this, region_name, region_corner, parcel_uuid, parcel_local_id, lifecycle_generation]() {
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid) return;
             this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
         }
     );
@@ -854,44 +1427,170 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     int32_t parcel_local_id)
 {
     const uint64_t req_gen = ++parcel_request_generation_;
+    // Do not retain a previously approved scene ID while this parcel is re-resolved.
+    active_scene_id_.clear();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
-    const bool use_gateway_auth = !gateway_token_.empty();
-    const std::string endpoint = use_gateway_auth ? "/api/v1/sl/region-scenes" : "/api/v1/public/region-scenes";
-    const std::string url = api_base + endpoint + "?region_name=" +
-                            LLURI::escape(region_name) + "&region_corner=" + LLURI::escape(region_corner);
 
-    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
-    options->setFollowRedirects(false);
-
-    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
-    if (use_gateway_auth)
+    if (gateway_token_.empty())
     {
-        headers->append("X-InRealm-Gateway", gateway_token_);
+        controller_.onSceneAssetLoadFailed("InRealm Cloud gateway credential is not configured");
+        return;
     }
+
+    // New delivery protocol: authenticate the region-presence handoff with the
+    // gateway credential, then redeem its short-lived ticket through the API.
+    boost::json::object presence_body;
+    presence_body["region_name"] = region_name;
+    presence_body["region_corner"] = region_corner;
+    presence_body["avatar_id"] = self_avatar_id_.asString();
+    const std::string presence_json = boost::json::serialize(presence_body);
+
+    auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
+    options->setFollowRedirects(false);
+    auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
+    headers->append("X-InRealm-Gateway", gateway_token_);
+    headers->append("Content-Type", "application/json");
     headers->append("Accept", "application/json");
 
-    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
-        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRegionScenes", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+    auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+        "InRealmRegionPresence", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+    auto presence_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+    auto presence_payload = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
+    presence_payload->append(presence_json.data(), presence_json.size());
+    LLSD presence_result = adapter->postRawAndSuspend(
+        presence_request, api_base + "/api/v1/sl/region-presence",
+        presence_payload, options, headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
+    if (req_gen != parcel_request_generation_) return;
 
-    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
-    LLSD result = adapter->getRawAndSuspend(http_request, url, options, headers);
-    if (req_gen != parcel_request_generation_)
+    LLSD presence_http = presence_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+    LLCore::HttpStatus presence_status =
+        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(presence_http);
+    if (!presence_status)
     {
+        controller_.onSceneAssetLoadFailed(
+            "Cloud region-presence request failed (" + presence_status.toString() + ")");
         return;
     }
 
-    LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
-    LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
-    if (!status)
+    const LLSD::Binary& presence_bin =
+        presence_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+    const std::string presence_body_text(
+        reinterpret_cast<const char*>(presence_bin.data()), presence_bin.size());
+    std::string ticket;
+    try
     {
-        controller_.onSceneAssetLoadFailed("Cloud region-scenes request failed (" + status.toString() + ")");
+        const boost::json::value presence_doc = boost::json::parse(presence_body_text);
+        if (!presence_doc.is_object())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid region-presence response");
+            return;
+        }
+        const auto* url_value = presence_doc.as_object().if_contains("url");
+        if (!url_value || !url_value->is_string())
+        {
+            controller_.onSceneAssetLoadFailed("region-presence response did not contain a preview URL");
+            return;
+        }
+        const std::string preview_url(url_value->as_string().c_str(), url_value->as_string().size());
+        const size_t slash = preview_url.find_last_of('/');
+        if (slash == std::string::npos || slash + 1 >= preview_url.size())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview ticket URL");
+            return;
+        }
+        ticket = preview_url.substr(slash + 1);
+        if (ticket.find_first_of("?#/\\\\") != std::string::npos)
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview ticket token");
+            return;
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        controller_.onSceneAssetLoadFailed(std::string("Invalid region-presence JSON: ") + ex.what());
         return;
     }
 
-    const LLSD::Binary& raw_bin = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
-    const std::string raw_body(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
-    LL_INFOS("InRealm") << "region-scenes HTTP OK bytes=" << raw_body.size()
+    auto bootstrap_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
+    auto bootstrap_headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
+    bootstrap_headers->append("Accept", "application/json");
+    LLSD bootstrap_result = adapter->getRawAndSuspend(
+        bootstrap_request, api_base + "/api/v1/preview/" + ticket, options, bootstrap_headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
+    if (req_gen != parcel_request_generation_) return;
+
+    LLSD bootstrap_http = bootstrap_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+    LLCore::HttpStatus bootstrap_status =
+        LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(bootstrap_http);
+    if (!bootstrap_status)
+    {
+        controller_.onSceneAssetLoadFailed(
+            "Cloud preview bootstrap failed (" + bootstrap_status.toString() + ")");
+        return;
+    }
+
+    const LLSD::Binary& raw_bin =
+        bootstrap_result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+    const std::string bootstrap_body(
+        reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
+    std::string raw_body;
+    try
+    {
+        const boost::json::value bootstrap_doc = boost::json::parse(bootstrap_body);
+        if (!bootstrap_doc.is_object())
+        {
+            controller_.onSceneAssetLoadFailed("Invalid preview bootstrap JSON: expected object");
+            return;
+        }
+        const auto& bootstrap = bootstrap_doc.as_object();
+        const auto* manifest = bootstrap.if_contains("manifest");
+        const auto* assets = bootstrap.if_contains("assets");
+        if (!manifest || !manifest->is_object() || !assets || !assets->is_array())
+        {
+            controller_.onSceneAssetLoadFailed("Preview bootstrap is missing manifest or asset grants");
+            return;
+        }
+
+        // Adapt the approved Cloud revision into the existing single-layer
+        // application path. The preview bootstrap is already bound to the
+        // server-approved revision; never fall back to an unapproved revision.
+        const std::string approved_scene_id = json_get_string(bootstrap, "scene_id");
+        const int approved_revision = json_get_int(bootstrap, "revision_number", 0);
+        if (approved_scene_id.empty() || approved_revision < 1)
+        {
+            controller_.onSceneAssetLoadFailed("Preview bootstrap contains an invalid approved scene revision");
+            return;
+        }
+        if (!isLifecycleCurrent(lifecycle_generation) || req_gen != parcel_request_generation_)
+        {
+            return;
+        }
+        active_scene_id_ = approved_scene_id;
+
+        boost::json::object layer;
+        layer["scene_id"] = approved_scene_id;
+        layer["revision_number"] = approved_revision;
+        layer["title"] = json_get_string(bootstrap, "title", "InRealm Scene");
+        layer["anchor_position"] = boost::json::array{128.0, 128.0, 0.0};
+        layer["hide_outside_parcel"] = true;
+        layer["manifest"] = *manifest;
+        layer["assets"] = *assets;
+        boost::json::array layers;
+        layers.emplace_back(std::move(layer));
+        boost::json::object envelope;
+        envelope["layers"] = std::move(layers);
+        raw_body = boost::json::serialize(envelope);
+    }
+    catch (const std::exception& ex)
+    {
+        controller_.onSceneAssetLoadFailed(std::string("Invalid preview bootstrap JSON: ") + ex.what());
+        return;
+    }
+
+    LL_INFOS("InRealm") << "Preview bootstrap HTTP OK bytes=" << raw_body.size()
                         << " region=" << region_name << " parcel=" << parcel_local_id << LL_ENDL;
     try
     {
@@ -941,52 +1640,25 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     anchor[2] = json_to_float(arr[2], 0.0f);
                 }
 
-                // Track region-local anchor Z & floor radio stream for vertical culling (+80/-50m) and audio
+                // Per-layer visibility inputs (region-local coordinates):
+                //  * explicit min_z / max_z when both are valid (authoritative),
+                //  * else derived from this layer's loaded content below,
+                //  * optional footprint_xy polygon (empty = active SL parcel shape).
                 FloorLayerInfo fl;
                 fl.anchor_z_region = anchor[2];
                 fl.layer_radius_z = std::max(json_get_float(layer, "layer_radius_z", 30.0f), 1.0f);
                 fl.audio_stream_url = json_get_string(layer, "audio_stream_url");
+
+                bool explicit_z_valid = false;
+                float explicit_min_z = 0.0f;
+                float explicit_max_z = 0.0f;
+                parseLayerVisibilityExtensions(layer, fl, explicit_z_valid, explicit_min_z, explicit_max_z);
                 new_floor_layers.push_back(std::move(fl));
 
                 // Auto-apply persisted shared env_settings so every visitor sees identical sky/ocean/aurora/filter!
                 if (const auto* es = layer.if_contains("env_settings"); es && es->is_object() && !es->as_object().empty())
                 {
-                    const auto& o = es->as_object();
-                    LiveEnvState& env = liveEnvState();
-                    if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
-                    if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
-                    if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
-                    if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
-                    if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
-                    if (o.if_contains("reflect"))         setLiveOceanReflectivity(json_get_float(o, "reflect", 0.92f));
-                    if (o.if_contains("water_hue"))       setLiveOceanWaterHue(json_get_float(o, "water_hue", 0.25f));
-                    if (o.if_contains("water_sky_sync"))  setLiveOceanSkySync(json_get_float(o, "water_sky_sync", 0.45f));
-                    if (o.if_contains("glass_sea"))       setLiveOceanGlassSea(json_get_float(o, "glass_sea", 0.0f));
-                    if (o.if_contains("seabed"))          setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 1.0f));
-                    if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
-                    if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
-                    if (o.if_contains("sun_azim"))        env.sun_azim_deg = std::clamp(json_get_float(o, "sun_azim", 38.0f), 0.0f, 360.0f);
-                    if (o.if_contains("moon_elev"))       env.moon_elev = std::clamp(json_get_float(o, "moon_elev", 0.42f), 0.05f, 0.92f);
-                    if (o.if_contains("moon_azim"))       env.moon_azim_deg = std::clamp(json_get_float(o, "moon_azim", 48.0f), 0.0f, 360.0f);
-                    if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
-                    if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
-                    if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
-                    if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
-                    if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
-                    if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
-                    if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.zenith_rgb[i] = json_to_float(z->as_array()[i], env.zenith_rgb[i]);
-                    }
-                    if (const auto* h = o.if_contains("horizon_rgb"); h && h->is_array() && h->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.horizon_rgb[i] = json_to_float(h->as_array()[i], env.horizon_rgb[i]);
-                    }
-                    if (const auto* s = o.if_contains("sun_rgb"); s && s->is_array() && s->as_array().size() == 3)
-                    {
-                        for (int i = 0; i < 3; ++i) env.sun_rgb[i] = json_to_float(s->as_array()[i], env.sun_rgb[i]);
-                    }
-                    syncEnvToOcean();
+                    applySharedEnvSettingsObject(es->as_object());
                 }
 
                 // Convert region-local anchor coordinates into Viewer Agent render space
@@ -1007,19 +1679,44 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
                 std::string load_err;
                 const std::string layer_scene_id = json_get_string(layer, "scene_id");
+                InRealmLayerContentBounds content_bounds;
                 if (!loadDownloadedLayerAssets(
                         layer_scene_id,
                         json_get_int(layer, "revision_number", 1),
                         anchor,
                         manifest_str,
                         assets_str,
-                        load_err))
+                        load_err,
+                        &content_bounds))
                 {
                     controller_.onSceneAssetLoadFailed(load_err);
                     return;
                 }
                 else
                 {
+                    // Publish this layer's own vertical range: explicit min_z/max_z,
+                    // otherwise measured from the content just loaded (terrain range
+                    // + skirt, water level, GLB model bounds) with build headroom.
+                    if (!new_floor_layers.empty())
+                    {
+                        FloorLayerInfo& applied = new_floor_layers.back();
+                        float derived_min = 0.0f;
+                        float derived_max = 0.0f;
+                        if (deriveLayerVerticalBounds(applied.anchor_z_region, applied.layer_radius_z,
+                                                      explicit_z_valid, explicit_min_z, explicit_max_z,
+                                                      content_bounds, derived_min, derived_max))
+                        {
+                            applied.has_z_bounds = true;
+                            applied.min_z_region = derived_min;
+                            applied.max_z_region = derived_max;
+                        }
+                        LL_INFOS("InRealm") << "Layer visibility range: parcel=" << parcel_uuid
+                                            << " scene=" << layer_scene_id
+                                            << " z=[" << applied.min_z_region << ", " << applied.max_z_region << "]"
+                                            << " footprint=" << (applied.polygon_xy_region.empty() ? "parcel" : "polygon")
+                                            << (explicit_z_valid ? " (explicit)" : " (derived)") << LL_ENDL;
+                    }
+
                     bool ocean_enabled = true;
                     if (const auto* oe = layer.if_contains("ocean_enabled"); oe && oe->is_bool())
                     {
@@ -1079,6 +1776,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         {
             std::lock_guard<std::mutex> lock(floorState().mtx);
             floorState().layers = std::move(new_floor_layers);
+            rebuildVisibilitySnapshotLocked(floorState());
         }
 
         ParcelIsolationConfig cfg = controller_.parcelFilter().config();
@@ -1193,7 +1891,9 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
     const std::array<float, 3>& anchor_pos,
     const std::string& manifest_json,
     const std::string& assets_json,
-    std::string& out_error)
+    std::string& out_error,
+    InRealmLayerContentBounds* out_content_bounds,
+    const std::string& local_asset_root)
 {
     try
     {
@@ -1204,7 +1904,34 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             out_error = "Invalid manifest/assets JSON payload";
             return false;
         }
-        const auto& manifest = manifest_val.as_object();
+        boost::json::object normalized_manifest;
+        const boost::json::object& bootstrap_manifest = manifest_val.as_object();
+        const boost::json::object* manifest_object = &bootstrap_manifest;
+        if (json_get_int(bootstrap_manifest, "formatVersion", 1) == 2)
+        {
+            // Cloud Scene Pack v2 stores the terrain document under
+            // sceneDocument. Keep the existing renderer contract internally.
+            const auto* scene_document_value = bootstrap_manifest.if_contains("sceneDocument");
+            if (!scene_document_value || !scene_document_value->is_object())
+            {
+                out_error = "Scene Pack v2 manifest is missing sceneDocument";
+                return false;
+            }
+            const auto& scene_document = scene_document_value->as_object();
+            const auto* terrain_value = scene_document.if_contains("terrain");
+            if (!terrain_value || !terrain_value->is_object())
+            {
+                out_error = "Scene Pack v2 sceneDocument is missing terrain";
+                return false;
+            }
+            normalized_manifest["terrain"] = *terrain_value;
+            if (const auto* water_value = scene_document.if_contains("water"))
+            {
+                normalized_manifest["water"] = *water_value;
+            }
+            manifest_object = &normalized_manifest;
+        }
+        const auto& manifest = *manifest_object;
 
         std::unordered_map<std::string, SignedAssetGrant> grants_by_path;
         for (const auto& a_val : assets_val.as_array())
@@ -1222,6 +1949,34 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             }
         }
 
+        // InRealm Local: bytes come from the installed offline pack directory
+        // (already validated at import time; per-file limits still enforced).
+        // Cloud: bytes come from signed, SHA-256 verified grants.
+        const bool local_mode = !local_asset_root.empty();
+        auto asset_available = [&](const std::string& path) -> bool
+        {
+            if (path.empty()) return false;
+            if (local_mode) return true;
+            return grants_by_path.find(path) != grants_by_path.end();
+        };
+        auto load_verified_asset = [&](const std::string& path,
+                                       std::vector<uint8_t>& out_bytes,
+                                       size_t max_bytes,
+                                       std::string& err) -> bool
+        {
+            if (local_mode)
+            {
+                return readLocalPackAssetFile(local_asset_root, path, max_bytes, out_bytes, err);
+            }
+            auto git = grants_by_path.find(path);
+            if (git == grants_by_path.end())
+            {
+                err = "missing asset grant for " + path;
+                return false;
+            }
+            return InRealmAssetLoader::downloadAndVerifyGrant(git->second, out_bytes, err, max_bytes);
+        };
+
         TerrainLayerSpec terrain;
         terrain.scene_id = scene_id;
         terrain.revision_number = revision_number;
@@ -1231,10 +1986,18 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         if (const auto* t_val = manifest.if_contains("terrain"); t_val && t_val->is_object())
         {
             const auto& t = t_val->as_object();
-            if (const auto* sz = t.if_contains("sizeMeters"); sz && sz->is_array() && sz->as_array().size() == 2)
+            if (const auto* sz = t.if_contains("sizeMeters"); sz)
             {
-                const auto& arr = sz->as_array();
-                terrain.size_meters = {json_to_float(arr[0], 128.0f), json_to_float(arr[1], 128.0f)};
+                if (sz->is_array() && sz->as_array().size() == 2)
+                {
+                    const auto& arr = sz->as_array();
+                    terrain.size_meters = {json_to_float(arr[0], 128.0f), json_to_float(arr[1], 128.0f)};
+                }
+                else if (sz->is_number())
+                {
+                    const float size = json_to_float(*sz, 256.0f);
+                    terrain.size_meters = {size, size};
+                }
             }
             if (const auto* hr = t.if_contains("heightRangeMeters"); hr && hr->is_array() && hr->as_array().size() == 2)
             {
@@ -1244,11 +2007,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             terrain.skirt_depth_meters = json_get_float(t, "skirtDepthMeters", 8.0f);
 
             const std::string hm_path = json_get_string(t, "heightmap");
-            auto hm_it = grants_by_path.find(hm_path);
-            if (hm_it != grants_by_path.end())
+            if (asset_available(hm_path))
             {
                 std::vector<uint8_t> hm_bytes;
-                if (!InRealmAssetLoader::downloadAndVerifyGrant(hm_it->second, hm_bytes, out_error))
+                if (!load_verified_asset(hm_path, hm_bytes, policy::kMaxHeightmapPngBytes, out_error))
                 {
                     return false;
                 }
@@ -1260,21 +2022,17 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             }
 
             const std::string sm_path = json_get_string(t, "splatmap");
-            if (!sm_path.empty())
+            if (asset_available(sm_path))
             {
-                auto sm_it = grants_by_path.find(sm_path);
-                if (sm_it != grants_by_path.end())
+                std::vector<uint8_t> sm_bytes;
+                if (!load_verified_asset(sm_path, sm_bytes, policy::kMaxSplatmapPngBytes, out_error))
                 {
-                    std::vector<uint8_t> sm_bytes;
-                    if (!InRealmAssetLoader::downloadAndVerifyGrant(sm_it->second, sm_bytes, out_error))
-                    {
-                        return false;
-                    }
-                    if (!InRealmAssetLoader::decodeSplatmapPng(
-                            sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, out_error))
-                    {
-                        return false;
-                    }
+                    return false;
+                }
+                if (!InRealmAssetLoader::decodeSplatmapPng(
+                        sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, out_error))
+                {
+                    return false;
                 }
             }
         }
@@ -1286,24 +2044,84 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             terrain.normalized_heights = {0.2f, 0.2f, 0.2f, 0.2f};
         }
         controller_.terrainRenderer().upsertLayer(terrain);
+        if (out_content_bounds)
+        {
+            includeZRange(*out_content_bounds,
+                          anchor_pos[2] + terrain.height_range_meters[0] - terrain.skirt_depth_meters,
+                          anchor_pos[2] + terrain.height_range_meters[1]);
+        }
 
         if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
         {
             const std::string water_path(w_val->as_string().c_str(), w_val->as_string().size());
-            auto w_it = grants_by_path.find(water_path);
-            if (w_it != grants_by_path.end())
+            if (asset_available(water_path))
             {
                 std::vector<uint8_t> w_bytes;
-                if (!InRealmAssetLoader::downloadAndVerifyGrant(w_it->second, w_bytes, out_error))
+                if (!load_verified_asset(water_path, w_bytes, policy::kMaxWaterJsonBytes, out_error))
                 {
                     return false;
                 }
-                WaterLayerSpec water;
-                if (!InRealmAssetLoader::parseWaterJson(w_bytes, scene_id, anchor_pos, terrain.size_meters, water, out_error))
+                WaterSystemSpec water_system;
+                const std::string water_json_text(reinterpret_cast<const char*>(w_bytes.data()), w_bytes.size());
+                if (!local_pack::parseWaterJson(water_json_text, water_system, out_error))
                 {
+                    out_error = "Invalid water.json: " + out_error;
                     return false;
                 }
-                controller_.waterRenderer().upsertWaterLayer(water);
+                controller_.waterRenderer().upsertWaterSystem(scene_id, anchor_pos, water_system);
+
+                bool ocean_enabled = true;
+                try
+                {
+                    const boost::json::value water_document = boost::json::parse(
+                        std::string(reinterpret_cast<const char*>(w_bytes.data()), w_bytes.size()));
+                    if (water_document.is_object())
+                    {
+                        const auto& water_object = water_document.as_object();
+                        const boost::json::value* ocean_value = water_object.if_contains("ocean");
+                        const boost::json::object* ocean_object =
+                            (ocean_value && ocean_value->is_object()) ? &ocean_value->as_object() : &water_object;
+                        if (const auto* enabled = ocean_object->if_contains("enabled"); enabled && enabled->is_bool())
+                            ocean_enabled = enabled->as_bool();
+
+                        // Local lake polygons and terrain-following river ribbons are
+                        // rendered by the local water-system path below the ocean layer.
+                        // Keep these fields recognized here for diagnostics without
+                        // downgrading valid Scene Pack v2 water to ocean-only behavior.
+                        const auto* lakes = water_object.if_contains("lakes");
+                        const auto* streams = water_object.if_contains("streams");
+                        if ((lakes && !lakes->is_array()) || (streams && !streams->is_array()))
+                        {
+                            out_error = "water.lakes and water.streams must be arrays";
+                            return false;
+                        }
+                    }
+                }
+                catch (const std::exception& ex)
+                {
+                    out_error = std::string("Invalid water.json: ") + ex.what();
+                    return false;
+                }
+
+                if (!ocean_enabled)
+                {
+                    controller_.waterRenderer().removeWaterLayer(scene_id);
+                }
+                else
+                {
+                    WaterLayerSpec water;
+                    if (!InRealmAssetLoader::parseWaterJson(w_bytes, scene_id, anchor_pos, terrain.size_meters, water, out_error))
+                    {
+                        return false;
+                    }
+                    controller_.waterRenderer().upsertWaterLayer(water);
+                    if (out_content_bounds)
+                    {
+                        const float water_level = water.anchor_position[2] + water.local_water_level_offset;
+                        const float water_pad = std::fabs(water.wave_amplitude) + 0.5f;
+                        includeZRange(*out_content_bounds, water_level - water_pad, water_level + water_pad);
+                    }
+                }
             }
         }
 
@@ -1322,11 +2140,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     const std::string m_id = json_get_string(m, "id", "model");
                     const std::string m_name = json_get_string(m, "name", m_id);
                     const std::string m_asset = json_get_string(m, "asset");
-                    auto it = grants_by_path.find(m_asset);
-                    if (it == grants_by_path.end()) continue;
+                    if (!asset_available(m_asset)) continue;
 
                     std::vector<uint8_t> glb_bytes;
-                    if (!InRealmAssetLoader::downloadAndVerifyGrant(it->second, glb_bytes, out_error))
+                    if (!load_verified_asset(m_asset, glb_bytes, policy::kMaxGlbBytes, out_error))
                     {
                         return false;
                     }
@@ -1355,6 +2172,15 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 }
             }
         }
+        if (out_content_bounds)
+        {
+            std::array<float, 3> model_min{};
+            std::array<float, 3> model_max{};
+            if (scene_builder_.computeWorldBounds(model_min, model_max))
+            {
+                includeZRange(*out_content_bounds, model_min[2], model_max[2]);
+            }
+        }
         return true;
     }
     catch (const std::exception& ex)
@@ -1370,6 +2196,11 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
     {
         return true;
     }
+    // HUD is screen-space UI and must never disappear during parcel resolution.
+    if (obj->isHUDAttachment())
+    {
+        return true;
+    }
 
     const bool is_hud_or_attachment = obj->isHUDAttachment() || obj->isAttachment();
     std::string owner_uuid;
@@ -1381,18 +2212,30 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
         return true;
     }
 
-    // Vertical band culling: hide objects >80m above or >50m below active scene anchor_z
-    if (!is_hud_or_attachment && !isRegionZWithinVerticalBand(obj->getPositionRegion().mV[VZ]))
-    {
-        return false;
-    }
-
     int32_t obj_parcel_local_id = -1;
     LLViewerRegion* region = obj->getRegion();
     if (region)
     {
         const LLVector3 pos_region = obj->getPositionRegion();
-        obj_parcel_local_id = getAgentParcelLocalIdAtGlobal(region->getPosGlobalFromRegion(pos_region));
+        const LLVector3d pos_global = region->getPosGlobalFromRegion(pos_region);
+        obj_parcel_local_id = getAgentParcelLocalIdAtGlobal(pos_global);
+
+        if (!is_hud_or_attachment)
+        {
+            // Unified visibility policy: per-layer XY footprint + per-layer Z range.
+            if (!isRegionPointVisibleInActiveLayers(pos_region.mV[VX], pos_region.mV[VY], pos_region.mV[VZ]))
+            {
+                return false;
+            }
+            // Accurate SL parcel shape (irregular / concave parcels) via the
+            // parcel overlay bitmap; falls back to parcel local-id until ready.
+            const ParcelIsolationConfig& pcfg = controller_.parcelFilter().config();
+            if (pcfg.hide_outside_objects
+                && !isGlobalPosInAgentParcelFootprint(pos_global, obj_parcel_local_id, pcfg.active_parcel_local_id))
+            {
+                return false;
+            }
+        }
     }
 
     return controller_.parcelFilter().shouldRenderSlObject(
@@ -1414,25 +2257,51 @@ bool InRealmSlHostBridge::shouldRenderObjectBoundsAgent(const LLVector3& min_age
 
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* agent_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
-    if (!region || !agent_parcel)
+    const ParcelIsolationConfig& pcfg = controller_.parcelFilter().config();
+    if (!region || !agent_parcel ||
+        (pcfg.active_parcel_uuid.empty() && pcfg.active_parcel_local_id < 0))
     {
-        return true;
+        // Fail-closed in InRealmParcelMode until active parcel identity is resolved.
+        return false;
     }
 
     const LLVector3 rmin = region->getPosRegionFromAgent(min_agent);
     const LLVector3 rmax = region->getPosRegionFromAgent(max_agent);
-    if (!isRegionZRangeWithinVerticalBand(rmin.mV[VZ], rmax.mV[VZ]))
-    {
-        return false;
-    }
-    const LLVector3& pmin = agent_parcel->getAABBMin();
-    const LLVector3& pmax = agent_parcel->getAABBMax();
-
     const float obj_min_x = llmin(rmin.mV[VX], rmax.mV[VX]);
     const float obj_max_x = llmax(rmin.mV[VX], rmax.mV[VX]);
     const float obj_min_y = llmin(rmin.mV[VY], rmax.mV[VY]);
     const float obj_max_y = llmax(rmin.mV[VY], rmax.mV[VY]);
+    const float obj_min_z = llmin(rmin.mV[VZ], rmax.mV[VZ]);
+    const float obj_max_z = llmax(rmin.mV[VZ], rmax.mV[VZ]);
 
+    // Unified visibility policy for bounds: per-layer Z range + footprint polygon.
+    if (!isRegionBoundsVisibleInActiveLayers(obj_min_x, obj_min_y, obj_min_z, obj_max_x, obj_max_y, obj_max_z))
+    {
+        return false;
+    }
+
+    // Parcel footprint: probe the accurate SL parcel bitmap on a 3x3 grid over
+    // the bounds; only fall back to the parcel AABB while the overlay is not ready.
+    LLViewerParcelMgr* pm = LLViewerParcelMgr::getInstance();
+    if (agentParcelOverlayReady(pm))
+    {
+        std::array<std::array<float, 2>, visibility::kRectProbeGrid * visibility::kRectProbeGrid> probes{};
+        visibility::buildRectProbePoints(obj_min_x, obj_min_y, obj_max_x, obj_max_y, probes);
+        const float probe_z = 0.5f * (obj_min_z + obj_max_z);
+        for (const auto& probe : probes)
+        {
+            const LLVector3d probe_global = region->getPosGlobalFromRegion(
+                LLVector3(probe[0], probe[1], probe_z));
+            if (pm->inAgentParcel(probe_global))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const LLVector3& pmin = agent_parcel->getAABBMin();
+    const LLVector3& pmax = agent_parcel->getAABBMax();
     return (obj_max_x >= pmin.mV[VX] && obj_min_x <= pmax.mV[VX] &&
             obj_max_y >= pmin.mV[VY] && obj_min_y <= pmax.mV[VY]);
 }
@@ -1449,17 +2318,25 @@ bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
         return true;
     }
 
-    // Vertical band culling: hide avatars >80m above or >50m below active scene anchor_z
-    if (LLViewerRegion* region = gAgent.getRegion())
+    const LLVector3d avatar_global = avatar->getPositionGlobal();
+    LLViewerRegion* region = gAgent.getRegion();
+    const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar_global);
+    if (region)
     {
-        const float av_z_region = region->getPosRegionFromGlobal(avatar->getPositionGlobal()).mV[VZ];
-        if (!isRegionZWithinVerticalBand(av_z_region))
+        const LLVector3 avatar_region = region->getPosRegionFromGlobal(avatar_global);
+        // Unified visibility policy: per-layer XY footprint + per-layer Z range.
+        if (!isRegionPointVisibleInActiveLayers(avatar_region.mV[VX], avatar_region.mV[VY], avatar_region.mV[VZ]))
+        {
+            return false;
+        }
+        const ParcelIsolationConfig& pcfg = controller_.parcelFilter().config();
+        if (pcfg.hide_outside_avatars
+            && !isGlobalPosInAgentParcelFootprint(avatar_global, avatar_parcel_local_id, pcfg.active_parcel_local_id))
         {
             return false;
         }
     }
 
-    const int32_t avatar_parcel_local_id = getAgentParcelLocalIdAtGlobal(avatar->getPositionGlobal());
     return controller_.parcelFilter().shouldRenderSlAvatar(
         avatar->getID().asString(),
         avatar_parcel_local_id,
@@ -2063,12 +2940,15 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     flushPendingSystemTips();
     const bool active = (controller_.mode() == ViewerRenderMode::InRealmParcelMode);
     updateFloorStreamAudio(elapsed_seconds, active);
-    std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
+
+    // Standard SL mode must not render cached InRealm scene geometry. Keeping this
+    // guard here also prevents stale parcel content from appearing after a manual exit.
     if (!active)
     {
-        scene_builder_.renderAll(cam);
         return;
     }
+
+    std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
     renderSkyPass(elapsed_seconds, camera_pos_agent);
     controller_.terrainRenderer().renderAllLayers(cam);
     scene_builder_.renderAll(cam);
@@ -2081,7 +2961,7 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
         return;
     }
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
+    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam, &controller_.terrainRenderer());
     renderWeatherParticles(elapsed_seconds, camera_pos_agent);
 }
 
@@ -2091,32 +2971,52 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
     const std::string& local_item_id,
     const std::array<float, 3>& offset)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        showSystemTipSafe("InRealm: copying scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || source_instance_id.empty() || local_item_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner))
+    {
+        scene_builder_.removeItemById(local_item_id);
+        if (builder_updated_callback_) builder_updated_callback_();
+        return;
+    }
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) { scene_builder_.removeItemById(local_item_id); return; }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmCopyParcelInstanceCoro",
-        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, identity_headers]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+        [this, api_base, parcel_uuid, source_instance_id, local_item_id, offset, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
             boost::json::object payload;
             payload["offset"] = boost::json::array{offset[0], offset[1], offset[2]};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmCopyParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + source_instance_id + "/copy",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2154,17 +3054,27 @@ void InRealmSlHostBridge::copyParcelInstanceAsync(
 
 void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        if (!active_parcel_uuid_.empty()) fetchParcelInstancesAsync(active_parcel_uuid_);
+        showSystemTipSafe("InRealm: editing scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || item.cloud_instance_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmUpdateParcelInstanceCoro",
-        [this, api_base, parcel_uuid, item, identity_headers]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+        [this, api_base, parcel_uuid, item, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
@@ -2172,16 +3082,20 @@ void InRealmSlHostBridge::updateParcelInstanceAsync(const SceneBuilderItem& item
             payload["position"] = boost::json::array{item.position[0], item.position[1], item.position[2]};
             payload["rotation"] = boost::json::array{item.rotation_deg[0], item.rotation_deg[1], item.rotation_deg[2]};
             payload["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmUpdateParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
                 request,
                 api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + item.cloud_instance_id + "/transform",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2196,25 +3110,38 @@ void InRealmSlHostBridge::deleteParcelInstanceAsync(
     const std::string& local_item_id,
     const std::string& cloud_instance_id)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: deleting scene objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || cloud_instance_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     LLCoros::instance().launch("InRealmDeleteParcelInstanceCoro",
-        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, identity_headers]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+        [this, api_base, parcel_uuid, local_item_id, cloud_instance_id, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmDeleteParcelInstance", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             LLSD result = adapter->deleteAndSuspend(
                 request,
-                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id,
+                api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances/" + cloud_instance_id
+                    + "?region_name=" + LLURI::escape(region_name)
+                    + "&region_corner=" + LLURI::escape(region_corner),
                 options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2238,23 +3165,32 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
     const std::string& inventory_item_id,
     const std::array<float, 3>& world_position)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: placing inventory objects requires Full Mode.");
+        return;
+    }
     if (active_parcel_uuid_.empty() || inventory_item_id.empty()) return;
+    std::string region_name, region_corner;
+    if (!getCurrentViewerRegionContext(region_name, region_corner)) return;
     const auto identity_headers = buildSlIdentityHeaders();
     if (identity_headers.empty()) return;
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
     const std::string parcel_uuid = active_parcel_uuid_;
     const auto anchor = scene_builder_.anchorPosition();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
+    const uint64_t parcel_generation = parcel_request_generation_;
     const std::array<float, 3> local_position{
         world_position[0] - anchor[0],
         world_position[1] - anchor[1],
         world_position[2] - anchor[2]
     };
     LLCoros::instance().launch("InRealmRezInventoryItemCoro",
-        [this, api_base, parcel_uuid, inventory_item_id, local_position, identity_headers]() {
-            auto options = std::make_shared<LLCore::HttpOptions>();
+        [this, api_base, parcel_uuid, inventory_item_id, local_position, region_name, region_corner, identity_headers, lifecycle_generation, parcel_generation]() {
+            auto options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
             options->setFollowRedirects(false);
-            auto headers = std::make_shared<LLCore::HttpHeaders>();
+            auto headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
             for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
             headers->append("Content-Type", "application/json");
             headers->append("Accept", "application/json");
@@ -2263,15 +3199,19 @@ void InRealmSlHostBridge::rezInventoryItemAsync(
             payload["position"] = boost::json::array{local_position[0], local_position[1], local_position[2]};
             payload["rotation"] = boost::json::array{0.0, 0.0, 0.0};
             payload["scale"] = boost::json::array{1.0, 1.0, 1.0};
+            payload["region_name"] = region_name;
+            payload["region_corner"] = region_corner;
             const std::string body_text = boost::json::serialize(payload);
-            auto body = std::make_shared<LLCore::BufferArray>();
+            auto body = LLCore::BufferArray::ptr_t(new LLCore::BufferArray());
             body->append(body_text.data(), body_text.size());
-            auto request = std::make_shared<LLCore::HttpRequest>();
+            auto request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
             auto adapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
                 "InRealmRezInventoryItem", LLCore::HttpRequest::DEFAULT_POLICY_ID);
             LLSD result = adapter->postRawAndSuspend(
                 request, api_base + "/api/v1/inrealm/parcels/" + parcel_uuid + "/instances",
                 body, options, headers);
+            if (!isLifecycleCurrent(lifecycle_generation) || active_parcel_uuid_ != parcel_uuid
+                || parcel_request_generation_ != parcel_generation) return;
             LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
             LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
             if (!status)
@@ -2298,11 +3238,20 @@ void InRealmSlHostBridge::toggleModeManually()
 {
     const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
     const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
-    const std::string live_viewer_secret = gSavedSettings.getString("InRealmViewerSecret");
-    const bool config_changed = (live_api != cloud_api_base_) || (live_token != gateway_token_) || (live_viewer_secret != viewer_secret_);
+    const std::string live_viewer_session = gSavedSettings.getString("InRealmViewerSessionToken");
+    // Changing the API base changes the authority that must validate this
+    // bearer token; never carry a verified flag across API-origin changes.
+    const bool verification_target_changed =
+        (live_api != cloud_api_base_) || (live_viewer_session != viewer_session_token_);
+    const bool config_changed = verification_target_changed || (live_token != gateway_token_);
     cloud_api_base_ = live_api;
     gateway_token_ = live_token;
-    viewer_secret_ = live_viewer_secret;
+    viewer_session_token_ = live_viewer_session;
+    if (verification_target_changed)
+    {
+        viewer_session_warning_shown_ = false;
+        verifyViewerSessionAsync();
+    }
 
     LL_INFOS("InRealm") << "toggleModeManually called: mode=" << static_cast<int>(controller_.mode())
                         << " has_scene=" << controller_.parcelHasInRealmScene()
@@ -2337,6 +3286,448 @@ void InRealmSlHostBridge::toggleModeManually()
         onAgentParcelChanged();
     }
     LLNotificationsUtil::add("SystemMessageTip", args);
+}
+
+// ============================================================================
+// InRealm Local: offline ".inrealm" scene packages
+// ============================================================================
+
+std::string InRealmSlHostBridge::localSceneLibraryRoot() const
+{
+    if (!gDirUtilp)
+    {
+        return std::string();
+    }
+    const std::filesystem::path root =
+        std::filesystem::path(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "inrealm_local_scenes"));
+    return root.lexically_normal().string();
+}
+
+void InRealmSlHostBridge::clearLocalScenePackState()
+{
+    active_scene_id_.clear();
+    local_pack_active_ = false;
+    local_pack_hide_outside_ = true;
+    local_pack_scene_id_.clear();
+    local_pack_title_.clear();
+    local_pack_dir_.clear();
+}
+
+std::string InRealmSlHostBridge::describeLocalSceneLibrary() const
+{
+    std::vector<local_pack::LocalSceneEntry> entries;
+    local_pack::listInstalledScenes(localSceneLibraryRoot(), entries);
+    if (entries.empty())
+    {
+        return "Local InRealm scenes: none installed. Use /inrealm local import <file.inrealm> or Build > Open Local InRealm Scene...";
+    }
+    std::ostringstream ss;
+    ss << "Local InRealm scenes (" << entries.size() << "):";
+    for (size_t i = 0; i < entries.size(); ++i)
+    {
+        const local_pack::LocalSceneEntry& e = entries[i];
+        ss << (i == 0 ? " " : "; ") << e.scene_id << " (" << e.title << ", "
+           << e.asset_count << " assets, " << (e.total_asset_bytes / 1024) << " KiB)";
+        if (local_pack_active_ && local_pack_scene_id_ == e.scene_id)
+        {
+            ss << " [ACTIVE]";
+        }
+    }
+    return ss.str();
+}
+
+bool InRealmSlHostBridge::importLocalScenePackFile(const std::string& pack_path, std::string& out_message)
+{
+    if (pack_path.empty())
+    {
+        out_message = "InRealm Local: no .inrealm pack path given.";
+        return false;
+    }
+    const std::string library_root = localSceneLibraryRoot();
+    if (library_root.empty())
+    {
+        out_message = "InRealm Local: local scene library directory is unavailable (no user settings dir).";
+        return false;
+    }
+    local_pack::LocalSceneEntry entry;
+    bool replaced = false;
+    std::string err;
+    if (!local_pack::installPack(pack_path, library_root, entry, &replaced, err))
+    {
+        out_message = "InRealm Local: import failed (" + err + "). Existing library unchanged.";
+        return false;
+    }
+    bool reload_failed = false;
+    if (local_pack_active_ && local_pack_scene_id_ == entry.scene_id)
+    {
+        std::string reload_err;
+        if (!loadLocalSceneEntry(entry, reload_err))
+        {
+            reload_failed = true;
+            out_message = "InRealm Local: pack replaced '" + entry.scene_id + "' but reloading it failed (" + reload_err + ").";
+        }
+    }
+    if (!reload_failed)
+    {
+        out_message = std::string("InRealm Local: ") + (replaced ? "updated" : "imported") + " scene '"
+                    + entry.title + "' (" + entry.scene_id + ", " + std::to_string(entry.asset_count)
+                    + " assets, " + std::to_string(entry.total_asset_bytes / 1024) + " KiB).";
+        if (local_pack_active_ && local_pack_scene_id_ == entry.scene_id)
+        {
+            out_message += " Active scene reloaded from the new revision.";
+        }
+    }
+    LL_INFOS("InRealm") << out_message << LL_ENDL;
+    return !reload_failed;
+}
+
+bool InRealmSlHostBridge::removeInstalledLocalScene(const std::string& scene_id, std::string& out_message)
+{
+    if (scene_id.empty())
+    {
+        out_message = "InRealm Local: missing scene id. Usage: /inrealm local remove <scene_id>";
+        return false;
+    }
+    if (local_pack_active_ && local_pack_scene_id_ == scene_id)
+    {
+        // Leave InRealm mode first so no renderer references files about to be deleted.
+        closeLocalScenePack();
+    }
+    std::string err;
+    if (!local_pack::removeInstalledScene(localSceneLibraryRoot(), scene_id, err))
+    {
+        out_message = "InRealm Local: could not remove '" + scene_id + "' (" + err + ").";
+        return false;
+    }
+    out_message = "InRealm Local: removed scene '" + scene_id + "' from the local library.";
+    return true;
+}
+
+bool InRealmSlHostBridge::openLocalScenePackFile(const std::string& pack_path)
+{
+    if (pack_path.empty())
+    {
+        showSystemTipSafe("InRealm Local: no .inrealm pack file selected.");
+        return false;
+    }
+    const std::string library_root = localSceneLibraryRoot();
+    local_pack::LocalSceneEntry entry;
+    bool replaced = false;
+    std::string err;
+    if (!local_pack::installPack(pack_path, library_root, entry, &replaced, err))
+    {
+        showSystemTipSafe("InRealm Local: cannot open pack - " + err);
+        LL_WARNS("InRealm") << "Local pack open failed: " << err << " path=" << pack_path << LL_ENDL;
+        return false;
+    }
+    if (!loadLocalSceneEntry(entry, err))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + entry.title + "' failed to load - " + err);
+        LL_WARNS("InRealm") << "Local pack load failed: " << err << " dir=" << entry.directory << LL_ENDL;
+        return false;
+    }
+    showSystemTipSafe(std::string("InRealm Local: ") + (replaced ? "updated and opened" : "opened")
+                      + " '" + entry.title + "' (" + entry.scene_id + "), offline.");
+    return true;
+}
+
+bool InRealmSlHostBridge::openInstalledLocalScene(const std::string& scene_id)
+{
+    const std::string library_root = localSceneLibraryRoot();
+    local_pack::LocalSceneEntry entry;
+    if (scene_id.empty() || !local_pack::findInstalledScene(library_root, scene_id, entry))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + scene_id + "' is not in the local library. " + describeLocalSceneLibrary());
+        return false;
+    }
+    std::string err;
+    bool was_active = local_pack_active_ && local_pack_scene_id_ == entry.scene_id;
+    if (!loadLocalSceneEntry(entry, err))
+    {
+        showSystemTipSafe("InRealm Local: scene '" + entry.title + "' failed to load - " + err);
+        return false;
+    }
+    showSystemTipSafe(std::string("InRealm Local: ") + (was_active ? "reloaded" : "opened") + " '"
+                      + entry.title + "' (" + entry.scene_id + "), offline.");
+    return true;
+}
+
+bool InRealmSlHostBridge::loadLocalSceneEntry(const local_pack::LocalSceneEntry& entry, std::string& out_error)
+{
+    out_error.clear();
+    LLViewerRegion* region = gAgent.getRegion();
+    LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
+    if (!region || !parcel)
+    {
+        out_error = "not connected to a region/parcel";
+        return false;
+    }
+
+    std::string manifest_json;
+    if (!local_pack::readInstalledManifest(entry, manifest_json, out_error))
+    {
+        return false;
+    }
+    boost::json::object manifest_obj;
+    try
+    {
+        boost::json::value parsed = boost::json::parse(manifest_json);
+        if (!parsed.is_object())
+        {
+            out_error = "local scene manifest is not a JSON object";
+            return false;
+        }
+        manifest_obj = parsed.as_object();
+    }
+    catch (const std::exception& ex)
+    {
+        out_error = std::string("local scene manifest JSON error: ") + ex.what();
+        return false;
+    }
+
+    // Anchor: parcel centre in region-local XY (fallback: agent position), region water height as Z.
+    float anchor_x = 128.0f;
+    float anchor_y = 128.0f;
+    if (LLParcel* active_parcel = parcel)
+    {
+        const LLVector3& pmin = active_parcel->getAABBMin();
+        const LLVector3& pmax = active_parcel->getAABBMax();
+        if (pmax.mV[VX] > pmin.mV[VX] && pmax.mV[VY] > pmin.mV[VY])
+        {
+            anchor_x = 0.5f * (pmin.mV[VX] + pmax.mV[VX]);
+            anchor_y = 0.5f * (pmin.mV[VY] + pmax.mV[VY]);
+        }
+        else
+        {
+            const LLVector3 agent_region = region->getPosRegionFromGlobal(gAgent.getPositionGlobal());
+            anchor_x = agent_region.mV[VX];
+            anchor_y = agent_region.mV[VY];
+        }
+    }
+    anchor_x = std::clamp(anchor_x, 0.0f, 256.0f);
+    anchor_y = std::clamp(anchor_y, 0.0f, 256.0f);
+    const float anchor_z_region = region->getWaterHeight();
+    std::array<float, 3> anchor_region{anchor_x, anchor_y, anchor_z_region};
+    const LLVector3 anchor_agent = region->getPosAgentFromRegion(LLVector3(anchor_x, anchor_y, anchor_z_region));
+    std::array<float, 3> anchor{anchor_agent.mV[VX], anchor_agent.mV[VY], anchor_agent.mV[VZ]};
+
+    boost::json::array assets_arr;
+    for (const auto& a : entry.assets)
+    {
+        boost::json::object o;
+        o["path"] = a.path;
+        o["sha256"] = "";
+        o["url"] = "";
+        o["media_type"] = "";
+        assets_arr.push_back(std::move(o));
+    }
+    const std::string assets_str = boost::json::serialize(assets_arr);
+
+    // Cancel any in-flight cloud parcel response so it cannot overwrite the local scene.
+    ++parcel_request_generation_;
+
+    // Tear down previous scene content (cloud or earlier local revision).
+    controller_.terrainRenderer().clearAll();
+    controller_.waterRenderer().clearAll();
+    clearFloorVisibilityState();
+
+    InRealmLayerContentBounds content_bounds;
+    if (!loadDownloadedLayerAssets(
+            entry.scene_id,
+            1,
+            anchor,
+            manifest_json,
+            assets_str,
+            out_error,
+            &content_bounds,
+            entry.directory))
+    {
+        // Do not leave a half-loaded local scene behind.
+        controller_.terrainRenderer().clearAll();
+        controller_.waterRenderer().clearAll();
+        scene_builder_.clearCloudModels();
+        clearFloorVisibilityState();
+        clearLocalScenePackState();
+        return false;
+    }
+
+    // Optional manifest-root layer fields (same semantics as cloud layer objects).
+    const bool hide_outside = json_get_bool(manifest_obj, "hide_outside_parcel", true);
+    if (const auto* oe = manifest_obj.if_contains("ocean_enabled"); oe && oe->is_bool() && !oe->as_bool())
+    {
+        controller_.waterRenderer().removeWaterLayer(entry.scene_id);
+        setInRealmGroundBiome(0);
+    }
+    if (const auto* es = manifest_obj.if_contains("env_settings"); es && es->is_object() && !es->as_object().empty())
+    {
+        applySharedEnvSettingsObject(es->as_object());
+    }
+
+    FloorLayerInfo fl;
+    fl.anchor_z_region = anchor_z_region;
+    fl.layer_radius_z = std::max(json_get_float(manifest_obj, "layer_radius_z", 30.0f), 1.0f);
+    fl.audio_stream_url = json_get_string(manifest_obj, "audio_stream_url");
+    bool explicit_z_valid = false;
+    float explicit_min_z = 0.0f;
+    float explicit_max_z = 0.0f;
+    parseLayerVisibilityExtensions(manifest_obj, fl, explicit_z_valid, explicit_min_z, explicit_max_z);
+    float derived_min = 0.0f;
+    float derived_max = 0.0f;
+    if (deriveLayerVerticalBounds(fl.anchor_z_region, fl.layer_radius_z,
+                                  explicit_z_valid, explicit_min_z, explicit_max_z,
+                                  content_bounds, derived_min, derived_max))
+    {
+        fl.has_z_bounds = true;
+        fl.min_z_region = derived_min;
+        fl.max_z_region = derived_max;
+    }
+    {
+        std::lock_guard<std::mutex> lock(floorState().mtx);
+        floorState().layers.clear();
+        floorState().layers.push_back(fl);
+        rebuildVisibilitySnapshotLocked(floorState());
+    }
+
+    ParcelIsolationConfig cfg = controller_.parcelFilter().config();
+    cfg.hide_outside_objects = hide_outside;
+    cfg.hide_outside_avatars = hide_outside;
+    controller_.parcelFilter().setConfig(cfg);
+
+    const std::string parcel_uuid = parcel->getID().asString();
+    const int32_t parcel_local_id = parcel->getLocalID();
+    active_parcel_uuid_ = parcel_uuid;
+
+    // Reset parcel-scoped manual opt-out, then mark this parcel as having an active
+    // InRealm scene (title prefixed "Local:") so the viewer enters InRealm mode.
+    controller_.onParcelChanged("", -1, false, "");
+    controller_.onParcelChanged(parcel_uuid, parcel_local_id, true, "Local: " + entry.title);
+    if (isAgentAvatarValid())
+    {
+        gAgentAvatarp->forceBakeAllTextures(false);
+    }
+
+    local_pack_active_ = true;
+    local_pack_hide_outside_ = hide_outside;
+    local_pack_scene_id_ = entry.scene_id;
+    local_pack_title_ = entry.title;
+    local_pack_dir_ = entry.directory;
+
+    LL_INFOS("InRealm") << "Opened local InRealm scene pack id=" << entry.scene_id
+                        << " title=" << entry.title
+                        << " dir=" << entry.directory
+                        << " anchor_region=(" << anchor_region[0] << ", " << anchor_region[1] << ", " << anchor_region[2] << ")"
+                        << " z=[" << (fl.has_z_bounds ? fl.min_z_region : 0.0f) << ", " << (fl.has_z_bounds ? fl.max_z_region : 0.0f) << "]"
+                        << " footprint=" << (fl.polygon_xy_region.empty() ? "parcel" : "polygon")
+                        << " hide_outside=" << (hide_outside ? "true" : "false") << LL_ENDL;
+    return true;
+}
+
+std::string InRealmSlHostBridge::defaultLocalExportDirectory() const
+{
+    if (!gDirUtilp)
+    {
+        return std::string();
+    }
+    const std::filesystem::path dir =
+        std::filesystem::path(gDirUtilp->getExpandedFilename(LL_PATH_USER_SETTINGS, "inrealm_exports"));
+    return dir.lexically_normal().string();
+}
+
+bool InRealmSlHostBridge::exportLocalScenePackToFile(const std::string& title, const std::string& out_path, std::string& out_message)
+{
+    out_message.clear();
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        out_message = "Local InRealm export requires Full Mode (Player Mode is read-only).";
+        showSystemTipSafe("InRealm Local: " + out_message);
+        return false;
+    }
+    std::string clean_title = title;
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+    if (clean_title.empty())
+    {
+        LLViewerRegion* region = gAgent.getRegion();
+        clean_title = region ? (region->getName() + " Scene") : "Untitled Scene";
+    }
+    std::string path = out_path;
+    while (!path.empty() && (path.front() == ' ' || path.front() == '\t')) path.erase(path.begin());
+    while (!path.empty() && (path.back() == ' ' || path.back() == '\t' || path.back() == '\r' || path.back() == '\n')) path.pop_back();
+    if (path.empty())
+    {
+        out_message = "export path is empty.";
+        showSystemTipSafe("InRealm Local: " + out_message);
+        return false;
+    }
+    std::string lower_path = path;
+    LLStringUtil::toLower(lower_path);
+    if (!LLStringUtil::endsWith(lower_path, ".inrealm"))
+    {
+        path += ".inrealm";
+    }
+    std::string err;
+    if (!scene_builder_.exportLocalPack(clean_title, path, err))
+    {
+        out_message = "local export failed: " + err;
+        showSystemTipSafe("InRealm Local: " + out_message);
+        LL_WARNS("InRealm") << "Local export failed: " << err << " path=" << path << LL_ENDL;
+        return false;
+    }
+    const std::string scene_id = InRealmSceneBuilder::localPackSceneIdForTitle(clean_title);
+    out_message = "exported local scene '" + clean_title + "' (" + scene_id + ") -> " + path
+                + " | open offline: World > Open Local InRealm Scene... or /inrealm local open " + path;
+    showSystemTipSafe("InRealm Local: saved " + path);
+    LL_INFOS("InRealm") << "Local export OK: " << out_message << LL_ENDL;
+    return true;
+}
+
+void InRealmSlHostBridge::submitCurrentSceneForReview(const std::string& title)
+{
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: submitting a scene for InRealm admin review requires Full Mode (Player Mode is read-only).");
+        return;
+    }
+    std::string clean_title = title;
+    while (!clean_title.empty() && (clean_title.front() == ' ' || clean_title.front() == '\t')) clean_title.erase(clean_title.begin());
+    while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+    LLViewerRegion* region = gAgent.getRegion();
+    if (clean_title.empty() && region)
+    {
+        clean_title = region->getName() + " Scene";
+    }
+    const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
+    const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
+    // Surfaces success only after backend confirms PATCH + revision + admin-review submission + GET verification.
+    scene_builder_.saveAndSubmitForReviewAsync(
+        api_base, owner_key, clean_title,
+        [](bool ok, const std::string& msg) {
+            (void)ok;
+            showSystemTipSafe("InRealm: " + msg);
+        });
+}
+
+bool InRealmSlHostBridge::closeLocalScenePack()
+{
+    if (!local_pack_active_)
+    {
+        showSystemTipSafe("InRealm Local: no local scene is currently active.");
+        return false;
+    }
+    const std::string closed_title = local_pack_title_;
+    const std::string closed_id = local_pack_scene_id_;
+    ++parcel_request_generation_;
+    clearLocalScenePackState();
+    controller_.terrainRenderer().clearAll();
+    controller_.waterRenderer().clearAll();
+    scene_builder_.clearCloudModels();
+    clearFloorVisibilityState();
+    controller_.onParcelChanged("", -1, false, "");
+    // Restore cloud scene for this parcel if configured, else standard SL state.
+    onAgentParcelChanged();
+    showSystemTipSafe("InRealm Local: closed '" + closed_title + "' (" + closed_id + "). Parcel state restored.");
+    LL_INFOS("InRealm") << "Closed local InRealm scene pack id=" << closed_id << LL_ENDL;
+    return true;
 }
 
 void InRealmSlHostBridge::updateViewerHudBanner(const InRealmHudBannerState& state)
@@ -2380,6 +3771,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
     {
         return false;
     }
+    // Ensure bridge runtime state is initialized for local commands even before first frame tick.
+    ensureRuntimeInitialized();
 
     // Local live water/sky/filter tuning commands (SILENT instant effect — no toast spam!)
     {
@@ -2389,7 +3782,354 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         std::string lower_verb = verb;
         LLStringUtil::toLower(lower_verb);
 
+        if (lower_verb == "local" || verb == "本地")
+        {
+            std::string sub;
+            iss >> sub;
+            LLStringUtil::toLower(sub);
+            std::string rest;
+            std::getline(iss, rest);
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.erase(rest.begin());
+            while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\t' || rest.back() == '\r')) rest.pop_back();
+            const std::string kLocalUsage =
+                "InRealm Local: /inrealm local list | import <pack.inrealm> | open <scene_id|pack.inrealm> | close | remove <scene_id>";
+            if (sub.empty() || sub == "list" || sub == "status" || sub == "help" || sub == "?")
+            {
+                showSystemTipSafe(describeLocalSceneLibrary() + " | " + kLocalUsage);
+                return true;
+            }
+            if (sub == "import")
+            {
+                if (rest.empty()) { showSystemTipSafe("Usage: /inrealm local import <path-to-pack.inrealm>"); return true; }
+                std::string msg;
+                importLocalScenePackFile(rest, msg);
+                showSystemTipSafe(msg);
+                return true;
+            }
+            if (sub == "open")
+            {
+                if (rest.empty()) { showSystemTipSafe("Usage: /inrealm local open <scene_id|path-to-pack.inrealm>"); return true; }
+                std::string lower_rest = rest;
+                LLStringUtil::toLower(lower_rest);
+                if (LLStringUtil::endsWith(lower_rest, ".inrealm"))
+                {
+                    openLocalScenePackFile(rest);
+                }
+                else
+                {
+                    openInstalledLocalScene(rest);
+                }
+                return true;
+            }
+            if (sub == "close" || sub == "exit" || sub == "off" || sub == "stop")
+            {
+                closeLocalScenePack();
+                return true;
+            }
+            if (sub == "remove" || sub == "delete" || sub == "uninstall")
+            {
+                std::string msg;
+                removeInstalledLocalScene(rest, msg);
+                showSystemTipSafe(msg);
+                return true;
+            }
+            showSystemTipSafe(kLocalUsage);
+            return true;
+        }
+
         float val = 0.0f;
+        if (lower_verb == "cleanfeed" || lower_verb == "clean")
+        {
+            std::string sub;
+            iss >> sub;
+            LLStringUtil::toLower(sub);
+            auto& cf = hybridworld::companion::InRealmCleanFeedRuntime::instance();
+            if (sub == "off" || sub == "stop")
+            {
+                if (cf.exitCleanFeed()) showSystemTipSafe("Clean Feed exited: desktop UI and render settings restored.");
+                else showSystemTipSafe("Clean Feed exit failed: recovery marker kept for retry/startup recovery.");
+                return true;
+            }
+            if (sub == "quality")
+            {
+                std::string q;
+                iss >> q;
+                bool q_ok = false;
+                const auto p_enum = hybridworld::companion::policy::cleanFeedPresetFromString(q, &q_ok);
+                if (q_ok && cf.setQualityPreset(p_enum)) showSystemTipSafe("Clean Feed render divisor updated.");
+                else showSystemTipSafe("Usage: /inrealm cleanfeed quality <480p24|540p30|720p30>");
+                return true;
+            }
+            if (sub == "on" || sub == "start")
+            {
+                std::string q = "480p24";
+                iss >> q;
+                bool q_ok = false;
+                const auto p_enum = hybridworld::companion::policy::cleanFeedPresetFromString(q, &q_ok);
+                if (!q_ok) { showSystemTipSafe("Usage: /inrealm cleanfeed on <480p24|540p30|720p30>"); return true; }
+                if (cf.enterCleanFeed(p_enum)) showSystemTipSafe("Clean Feed active (recovery snapshot persisted before hiding UI).");
+                else showSystemTipSafe("Clean Feed could not start; desktop unchanged.");
+                return true;
+            }
+            showSystemTipSafe(std::string("Clean Feed ") + cf.statusSummary() + " | /inrealm cleanfeed on|off|quality");
+            return true;
+        }
+
+        if (lower_verb == "stream")
+        {
+            std::string sub;
+            iss >> sub;
+            LLStringUtil::toLower(sub);
+            auto& sidecar_host = hybridworld::companion::InRealmSidecarHost::instance();
+
+            if (sub == "off" || sub == "stop")
+            {
+                sidecar_host.stop();
+                hybridworld::companion::InRealmCleanFeedRuntime::instance().exitCleanFeed();
+                showSystemTipSafe("InRealm stream Sidecar stopping (local control returning to DesktopLocal).");
+                return true;
+            }
+            if (sub == "status" || sub.empty())
+            {
+                std::string status = std::string("InRealm stream Sidecar: ") + sidecar_host.statusSummary();
+                const std::string watch_url = sidecar_host.watchUrl();
+                if (!watch_url.empty())
+                {
+                    status += " | Watch link: " + watch_url;
+                }
+                showSystemTipSafe(status);
+                return true;
+            }
+            if (sub == "on" || sub == "start")
+            {
+                std::string word;
+                std::string words;
+                while (iss >> word) { words += " " + word; }
+
+                // Prefer packaged Sidecar bundled next to the Viewer executable (`<exe_dir>/sidecar/`),
+                // then source-tree relative paths (dev builds). A frozen `inrealm-stream-sidecar(.exe)`
+                // executable is preferred over the Python script (no system Python needed).
+                std::string exe_dir = gDirUtilp ? gDirUtilp->getExecutableDir() : std::string();
+                while (!exe_dir.empty() && (exe_dir.back() == '/' || exe_dir.back() == '\\')) exe_dir.pop_back();
+                std::vector<std::string> sidecar_roots;
+                if (!exe_dir.empty())
+                {
+                    sidecar_roots.push_back(exe_dir + "/sidecar");
+                    sidecar_roots.push_back(exe_dir + "/../sidecar");
+                }
+                sidecar_roots.push_back("sidecar");
+                sidecar_roots.push_back(".");
+                sidecar_roots.push_back("hybridworld/companion/sidecar");
+                sidecar_roots.push_back("../hybridworld/companion/sidecar");
+                sidecar_roots.push_back("../../hybridworld/companion/sidecar");
+                sidecar_roots.push_back("../../../hybridworld/companion/sidecar");
+
+                std::string frozen_exe;
+#ifdef _WIN32
+                const std::string frozen_name = "inrealm-stream-sidecar.exe";
+#else
+                const std::string frozen_name = "inrealm-stream-sidecar";
+#endif
+                for (const auto& root : sidecar_roots)
+                {
+                    const std::string candidate = root + "/" + frozen_name;
+                    std::ifstream probe(candidate, std::ios::binary);
+                    if (probe.good()) { frozen_exe = candidate; break; }
+                }
+
+                std::string script = gSavedSettings.getString("InRealmStreamSidecarScript");
+                if (frozen_exe.empty() && script.empty())
+                {
+                    for (const auto& root : sidecar_roots)
+                    {
+                        const std::string candidate = root + "/inrealm_stream_sidecar.py";
+                        std::ifstream probe(candidate);
+                        if (probe.good()) { script = candidate; break; }
+                    }
+                }
+                if (frozen_exe.empty() && script.empty())
+                {
+                    showSystemTipSafe("Stream Sidecar not found in packaged sidecar/ folder or repo; set InRealmStreamSidecarScript path first.");
+                    return true;
+                }
+
+                std::string python_bin = gSavedSettings.getString("InRealmStreamPythonPath");
+                if (python_bin.empty()) python_bin =
+#ifdef _WIN32
+                    "python";
+#else
+                    "python3";
+#endif
+
+                std::string source = gSavedSettings.getString("InRealmStreamSidecarSource");
+                if (source.empty())
+                {
+#ifdef _WIN32
+                    source = "gdigrab";
+#else
+                    const char* disp = std::getenv("DISPLAY");
+                    source = (disp && disp[0]) ? "x11" : "lavfi";
+#endif
+                }
+                bool allow_control = gSavedSettings.getBOOL("InRealmStreamAutoControl");
+                std::string preset = "480p24";
+                std::istringstream opts(words);
+                std::string opt;
+                while (opts >> opt)
+                {
+                    if (opt == "control" || opt == "touch") allow_control = true;
+                    else if (opt == "lavfi" || opt == "x11" || opt == "gdigrab") source = opt;
+                    else if (hybridworld::companion::policy::isValidQualityPreset(opt)) preset = opt;
+                }
+                if (!hybridworld::companion::policy::isValidQualityPreset(preset)
+                    || !hybridworld::companion::policy::isValidSidecarSource(source))
+                {
+                    showSystemTipSafe("Invalid preset or source. Preset: 480p24/540p30/720p30/idle5; source: lavfi/x11/gdigrab.");
+                    return true;
+                }
+
+                std::string api_base = cloud_api_base_.empty() ? gSavedSettings.getString("InRealmCloudApiBase") : cloud_api_base_;
+                std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
+                const std::string temp_dir = (std::filesystem::temp_directory_path() / "inrealm-sidecar").string();
+                std::error_code ec;
+                std::filesystem::create_directories(temp_dir, ec);
+                const std::string tag = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() % 100000000ULL) + "-" + std::to_string(reinterpret_cast<uintptr_t>(&sidecar_host) & 0xffff);
+                const std::string base_tmp = temp_dir + "/stream-" + tag;
+
+                hybridworld::companion::policy::SidecarLaunchSpec spec;
+                if (!frozen_exe.empty())
+                {
+                    spec.frozen_exe_path = frozen_exe;
+                }
+                else
+                {
+                    spec.python_path = python_bin;
+                    spec.script_path = script;
+                }
+                spec.api_base = api_base;
+                spec.owner_key = owner_key; // env only; never in argv or logs
+                spec.source = source;
+                spec.preset = preset;
+                spec.window_title = gSavedSettings.getString("InRealmStreamWindowTitle");
+#ifdef _WIN32
+                // Capture the actual Viewer HWND by identity, not the whole desktop
+                // and not a fragile localized/title-bar string.
+                if (source == "gdigrab" && spec.window_title.empty()
+                    && gViewerWindow && gViewerWindow->getPlatformWindow())
+                {
+                    std::ostringstream native_hwnd;
+                    native_hwnd << "0x" << std::hex
+                        << reinterpret_cast<std::uintptr_t>(gViewerWindow->getPlatformWindow());
+                    spec.window_handle = native_hwnd.str();
+                }
+#endif
+                spec.ffmpeg_path = gSavedSettings.getString("InRealmStreamFfmpegPath");
+                spec.max_watchers = 4;
+                spec.ready_file = base_tmp + "-ready.json";
+                spec.discovery_file = base_tmp + "-discovery.json";
+                spec.log_file = base_tmp + ".log";
+
+                if (sidecar_host.start(spec, allow_control))
+                {
+                    bool cleanfeed = gSavedSettings.getBOOL("InRealmStreamCleanFeed") || words.find("clean") != std::string::npos;
+                    if (words.find("noclean") != std::string::npos) cleanfeed = false;
+                    std::string cf_note = ", clean_feed=off";
+                    if (cleanfeed)
+                    {
+                        bool p_ok = false;
+                        const auto p_enum = hybridworld::companion::policy::cleanFeedPresetFromString(preset, &p_ok);
+                        const bool cf_ok = hybridworld::companion::InRealmCleanFeedRuntime::instance().enterCleanFeed(
+                            p_ok ? p_enum : hybridworld::companion::StreamQualityPreset::P480_24fps);
+                        cf_note = cf_ok ? ", clean_feed=on" : ", clean_feed=unavailable";
+                        if (!cf_ok)
+                        {
+                            LL_WARNS("InRealm") << "Clean Feed enter failed; stream continues with current desktop state." << LL_ENDL;
+                        }
+                    }
+                    showSystemTipSafe(std::string("InRealm stream Sidecar starting (source=") + source
+                        + ", touch control=" + (allow_control ? "on" : "off") + cf_note + ").");
+                }
+                else
+                {
+                    const std::string err = sidecar_host.lastErrorSummary();
+                    showSystemTipSafe(err.empty() ? "InRealm stream Sidecar failed to start (already running or invalid config)." : ("Sidecar start failed: " + err));
+                }
+                return true;
+            }
+            showSystemTipSafe("Stream commands: /inrealm stream on [lavfi|x11|gdigrab] [control] [preset] | off | status");
+            return true;
+        }
+
+        if (lower_verb == "remote" || lower_verb == "companion")
+        {
+            std::string sub;
+            iss >> sub;
+            LLStringUtil::toLower(sub);
+            auto& bridge = hybridworld::companion::InRealmCompanionBridge::getInstance();
+
+            if (sub == "off" || sub == "stop")
+            {
+                // Order contract: DesktopLocal (release keys) -> stopTransport -> setTransport(nullptr)
+                bridge.setControlMode(hybridworld::companion::ViewerControlMode::DesktopLocal);
+                bridge.stopTransport();
+                bridge.setTransport(nullptr);
+                showSystemTipSafe("InRealm remote control stopped (DesktopLocal active).");
+                return true;
+            }
+            if (sub == "status" || sub.empty())
+            {
+                showSystemTipSafe(std::string("InRealm remote control: ")
+                    + (bridge.isMobileStreamActive() ? "ON" : "OFF (DesktopLocal)")
+                    + (bridge.isConnected() ? ", loopback connected" : ", loopback not connected"));
+                return true;
+            }
+            if (sub == "on" || sub == "start")
+            {
+                int port = gSavedSettings.getS32("InRealmCompanionPort");
+                std::string token = gSavedSettings.getString("InRealmCompanionToken");
+                int explicit_port = 0;
+                std::string arg;
+                if (iss >> arg)
+                {
+                    // Accept: remote on <token> OR remote on <port> <token>
+                    if (arg.find_first_not_of("0123456789") == std::string::npos)
+                    {
+                        try { explicit_port = std::stoi(arg); } catch(...) { explicit_port = 0; }
+                        iss >> token;
+                    }
+                    else
+                    {
+                        token = arg;
+                    }
+                }
+                if (explicit_port > 0 && explicit_port <= 65535) port = explicit_port;
+                if (port <= 0 || port > 65535
+                    || !hybridworld::companion::policy::isValidLoopbackToken(token))
+                {
+                    showSystemTipSafe("Usage: /inrealm remote on <port> <token> (token >= 16 printable ASCII chars).");
+                    return true;
+                }
+
+                bridge.setControlMode(hybridworld::companion::ViewerControlMode::DesktopLocal);
+                bridge.stopTransport();
+                auto transport = std::make_unique<hybridworld::companion::InRealmLocalLoopbackTransport>(token);
+                bridge.setTransport(std::move(transport));
+                if (!bridge.startTransport(static_cast<uint16_t>(port)))
+                {
+                    bridge.setControlMode(hybridworld::companion::ViewerControlMode::DesktopLocal);
+                    bridge.stopTransport();
+                    bridge.setTransport(nullptr);
+                    showSystemTipSafe("InRealm remote control failed to start (check port/token).");
+                    return true;
+                }
+                bridge.setControlMode(hybridworld::companion::ViewerControlMode::MobileWebStream);
+                showSystemTipSafe("InRealm remote control enabled on 127.0.0.1 port " + std::to_string(port) + ".");
+                return true;
+            }
+            showSystemTipSafe("Remote commands: /inrealm remote on [port] <token> | /inrealm remote off | /inrealm remote status");
+            return true;
+        }
+
         if (lower_verb == "wave" || verb == "波浪")
         {
             if (iss >> val) setLiveOceanWaveHeight(std::clamp(val, 0.0f, 2.0f));
@@ -2543,14 +4283,75 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
             return true;
         }
+        if (lower_verb == "export_local" || lower_verb == "save_local")
+        {
+            // Local export only: writes a ".inrealm" pack to the cross-platform
+            // user export directory. No cloud API base, token or owner key used.
+            std::string title;
+            std::getline(iss, title);
+            while (!title.empty() && title.front() == ' ') title.erase(title.begin());
+            std::string clean_title = title;
+            while (!clean_title.empty() && (clean_title.back() == ' ' || clean_title.back() == '\t')) clean_title.pop_back();
+            if (clean_title.empty())
+            {
+                LLViewerRegion* region = gAgent.getRegion();
+                clean_title = region ? (region->getName() + " Scene") : "Untitled Scene";
+            }
+            const std::string export_dir = defaultLocalExportDirectory();
+            if (export_dir.empty())
+            {
+                showSystemTipSafe("InRealm Local: export directory is unavailable (no user settings dir).");
+                return true;
+            }
+            const std::string out_path = (std::filesystem::path(export_dir) /
+                (InRealmSceneBuilder::localPackSceneIdForTitle(clean_title) + ".inrealm")).string();
+            std::string export_msg;
+            exportLocalScenePackToFile(clean_title, out_path, export_msg);
+            return true;
+        }
+        if (lower_verb == "save_scene")
+        {
+            if (!inrealm_gate::isCreatorModeActive())
+            {
+                showSystemTipSafe("InRealm: submitting a scene for InRealm admin review requires Full Mode (Player Mode is read-only).");
+                return true;
+            }
+            std::string title;
+            std::getline(iss, title);
+            while (!title.empty() && title.front() == ' ') title.erase(title.begin());
+            LLViewerRegion* region = gAgent.getRegion();
+            if (title.empty() && region)
+            {
+                title = region->getName() + " Scene";
+            }
+            const std::string api_base = scene_pack::normalizeApiBase(gSavedSettings.getString("InRealmCloudApiBase"));
+            const std::string owner_key = gSavedSettings.getString("InRealmOwnerApiKey");
+            // Only surfaces success after the backend confirmed scene status,
+            // revision and manifest on a verification GET; otherwise shows the
+            // exact failure reason (HTTP status + server detail).
+            scene_builder_.saveAndSubmitForReviewAsync(
+                api_base, owner_key, title,
+                [](bool ok, const std::string& msg) {
+                    (void)ok;
+                    showSystemTipSafe("InRealm: " + msg);
+                });
+            return true;
+        }
         if (lower_verb == "save_env")
         {
-            const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
-            const std::string live_token = gSavedSettings.getString("InRealmGatewayToken");
-            LLViewerRegion* region = gAgent.getRegion();
-            if (live_api.empty() || live_token.empty() || !region)
+            if (!inrealm_gate::isCreatorModeActive())
             {
-                showSystemTipSafe("InRealm: configure InRealmCloudApiBase & InRealmGatewayToken in Debug Settings to save scene settings.");
+                showSystemTipSafe("InRealm: saving shared scene environment requires Full Mode.");
+                return true;
+            }
+            const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+            const std::string scene_id = active_scene_id_;
+            const std::string parcel_uuid = active_parcel_uuid_;
+            const auto identity_headers = buildSlIdentityHeaders();
+            LLViewerRegion* region = gAgent.getRegion();
+            if (live_api.empty() || scene_id.empty() || parcel_uuid.empty() || identity_headers.empty() || !region)
+            {
+                showSystemTipSafe("InRealm: saving requires an active approved scene and a verified Viewer session.");
                 return true;
             }
 
@@ -2595,30 +4396,45 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             boost::json::object payload;
             payload["region_name"] = region->getName();
-            payload["speaker_uuid"] = self_avatar_id_.asString();
+            const LLVector3d origin_global = region->getOriginGlobal();
+            std::ostringstream corner_ss;
+            corner_ss << "<" << origin_global.mdV[VX] << ", " << origin_global.mdV[VY] << ", 0>";
+            payload["region_corner"] = corner_ss.str();
+            payload["parcel_uuid"] = parcel_uuid;
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
             const std::string body_str = boost::json::serialize(payload);
 
             std::string api_base = live_api;
             while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
-            const std::string url = api_base + "/api/v1/sl/env-settings";
+            const std::string url = api_base + "/api/v1/inrealm/scenes/" + scene_id + "/placement";
+            const uint64_t lifecycle_generation = lifecycle_generation_;
+            const uint64_t parcel_generation = parcel_request_generation_;
 
             LLCoros::instance().launch(
                 "InRealmSaveEnvCoro",
-                [url, live_token, body_str]() {
+                [this, url, body_str, identity_headers, scene_id, parcel_uuid, lifecycle_generation, parcel_generation]() {
+                    if (!isLifecycleCurrent(lifecycle_generation)
+                        || parcel_request_generation_ != parcel_generation
+                        || active_scene_id_ != scene_id
+                        || active_parcel_uuid_ != parcel_uuid
+                        || !inrealm_gate::isCreatorModeActive()) return;
                     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
                     raw_body->append(body_str.data(), body_str.size());
-                    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+                    LLCore::HttpOptions::ptr_t options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
                     options->setFollowRedirects(false);
-                    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+                    LLCore::HttpHeaders::ptr_t headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
                     headers->append("Content-Type", "application/json");
                     headers->append("Accept", "application/json");
-                    headers->append("X-InRealm-Gateway", live_token);
+                    for (const auto& entry : identity_headers) headers->append(entry.first, entry.second);
                     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
                         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-                    LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+                    LLCore::HttpRequest::ptr_t req = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
                     LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
+                    if (!isLifecycleCurrent(lifecycle_generation)
+                        || parcel_request_generation_ != parcel_generation
+                        || active_scene_id_ != scene_id
+                        || active_parcel_uuid_ != parcel_uuid) return;
                     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(result);
                     if (status)
                     {
@@ -2744,7 +4560,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
     LLCoros::instance().launch(
         "InRealmAnchorCmdCoro",
-        [this, region_name, region_corner, command_payload]() {
+        [this, region_name, region_corner, command_payload, lifecycle_generation = lifecycle_generation_]() {
+            if (!isLifecycleCurrent(lifecycle_generation)) return;
             this->applyAnchorChatCommandAsync(region_name, region_corner, command_payload);
         }
     );
@@ -2756,8 +4573,14 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     const std::string& region_corner,
     const std::string& command_message)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        showSystemTipSafe("InRealm: scene placement commands require Full Mode.");
+        return;
+    }
     std::string api_base = cloud_api_base_;
     while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+    const uint64_t lifecycle_generation = lifecycle_generation_;
     const std::string url = api_base + "/api/v1/sl/anchor-command";
 
     boost::json::object payload;
@@ -2770,19 +4593,20 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
     raw_body->append(body_str.data(), body_str.size());
 
-    LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+    LLCore::HttpOptions::ptr_t options = LLCore::HttpOptions::ptr_t(new LLCore::HttpOptions());
     options->setFollowRedirects(false);
 
-    LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+    LLCore::HttpHeaders::ptr_t headers = LLCore::HttpHeaders::ptr_t(new LLCore::HttpHeaders());
     headers->append("Content-Type", "application/json");
     headers->append("Accept", "application/json");
     headers->append("X-InRealm-Gateway", gateway_token_);
 
     LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
         std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmAnchorCmd", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-    LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
+    LLCore::HttpRequest::ptr_t http_request = LLCore::HttpRequest::ptr_t(new LLCore::HttpRequest());
 
     LLSD result = adapter->postRawAndSuspend(http_request, url, raw_body, options, headers);
+    if (!isLifecycleCurrent(lifecycle_generation)) return;
     LLSD http_results = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(http_results);
 

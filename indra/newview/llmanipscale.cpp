@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "llmanipscale.h"
 
@@ -321,6 +322,11 @@ void LLManipScale::render()
 
 bool LLManipScale::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return true;
+    }
+
     bool    handled = false;
 
     if(mHighlightedPart != LL_NO_PART)
@@ -375,6 +381,14 @@ bool LLManipScale::handleMouseDownOnPart( S32 x, S32 y, MASK mask )
 
 bool LLManipScale::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return LLManip::handleMouseUp(x, y, mask);
+    }
+
     // first, perform normal processing in case this was a quick-click
     handleHover(x, y, mask);
 
@@ -410,6 +424,14 @@ bool LLManipScale::handleMouseUp(S32 x, S32 y, MASK mask)
 
 bool LLManipScale::handleHover(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        if (hasMouseCapture()) setMouseCapture(false);
+        mManipPart = LL_NO_PART;
+        LLSelectMgr::getInstance()->enableSilhouette(true);
+        return true;
+    }
+
     if( hasMouseCapture() )
     {
         if( mObjectSelection->isEmpty() )

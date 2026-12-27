@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llfloatergodtools.h"
 
@@ -1075,6 +1076,8 @@ void LLPanelObjectTools::onGetScriptDigest()
 
 void LLPanelObjectTools::onClickDeletePublicOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
 
     if (!mTargetAvatar.isNull())
@@ -1097,6 +1100,8 @@ void LLPanelObjectTools::onClickDeletePublicOwnedBy()
 
 void LLPanelObjectTools::onClickDeleteAllScriptedOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
     if (!mTargetAvatar.isNull())
     {
@@ -1117,6 +1122,8 @@ void LLPanelObjectTools::onClickDeleteAllScriptedOwnedBy()
 
 void LLPanelObjectTools::onClickDeleteAllOwnedBy()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     // Bring up view-modal dialog
     if (!mTargetAvatar.isNull())
     {
@@ -1138,6 +1145,8 @@ void LLPanelObjectTools::onClickDeleteAllOwnedBy()
 // static
 bool LLPanelObjectTools::callbackSimWideDeletes( const LLSD& notification, const LLSD& response )
 {
+    if (!inrealm_gate::isCreatorModeActive()) return false;
+
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
     if (option == 0)
     {
@@ -1201,6 +1210,8 @@ void LLPanelObjectTools::onChangeAnything()
 
 void LLPanelObjectTools::onApplyChanges()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LLFloaterGodTools* god_tools = LLFloaterReg::getTypedInstance<LLFloaterGodTools>("god_tools");
     if(!god_tools) return;
     LLViewerRegion *region = gAgent.getRegion();
@@ -1277,6 +1288,8 @@ void LLPanelRequestTools::sendRequest(const std::string& request,
                                       const std::string& parameter,
                                       const LLHost& host)
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     LL_INFOS() << "Sending request '" << request << "', '"
             << parameter << "' to " << host << LL_ENDL;
     LLMessageSystem* msg = gMessageSystem;
@@ -1295,6 +1308,8 @@ void LLPanelRequestTools::sendRequest(const std::string& request,
 
 void LLPanelRequestTools::onClickRequest()
 {
+    if (!inrealm_gate::isCreatorModeActive()) return;
+
     const std::string dest = getChild<LLUICtrl>("destination")->getValue().asString();
     if(dest == SELECTION)
     {

@@ -54,6 +54,8 @@
 #include "lltinygltfhelper.h"
 #include "lltoast.h"
 #include "llviewercontrol.h"    // gSavedSettings
+#include "llinrealmauthoringpolicy.h"
+#include "llinrealmcreatorgate.h"
 #include "llviewertexturelist.h"
 #include "lluictrlfactory.h"
 #include "llviewerinventory.h"
@@ -91,6 +93,8 @@ class LLFileEnableUpload : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        // Generic image/sound/animation uploads create personal inventory
+        // assets, not scene content. Model/material/bulk have dedicated gates.
         return true;
     }
 };
@@ -99,6 +103,10 @@ class LLFileEnableUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return false;
+        }
         LLFloaterModelPreview* fmp = (LLFloaterModelPreview*) LLFloaterReg::findInstance("upload_model");
         if (fmp && !fmp->isDead() && fmp->isModelLoading())
         {
@@ -109,10 +117,22 @@ class LLFileEnableUploadModel : public view_listener_t
     }
 };
 
+class LLFileEnableUploadBulk : public view_listener_t
+{
+    bool handleEvent(const LLSD& userdata)
+    {
+        return inrealm_gate::isCreatorModeActive();
+    }
+};
+
 class LLFileEnableUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return false;
+        }
         if (gAgent.getRegionCapability("UpdateMaterialAgentInventory").empty())
         {
             return false;
@@ -491,6 +511,14 @@ void upload_single_file(
     LLFilePicker::ELoadFilter type,
     const LLUUID& dest)
 {
+    if (!inrealm_gate::isCreatorModeActive()
+        && type != LLFilePicker::FFLOAD_IMAGE
+        && type != LLFilePicker::FFLOAD_WAV
+        && type != LLFilePicker::FFLOAD_ANIM)
+    {
+        return;
+    }
+
     std::string filename = filenames[0];
     if (!check_file_extension(filename, type)) return;
 
@@ -838,6 +866,11 @@ bool get_bulk_upload_expected_cost(
 
 void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_2k, const LLUUID& dest, const std::string& local_dir = "")
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     S32 expected_upload_cost;
     S32 expected_upload_count;
     S32 bvh_count;
@@ -886,6 +919,11 @@ void upload_bulk(const std::vector<std::string>& filtered_filenames, bool allow_
 
 void upload_bulk(const std::vector<std::string>& filenames, LLFilePicker::ELoadFilter type, bool allow_2k, const LLUUID& dest)
 {
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        return;
+    }
+
     // TODO:
     // Check user balance for entire cost
     // Charge user entire cost
@@ -926,6 +964,10 @@ class LLFileUploadModel : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return true;
+        }
         if (LLConvexDecomposition::isFunctional())
         {
             LLFloaterModelPreview::showModelPreview();
@@ -951,6 +993,10 @@ class LLFileUploadMaterial : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return true;
+        }
         LLMaterialEditor::importMaterial();
         return true;
     }
@@ -986,6 +1032,10 @@ class LLFileUploadBulk : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -999,6 +1049,10 @@ class LLFileUploadBulkFolder : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata)
     {
+        if (!inrealm_gate::isCreatorModeActive())
+        {
+            return true;
+        }
         if (gAgentCamera.cameraMouselook())
         {
             gAgentCamera.changeCameraToDefault();
@@ -1430,7 +1484,7 @@ void upload_new_resource(
 {
     if(gDisconnected)
     {
-        return ;
+        return;
     }
 
 //     uploadInfo->setAssetType(assetType);
@@ -1649,6 +1703,7 @@ void init_menu_file()
     view_listener_t::addEnable(new LLFileEnableUpload(), "File.EnableUpload");
     view_listener_t::addEnable(new LLFileEnableUploadModel(), "File.EnableUploadModel");
     view_listener_t::addEnable(new LLFileEnableUploadMaterial(), "File.EnableUploadMaterial");
+    view_listener_t::addEnable(new LLFileEnableUploadBulk(), "File.EnableUploadBulk");
     view_listener_t::addMenu(new LLMeshEnabled(), "File.MeshEnabled");
     view_listener_t::addMenu(new LLMeshUploadVisible(), "File.VisibleUploadModel");
 

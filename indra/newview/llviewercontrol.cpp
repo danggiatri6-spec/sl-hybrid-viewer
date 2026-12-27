@@ -36,6 +36,7 @@
 #include "llaudioengine.h"
 #include "llagent.h"
 #include "llagentcamera.h"
+#include "llinrealmimmersivefp.h"
 #include "llconsole.h"
 #include "lldrawpoolbump.h"
 #include "lldrawpoolterrain.h"
@@ -109,6 +110,12 @@ extern bool gDebugGL;
 static bool handleRenderAvatarMouselookChanged(const LLSD& newvalue)
 {
     LLVOAvatar::sVisibleInFirstPerson = newvalue.asBoolean();
+    return true;
+}
+
+static bool handleInRealmImmersiveFPChanged(const LLSD& newvalue)
+{
+    LLInRealmImmersiveFP::instance().onSettingsChanged();
     return true;
 }
 
@@ -869,6 +876,7 @@ void settings_setup_listeners()
 {
     LL_PROFILE_ZONE_SCOPED;
     setting_setup_signal_listener(gSavedSettings, "FirstPersonAvatarVisible", handleRenderAvatarMouselookChanged);
+    setting_setup_signal_listener(gSavedSettings, "InRealmImmersiveFP", handleInRealmImmersiveFPChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderFarClip", handleRenderFarClipChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainScale", handleTerrainScaleChanged);
     setting_setup_signal_listener(gSavedSettings, "RenderTerrainPBRScale", handlePBRTerrainScaleChanged);

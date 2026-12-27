@@ -27,6 +27,8 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "lltoolpie.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
+#include "hybridworld/hybridworld_controller.h"
 
 #include "indra_constants.h"
 #include "llclickaction.h"
@@ -105,6 +107,11 @@ bool LLToolPie::handleAnyMouseClick(S32 x, S32 y, MASK mask, EMouseClickType cli
 
 bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldViewerBridge::pickSceneAtScreen(x, y))
+    {
+        return true;
+    }
+
     if (mDoubleClickTimer.getStarted())
     {
         mDoubleClickTimer.stop();
@@ -182,6 +189,11 @@ bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 // an item.
 bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldViewerBridge::pickSceneAtScreen(x, y))
+    {
+        return true;
+    }
+
     bool pick_reflection_probe = gSavedSettings.getBOOL("SelectReflectionProbes");
 
     // don't pick transparent so users can't "pay" transparent objects
@@ -203,6 +215,11 @@ bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
 
 bool LLToolPie::handleRightMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        LLToolMgr::getInstance()->clearTransientTool();
+        return true;
+    }
     LLToolMgr::getInstance()->clearTransientTool();
     return LLTool::handleRightMouseUp(x, y, mask);
 }
@@ -817,6 +834,17 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
 
 bool LLToolPie::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        stopCameraSteering();
+        mMouseButtonDown = false;
+        if (hasMouseCapture())
+        {
+            setMouseCapture(false);
+        }
+        LLToolMgr::getInstance()->clearTransientTool();
+        return LLTool::handleMouseUp(x, y, mask);
+    }
     if (!mDoubleClickTimer.getStarted())
     {
         mDoubleClickTimer.start();

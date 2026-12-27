@@ -51,6 +51,27 @@ sys.path.insert(0, os.path.join(viewer_dir, os.pardir, "lib", "python"))
 from indra.util.llmanifest import LLManifest, main, path_ancestors, CHANNEL_VENDOR_BASE, RELEASE_CHANNEL, ManifestError, MissingError
 import llsd
 
+def _add_inrealm_sidecar(manifest, sidecar_src_dir, frozen_src_dir=None):
+    """Package InRealm stream Sidecar runtime files into `<package>/sidecar/`.
+
+    Copies only explicit runtime files (never tests/, __pycache__ or .pyc) and
+    optionally overlays a prebuilt PyInstaller frozen bundle directory so the
+    resulting Viewer install works without a system Python install.
+    """
+    import os as _os
+    if sidecar_src_dir and _os.path.isdir(sidecar_src_dir):
+        with manifest.prefix(src=sidecar_src_dir, dst="sidecar"):
+            for name in ("inrealm_stream_sidecar.py", "requirements.txt", "README.md"):
+                manifest.path(name)
+    if frozen_src_dir and _os.path.isdir(frozen_src_dir):
+        names = sorted(_os.listdir(frozen_src_dir))
+        has_frozen_exe = any(n.startswith("inrealm-stream-sidecar") for n in names)
+        if has_frozen_exe:
+            with manifest.prefix(src=frozen_src_dir, dst="sidecar"):
+                for name in names:
+                    manifest.path(name)
+
+
 class ViewerManifest(LLManifest):
     def is_packaging_viewer(self):
         # Some commands, files will only be included
@@ -63,6 +84,13 @@ class ViewerManifest(LLManifest):
     def construct(self):
         super(ViewerManifest, self).construct()
         self.path(src="../../scripts/messages/message_template.msg", dst="app_settings/message_template.msg")
+        # InRealm stream Sidecar runtime (+ optional frozen binary via INREALM_SIDECAR_FROZEN_DIR).
+        _sidecar_src = os.path.normpath(os.path.join(viewer_dir, os.pardir, os.pardir,
+            "hybridworld", "companion", "sidecar"))
+        _frozen_src = os.environ.get("INREALM_SIDECAR_FROZEN_DIR", "")
+        if not _frozen_src:
+            _frozen_src = os.path.join(self.args.get('build', ''), os.pardir, 'packages', 'sidecar-frozen')
+        _add_inrealm_sidecar(self, _sidecar_src, _frozen_src)
 
         # ... and the lsl/lua script definition files (needed at build time and packaging)
         pkgdir = os.path.join(self.args['build'], os.pardir, 'packages')

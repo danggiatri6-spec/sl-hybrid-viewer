@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "gltfscenemanager.h"
+#include "hybridworld/hybridworld_viewer_bridge.h"
 #include "llviewermenufile.h"
 #include "llappviewer.h"
 #include "lltinygltfhelper.h"
@@ -488,6 +489,11 @@ void GLTFSceneManager::update()
             continue;
         }
 
+        if (!hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(mObjects[i]))
+        {
+            continue;
+        }
+
         mObjects[i]->mGLTFAsset->update();
     }
 
@@ -616,6 +622,11 @@ void GLTFSceneManager::render(U8 variant)
         {
             mObjects.erase(mObjects.begin() + i);
             --i;
+            continue;
+        }
+
+        if (!hybridworld::HybridWorldViewerBridge::shouldRenderViewerObject(mObjects[i]))
+        {
             continue;
         }
 

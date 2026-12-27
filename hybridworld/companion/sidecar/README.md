@@ -1,0 +1,200 @@
+# InRealm Stream Sidecar (Mobile Web Stream, phase 1: video only)
+
+Reference implementation of the PC-side peer required by
+[`docs/contracts/mobile-web-stream-v1.md`](../../../../docs/contracts/mobile-web-stream-v1.md)
+and [`mobile-web-stream-gateway-v1.md`](../../../../docs/contracts/mobile-web-stream-gateway-v1.md).
+
+The Second Life Viewer stays free of WebRTC, FFmpeg, codec libraries and
+`glReadPixels`; this **external process** does capture, encoding and WebRTC on
+the PC next to the Viewer and connects out to the Streaming Gateway. It never
+listens on a port.
+
+```
+Second Life Viewer window / desktop
+        |  ffmpeg x11grab | gdigrab | lavfi (self-test)   raw yuv420p frames
+        v
+ScreenCaptureTrack  --VP8 (aiortc / libvpx)-->  RTCPeerConnection  --SRTP-->
+        |                                              |  (P2P or TURN; media never hits the gateway)
+        |  WebSocket signaling (hello/offer/answer/ice) v
+Streaming Gateway  (inrealm2back: /api/v1/stream/...)   one-shot watch link -> phone /watch/#t=<ticket>
+```
+
+## What works now (phase 1 + phase 2 control plane)
+
+- Creates a stream session with the Owner API key and keeps the returned
+  publisher token in memory only.
+- Issues a one-shot, short-lived watch link (`<viewer>/watch/#t=<ticket>`) and
+  prints it (and optionally writes it to `--ready-file`).
+- Publisher WebSocket handshake (`hello` -> `hello_ok`), one RTCPeerConnection
+  per watcher, `offer`/`answer`/trickled `ice`, `bye`, `watcher_left`.
+- Real screen capture through an ffmpeg subprocess (`x11` on Linux/X11,
+  `gdigrab` on Windows, optionally limited to a window title, `lavfi` for a
+  synthetic self-test without a display).
+- VP8 software encoding via aiortc, ~real-time at the configured preset.
+- Optional live audio (`--audio lavfi|pulse|alsa|dshow`, Opus 48 kHz stereo via
+  aiortc): enabled with `--audio pulse` on Linux or `--audio dshow
+  --audio-device "<name>"` on Windows; `--audio lavfi` sends a 440 Hz self-test
+  tone. Off by default (`--audio none`).
+- `set_quality` re-negotiates a fresh capture track at the requested Companion
+  preset (`480p24` / `540p30` / `720p30`) **only for the requesting watcher**:
+  each watcher keeps its own preset (`watcher_presets[watcher_id]`), new
+  watchers start on the session default (`--preset`), and `set_quality_result`
+  is addressed only to the requesting watcher.
+- Publisher sends periodic application `ping` frames (at 75% of the gateway's
+  `heartbeat_seconds`) so gateway presence TTL (including Redis publisher
+  keys in multi-worker mode) never expires while the sidecar is idle.
+- FFmpeg stderr pipes are drained continuously by a daemon `StderrDrain`
+  thread (bounded 50-line ring buffer for diagnostics), preventing the OS
+  stderr pipe buffer from filling and stalling video stdout.
+- On exit or remote close/revoke it stops capture, closes peers and closes the
+  session on the gateway (revoking viewers if the session was closed locally).
+
+## Not implemented yet (honest status)
+
+- **Hardware encoding is not implemented.** This phase-1 reference path is
+  software VP8 (libvpx through aiortc). Hardware-first encoding
+  (NVENC/QSV/AMF/VideoToolbox or Media Foundation) with software fallback is
+  the next milestone for production performance and must keep the same
+  signaling contract.
+- No audio device selection UI (device names are CLI arguments), no audio
+  level/echo control; no touch/control commands (Companion Bridge); no QR image
+  rendering (the link text is printed), no adaptive bitrate beyond what
+  aiortc's congestion control does, no embedded viewer-overlay compositing.
+- Windows/macOS capture paths are implemented as ffmpeg invocations
+  (`gdigrab`, window-title capture) but have only been verified on Linux/X11
+  in this change set.
+- Capture is desktop/window based, not an in-process render-target share; a
+  hidden or minimized window cannot be captured with `gdigrab`/`x11grab`.
+
+## Safety invariants kept
+
+- No long-lived secret is written to any web page or URL. The watch link
+  carries a single-use ticket in the URL fragment; the phone exchanges it for a
+  short-lived view credential.
+- Publisher token and view credential are never written to disk or logs;
+  `--ready-file` contains only `session_id` and the one-time `watch_url`.
+- The sidecar makes outbound connections only.
+- Media is never relayed, recorded or transcoded by the gateway.
+
+## Run
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+# Dev / E2E extras (Chrome CDP probe):
+# pip install -r requirements-dev.txt
+
+# Linux/X11 (SL Viewer on the same desktop), owner key from the environment:
+INREALM_OWNER_API_KEY=... python inrealm_stream_sidecar.py \
+    --api-base https://api.example --source x11 --display :0 \
+    --preset 480p24 --duration 3600
+
+# Windows: capture only the SL Viewer window (title match):
+python inrealm_stream_sidecar.py --api-base https://api.example \
+    --source gdigrab --window-title "InRealm" --preset 540p30
+
+# Self-test without any display or viewer:
+python inrealm_stream_sidecar.py --api-base http://127.0.0.1:8000 \
+    --owner-key dev-owner-key-change-me --source lavfi --size 640x360 --fps 12
+```
+
+Events are emitted as JSON lines on stdout: `ready` (with `watch_url`),
+`publisher_ready`, `watcher_connected`, `answer_applied`, `peer_state`,
+`ice_state`, `stats` (every 2 s: captured/encoded frames, video bytes sent,
+`audio_frames_captured`/`audio_bytes_sent`/`audio_packets_sent`),
+`watcher_left`, `quality_changed`, `session_closed`, `summary`.
+
+Each watcher needs its own ticket (`POST /api/v1/stream/sessions/{id}/view-tickets`)
+when `--max-watchers` > 1. `--size`/`--fps` overrides still apply on top of
+per-watcher presets when explicitly set. QR rendering remains a follow-up phase.
+
+## Optional mobile touch control (`--allow-control`)
+
+By default `--allow-control` is off: the session is watch-only on the Gateway and
+the Sidecar opens **zero** listening sockets.
+
+With `--allow-control`:
+
+1. The Sidecar creates its Gateway session with `allow_control: true`.
+2. It starts a loopback-only (`127.0.0.1`, never `0.0.0.0`) HTTP bridge on
+   `--companion-port` (default `18741`, `0` = OS-assigned port).
+3. A random 256-bit token (or `--companion-token`, ASCII >=16 chars) protects every
+   request via `X-InRealm-Companion-Token` so malicious web pages on the PC cannot
+   CSRF localhost into moving the avatar. The token is **never** printed to stdout.
+4. Port/token are written atomically to `--companion-discovery-file` (default
+   `<tempdir>/inrealm-companion-<pid>.json`) with mode `0600` and removed on clean exit.
+
+In the Viewer branch `feat/inrealm-dualmode-outfit-stream`, the C++ Companion
+bridge, authenticated loopback transport, Sidecar process host, and shutdown cleanup
+are present. Start a stream from local chat with
+`/inrealm stream on [480p24|540p30|720p30] [control]`; check it with
+`/inrealm stream status` (which displays the one-shot watch URL once ready),
+and stop it with `/inrealm stream off`. The Viewer
+main loop drives Sidecar discovery/attach, child reaping, remote-movement deadman
+cleanup, and Clean Feed recovery. With `control`, the Viewer attaches to the
+Sidecar's authenticated `127.0.0.1` bridge automatically; no manual token copy
+is needed. Protocol details: `docs/contracts/companion-loopback-control-v1.md`.
+
+On Windows, Viewer-managed launches pass the native Viewer HWND directly to
+FFmpeg `gdigrab`, so capture is restricted to the actual Viewer window without
+depending on a localized or changing title-bar string. The optional
+`InRealmStreamWindowTitle` setting overrides HWND targeting when title-based
+capture is explicitly needed. For standalone Sidecar use, pass `--window-hwnd`
+or `--window-title`; omitting both falls back to desktop capture. If FFmpeg is
+not on `PATH`, set `InRealmStreamFfmpegPath` to the full `ffmpeg.exe` path.
+Capture remains external FFmpeg window capture, not an in-process GPU
+render-target export; minimized/hidden windows are not guaranteed to capture.
+
+Remote control never exposes Build/upload/delete/publish/rezz or payment: the Gateway,
+Sidecar and Companion Bridge all enforce non-authoring command allowlists.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -p 'test_*.py'   # unit tests, no network/display
+```
+
+End-to-end playback check on a development VM (backend + static viewer + a
+CDP-enabled Chromium are already running):
+
+```bash
+python tests/cdp_playback_probe.py --cdp http://127.0.0.1:9333 \
+    --url "$(python -c 'import json;print(json.load(open("/tmp/ready.json"))["watch_url"])')" \
+    --out-dir /tmp/e2e
+```
+
+The probe reports `videoWidth/videoHeight/currentTime/totalVideoFrames`, samples
+decoded pixels through a 2D canvas (mean luma, non-black ratio, colour buckets)
+and writes `watch-screenshot.png` plus `playback-report.json`. On this
+change's validation VM it decoded 640x360 VP8 video from a live X11 capture and
+observed 654 encoded frames / ~1.06 MB sent over 60 s (~141 kbit/s) at 12 fps.
+With `--audio lavfi` the probe also reported a live remote audio track and the
+sidecar sent 439 video frames (721 KB) plus 1825 Opus audio frames (531 KB) to
+the headless Chrome page; the page keeps the element muted until the user taps
+Unmute.
+
+## Preflight & Viewer packaging (InRealm)
+
+- `python inrealm_stream_sidecar.py --check-deps` prints one JSON line
+  (`{"ok":true,"missing":[],"python":"...","ffmpeg":"..."}`) and exits `0` when
+  `aiohttp`, `av`, `aiortc` and `ffmpeg` are all importable/present, or exit code `2`
+  with `ok:false` otherwise. It never creates a session or opens any socket.
+- `viewer_manifest.py` packages this folder into `<Viewer install>/sidecar/`.
+  `InRealmSidecarHost` prefers `<Viewer install>/sidecar/inrealm-stream-sidecar(.exe)`
+  (PyInstaller frozen build, no system Python required) or `inrealm_stream_sidecar.py`.
+- `.github/workflows/sidecar-windows-build.yml` builds the Windows x64 frozen
+  executable and publishes the `inrealm-stream-sidecar-windows-x64` Actions artifact.
+  The build smoke-tests the frozen native Python/WebRTC imports with
+  `--check-deps`; it does not open a Gateway session.
+- To include the frozen executable in a Viewer installer, manually dispatch the
+  repository's `Build` workflow and provide the successful Sidecar workflow run ID
+  in the optional `sidecar_run_id` input. The Windows build job downloads that run's
+  artifact and sets `INREALM_SIDECAR_FROZEN_DIR` automatically. For manual local
+  packaging, set that environment variable to the extracted artifact folder, or place
+  it at `<build>/../packages/sidecar-frozen` (the manifest's default lookup).
+  The manifest copies the executable into `<Viewer install>/sidecar/`.
+- The frozen executable bundles Python and WebRTC dependencies, **not FFmpeg**.
+  Install FFmpeg separately and set `InRealmStreamFfmpegPath` in Viewer settings.
+- Viewer-side process lifecycle and Companion integration are in
+  `feat/inrealm-dualmode-outfit-stream`; this includes the local chat start/stop/status
+  command and main-loop lifecycle ticks.

@@ -25,6 +25,7 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include "hybridworld/hybridworld_controller.h"
 
 // file include
 #include "llpanelvolume.h"
@@ -784,6 +785,11 @@ void LLPanelVolume::clearCtrls()
 
 void LLPanelVolume::sendIsLight()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
     {
@@ -806,6 +812,11 @@ void notify_cant_select_reflection_probe()
 
 void LLPanelVolume::sendIsReflectionProbe()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
     {
@@ -879,6 +890,11 @@ void LLPanelVolume::doSendIsReflectionProbe(const LLSD & notification, const LLS
 
 void LLPanelVolume::sendIsFlexible()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
     {
@@ -1087,6 +1103,11 @@ void LLPanelVolume::onCopyFeatures()
 
 void LLPanelVolume::onPasteFeatures()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp && mClipboardParams.has("features"))
     {
@@ -1232,6 +1253,11 @@ void LLPanelVolume::onCopyLight()
 
 void LLPanelVolume::onPasteLight()
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp && mClipboardParams.has("light"))
     {
@@ -1304,6 +1330,11 @@ void LLPanelVolume::onPasteLight()
 
 void LLPanelVolume::menuDoToSelected(const LLSD& userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     std::string command = userdata.asString();
 
     // paste
@@ -1345,6 +1376,11 @@ bool LLPanelVolume::menuEnableItem(const LLSD& userdata)
 // static
 void LLPanelVolume::onCommitMaterial( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*)userdata;
     LLComboBox* box = (LLComboBox*) ctrl;
 
@@ -1377,6 +1413,11 @@ void LLPanelVolume::onCommitMaterial( LLUICtrl* ctrl, void* userdata )
 // static
 void LLPanelVolume::onCommitLight( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*) userdata;
     LLViewerObject* objectp = self->mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
@@ -1441,6 +1482,11 @@ void LLPanelVolume::onCommitLight( LLUICtrl* ctrl, void* userdata )
 //static
 void LLPanelVolume::onCommitProbe(LLUICtrl* ctrl, void* userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*)userdata;
     LLViewerObject* objectp = self->mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
@@ -1516,6 +1562,11 @@ void LLPanelVolume::onCommitProbe(LLUICtrl* ctrl, void* userdata)
 // static
 void LLPanelVolume::onCommitIsLight( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*) userdata;
     self->sendIsLight();
 }
@@ -1552,6 +1603,11 @@ void LLPanelVolume::setLightTextureID(const LLUUID &asset_id, const LLUUID &item
 // static
 void LLPanelVolume::onCommitIsReflectionProbe(LLUICtrl* ctrl, void* userdata)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*)userdata;
     self->sendIsReflectionProbe();
 }
@@ -1561,6 +1617,11 @@ void LLPanelVolume::onCommitIsReflectionProbe(LLUICtrl* ctrl, void* userdata)
 // static
 void LLPanelVolume::onCommitFlexible( LLUICtrl* ctrl, void* userdata )
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLPanelVolume* self = (LLPanelVolume*) userdata;
     LLViewerObject* objectp = self->mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
@@ -1595,6 +1656,11 @@ void LLPanelVolume::onCommitFlexible( LLUICtrl* ctrl, void* userdata )
 
 void LLPanelVolume::onCommitAnimatedMeshCheckbox(LLUICtrl *, void*)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     LLViewerObject* objectp = mObject;
     if (!objectp || (objectp->getPCode() != LL_PCODE_VOLUME))
     {
@@ -1642,6 +1708,11 @@ void LLPanelVolume::onCommitAnimatedMeshCheckbox(LLUICtrl *, void*)
 
 void LLPanelVolume::onCommitIsFlexible(LLUICtrl *, void*)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     if (mObject->flagObjectPermanent())
     {
         LLNotificationsUtil::add("PathfindingLinksets_ChangeToFlexiblePath", LLSD(), LLSD(), boost::bind(&LLPanelVolume::handleResponseChangeToFlexible, this, _1, _2));
@@ -1654,6 +1725,11 @@ void LLPanelVolume::onCommitIsFlexible(LLUICtrl *, void*)
 
 void LLPanelVolume::handleResponseChangeToFlexible(const LLSD &pNotification, const LLSD &pResponse)
 {
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        return;
+    }
+
     if (LLNotificationsUtil::getSelectedOption(pNotification, pResponse) == 0)
     {
         sendIsFlexible();

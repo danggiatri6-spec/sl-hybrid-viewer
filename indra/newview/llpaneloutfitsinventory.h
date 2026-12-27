@@ -36,6 +36,7 @@ class LLOutfitsList;
 class LLOutfitListGearMenuBase;
 class LLPanelAppearanceTab;
 class LLPanelWearing;
+class LLPanelAvatarCatalog;
 class LLMenuButton;
 class LLMenuGL;
 class LLSidepanelAppearance;
@@ -85,12 +86,14 @@ protected:
     void                    onTabChange();
     bool                    isOutfitsListPanelActive() const;
     bool                    isOutfitsGalleryPanelActive() const;
+    bool                    isCatalogPanelActive() const;
 
 private:
     LLPanelAppearanceTab*   mActivePanel;
     LLOutfitsList*          mMyOutfitsPanel;
     LLOutfitGallery*        mOutfitGalleryPanel;
     LLPanelWearing*         mCurrentOutfitPanel;
+    LLPanelAvatarCatalog*   mCatalogPanel;
 
     // tab panels                                                                   //
     //////////////////////////////////////////////////////////////////////////////////

@@ -1054,6 +1054,8 @@
      label="Multiple files..."
      layout="topleft"
      name="Bulk Upload Files">
+       <menu_item_call.on_enable
+        function="File.EnableUploadBulk" />
        <menu_item_call.on_click
         function="Inventory.FileUploadLocation"
         parameter="upload_bulk" />
@@ -1065,6 +1067,8 @@
      label="Folder..."
      layout="topleft"
      name="Bulk Upload Folder">
+       <menu_item_call.on_enable
+        function="File.EnableUploadBulk" />
        <menu_item_call.on_click
         function="Inventory.FileUploadLocation"
         parameter="upload_bulk_folder" />

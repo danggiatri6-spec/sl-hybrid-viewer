@@ -91,6 +91,11 @@
 		</menu>
 	</menu>
 	<menu label="Construire" name="BuildTools">
+		<menu_item_check label="Full Mode" name="Full Mode">
+		  <menu_item_check.on_check function="CheckControl" parameter="InRealmCreatorMode"/>
+		  <menu_item_check.on_click function="InRealm.ToggleCreatorMode"/>
+		</menu_item_check>
+		<menu_item_separator />
 		<menu_item_check label="Construire" name="Show Build Tools"/>
 		<menu label="Sélectionner un outil de construction" name="Select Tool">
 			<menu_item_call label="Outil de mise au point" name="Focus"/>

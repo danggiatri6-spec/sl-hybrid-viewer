@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloatertools.h"
+#include "llinrealmcreatorgate.h"
 
 #include "llfontgl.h"
 #include "llcoord.h"
@@ -869,6 +870,12 @@ bool LLFloaterTools::canClose()
 // virtual
 void LLFloaterTools::onOpen(const LLSD& key)
 {
+    // Defense in depth: block any direct floater invocation while Player mode is active.
+    if (!inrealm_gate::isCreatorModeActive())
+    {
+        closeFloater();
+        return;
+    }
     mParcelSelection = LLViewerParcelMgr::getInstance()->getFloatingParcelSelection();
     mObjectSelection = LLSelectMgr::getInstance()->getEditSelection();
 

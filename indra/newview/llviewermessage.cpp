@@ -26,6 +26,8 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewermessage.h"
+#include "hybridworld/hybridworld_controller.h"
+#include "llkeyboard.h"
 
 // Linden libraries
 #include "llanimationstates.h"
@@ -2626,6 +2628,21 @@ void process_chat_from_simulator(LLMessageSystem *msg, void **user_data)
 // then this info is news to us.
 void process_teleport_start(LLMessageSystem *msg, void**)
 {
+    // TeleportStart can arrive even for a same-region teleport, where
+    // LLAgent::setRegion() will not run. Drain held keys and clear transient
+    // Agent locomotion before the router releases its native-input interlock.
+    auto& hybrid_controller = hybridworld::HybridWorldController::instance();
+    if (hybrid_controller.isActive())
+    {
+        if (gKeyboard)
+        {
+            gKeyboard->resetKeyDownAndHandle();
+            gKeyboard->resetKeys();
+        }
+        gAgent.clearHybridWorldLocomotionState();
+        hybrid_controller.onTeleportOrRegionChange();
+    }
+
     // on teleport, don't tell them about destination guide anymore
     LLFirstUse::notUsingDestinationGuide(false);
     U32 teleport_flags = 0x0;
@@ -3243,6 +3260,35 @@ void send_agent_update(bool force_send, bool send_reliable)
     // LBUTTON and ML_LBUTTON so that using the camera (alt-key) doesn't
     // trigger a control event.
     U32 control_flags = gAgent.getControlFlags();
+    if (hybridworld::HybridWorldController::instance().isActive())
+    {
+        // Preserve non-locomotion state and STOP, but never ask the simulator
+        // to move, turn, jump, sit or stand the anchored SL Agent.
+        control_flags &= ~(AGENT_CONTROL_AT_POS |
+                           AGENT_CONTROL_AT_NEG |
+                           AGENT_CONTROL_LEFT_POS |
+                           AGENT_CONTROL_LEFT_NEG |
+                           AGENT_CONTROL_UP_POS |
+                           AGENT_CONTROL_UP_NEG |
+                           AGENT_CONTROL_PITCH_POS |
+                           AGENT_CONTROL_PITCH_NEG |
+                           AGENT_CONTROL_YAW_POS |
+                           AGENT_CONTROL_YAW_NEG |
+                           AGENT_CONTROL_FAST_AT |
+                           AGENT_CONTROL_FAST_LEFT |
+                           AGENT_CONTROL_FAST_UP |
+                           AGENT_CONTROL_STAND_UP |
+                           AGENT_CONTROL_SIT_ON_GROUND |
+                           AGENT_CONTROL_NUDGE_AT_POS |
+                           AGENT_CONTROL_NUDGE_AT_NEG |
+                           AGENT_CONTROL_NUDGE_LEFT_POS |
+                           AGENT_CONTROL_NUDGE_LEFT_NEG |
+                           AGENT_CONTROL_NUDGE_UP_POS |
+                           AGENT_CONTROL_NUDGE_UP_NEG |
+                           AGENT_CONTROL_TURN_LEFT |
+                           AGENT_CONTROL_TURN_RIGHT |
+                           AGENT_CONTROL_FLY);
+    }
     MASK key_mask = gKeyboard->currentMask(true);
     if (key_mask & MASK_ALT || key_mask & MASK_CONTROL)
     {
@@ -3272,7 +3318,10 @@ void send_agent_update(bool force_send, bool send_reliable)
     {
         flags |= AU_FLAGS_HIDETITLE;
     }
-    if (gAgent.getAutoPilot())
+    // The SL Agent remains anchored while HybridWorld owns locomotion.
+    // Do not advertise client autopilot state even if a stale or external
+    // autopilot flag survives a transition; the main loop normally cancels it.
+    if (!hybridworld::HybridWorldController::instance().isActive() && gAgent.getAutoPilot())
     {
         flags |= AU_FLAGS_CLIENT_AUTOPILOT;
     }
