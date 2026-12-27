@@ -54,6 +54,7 @@
 #include "llagentwearables.h"
 #include "llagentpilot.h"
 #include "inrealm_sl_host_bridge.h"
+#include "inrealm_imago_decor_client.h"
 #include "lllineeditor.h"
 #include "llscrolllistctrl.h"
 #include "llavataractions.h"
@@ -10050,9 +10051,244 @@ void initialize_menus()
             }
         });
 
-    auto open_inrealm_controls = [](LLUICtrl*, const LLSD&) {
-        LLFloaterReg::toggleInstance("inrealm_control");
+    auto refresh_scenes_list = []() {
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+        {
+            if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+            {
+                txt->setText(std::string("Loading scenes..."));
+            }
+        }
+        hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
+            [](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
+                LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+                if (!fl) return;
+                auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+                auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
+                if (!ok)
+                {
+                    if (txt) txt->setText("Load failed: " + err);
+                    return;
+                }
+                if (list)
+                {
+                    static std::string s_scene_filter = "public";
+                    list->deleteAllItems();
+                    const std::string cur_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
+                    int sel_idx = -1;
+                    int shown = 0;
+                    for (int i = 0; i < static_cast<int>(scenes.size()); ++i)
+                    {
+                        const auto& s = scenes[i];
+                        const bool is_private = (s.visibility == "private" || s.visibility == "unlisted");
+                        if (s_scene_filter == "private" && !is_private) continue;
+                        if (s_scene_filter == "public" && is_private) continue;
+                        LLSD row;
+                        row["id"] = s.id;
+                        std::string label = s.title + " [" + (is_private ? "private" : s.status) + "]";
+                        if (s.id == cur_id)
+                        {
+                            label = "* " + label;
+                            sel_idx = shown;
+                        }
+                        row["columns"][0]["value"] = label;
+                        list->addElement(row);
+                        ++shown;
+                    }
+                    if (sel_idx >= 0) list->selectNthItem(sel_idx);
+                    if (txt) txt->setText("Loaded " + std::to_string(shown) + " " + s_scene_filter + " scene(s)");
+                    return;
+                }
+                if (txt) txt->setText("Loaded " + std::to_string(scenes.size()) + " scene(s)");
+            });
     };
+
+    auto open_inrealm_controls = [refresh_scenes_list](LLUICtrl*, const LLSD&) {
+        LLFloaterReg::toggleInstance("inrealm_control");
+        if (LLFloaterReg::instanceVisible("inrealm_control"))
+        {
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_viewer_secret"))
+                {
+                    if (gSavedSettings.controlExists("InRealmViewerSecret"))
+                    {
+                        ed->setText(gSavedSettings.getString("InRealmViewerSecret"));
+                    }
+                }
+            }
+            refresh_scenes_list();
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SaveAccessKey",
+        [refresh_scenes_list](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            if (!fl) return;
+            auto* ed = fl->findChild<LLLineEditor>("input_inrealm_viewer_secret");
+            auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+            if (!ed) return;
+            std::string key = ed->getText();
+            LLStringUtil::trim(key);
+            if (gSavedSettings.controlExists("InRealmViewerSecret"))
+            {
+                gSavedSettings.setString("InRealmViewerSecret", key);
+            }
+            if (txt)
+            {
+                txt->setText(key.empty()
+                    ? std::string("Access Key cleared.")
+                    : std::string("Access Key saved. Refreshing scenes..."));
+            }
+            refresh_scenes_list();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RefreshScenes",
+        [refresh_scenes_list](LLUICtrl*, const LLSD&) {
+            refresh_scenes_list();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FilterScenes",
+        [refresh_scenes_list](LLUICtrl*, const LLSD& param) {
+            const std::string filter = (param.asString() == "private") ? "private" : "public";
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+                {
+                    txt->setText(std::string("Showing ") + filter + " scenes...");
+                }
+            }
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
+                [filter](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
+                    LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+                    if (!fl) return;
+                    auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+                    auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
+                    if (!ok)
+                    {
+                        if (txt) txt->setText("Load failed: " + err);
+                        return;
+                    }
+                    if (list)
+                    {
+                        list->deleteAllItems();
+                        const std::string cur_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
+                        int sel_idx = -1;
+                        int shown = 0;
+                        for (int i = 0; i < static_cast<int>(scenes.size()); ++i)
+                        {
+                            const auto& s = scenes[i];
+                            const bool is_private = (s.visibility == "private" || s.visibility == "unlisted");
+                            if (filter == "private" && !is_private) continue;
+                            if (filter == "public" && is_private) continue;
+                            LLSD row;
+                            row["id"] = s.id;
+                            std::string label = s.title + " [" + (is_private ? "private" : s.status) + "]";
+                            if (s.id == cur_id)
+                            {
+                                label = "* " + label;
+                                sel_idx = shown;
+                            }
+                            row["columns"][0]["value"] = label;
+                            list->addElement(row);
+                            ++shown;
+                        }
+                        if (sel_idx >= 0) list->selectNthItem(sel_idx);
+                        if (txt) txt->setText("Loaded " + std::to_string(shown) + " " + filter + " scene(s)");
+                    }
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.DeletePrivateScene",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
+            auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+            if (!list || !list->getFirstSelected())
+            {
+                if (txt) txt->setText(std::string("Select a private scene to delete first."));
+                return;
+            }
+            const std::string label = list->getFirstSelected()->getColumn(0)->getValue().asString();
+            if (label.find("[private]") == std::string::npos)
+            {
+                if (txt) txt->setText(std::string("Only private scenes can be deleted here."));
+                return;
+            }
+            const std::string scene_id = list->getFirstSelected()->getValue().asString();
+            if (txt) txt->setText(std::string("Deleting private scene..."));
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->deletePrivateSceneAsync(
+                scene_id,
+                [scene_id](bool ok, const std::string& msg) {
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                    {
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                        {
+                            t2->setText(msg);
+                        }
+                        if (ok)
+                        {
+                            if (auto* l2 = f2->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
+                            {
+                                l2->deleteSelectedItems();
+                            }
+                        }
+                    }
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
+            auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+            if (!list || !list->getFirstSelected())
+            {
+                if (txt) txt->setText(std::string("Select a scene to rez first."));
+                return;
+            }
+            const std::string scene_id = list->getFirstSelected()->getValue().asString();
+            if (txt) txt->setText(std::string("Rezzing scene here (auto-unbind old parcel)..."));
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
+                scene_id,
+                [](bool ok, const std::string& msg) {
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                    {
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                        {
+                            t2->setText(msg);
+                        }
+                    }
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ActivateScene",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
+            auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+            if (!list || !list->getFirstSelected())
+            {
+                if (txt) txt->setText(std::string("Select a scene first."));
+                return;
+            }
+            const std::string scene_id = list->getFirstSelected()->getValue().asString();
+            if (txt) txt->setText(std::string("Switching scene..."));
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
+                scene_id,
+                [](bool ok, const std::string& msg) {
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                    {
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                        {
+                            t2->setText(msg);
+                        }
+                    }
+                });
+        });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenControls", open_inrealm_controls);
 
@@ -10149,6 +10385,42 @@ void initialize_menus()
             }
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ChangeParcel",
+        [](LLUICtrl*, const LLSD&) {
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+                {
+                    txt->setValue("Moving active scene to this parcel...");
+                }
+            }
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm change_parcel", 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PayForParcel",
+        [](LLUICtrl*, const LLSD&) {
+            // Fixed payee avatar: dreamhomeco
+            static const LLUUID kInRealmPayeeAvatar("9c294d77-bd82-4edd-a638-435ec50196d8");
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+                {
+                    txt->setValue("L$65/week per parcel. Enter amount to pay dreamhomeco.");
+                }
+            }
+            LLNotificationsUtil::add("SystemMessageTip",
+                LLSD().with("MESSAGE", "InRealm: Each parcel is L$65/week. Enter your L$ amount to pay dreamhomeco — access & key bind automatically!"));
+            LLFloaterPayUtil::payDirectly(
+                [](const LLUUID& target_id, LLViewerRegion* region, S32 amount, bool is_group, S32 transaction_type, const std::string& description) {
+                    if (amount <= 0 || !region) return;
+                    give_money(target_id, region, amount, is_group, transaction_type, description);
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                        "/inrealm direct_pay " + std::to_string(amount), 0);
+                },
+                kInRealmPayeeAvatar,
+                false);
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Filter",
         [](LLUICtrl*, const LLSD& param) {
             const std::string filter = param.asString();
@@ -10182,6 +10454,12 @@ void initialize_menus()
                     floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.25f);
                 }
             }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.GroundMode",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string mode = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm ground " + mode, 0);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SeabedToggle",
@@ -10240,11 +10518,11 @@ void initialize_menus()
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
         {
             auto& builder = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            auto items = builder.itemsSnapshot();
+            int sel = builder.selectedIndex();
             if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
             {
                 list->deleteAllItems();
-                auto items = builder.itemsSnapshot();
-                int sel = builder.selectedIndex();
                 for (int i = 0; i < static_cast<int>(items.size()); ++i)
                 {
                     const auto& it = items[i];
@@ -10258,6 +10536,39 @@ void initialize_menus()
                 {
                     list->selectNthItem(sel);
                 }
+            }
+            const auto siblings = builder.siblingIndicesForSelected();
+            if (auto* lbl = fl->findChild<LLTextBox>("lbl_sibling_instances"))
+            {
+                lbl->setText(llformat("Same-Item Copies (%d, 0 LI):", static_cast<int>(siblings.size())));
+            }
+            if (auto* combo = fl->findChild<LLComboBox>("combo_same_item_instances"))
+            {
+                combo->removeall();
+                for (int k = 0; k < static_cast<int>(siblings.size()); ++k)
+                {
+                    const int idx = siblings[k];
+                    if (idx < 0 || idx >= static_cast<int>(items.size())) continue;
+                    const auto& it = items[idx];
+                    const std::string label = llformat(
+                        "#%d (%.1f, %.1f, %.1f) %s",
+                        k + 1,
+                        it.position[0],
+                        it.position[1],
+                        it.position[2],
+                        it.name.c_str()
+                    );
+                    combo->add(label, LLSD(idx));
+                }
+                combo->setEnabled(!siblings.empty());
+                if (sel >= 0 && !siblings.empty())
+                {
+                    combo->setValue(LLSD(sel));
+                }
+            }
+            if (auto* btn_copy = fl->findChild<LLButton>("btn_copy_item"))
+            {
+                btn_copy->setEnabled(builder.isSelectedCopyable());
             }
             if (!status_msg.empty())
             {
@@ -10276,15 +10587,37 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Select",
-        [](LLUICtrl* ctrl, const LLSD&) {
+        [refresh_builder_ui](LLUICtrl* ctrl, const LLSD&) {
             if (auto* list = dynamic_cast<LLScrollListCtrl*>(ctrl))
             {
                 int idx = list->getFirstSelectedIndex();
                 if (idx >= 0)
                 {
                     hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().selectIndex(idx);
+                    refresh_builder_ui("");
                 }
             }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SelectSibling",
+        [refresh_builder_ui](LLUICtrl* ctrl, const LLSD&) {
+            if (auto* combo = dynamic_cast<LLComboBox*>(ctrl))
+            {
+                int idx = combo->getValue().asInteger();
+                if (idx >= 0)
+                {
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().selectIndex(idx);
+                    refresh_builder_ui("Switched to sibling copy");
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Copy",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            std::string err;
+            int idx = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().duplicateSelected(
+                0.5f, 0.0f, 0.0f, &err);
+            refresh_builder_ui(idx >= 0 ? "Copied instance (0 LI)" : ("Copy failed: " + err));
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
@@ -10342,7 +10675,30 @@ void initialize_menus()
             std::string axis;
             float val = 0.0f;
             if (!(iss >> axis >> val)) return;
-            auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            auto& b = bridge->sceneBuilder();
+            bool move_whole = false;
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* chk = fl->findChild<LLUICtrl>("chk_move_whole_scene"))
+                {
+                    move_whole = chk->getValue().asBoolean();
+                }
+            }
+            if (move_whole && axis != "scale")
+            {
+                if (axis == "x") b.moveSceneAnchor(val, 0.0f, 0.0f);
+                else if (axis == "y") b.moveSceneAnchor(0.0f, val, 0.0f);
+                else if (axis == "z") b.moveSceneAnchor(0.0f, 0.0f, val);
+                else if (axis == "yaw") b.rotateSceneYaw(val);
+                bridge->syncWaterAnchorFromBuilder();
+                const auto a = b.anchorPosition();
+                const float yaw_deg = b.worldYawRad() * (180.0f / 3.14159265358979323846f);
+                char status[160];
+                std::snprintf(status, sizeof(status), "SceneRoot+Water: (%.1f, %.1f, %.1f) yaw=%.1f deg", a[0], a[1], a[2], yaw_deg);
+                refresh_builder_ui(status);
+                return;
+            }
             if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
             else if (axis == "y") b.moveSelected(0.0f, val, 0.0f);
             else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
@@ -10351,25 +10707,35 @@ void initialize_menus()
             refresh_builder_ui("");
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SceneTransform",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            std::istringstream iss(param.asString());
+            std::string axis;
+            float val = 0.0f;
+            if (!(iss >> axis >> val)) return;
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            auto& b = bridge->sceneBuilder();
+            if (axis == "x") b.moveSceneAnchor(val, 0.0f, 0.0f);
+            else if (axis == "y") b.moveSceneAnchor(0.0f, val, 0.0f);
+            else if (axis == "z") b.moveSceneAnchor(0.0f, 0.0f, val);
+            else if (axis == "yaw") b.rotateSceneYaw(val);
+            bridge->syncWaterAnchorFromBuilder();
+            const auto a = b.anchorPosition();
+            const float yaw_deg = b.worldYawRad() * (180.0f / 3.14159265358979323846f);
+            char status[160];
+            std::snprintf(status, sizeof(status), "SceneRoot+Water: (%.1f, %.1f, %.1f) yaw=%.1f deg", a[0], a[1], a[2], yaw_deg);
+            refresh_builder_ui(status);
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.ExportJson",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
-            std::string title = "Tropical island #1 Custom";
-            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
-            {
-                if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
-                {
-                    if (!ed->getText().empty()) title = ed->getText();
-                }
-            }
-            const std::string out_path = "D:\\scene\\saved_scene_layout.json";
-            std::string err;
-            bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().exportLayoutJson(title, out_path, err);
-            refresh_builder_ui(ok ? ("Exported: " + out_path) : ("Export failed: " + err));
+            // Disabled for all users (including regular creators) to prevent exporting others' scenes.
+            refresh_builder_ui("Export JSON is disabled to protect creator scenes.");
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SaveAsScene",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
-            std::string title = "Tropical island #1 Custom";
+            std::string title = "My Private Scene";
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
             {
                 if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
@@ -10378,14 +10744,221 @@ void initialize_menus()
                 }
             }
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
-            std::string api_base = bridge->cloudApiBase().empty() ? "http://127.0.0.1:8000" : bridge->cloudApiBase();
-            refresh_builder_ui("Uploading & publishing...");
-            bridge->sceneBuilder().saveAndPublishSceneAsync(
-                api_base,
-                "dev-owner-key-change-me",
-                title,
-                [refresh_builder_ui](bool ok, const std::string& msg) {
-                    refresh_builder_ui(msg);
+            refresh_builder_ui("Saving to Private Scene...");
+            bridge->handleChatCommand("/inrealm save_private " + title, 0);
+        });
+
+    LLFloaterReg::add("inrealm_inventory", "floater_inrealm_inventory.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto cached_inrealm_inventory = std::make_shared<std::vector<hybridworld::inrealm::ImagoOwnedItem>>();
+    auto cached_inrealm_instances = std::make_shared<std::vector<hybridworld::inrealm::ImagoParcelInstance>>();
+
+    auto get_imago_identity = []() -> hybridworld::inrealm::ImagoSLIdentity {
+        std::string full_name;
+        LLAgentUI::buildFullname(full_name);
+        return {
+            gAgent.getID().asString(),
+            hybridworld::inrealm::InRealmImagoDecorClient::normalizeSLUsername(full_name)
+        };
+    };
+
+    auto get_current_parcel_uuid = []() -> std::string {
+        if (LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel())
+        {
+            return parcel->getID().asString();
+        }
+        return {};
+    };
+
+    auto refresh_inrealm_inv_ui = [cached_inrealm_inventory](const std::string& status_msg) {
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory"))
+        {
+            if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_inventory"))
+            {
+                const S32 prev_idx = list->getFirstSelectedIndex();
+                list->deleteAllItems();
+                for (int i = 0; i < static_cast<int>(cached_inrealm_inventory->size()); ++i)
+                {
+                    const auto& it = (*cached_inrealm_inventory)[i];
+                    LLSD row;
+                    row["id"] = i;
+                    row["columns"][0]["column"] = "name";
+                    row["columns"][0]["value"] = it.name;
+                    row["columns"][1]["column"] = "category";
+                    row["columns"][1]["value"] = it.category;
+                    row["columns"][2]["column"] = "copy";
+                    row["columns"][2]["value"] = it.allow_copy ? "Yes" : "No";
+                    row["columns"][3]["column"] = "deployed";
+                    row["columns"][3]["value"] = std::to_string(it.deployed_count);
+                    list->addElement(row);
+                }
+                if (prev_idx >= 0 && prev_idx < static_cast<S32>(cached_inrealm_inventory->size()))
+                {
+                    list->selectNthItem(prev_idx);
+                }
+            }
+            if (!status_msg.empty())
+            {
+                if (auto* txt = fl->findChild<LLTextBox>("txt_inrealm_inv_status"))
+                {
+                    txt->setText(status_msg);
+                }
+            }
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Toggle",
+        [refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::toggleInstance("inrealm_inventory");
+            refresh_inrealm_inv_ui("");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Refresh",
+        [cached_inrealm_inventory, get_imago_identity, refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            const std::string api_base = hybridworld::inrealm::InRealmImagoDecorClient::defaultApiBase();
+            const std::string secret = hybridworld::inrealm::InRealmImagoDecorClient::defaultViewerSecret();
+            refresh_inrealm_inv_ui("Loading 0-LI inventory from " + api_base + "...");
+            hybridworld::inrealm::InRealmImagoDecorClient::listInventoryAsync(
+                api_base, secret, get_imago_identity(),
+                [cached_inrealm_inventory, refresh_inrealm_inv_ui](bool ok, const std::vector<hybridworld::inrealm::ImagoOwnedItem>& items, const std::string& err) {
+                    if (!ok)
+                    {
+                        refresh_inrealm_inv_ui("Inventory error: " + err);
+                        return;
+                    }
+                    *cached_inrealm_inventory = items;
+                    refresh_inrealm_inv_ui(llformat("Loaded %d owned 0-LI item(s).", static_cast<int>(items.size())));
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.SyncParcel",
+        [cached_inrealm_instances, get_imago_identity, get_current_parcel_uuid, refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            const std::string parcel_uuid = get_current_parcel_uuid();
+            if (parcel_uuid.empty())
+            {
+                refresh_inrealm_inv_ui("No active parcel UUID.");
+                return;
+            }
+            const std::string api_base = hybridworld::inrealm::InRealmImagoDecorClient::defaultApiBase();
+            const std::string secret = hybridworld::inrealm::InRealmImagoDecorClient::defaultViewerSecret();
+            refresh_inrealm_inv_ui("Syncing parcel decor instances...");
+            hybridworld::inrealm::InRealmImagoDecorClient::listParcelInstancesAsync(
+                api_base, secret, get_imago_identity(), parcel_uuid,
+                [cached_inrealm_instances, refresh_inrealm_inv_ui](bool ok, const std::vector<hybridworld::inrealm::ImagoParcelInstance>& instances, const std::string& err) {
+                    if (!ok)
+                    {
+                        refresh_inrealm_inv_ui("Sync failed: " + err);
+                        return;
+                    }
+                    *cached_inrealm_instances = instances;
+                    refresh_inrealm_inv_ui(llformat("Synced %d parcel instance(s) (0 LI).", static_cast<int>(instances.size())));
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.Rez",
+        [cached_inrealm_inventory, cached_inrealm_instances, get_imago_identity, get_current_parcel_uuid, refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_inrealm_inventory") : nullptr;
+            const S32 sel = list ? list->getFirstSelectedIndex() : -1;
+            if (sel < 0 || sel >= static_cast<S32>(cached_inrealm_inventory->size()))
+            {
+                refresh_inrealm_inv_ui("Select an item first.");
+                return;
+            }
+            const std::string parcel_uuid = get_current_parcel_uuid();
+            if (parcel_uuid.empty())
+            {
+                refresh_inrealm_inv_ui("No active parcel UUID.");
+                return;
+            }
+            const auto& item = (*cached_inrealm_inventory)[sel];
+            LLViewerRegion* region = gAgent.getRegion();
+            const std::string region_name = region ? region->getName() : "";
+            const LLVector3 av = gAgent.getPositionAgent();
+            const std::string api_base = hybridworld::inrealm::InRealmImagoDecorClient::defaultApiBase();
+            const std::string secret = hybridworld::inrealm::InRealmImagoDecorClient::defaultViewerSecret();
+            refresh_inrealm_inv_ui("Rezzing " + item.name + " (0 LI)...");
+            hybridworld::inrealm::InRealmImagoDecorClient::rezInstanceAsync(
+                api_base, secret, get_imago_identity(), parcel_uuid, region_name, item.id,
+                {av.mV[VX], av.mV[VY], av.mV[VZ]}, {0.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f},
+                [cached_inrealm_instances, refresh_inrealm_inv_ui](bool ok, const hybridworld::inrealm::ImagoParcelInstance& inst, const std::string& err) {
+                    if (!ok)
+                    {
+                        refresh_inrealm_inv_ui("Rez failed: " + err);
+                        return;
+                    }
+                    cached_inrealm_instances->push_back(inst);
+                    refresh_inrealm_inv_ui(llformat("Rezzed %s #%d/%d (rev %lld)", inst.item_name.c_str(), inst.sibling_index, inst.sibling_total, static_cast<long long>(inst.revision)));
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.CopyInstance",
+        [cached_inrealm_inventory, cached_inrealm_instances, get_imago_identity, get_current_parcel_uuid, refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_inrealm_inventory") : nullptr;
+            const S32 sel = list ? list->getFirstSelectedIndex() : -1;
+            if (sel < 0 || sel >= static_cast<S32>(cached_inrealm_inventory->size()))
+            {
+                refresh_inrealm_inv_ui("Select an item first.");
+                return;
+            }
+            const auto& item = (*cached_inrealm_inventory)[sel];
+            auto it = std::find_if(cached_inrealm_instances->begin(), cached_inrealm_instances->end(),
+                [&item](const hybridworld::inrealm::ImagoParcelInstance& inst) { return inst.owned_item_id == item.id; });
+            if (it == cached_inrealm_instances->end())
+            {
+                refresh_inrealm_inv_ui("Sync Parcel or Rez an instance first.");
+                return;
+            }
+            const std::string parcel_uuid = get_current_parcel_uuid();
+            const std::string api_base = hybridworld::inrealm::InRealmImagoDecorClient::defaultApiBase();
+            const std::string secret = hybridworld::inrealm::InRealmImagoDecorClient::defaultViewerSecret();
+            hybridworld::inrealm::InRealmImagoDecorClient::copyInstanceAsync(
+                api_base, secret, get_imago_identity(), parcel_uuid, it->id, {0.5f, 0.0f, 0.0f},
+                [cached_inrealm_instances, refresh_inrealm_inv_ui](bool ok, const hybridworld::inrealm::ImagoParcelInstance& copied, const std::string& err) {
+                    if (!ok)
+                    {
+                        refresh_inrealm_inv_ui("Copy failed: " + err);
+                        return;
+                    }
+                    cached_inrealm_instances->push_back(copied);
+                    refresh_inrealm_inv_ui(llformat("Copied %s #%d/%d (0 LI)", copied.item_name.c_str(), copied.sibling_index, copied.sibling_total));
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmInventory.TakeAllSame",
+        [cached_inrealm_inventory, cached_inrealm_instances, get_imago_identity, get_current_parcel_uuid, refresh_inrealm_inv_ui](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_inventory");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_inrealm_inventory") : nullptr;
+            const S32 sel = list ? list->getFirstSelectedIndex() : -1;
+            if (sel < 0 || sel >= static_cast<S32>(cached_inrealm_inventory->size()))
+            {
+                refresh_inrealm_inv_ui("Select an item first.");
+                return;
+            }
+            const std::string parcel_uuid = get_current_parcel_uuid();
+            if (parcel_uuid.empty())
+            {
+                refresh_inrealm_inv_ui("No active parcel UUID.");
+                return;
+            }
+            const auto& item = (*cached_inrealm_inventory)[sel];
+            const std::string owned_id = item.id;
+            const std::string api_base = hybridworld::inrealm::InRealmImagoDecorClient::defaultApiBase();
+            const std::string secret = hybridworld::inrealm::InRealmImagoDecorClient::defaultViewerSecret();
+            hybridworld::inrealm::InRealmImagoDecorClient::removeSameItemCopiesAsync(
+                api_base, secret, get_imago_identity(), parcel_uuid, owned_id,
+                [cached_inrealm_instances, owned_id, refresh_inrealm_inv_ui](bool ok, int64_t removed, const std::string& err) {
+                    if (!ok)
+                    {
+                        refresh_inrealm_inv_ui("Take-all failed: " + err);
+                        return;
+                    }
+                    cached_inrealm_instances->erase(
+                        std::remove_if(cached_inrealm_instances->begin(), cached_inrealm_instances->end(),
+                            [&owned_id](const hybridworld::inrealm::ImagoParcelInstance& inst) { return inst.owned_item_id == owned_id; }),
+                        cached_inrealm_instances->end());
+                    refresh_inrealm_inv_ui(llformat("Took back %lld copy/copies.", static_cast<long long>(removed)));
                 });
         });
 

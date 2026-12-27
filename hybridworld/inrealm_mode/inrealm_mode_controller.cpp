@@ -128,7 +128,7 @@ void InRealmModeController::renderFrame(double elapsed_seconds, const std::array
     if (mode_ != ViewerRenderMode::InRealmParcelMode) {
         return;
     }
-    terrain_renderer_.renderAllLayers(camera_pos);
+    terrain_renderer_.renderAllLayers(camera_pos, elapsed_seconds);
     water_renderer_.renderWaterLayers(elapsed_seconds, camera_pos);
 }
 
