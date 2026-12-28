@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="false"
+ can_resize="false"
+ height="156"
+ layout="topleft"
+ name="inrealm_extra_parcel"
+ title="新增 Parcel 计费确认"
+ width="360">
+    <text
+     follows="left|top"
+     height="54"
+     layout="topleft"
+     left="14"
+     name="txt_extra_parcel_msg"
+     top="12"
+     width="332"
+     word_wrap="true">每个 Parcel 捆绑 Scene 需要单独计费，费用为 65 L$/week，请确认。你也可以选择改绑到你的这个 Parcel。</text>
+    <button
+     height="28"
+     image_color="0.06 0.68 0.72 1"
+     label="Add Parcel (65 L$/week)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="14"
+     name="btn_extra_add_parcel"
+     top="76"
+     width="160">
+        <button.commit_callback
+         function="InRealm.ConfirmExtraParcel"
+         parameter="add" />
+    </button>
+    <button
+     height="28"
+     image_color="0.22 0.45 0.78 1"
+     label="Change Parcel"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="186"
+     name="btn_extra_change_parcel"
+     top="76"
+     width="160">
+        <button.commit_callback
+         function="InRealm.ConfirmExtraParcel"
+         parameter="change" />
+    </button>
+    <button
+     height="24"
+     label="取消"
+     layout="topleft"
+     left="130"
+     name="btn_extra_cancel"
+     top="116"
+     width="100">
+        <button.commit_callback
+         function="InRealm.ConfirmExtraParcel"
+         parameter="cancel" />
+    </button>
+</floater>

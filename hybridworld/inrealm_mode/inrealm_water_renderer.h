@@ -22,4 +22,8 @@ private:
     std::vector<WaterLayerSpec> layers_;
 };
 
+// Registers a top-down GPU heightmap (R32F world Z, -1e5 = open water) baked from loaded GLB models.
+// Water underneath GLB surfaces above water Z is discarded, and water touching GLB edges generates contact foam.
+void setGlbHeightmapForWater(unsigned int tex_id, float center_x, float center_y, float half_extent);
+
 } // namespace hybridworld::inrealm

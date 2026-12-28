@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<context_menu
+ layout="topleft"
+ name="InRealm Object Menu">
+    <menu_item_call
+     label="Move (拖放手柄)"
+     name="InRealm Gizmo Move">
+        <menu_item_call.on_click
+         function="InRealmObject.GizmoMode"
+         parameter="move" />
+    </menu_item_call>
+    <menu_item_call
+     label="Rotate (旋转手柄)"
+     name="InRealm Gizmo Rotate">
+        <menu_item_call.on_click
+         function="InRealmObject.GizmoMode"
+         parameter="rotate" />
+    </menu_item_call>
+    <menu_item_call
+     label="Scale (放大/缩小手柄)"
+     name="InRealm Gizmo Scale">
+        <menu_item_call.on_click
+         function="InRealmObject.GizmoMode"
+         parameter="scale" />
+    </menu_item_call>
+    <menu_item_separator
+     layout="topleft" />
+    <menu_item_call
+     label="Edit (打开编辑器)"
+     name="InRealm Edit">
+        <menu_item_call.on_click
+         function="InRealmObject.Edit" />
+    </menu_item_call>
+    <menu_item_call
+     label="Move to Avatar"
+     name="InRealm Move To Avatar">
+        <menu_item_call.on_click
+         function="InRealmBuilder.MoveToAvatar" />
+    </menu_item_call>
+    <menu_item_separator
+     layout="topleft" />
+    <menu_item_call
+     label="Rotate +15 deg"
+     name="InRealm Rotate Plus">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Transform"
+         parameter="yaw 15" />
+    </menu_item_call>
+    <menu_item_call
+     label="Rotate -15 deg"
+     name="InRealm Rotate Minus">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Transform"
+         parameter="yaw -15" />
+    </menu_item_call>
+    <menu_item_call
+     label="Scale +10%"
+     name="InRealm Scale Plus">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Transform"
+         parameter="scale 0.1" />
+    </menu_item_call>
+    <menu_item_call
+     label="Scale -10%"
+     name="InRealm Scale Minus">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Transform"
+         parameter="scale -0.1" />
+    </menu_item_call>
+    <menu_item_separator
+     layout="topleft" />
+    <menu_item_call
+     label="Duplicate (0 LI)"
+     name="InRealm Duplicate">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Copy" />
+    </menu_item_call>
+    <menu_item_call
+     label="Delete"
+     name="InRealm Delete">
+        <menu_item_call.on_click
+         function="InRealmBuilder.Delete" />
+    </menu_item_call>
+    <menu_item_separator
+     layout="topleft" />
+    <menu_item_call
+     label="Save Scene"
+     name="InRealm Save Scene">
+        <menu_item_call.on_click
+         function="InRealmObject.Save" />
+    </menu_item_call>
+</context_menu>

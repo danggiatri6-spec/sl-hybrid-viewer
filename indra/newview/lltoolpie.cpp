@@ -63,6 +63,38 @@
 #include "llviewerobject.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerwindow.h"
+#include "inrealm_sl_host_bridge.h"
+
+extern LLContextMenu* gMenuInRealmObject;
+
+namespace {
+std::array<float, 3> sInRealmPrevRayOrigin{0.0f, 0.0f, 0.0f};
+std::array<float, 3> sInRealmPrevRayDir{0.0f, 0.0f, 1.0f};
+
+void makeInRealmRay(S32 x, S32 y, std::array<float, 3>& out_origin, std::array<float, 3>& out_dir)
+{
+    LLVector3 cam_pos = LLViewerCamera::getInstance()->getOrigin();
+    LLVector3 dir_vec = gViewerWindow->mouseDirectionGlobal(x, y);
+    dir_vec.normalize();
+    out_origin = {cam_pos.mV[VX], cam_pos.mV[VY], cam_pos.mV[VZ]};
+    out_dir = {dir_vec.mV[VX], dir_vec.mV[VY], dir_vec.mV[VZ]};
+}
+
+bool canEditInRealmScene()
+{
+    auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+    if (!bridge) return false;
+    if (bridge->controller().mode() != hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode)
+    {
+        return false;
+    }
+    if (bridge->sceneBuilder().currentCloudSceneId().empty())
+    {
+        return true; // local empty parcel editing
+    }
+    return bridge->canCurrentUserModifyScene();
+}
+}
 #include "llviewerinput.h"
 #include "llviewermedia.h"
 #include "llvoavatarself.h"
@@ -105,6 +137,41 @@ bool LLToolPie::handleAnyMouseClick(S32 x, S32 y, MASK mask, EMouseClickType cli
 
 bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (canEditInRealmScene())
+    {
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        auto& b = bridge->sceneBuilder();
+        std::array<float, 3> ro, rd;
+        makeInRealmRay(x, y, ro, rd);
+        if ((mask & (MASK_CONTROL | MASK_SHIFT)) == (MASK_CONTROL | MASK_SHIFT))
+        {
+            b.setGizmoMode(hybridworld::inrealm::InRealmSceneBuilder::GizmoMode::Scale);
+        }
+        else if (mask & MASK_CONTROL)
+        {
+            b.setGizmoMode(hybridworld::inrealm::InRealmSceneBuilder::GizmoMode::Rotate);
+        }
+        const int axis = b.pickGizmoAxis(ro, rd, ro);
+        if (axis >= 0)
+        {
+            b.setActiveGizmoAxis(axis);
+            sInRealmPrevRayOrigin = ro;
+            sInRealmPrevRayDir = rd;
+            mMouseButtonDown = true;
+            setMouseCapture(true);
+            gViewerWindow->setCursor(UI_CURSOR_TOOLTRANSLATE);
+            return true;
+        }
+        const int hit_idx = b.pickItemByRay(ro, rd);
+        if (hit_idx >= 0)
+        {
+            b.selectIndex(hit_idx);
+            b.setGizmoVisible(true);
+            mMouseButtonDown = true;
+            return true;
+        }
+    }
+
     if (mDoubleClickTimer.getStarted())
     {
         mDoubleClickTimer.stop();
@@ -182,6 +249,26 @@ bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 // an item.
 bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
 {
+    if (canEditInRealmScene() && gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK)
+    {
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        auto& b = bridge->sceneBuilder();
+        std::array<float, 3> ro, rd;
+        makeInRealmRay(x, y, ro, rd);
+        const int hit_idx = b.pickItemByRay(ro, rd);
+        if (hit_idx >= 0)
+        {
+            b.selectIndex(hit_idx);
+            b.setGizmoVisible(true);
+            if (gMenuInRealmObject)
+            {
+                gMenuInRealmObject->show(x, y);
+                showVisualContextMenuEffect();
+                return true;
+            }
+        }
+    }
+
     bool pick_reflection_probe = gSavedSettings.getBOOL("SelectReflectionProbes");
 
     // don't pick transparent so users can't "pay" transparent objects
@@ -739,6 +826,25 @@ void LLToolPie::selectionPropertiesReceived()
 
 bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
 {
+    if (hasMouseCapture())
+    {
+        if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+        {
+            auto& b = bridge->sceneBuilder();
+            const int axis = b.activeGizmoAxis();
+            if (axis >= 0)
+            {
+                std::array<float, 3> cur_ro, cur_rd;
+                makeInRealmRay(x, y, cur_ro, cur_rd);
+                b.dragGizmoAxis(axis, sInRealmPrevRayOrigin, sInRealmPrevRayDir, cur_ro, cur_rd);
+                sInRealmPrevRayOrigin = cur_ro;
+                sInRealmPrevRayDir = cur_rd;
+                gViewerWindow->setCursor(UI_CURSOR_TOOLTRANSLATE);
+                return true;
+            }
+        }
+    }
+
     bool pick_rigged = false; //gSavedSettings.getBOOL("AnimatedObjectsAllowLeftClick");
     mHoverPick = gViewerWindow->pickImmediate(x, y, false, pick_rigged);
     LLViewerObject *parent = NULL;
@@ -817,6 +923,21 @@ bool LLToolPie::handleHover(S32 x, S32 y, MASK mask)
 
 bool LLToolPie::handleMouseUp(S32 x, S32 y, MASK mask)
 {
+    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+    {
+        if (bridge->sceneBuilder().activeGizmoAxis() >= 0)
+        {
+            bridge->sceneBuilder().setActiveGizmoAxis(-1);
+            mMouseButtonDown = false;
+            gViewerWindow->setCursor(UI_CURSOR_ARROW);
+            if (hasMouseCapture())
+            {
+                setMouseCapture(false);
+            }
+            return true;
+        }
+    }
+
     if (!mDoubleClickTimer.getStarted())
     {
         mDoubleClickTimer.start();

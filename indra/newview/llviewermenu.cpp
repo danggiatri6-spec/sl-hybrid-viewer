@@ -188,6 +188,7 @@ LLMenuBarGL     *gLoginMenuBarView = NULL;
 LLContextMenu   *gMenuAvatarSelf    = NULL;
 LLContextMenu   *gMenuAvatarOther = NULL;
 LLContextMenu   *gMenuObject = NULL;
+LLContextMenu   *gMenuInRealmObject = NULL;
 LLContextMenu   *gMenuAttachmentSelf = NULL;
 LLContextMenu   *gMenuAttachmentOther = NULL;
 LLContextMenu   *gMenuLand  = NULL;
@@ -530,6 +531,8 @@ void init_menus()
 
     gMenuObject = LLUICtrlFactory::createFromFile<LLContextMenu>(
         "menu_object.xml", gMenuHolder, registry);
+    gMenuInRealmObject = LLUICtrlFactory::createFromFile<LLContextMenu>(
+        "menu_inrealm_object.xml", gMenuHolder, registry);
 
     gAttachScreenPieMenu = gMenuHolder->getChild<LLContextMenu>("Object Attach HUD");
     gAttachPieMenu = gMenuHolder->getChild<LLContextMenu>("Object Attach");
@@ -2951,6 +2954,8 @@ void cleanup_menus()
 
     delete gMenuObject;
     gMenuObject = NULL;
+    delete gMenuInRealmObject;
+    gMenuInRealmObject = NULL;
 
     delete gMenuAttachmentSelf;
     gMenuAttachmentSelf = NULL;
@@ -10238,8 +10243,112 @@ void initialize_menus()
                 });
         });
 
-    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
+    LLFloaterReg::add("inrealm_rez_altitude", "floater_inrealm_rez_altitude.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_extra_parcel", "floater_inrealm_extra_parcel.xml", &LLFloaterReg::build<LLFloater>);
+    auto pending_rez_scene_id = std::make_shared<std::string>();
+    auto pending_rez_custom_z = std::make_shared<std::optional<float>>();
+    auto has_confirmed_initial_rez_alt = std::make_shared<bool>(false);
+
+    auto run_rez_scene = [pending_rez_scene_id, pending_rez_custom_z](const std::string& scene_id, std::optional<float> custom_z, bool confirm_extra = false) {
+        *pending_rez_scene_id = scene_id;
+        *pending_rez_custom_z = custom_z;
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+        {
+            if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+            {
+                txt->setText(std::string("Rezzing scene here..."));
+            }
+        }
+        hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
+            scene_id,
+            [](bool ok, const std::string& msg) {
+                if (!ok && msg.find("EXTRA_PARCEL_FEE_REQUIRED") != std::string::npos)
+                {
+                    LLFloaterReg::showInstance("inrealm_extra_parcel");
+                }
+                if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                {
+                    if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                    {
+                        t2->setText(msg);
+                    }
+                }
+            },
+            custom_z,
+            confirm_extra);
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmExtraParcel",
+        [pending_rez_scene_id, pending_rez_custom_z, run_rez_scene](LLUICtrl*, const LLSD& param) {
+            const std::string action = param.asString();
+            if (LLFloater* ef = LLFloaterReg::findInstance("inrealm_extra_parcel"))
+            {
+                ef->closeFloater();
+            }
+            if (action == "add" && !pending_rez_scene_id->empty())
+            {
+                run_rez_scene(*pending_rez_scene_id, *pending_rez_custom_z, true);
+            }
+            else if (action == "change")
+            {
+                if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                {
+                    if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                    {
+                        t2->setText(std::string("Moving active scene to this parcel..."));
+                    }
+                }
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm change_parcel", 0);
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezAltPreset20",
         [](LLUICtrl*, const LLSD&) {
+            if (LLFloater* rf = LLFloaterReg::findInstance("inrealm_rez_altitude"))
+            {
+                if (auto* ed = rf->findChild<LLLineEditor>("input_rez_altitude"))
+                {
+                    ed->setText(std::string("20.0"));
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.CancelRezAltitude",
+        [](LLUICtrl*, const LLSD&) {
+            if (LLFloater* rf = LLFloaterReg::findInstance("inrealm_rez_altitude"))
+            {
+                rf->closeFloater();
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmRezAltitude",
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, run_rez_scene](LLUICtrl*, const LLSD&) {
+            float alt_z = 20.0f;
+            if (LLViewerRegion* reg = gAgent.getRegion())
+            {
+                alt_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
+            }
+            if (LLFloater* rf = LLFloaterReg::findInstance("inrealm_rez_altitude"))
+            {
+                if (auto* ed = rf->findChild<LLLineEditor>("input_rez_altitude"))
+                {
+                    try {
+                        std::string raw = ed->getText();
+                        LLStringUtil::trim(raw);
+                        if (!raw.empty()) alt_z = std::clamp(std::stof(raw), 0.0f, 4096.0f);
+                    } catch (...) {}
+                }
+                rf->closeFloater();
+            }
+            *has_confirmed_initial_rez_alt = true;
+            if (!pending_rez_scene_id->empty())
+            {
+                run_rez_scene(*pending_rez_scene_id, alt_z);
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, run_rez_scene](LLUICtrl*, const LLSD&) {
             LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
@@ -10250,18 +10359,24 @@ void initialize_menus()
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (txt) txt->setText(std::string("Rezzing scene here (auto-unbind old parcel)..."));
-            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
-                scene_id,
-                [](bool ok, const std::string& msg) {
-                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+            if (!*has_confirmed_initial_rez_alt)
+            {
+                *pending_rez_scene_id = scene_id;
+                float av_z = 20.0f;
+                if (LLViewerRegion* reg = gAgent.getRegion())
+                {
+                    av_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
+                }
+                if (LLFloater* rf = LLFloaterReg::showInstance("inrealm_rez_altitude"))
+                {
+                    if (auto* ed = rf->findChild<LLLineEditor>("input_rez_altitude"))
                     {
-                        if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
-                        {
-                            t2->setText(msg);
-                        }
+                        ed->setText(llformat("%.1f", av_z));
                     }
-                });
+                }
+                return;
+            }
+            run_rez_scene(scene_id, std::nullopt);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ActivateScene",
@@ -10440,9 +10555,9 @@ void initialize_menus()
                     floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.82f);
                     floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(0.72f);
                     floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.08f);
-                    if (LLButton* seabed_btn = floater->findChild<LLButton>("btn_water_seabed"))
+                    if (LLUICtrl* sb = floater->findChild<LLUICtrl>("slider_inrealm_seabed_range"))
                     {
-                        seabed_btn->setLabel(std::string("Seabed: ON"));
+                        sb->setValue(35.0f);
                     }
                 }
                 else
@@ -10582,7 +10697,13 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Toggle",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
             LLFloaterReg::toggleInstance("inrealm_scene_builder");
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Read-only: only the scene owner can edit or move this scene.");
+                return;
+            }
             refresh_builder_ui("");
         });
 
@@ -10614,21 +10735,33 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Copy",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
             std::string err;
-            int idx = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().duplicateSelected(
+            int idx = bridge->sceneBuilder().duplicateSelected(
                 0.5f, 0.0f, 0.0f, &err);
             refresh_builder_ui(idx >= 0 ? "Copied instance (0 LI)" : ("Copy failed: " + err));
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
             LLFilePicker& picker = LLFilePicker::instance();
             if (picker.getOpenFile(LLFilePicker::FFLOAD_ALL))
             {
                 const std::string path = picker.getFirstFile();
                 LLVector3 av = gAgent.getPositionAgent();
                 std::string err;
-                int idx = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().addLocalGlb(
+                int idx = bridge->sceneBuilder().addLocalGlb(
                     path, {av.mV[VX], av.mV[VY], av.mV[VZ]}, err);
                 refresh_builder_ui(idx >= 0 ? "Loaded GLB!" : ("Error: " + err));
             }
@@ -10636,35 +10769,59 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.AttachGlb",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
             LLFilePicker& picker = LLFilePicker::instance();
             if (picker.getOpenFile(LLFilePicker::FFLOAD_ALL))
             {
                 const std::string path = picker.getFirstFile();
                 std::string err;
-                bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().attachGlbToSelected(path, err);
+                bool ok = bridge->sceneBuilder().attachGlbToSelected(path, err);
                 refresh_builder_ui(ok ? "Attached GLB!" : ("Error: " + err));
             }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.AddPlaceholder",
         [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
             const std::string kind = param.asString();
             LLVector3 av = gAgent.getPositionAgent();
-            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().addPlaceholder(
+            bridge->sceneBuilder().addPlaceholder(
                 kind, {av.mV[VX], av.mV[VY], av.mV[VZ]});
             refresh_builder_ui("Added placeholder: " + kind);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Delete",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
-            bool ok = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().removeSelected();
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
+            bool ok = bridge->sceneBuilder().removeSelected();
             refresh_builder_ui(ok ? "Removed selected object" : "Nothing selected");
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.MoveToAvatar",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can move this scene.");
+                return;
+            }
             LLVector3 av = gAgent.getPositionAgent();
-            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().moveSelectedToWorld(
+            bridge->sceneBuilder().moveSelectedToWorld(
                 {av.mV[VX], av.mV[VY], av.mV[VZ]});
             refresh_builder_ui("Moved to avatar position");
         });
@@ -10676,6 +10833,11 @@ void initialize_menus()
             float val = 0.0f;
             if (!(iss >> axis >> val)) return;
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can move this scene.");
+                return;
+            }
             auto& b = bridge->sceneBuilder();
             bool move_whole = false;
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
@@ -10714,6 +10876,11 @@ void initialize_menus()
             float val = 0.0f;
             if (!(iss >> axis >> val)) return;
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can move this scene.");
+                return;
+            }
             auto& b = bridge->sceneBuilder();
             if (axis == "x") b.moveSceneAnchor(val, 0.0f, 0.0f);
             else if (axis == "y") b.moveSceneAnchor(0.0f, val, 0.0f);
@@ -10733,9 +10900,58 @@ void initialize_menus()
             refresh_builder_ui("Export JSON is disabled to protect creator scenes.");
         });
 
-    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SaveAsScene",
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmObject.GizmoMode",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                return;
+            }
+            const std::string mode = param.asString();
+            using GM = hybridworld::inrealm::InRealmSceneBuilder::GizmoMode;
+            if (mode == "rotate")
+            {
+                bridge->sceneBuilder().setGizmoMode(GM::Rotate);
+                bridge->sceneBuilder().setGizmoVisible(true);
+                refresh_builder_ui("Rotate Gizmo: drag R/G/B rings to rotate GLB.");
+            }
+            else if (mode == "scale")
+            {
+                bridge->sceneBuilder().setGizmoMode(GM::Scale);
+                bridge->sceneBuilder().setGizmoVisible(true);
+                refresh_builder_ui("Scale Gizmo: drag R/G/B cubes to scale GLB.");
+            }
+            else
+            {
+                bridge->sceneBuilder().setGizmoMode(GM::Move);
+                bridge->sceneBuilder().setGizmoVisible(true);
+                refresh_builder_ui("Move Gizmo: drag X/Y/Z arrows to move GLB.");
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmObject.Edit",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
-            std::string title = "My Private Scene";
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                return;
+            }
+            bridge->sceneBuilder().setGizmoVisible(true);
+            LLFloaterReg::showInstance("inrealm_scene_builder");
+            refresh_builder_ui("3D Gizmo active: drag X/Y/Z arrows to move object.");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmObject.Save",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            refresh_builder_ui("Saving scene...");
+            bridge->handleChatCommand("/inrealm save_env", 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SaveAsScene",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            const bool is_public = (param.asString() == "public");
+            std::string title = is_public ? "New Public Scene" : "我的预设";
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
             {
                 if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
@@ -10744,8 +10960,8 @@ void initialize_menus()
                 }
             }
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
-            refresh_builder_ui("Saving to Private Scene...");
-            bridge->handleChatCommand("/inrealm save_private " + title, 0);
+            refresh_builder_ui(is_public ? "正在发布公用场景 (Creator)..." : "正在保存为我的预设...");
+            bridge->handleChatCommand(std::string(is_public ? "/inrealm save_public " : "/inrealm save_private ") + title, 0);
         });
 
     LLFloaterReg::add("inrealm_inventory", "floater_inrealm_inventory.xml", &LLFloaterReg::build<LLFloater>);

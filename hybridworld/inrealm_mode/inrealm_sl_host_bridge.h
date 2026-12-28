@@ -57,7 +57,32 @@ public:
 
     InRealmSceneBuilder& sceneBuilder() { return scene_builder_; }
     const InRealmSceneBuilder& sceneBuilder() const { return scene_builder_; }
+    void syncWaterAnchorFromBuilder();
+    bool canCurrentUserModifyScene() const;
     const std::string& cloudApiBase() const { return cloud_api_base_; }
+    const std::string& gatewayToken() const { return gateway_token_; }
+
+    struct CloudSceneSummary
+    {
+        std::string id;
+        std::string title;
+        std::string status;
+        std::string visibility = "public";
+    };
+
+    void fetchScenesListAsync(
+        std::function<void(bool, const std::vector<CloudSceneSummary>&, const std::string&)> callback
+    );
+    void activateCloudSceneAsync(
+        const std::string& scene_id,
+        std::function<void(bool, const std::string&)> callback,
+        std::optional<float> override_anchor_z = std::nullopt,
+        bool confirm_extra_slot = false
+    );
+    void deletePrivateSceneAsync(
+        const std::string& scene_id,
+        std::function<void(bool, const std::string&)> callback
+    );
 
 private:
     void fetchAndApplyParcelLayersAsync(
@@ -77,6 +102,7 @@ private:
         const std::string& scene_id,
         int revision_number,
         const std::array<float, 3>& anchor_pos,
+        float root_yaw_rad,
         const std::string& manifest_json,
         const std::string& assets_json,
         std::string& out_error

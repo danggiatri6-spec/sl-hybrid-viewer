@@ -61,10 +61,10 @@
             <button height="22" label="Refresh" layout="topleft" left="214" name="btn_refresh_scenes" top="6" width="80">
                 <button.commit_callback function="InRealm.RefreshScenes" />
             </button>
-            <button height="20" label="Public" layout="topleft" left="10" name="btn_scene_filter_public" top="30" width="84">
+            <button height="20" label="公用场景" layout="topleft" left="10" name="btn_scene_filter_public" top="30" width="84">
                 <button.commit_callback function="InRealm.FilterScenes" parameter="public" />
             </button>
-            <button height="20" label="Private Scene" layout="topleft" left="98" name="btn_scene_filter_private" top="30" width="108">
+            <button height="20" label="我的预设" layout="topleft" left="98" name="btn_scene_filter_private" top="30" width="108">
                 <button.commit_callback function="InRealm.FilterScenes" parameter="private" />
             </button>
             <button height="20" image_color="0.72 0.18 0.18 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="212" name="btn_delete_private_scene" top="30" width="82">
@@ -98,10 +98,7 @@
             <button height="26" image_color="0.06 0.68 0.72 1" label="Rez Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_rez_scene" top="192" width="284">
                 <button.commit_callback function="InRealm.RezScene" />
             </button>
-            <button height="24" label="Change Parcel" layout="topleft" left="10" name="btn_change_parcel" top="224" width="138">
-                <button.commit_callback function="InRealm.ChangeParcel" />
-            </button>
-            <button height="24" image_color="0.82 0.52 0.12 1" label="Pay for This Parcel" label_color="1 1 1 1" layout="topleft" left="156" name="btn_pay_for_parcel" top="224" width="138">
+            <button height="24" image_color="0.82 0.52 0.12 1" label="Pay for InRealm Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_pay_for_parcel" top="224" width="284">
                 <button.commit_callback function="InRealm.PayForParcel" />
             </button>
             <text follows="left|top" height="18" layout="topleft" left="10" name="txt_scene_tab_status" top="256" width="284">Click Refresh to load scenes</text>
@@ -181,14 +178,11 @@
          name="tab_inrealm_ocean"
          width="304">
             <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_water" top="8" width="284">Water Style &amp; Ocean Tuning</text>
-            <button height="22" image_color="0.08 0.42 0.62 1" label="Ocean" layout="topleft" left="10" name="btn_water_style_ocean" top="26" width="90">
+            <button height="22" image_color="0.08 0.42 0.62 1" label="Ocean" layout="topleft" left="10" name="btn_water_style_ocean" top="26" width="138">
                 <button.commit_callback function="InRealm.WaterStyle" parameter="ocean" />
             </button>
-            <button height="22" image_color="0.06 0.68 0.72 1" label="Glass Sea" layout="topleft" left="107" name="btn_water_style_glass" top="26" width="90">
+            <button height="22" image_color="0.06 0.68 0.72 1" label="Glass Sea" layout="topleft" left="156" name="btn_water_style_glass" top="26" width="138">
                 <button.commit_callback function="InRealm.WaterStyle" parameter="glass" />
-            </button>
-            <button height="22" image_color="0.18 0.52 0.42 1" label="Seabed: ON" layout="topleft" left="204" name="btn_water_seabed" top="26" width="90">
-                <button.commit_callback function="InRealm.SeabedToggle" parameter="toggle" />
             </button>
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"    label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"           show_text="true" top="52"  width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="wave" />
@@ -216,6 +210,9 @@
             </slider>
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="Sky Color Sync" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_sky_sync" show_text="true" top="244" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="1"    initial_value="25"   label="Seabed Range"   label_width="96" layout="topleft" left="10" max_val="80"  min_val="0"    name="slider_inrealm_seabed_range"   show_text="true" top="266" width="284">
+                <slider.commit_callback function="InRealm.Slider" parameter="seabed_range" />
             </slider>
         </panel>
 
@@ -315,7 +312,7 @@
          layout="topleft"
          name="tab_inrealm_scene_stream"
          width="304">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_stream" top="18" width="284">Floor Radio Stream URL (±30m band)</text>
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_stream" top="18" width="284">Floor Radio Stream URL (+60m)</text>
             <line_editor
              follows="left|top"
              height="24"
