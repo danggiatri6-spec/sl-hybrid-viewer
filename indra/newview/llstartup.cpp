@@ -2180,20 +2180,11 @@ bool idle_startup()
         }
         do_startup_frame();
 
-        // Either we want to show tutorial because this is the first login
-        // to a Linden Help Island or the user quit with the tutorial
-        // visible.  JC
-        if (show_hud || gSavedSettings.getBOOL("ShowTutorial"))
-        {
-            LLFloaterReg::showInstance("hud", LLSD(), false);
-        }
+        // InRealm: Suppress Linden Lab onboarding tutorial HUD & automatic event reminder popups.
+        (void)show_hud;
         do_startup_frame();
 
-        LLSD event_notifications = response["event_notifications"];
-        if(event_notifications.isDefined())
-        {
-            gEventNotifier.load(event_notifications);
-        }
+        // Skip gEventNotifier.load(response["event_notifications"]) so visitors are not interrupted by SL event popups.
         do_startup_frame();
 
         LLSD classified_categories = response["classified_categories"];
@@ -2337,12 +2328,7 @@ bool idle_startup()
 
         do_startup_frame();
 
-        if (gSavedSettings.getBOOL("HelpFloaterOpen"))
-        {
-            // show default topic
-            LLViewerHelp::instance().showTopic("");
-        }
-
+        // InRealm: Suppress automatic Linden Lab Help / Guidebook popup on login.
         do_startup_frame();
 
         LLFloaterReg::showInitialVisibleInstances();
@@ -2696,25 +2682,7 @@ bool idle_startup()
 
         LLPerfStats::StatsRecorder::setAutotuneInit();
 
-        // Display Avatar Welcome Pack the first time a user logs in
-        // (or clears their settings....)
-        if (gSavedSettings.getBOOL("FirstLoginThisInstall"))
-        {
-            LLFloater* avatar_welcome_pack_floater = LLFloaterReg::findInstance("avatar_welcome_pack");
-            if (avatar_welcome_pack_floater != nullptr)
-            {
-                // There is a (very - 1 in ~50 times) hard to repro bug where the login
-                // page is not hidden when the AWP floater is presented. This (agressive)
-                // approach to always close it seems like the best fix for now.
-                LLPanelLogin::closePanel();
-
-                avatar_welcome_pack_floater->setVisible(true);
-            }
-        }
-
-        //// We're successfully logged in.
-        // 2025-06 Moved lower down in the state machine so the Avatar Welcome Pack
-        // floater display can be triggered correctly.
+        // InRealm: Suppress Linden Lab Avatar Welcome Pack onboarding popup on first login.
         gSavedSettings.setBOOL("FirstLoginThisInstall", false);
 
         return true;

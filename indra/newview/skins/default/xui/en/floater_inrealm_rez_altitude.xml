@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<floater
+ legacy_header_height="18"
+ can_close="true"
+ can_drag_on_left="false"
+ can_minimize="false"
+ can_resize="false"
+ height="156"
+ layout="topleft"
+ name="inrealm_rez_altitude"
+ save_rect="false"
+ single_instance="true"
+ title="Confirm Initial Scene Altitude (Z)"
+ width="310">
+    <text
+     follows="left|top"
+     height="30"
+     layout="topleft"
+     left="14"
+     name="txt_rez_alt_prompt"
+     top="26"
+     width="282"
+     word_wrap="true">
+        Set initial Z altitude (meters) for your first scene rez on this parcel:
+    </text>
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="14"
+     name="lbl_rez_alt_z"
+     top="64"
+     width="90">
+        Initial Z (m):
+    </text>
+    <line_editor
+     follows="left|top"
+     height="22"
+     layout="topleft"
+     left="106"
+     max_length_bytes="16"
+     name="input_rez_altitude"
+     top="60"
+     width="110" />
+    <button
+     follows="left|top"
+     height="22"
+     label="Ground 20m"
+     layout="topleft"
+     left="222"
+     name="btn_rez_alt_ground"
+     top="60"
+     width="74">
+        <button.commit_callback
+         function="InRealm.RezAltPreset20" />
+    </button>
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="14"
+     name="txt_rez_alt_hint"
+     text_color="0.7 0.8 0.9 1"
+     top="88"
+     width="282">
+        Default uses your current Avatar Z.
+    </text>
+    <button
+     follows="left|top"
+     height="26"
+     image_color="0.06 0.68 0.72 1"
+     label="Confirm Rez"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="14"
+     name="btn_confirm_rez_alt"
+     top="116"
+     width="138">
+        <button.commit_callback
+         function="InRealm.ConfirmRezAltitude" />
+    </button>
+    <button
+     follows="left|top"
+     height="26"
+     label="Cancel"
+     layout="topleft"
+     left="160"
+     name="btn_cancel_rez_alt"
+     top="116"
+     width="136">
+        <button.commit_callback
+         function="InRealm.CancelRezAltitude" />
+    </button>
+</floater>

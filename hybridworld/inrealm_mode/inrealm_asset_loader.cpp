@@ -6,6 +6,10 @@
 #include <boost/json.hpp>
 #include <openssl/evp.h>
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 
@@ -35,6 +39,131 @@ std::string computeSha256(const std::vector<uint8_t>& buf)
     return oss.str();
 }
 
+std::filesystem::path assetCachePathForSha256(const std::string& sha256)
+{
+    std::filesystem::path base_dir;
+    if (const char* local_app_data = std::getenv("LOCALAPPDATA"); local_app_data && *local_app_data)
+    {
+        base_dir = std::filesystem::path(local_app_data) / "InRealmViewer" / "asset_cache";
+    }
+    else
+    {
+        std::error_code ec;
+        base_dir = std::filesystem::temp_directory_path(ec) / "inrealm_asset_cache";
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(base_dir, ec);
+    return base_dir / (sha256 + ".bin");
+}
+
+bool tryReadVerifiedCache(const std::string& sha256, std::vector<uint8_t>& out_bytes)
+{
+    const auto path = assetCachePathForSha256(sha256);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec))
+    {
+        return false;
+    }
+    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+    if (!ifs)
+    {
+        return false;
+    }
+    const std::streamsize size = ifs.tellg();
+    if (size <= 0)
+    {
+        return false;
+    }
+    ifs.seekg(0, std::ios::beg);
+    out_bytes.resize(static_cast<size_t>(size));
+    if (!ifs.read(reinterpret_cast<char*>(out_bytes.data()), size))
+    {
+        out_bytes.clear();
+        return false;
+    }
+    if (computeSha256(out_bytes) != sha256)
+    {
+        out_bytes.clear();
+        std::filesystem::remove(path, ec);
+        return false;
+    }
+    return true;
+}
+
+void writeVerifiedCache(const std::string& sha256, const std::vector<uint8_t>& bytes)
+{
+    if (bytes.empty())
+    {
+        return;
+    }
+    const auto final_path = assetCachePathForSha256(sha256);
+    auto tmp_path = final_path;
+    tmp_path += ".tmp";
+    {
+        std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!ofs)
+        {
+            return;
+        }
+        ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!ofs.good())
+        {
+            return;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp_path, final_path, ec);
+    if (ec)
+    {
+        std::filesystem::remove(tmp_path, ec);
+        return;
+    }
+
+    // Cap disk asset cache at 2 GB (evict oldest files first, checked at most once per 16 writes)
+    static std::atomic<uint32_t> s_write_count{0};
+    if ((s_write_count.fetch_add(1) % 16u) == 0u)
+    {
+        constexpr uint64_t kMaxCacheBytes = 2ULL * 1024ULL * 1024ULL * 1024ULL;
+        const auto cache_dir = final_path.parent_path();
+        struct CacheEntry {
+            std::filesystem::path p;
+            uint64_t sz;
+            std::filesystem::file_time_type mtime;
+        };
+        std::vector<CacheEntry> entries;
+        uint64_t total_sz = 0;
+        for (const auto& de : std::filesystem::directory_iterator(cache_dir, ec))
+        {
+            if (ec) break;
+            std::error_code fec;
+            if (!de.is_regular_file(fec)) continue;
+            const uint64_t fsz = de.file_size(fec);
+            const auto ft = de.last_write_time(fec);
+            if (!fec)
+            {
+                total_sz += fsz;
+                entries.push_back({de.path(), fsz, ft});
+            }
+        }
+        if (total_sz > kMaxCacheBytes && entries.size() > 1)
+        {
+            std::sort(entries.begin(), entries.end(), [](const CacheEntry& a, const CacheEntry& b) {
+                return a.mtime < b.mtime;
+            });
+            for (const auto& e : entries)
+            {
+                if (total_sz <= (kMaxCacheBytes * 8ULL) / 10ULL) break;
+                if (e.p == final_path) continue;
+                std::error_code rec;
+                if (std::filesystem::remove(e.p, rec) && !rec)
+                {
+                    total_sz = (total_sz > e.sz) ? (total_sz - e.sz) : 0;
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 bool InRealmAssetLoader::downloadAndVerifyGrant(
@@ -46,6 +175,14 @@ bool InRealmAssetLoader::downloadAndVerifyGrant(
     {
         out_error = "Invalid asset grant URL or SHA-256 metadata for " + grant.path;
         return false;
+    }
+
+    // Fast path: reuse verified SHA-256 disk cache so re-entering a scene uses zero bandwidth.
+    if (tryReadVerifiedCache(grant.sha256, out_bytes))
+    {
+        LL_INFOS("InRealm") << "Asset cache HIT for " << grant.path
+                            << " (" << out_bytes.size() << " bytes, sha=" << grant.sha256.substr(0, 12) << ")" << LL_ENDL;
+        return true;
     }
 
     LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
@@ -77,6 +214,9 @@ bool InRealmAssetLoader::downloadAndVerifyGrant(
         out_error = "SHA-256 mismatch for " + grant.path + ": expected " + grant.sha256 + ", got " + actual_sha256;
         return false;
     }
+    writeVerifiedCache(grant.sha256, out_bytes);
+    LL_INFOS("InRealm") << "Asset cached to disk for " << grant.path
+                        << " (" << out_bytes.size() << " bytes, sha=" << grant.sha256.substr(0, 12) << ")" << LL_ENDL;
     return true;
 }
 
@@ -156,30 +296,43 @@ bool InRealmAssetLoader::decodeSplatmapPng(
         return false;
     }
 
-    if (raw->getWidth() != expected_width || raw->getHeight() != expected_height || raw->getComponents() < 3)
+    const uint32_t src_w = static_cast<uint32_t>(raw->getWidth());
+    const uint32_t src_h = static_cast<uint32_t>(raw->getHeight());
+    const int comps = raw->getComponents();
+    const U8* src = raw->getData();
+    if (src_w == 0 || src_h == 0 || expected_width == 0 || expected_height == 0 || !src || comps < 1)
     {
-        out_error = "Splatmap must have RGB/RGBA channels matching heightmap dimensions";
+        out_error = "Invalid splatmap image dimensions or buffer";
         return false;
     }
 
-    const int comps = raw->getComponents();
-    const U8* src = raw->getData();
     const size_t count = static_cast<size_t>(expected_width) * expected_height;
     out_weights.resize(count);
 
-    for (size_t i = 0; i < count; ++i)
+    for (uint32_t y = 0; y < expected_height; ++y)
     {
-        float r = static_cast<float>(src[i * comps + 0]) / 255.0f; // Sand
-        float g = static_cast<float>(src[i * comps + 1]) / 255.0f; // Grass
-        float b = static_cast<float>(src[i * comps + 2]) / 255.0f; // Rock
-        float sum = r + g + b;
-        if (sum > 1e-5f)
+        const uint32_t sy = (src_h == expected_height)
+            ? y
+            : std::min(src_h - 1, static_cast<uint32_t>((static_cast<uint64_t>(y) * src_h) / expected_height));
+        for (uint32_t x = 0; x < expected_width; ++x)
         {
-            out_weights[i] = {r / sum, g / sum, b / sum};
-        }
-        else
-        {
-            out_weights[i] = {0.0f, 1.0f, 0.0f};
+            const uint32_t sx = (src_w == expected_width)
+                ? x
+                : std::min(src_w - 1, static_cast<uint32_t>((static_cast<uint64_t>(x) * src_w) / expected_width));
+            const size_t si = (static_cast<size_t>(sy) * src_w + sx) * static_cast<size_t>(comps);
+            const size_t di = static_cast<size_t>(y) * expected_width + x;
+            float r = static_cast<float>(src[si + 0]) / 255.0f;
+            float g = (comps >= 2) ? (static_cast<float>(src[si + 1]) / 255.0f) : r;
+            float b = (comps >= 3) ? (static_cast<float>(src[si + 2]) / 255.0f) : 0.0f;
+            float sum = r + g + b;
+            if (sum > 1e-5f)
+            {
+                out_weights[di] = {r / sum, g / sum, b / sum};
+            }
+            else
+            {
+                out_weights[di] = {0.0f, 1.0f, 0.0f};
+            }
         }
     }
     return true;

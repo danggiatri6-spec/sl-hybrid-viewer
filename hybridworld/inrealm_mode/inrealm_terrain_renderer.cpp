@@ -74,7 +74,11 @@ inline float smootherstep(float edge0, float edge1, float x) {
 }
 
 inline float streamCenterX(float ly) {
-    return 44.0f + 16.0f * std::sin(ly * 0.015f + 0.45f) + 6.5f * std::sin(ly * 0.034f - 1.15f);
+    return 58.0f + 26.0f * std::sin(ly * 0.010f + 0.35f) + 10.0f * std::sin(ly * 0.023f - 1.0f);
+}
+
+inline float streamHalfWidth(float ly) {
+    return 15.5f + 4.5f * std::sin(ly * 0.014f + 0.7f); // 31m..40m wide grand alpine river
 }
 
 } // namespace
@@ -155,21 +159,59 @@ TerrainLayerSpec buildBaseBiomeTerrainSpec(
                 const float glacial_peaks = std::pow(std::clamp(cpuRidged(sx * 0.0048f - 3.2f, sy * 0.0048f + 5.7f, 5), 0.0f, 1.5f), 1.3f) * 135.0f;
                 h = (drift_blend * std::max(0.0f, drifts) + peak_blend * glacial_peaks) * (0.5f + 0.5f * intensity);
             } else if (biome_mode == 7) {
-                // Stream Valley: flat 68x68m riverside meadow + crystal meandering alpine brook along east valley + hills
+                // Grand Green Creek Valley (溪谷):
+                // Flat 68x68m lush green meadow + wide 32-42m crystal AAA river (STRICTLY below water_z — zero land in river!)
+                // + rolling verdant green hills with 3-species treegen woodland (Spruce, Pine, Birch)
                 const float cx = streamCenterX(ly);
-                const float d_stream = std::fabs(lx - cx);
-                const float w_stream = 5.2f + 1.8f * std::sin(ly * 0.024f);
-                const float channel_t = smootherstep(w_stream + 6.5f, w_stream * 0.55f, d_stream);
-                const float water_t   = smootherstep(w_stream + 1.1f, w_stream - 1.2f, d_stream);
+                const float dcx_dly = (streamCenterX(ly + 1.0f) - streamCenterX(ly - 1.0f)) * 0.5f;
+                const float d_perp = std::fabs(lx - cx) / std::sqrt(1.0f + dcx_dly * dcx_dly);
+                const float w_stream = streamHalfWidth(ly);
+
+                // Smooth U-shaped riverbed strictly recessed below water level (never pokes above water!)
+                const float channel_t = smootherstep(w_stream + 4.5f, w_stream * 0.15f, d_perp);
+                const float water_t   = smootherstep(w_stream + 2.5f, w_stream - 0.5f, d_perp);
                 stream_water_mask[idx] = water_t;
 
-                // Keep the stream valley carved low even in the far hills
-                const float bank_clear = smootherstep(w_stream + 2.0f, w_stream + 28.0f, d_stream);
-                const float slope_blend = smootherstep(0.0f, 36.0f, d_flat) * bank_clear;
-                const float peak_blend  = smootherstep(150.0f, 380.0f, d_flat) * bank_clear;
-                const float hills = std::max(0.0f, cpuFbm(sx * 0.0068f + 5.1f, sy * 0.0068f - 2.2f, 4) - 0.22f) * 38.0f;
-                const float ridges = cpuRidged(sx * 0.0042f + 1.2f, sy * 0.0042f + 7.1f, 4) * 95.0f;
-                h = (slope_blend * hills + peak_blend * ridges) * (0.45f + 0.55f * intensity) - channel_t * 1.15f;
+                // Subtle underwater depth variation (always strictly underwater inside channel!)
+                const float bed_var = (cpuFbm(lx * 0.045f, ly * 0.045f, 3) - 0.5f) * 0.45f;
+                const float river_bed_z = -0.35f - channel_t * (3.10f + bed_var);
+
+                // Land hills ONLY exist strictly outside the river banks (d_perp > w_stream + 3.5m)
+                const float bank_clear  = smootherstep(w_stream + 3.5f, w_stream + 38.0f, d_perp);
+                const float slope_blend = smootherstep(0.0f, 44.0f, d_flat) * bank_clear;
+                const float peak_blend  = smootherstep(195.0f, 430.0f, d_flat) * bank_clear;
+
+                const float green_hills = std::max(0.0f, cpuFbm(sx * 0.0050f + 5.1f, sy * 0.0050f - 2.2f, 5) - 0.16f) * 26.0f;
+                const float far_peaks   = std::pow(std::clamp(cpuRidged(sx * 0.0036f + 1.2f, sy * 0.0036f + 7.1f, 4), 0.0f, 1.35f), 1.28f) * 82.0f;
+                const float land_h      = (slope_blend * green_hills + peak_blend * far_peaks) * (0.45f + 0.55f * intensity);
+
+                // Blend seamlessly from land height down into the guaranteed-submerged riverbed
+                h = land_h * (1.0f - channel_t) + river_bed_z * channel_t;
+            } else if (biome_mode == 11) {
+                // Snow Mountain River Valley (雪山河谷):
+                // 80x80m lush green meadow (+1.8m above water) + wide 42m meandering river
+                // + dramatic forested slopes -> granite cliffs -> snow-capped peaks starting right outside 42m!
+                const float cx = 68.0f + std::sin(ly * 0.011f + 0.15f) * 34.0f + std::cos(ly * 0.005f + 1.1f) * 16.0f;
+                const float d_perp = std::fabs(lx - cx);
+                const float w_stream = 21.0f + 5.0f * std::sin(ly * 0.016f + 1.1f);
+
+                const float channel_t = smootherstep(w_stream + 6.0f, w_stream * 0.15f, d_perp);
+                const float water_t   = smootherstep(w_stream + 2.5f, w_stream - 0.5f, d_perp);
+                stream_water_mask[idx] = water_t;
+
+                const float bed_var = (cpuFbm(lx * 0.045f, ly * 0.045f, 3) - 0.5f) * 0.45f;
+                const float river_bed_z = -0.55f - channel_t * (3.8f + bed_var);
+
+                const float bank_clear = smootherstep(w_stream + 4.0f, w_stream + 32.0f, d_perp);
+                const float slope_blend = smootherstep(6.0f, 48.0f, d_flat) * bank_clear;
+                const float peak_blend  = smootherstep(34.0f, 165.0f, d_flat) * bank_clear;
+
+                const float foothills = std::max(0.0f, cpuFbm(sx * 0.0065f + 5.1f, sy * 0.0065f - 2.2f, 5) - 0.12f) * 36.0f;
+                const float alpine_peaks = std::pow(std::clamp(cpuRidged(sx * 0.0044f + 1.2f, sy * 0.0044f + 7.1f, 5), 0.0f, 1.35f), 1.22f) * 98.0f;
+                const float meadow_h = 1.85f + cpuFbm(lx * 0.025f, ly * 0.025f, 2) * 0.35f;
+                const float land_h = meadow_h + (slope_blend * foothills + peak_blend * alpine_peaks) * (0.55f + 0.45f * intensity);
+
+                h = land_h * (1.0f - channel_t) + river_bed_z * channel_t;
             } else if (biome_mode == 8 || biome_mode == 2) {
                 // Desert Dunes: flat 68x68m courtyard + sharp-crested Sahara/Gobi sand dunes + distant desert mesas
                 const float dune_blend = smootherstep(0.0f, 38.0f, d_flat);
@@ -224,8 +266,8 @@ TerrainLayerSpec buildBaseBiomeTerrainSpec(
             const float nz = 1.0f / std::sqrt(1.0f + dzdx * dzdx + dzdy * dzdy);
             const float slope = 1.0f - std::clamp(nz, 0.0f, 1.0f);
 
-            if (biome_mode == 7) {
-                // Stream Valley: R = stream water mask, G = riverside grass, B = cliff/boulder rock
+            if (biome_mode == 7 || biome_mode == 11) {
+                // Stream / Alpine Valley: R = stream water mask, G = riverside grass, B = cliff/boulder rock
                 const float water_w = stream_water_mask[idx];
                 const float rock_w  = std::clamp((slope - 0.22f) * 3.8f, 0.0f, 1.0f) * (1.0f - water_w);
                 const float grass_w = std::max(0.0f, 1.0f - water_w - rock_w);
@@ -526,41 +568,68 @@ void main()
         return;
     }
 
-    // === 8: DESERT DUNES (沙漠) ===
+    // === 8: DESERT DUNES (沙漠 — Cinematic Sahara Wind-Carved Sand Ripples & Quartz Sparkle) ===
     if (u_biome_mode == 8 || u_biome_mode == 2) {
-        float wind_rip = sin(wp.x * 3.1 + wp.y * 1.3 + fbm(wp * 0.35) * 4.2) * 0.5 + 0.5;
-        float sand_macro = fbm(wp * 0.025);
-        float sand_grain = vnoise(wp * 20.0);
-        float quartz_glint = smoothstep(0.84, 0.98, vnoise(wp * 18.0) * vnoise(wp * 31.0));
+        // Domain-warped wind streamlines for natural curving desert sand ripples
+        float wind_warp = fbm(wp * 0.045) * 4.5 + fbm(wp * 0.18) * 1.1;
+        float fine_phase = wp.x * 5.8 + wp.y * 2.1 + wind_warp * 2.2;
+        float med_phase  = wp.x * 1.45 - wp.y * 0.65 + wind_warp * 1.3;
+        // Asymmetric wind-carved ripple profile (crisp crest + smooth trough)
+        float rip_fine = pow(sin(fine_phase) * 0.5 + 0.5, 1.65);
+        float rip_med  = sin(med_phase) * 0.5 + 0.5;
+        // Slip-face smoothness: steep leeward dune faces have silky smooth sand (less ripple)
+        float slip_smooth = smoothstep(0.10, 0.26, slope);
+        float ripple_h = mix(rip_fine * 0.65 + rip_med * 0.35, rip_med * 0.25, slip_smooth);
 
-        vec3 sand_warm = vec3(0.86, 0.67, 0.40);
-        vec3 sand_ochre = vec3(0.68, 0.46, 0.24);
-        vec3 sand_albedo = mix(sand_ochre, sand_warm, sand_macro * 0.6 + wind_rip * 0.4);
-        sand_albedo *= (0.92 + 0.14 * sand_grain);
+        float dune_macro = fbm(wp * 0.016 + vec2(3.4, -1.7));
+        float sand_grain = vnoise(wp * 34.0);
+        float sparkle_a  = vnoise(wp * 26.0 + vec2(V.x, V.y) * 5.5);
+        float sparkle_b  = vnoise(wp * 43.0 - vec2(V.y, V.x) * 4.0);
+        float quartz_glint = smoothstep(0.76, 0.96, sparkle_a * sparkle_b);
 
-        float strata = sin(v_world_pos.z * 0.95 + fbm(wp * 0.07) * 5.0) * 0.5 + 0.5;
-        vec3 sandstone = mix(vec3(0.46, 0.28, 0.16), vec3(0.68, 0.44, 0.26), strata * 0.6 + fbm(wp * 0.08) * 0.4);
+        // Rich Sahara palette: sunlit golden champagne crests -> warm apricot-ochre -> terracotta shadow troughs
+        vec3 sand_crest  = vec3(0.95, 0.78, 0.52);
+        vec3 sand_mid    = vec3(0.84, 0.58, 0.31);
+        vec3 sand_trough = vec3(0.64, 0.40, 0.20);
+        vec3 sand_albedo = mix(sand_trough, sand_mid, smoothstep(0.15, 0.75, dune_macro));
+        sand_albedo = mix(sand_albedo, sand_crest, smoothstep(0.35, 0.92, ripple_h * 0.65 + clamp(local_h / 28.0, 0.0, 1.0) * 0.35));
+        sand_albedo *= (0.94 + 0.12 * sand_grain);
 
-        float rock_blend = clamp(smoothstep(0.24, 0.45, slope), 0.0, 1.0);
+        // Layered Navajo/Sahara red sandstone strata on steep mesa cliffs only
+        float strata_w = sin(v_world_pos.z * 1.35 + fbm(wp * 0.06) * 6.5) * 0.5 + 0.5;
+        float strata_f = sin(v_world_pos.z * 4.2 + fbm(wp * 0.14) * 3.0) * 0.5 + 0.5;
+        vec3 sandstone = mix(vec3(0.48, 0.24, 0.13), vec3(0.76, 0.47, 0.26), strata_w * 0.7 + strata_f * 0.3);
+        sandstone *= mix(0.78, 1.08, fbm(wp * 0.18));
+
+        float rock_blend = clamp(smoothstep(0.30, 0.48, slope), 0.0, 1.0);
         vec3 albedo = mix(sand_albedo, sandstone, max(rock_blend, w.z));
 
-        float bump = (wind_rip * 0.48 + sand_grain * 0.18) * (1.0 - rock_blend) + strata * 0.6 * rock_blend;
-        vec3 N = normalize(v_normal + vec3(dFdx(bump) * 0.85, dFdy(bump) * 0.85, 0.0));
+        // Crisp ripple normal perturbation (fades cleanly at long distance to prevent aliasing)
+        float dist_atten = 1.0 - smoothstep(45.0, 180.0, cam_dist) * 0.75;
+        float bump = (ripple_h * 0.62 + sand_grain * 0.10) * (1.0 - rock_blend) * dist_atten + (strata_w * 0.5 + strata_f * 0.3) * rock_blend;
+        vec3 N = normalize(v_normal + vec3(dFdx(bump) * 1.15, dFdy(bump) * 1.15, 0.0));
+
         float ndotl = max(dot(N, L), 0.0);
+        float wrap_l = clamp((dot(N, L) + 0.16) / 1.16, 0.0, 1.0);
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 24.0) * (1.0 - rock_blend) * 0.18;
+        float NoH = max(dot(N, H), 0.0);
+        float silky_spec = pow(NoH, 36.0) * (1.0 - rock_blend) * 0.26;
+        float rim_fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (1.0 - rock_blend);
+        vec3 rim_glow = vec3(0.96, 0.76, 0.48) * rim_fresnel * (0.25 + 0.75 * ndotl) * 0.28;
 
-        vec3 sky_amb = mix(vec3(0.46, 0.38, 0.30), u_horizon_color * 0.65, 0.5);
-        vec3 lit = albedo * (sky_amb * 0.72 + u_sun_color * (0.14 + 1.12 * ndotl))
-                 + u_sun_color * (spec + quartz_glint * 0.24 * ndotl * (1.0 - rock_blend));
+        // Warm terracotta bounce light in shadow troughs + crisp sky fill
+        vec3 shadow_amb = mix(vec3(0.44, 0.29, 0.22), u_horizon_color * 0.68 + vec3(0.18, 0.12, 0.06), N.z * 0.5 + 0.5);
+        vec3 lit = albedo * (shadow_amb * 0.72 + u_sun_color * (0.12 + 1.18 * wrap_l))
+                 + u_sun_color * (silky_spec + quartz_glint * 0.65 * (0.2 + 0.8 * ndotl) * (1.0 - rock_blend))
+                 + rim_glow;
 
-        vec3 fog_col = mix(u_horizon_color, vec3(0.84, 0.72, 0.54), 0.42);
-        frag_color = vec4(applyAlpineFog(lit, cam_dist, fog_col, 460.0), 1.0);
+        vec3 fog_col = mix(u_horizon_color, vec3(0.90, 0.76, 0.56), 0.48);
+        frag_color = vec4(applyAlpineFog(lit, cam_dist, fog_col, 480.0), 1.0);
         return;
     }
 
     // === 4/5: SWISS ALPINE MEADOW, 7: STREAM VALLEY (溪流), 9: AUTUMN PLAINS (秋天原野), 10: FOREST GLADE (森林) ===
-    if (u_biome_mode == 4 || u_biome_mode == 5 || u_biome_mode == 7 || u_biome_mode == 9 || u_biome_mode == 10) {
+    if (u_biome_mode == 4 || u_biome_mode == 5 || u_biome_mode == 7 || u_biome_mode == 9 || u_biome_mode == 10 || u_biome_mode == 11) {
         float macro_patch = fbm(wp * 0.018);
         float mid_patch   = fbm(wp * 0.095 + vec2(4.2, -3.1));
         float fine_blade  = vnoise(wp * 4.5);
@@ -624,7 +693,7 @@ void main()
         vec3 snow_albedo = mix(vec3(0.78, 0.85, 0.93), vec3(0.96, 0.98, 1.00), fbm(wp * 0.15) * 0.5 + 0.5);
 
         float rock_blend = clamp(smoothstep(0.20, 0.42, slope) + smoothstep(48.0, 88.0, local_h) * 0.55, 0.0, 1.0);
-        vec3 albedo = mix(grass_albedo, earth_albedo, (u_biome_mode == 7 ? 0.0 : w.x * 0.55));
+        vec3 albedo = mix(grass_albedo, earth_albedo, ((u_biome_mode == 7 || u_biome_mode == 11) ? 0.0 : w.x * 0.55));
         albedo = mix(albedo, rock_albedo, max(rock_blend, w.z));
         albedo = mix(albedo, snow_albedo, snow_w);
 
@@ -642,36 +711,30 @@ void main()
         vec3 grass_sheen = sheen_tint * fresnel * (0.25 + 0.75 * ndotl) * (1.0 - rock_blend) * (1.0 - snow_w) * 0.32;
         vec3 lit = albedo * (sky_amb * 0.78 + u_sun_color * diffuse * 1.12) + grass_sheen;
 
-        // === STREAM VALLEY (7): Animated Crystal Alpine Brook ===
-        if (u_biome_mode == 7 && w.x > 0.02) {
-            float water_m = smoothstep(0.08, 0.55, w.x);
-            float bank_pebble_m = smoothstep(0.02, 0.25, w.x) * (1.0 - water_m);
+        // === STREAM VALLEY (7): Sculpted Wet Cobble Riverbed + Underwater Sunlight Caustics ===
+        // (The translucent FFXIV 4-cascade river surface is rendered in its own dedicated pass above this bed!)
+        if ((u_biome_mode == 7 || u_biome_mode == 11) && (w.x > 0.02 || local_h < 0.08)) {
+            float bed_m = max(smoothstep(0.02, 0.35, w.x), smoothstep(0.18, -0.25, local_h));
+            float cobble1 = vnoise(wp * 3.2);
+            float cobble2 = vnoise(wp * 8.5);
+            float sand_bar = fbm(wp * 0.22);
+            vec3 pebble_col = mix(vec3(0.14, 0.16, 0.16), vec3(0.42, 0.39, 0.34), cobble1 * 0.55 + cobble2 * 0.45);
+            vec3 shoal_sand = vec3(0.46, 0.40, 0.29);
+            vec3 bed_albedo = mix(pebble_col, shoal_sand, smoothstep(0.45, 0.78, sand_bar) * 0.55);
+            // Wet bank darkening right around waterline
+            float wet_dark = mix(1.0, 0.62, smoothstep(0.22, -0.05, local_h));
+            vec3 bed_lit = bed_albedo * wet_dark * (sky_amb * 0.72 + u_sun_color * (0.25 + 0.95 * ndotl));
 
-            // Wet river cobbles along stream banks
-            float cobble = vnoise(wp * 4.2) * 0.6 + vnoise(wp * 11.0) * 0.4;
-            vec3 wet_stone = mix(vec3(0.16, 0.17, 0.18), vec3(0.36, 0.35, 0.32), cobble) * 0.78;
-            lit = mix(lit, wet_stone * (sky_amb + u_sun_color * ndotl), bank_pebble_m);
-
-            // Flowing crystal stream water
-            vec2 flow_uv = vec2(wp.x * 0.55, wp.y * 0.42 - u_time * 1.85);
-            float rip1 = fbm(flow_uv * 1.6);
-            float rip2 = fbm(flow_uv * 3.1 + vec2(3.7, -u_time * 1.1));
-            float ripple = rip1 * 0.6 + rip2 * 0.4;
-            vec3 wn = normalize(vec3((rip1 - 0.5) * 0.45, (rip2 - 0.5) * 0.45, 1.0));
-            float w_fresnel = pow(1.0 - max(dot(wn, V), 0.0), 4.0);
-            vec3 H = normalize(L + V);
-            float w_spec = pow(max(dot(wn, H), 0.0), 96.0);
-
-            // Clear turquoise-emerald alpine water over sunlit river pebbles + bubbling white bank foam
-            vec3 bed_col = mix(vec3(0.06, 0.22, 0.24), vec3(0.16, 0.48, 0.46), cobble * 0.55 + ripple * 0.45);
-            vec3 sky_refl = mix(u_horizon_color, u_zenith_color, 0.35);
-            float edge_foam = smoothstep(0.52, 0.14, w.x) * smoothstep(0.45, 0.78, ripple);
-            float rapid_foam = smoothstep(0.70, 0.88, rip2) * 0.55;
-            vec3 water_col = mix(bed_col * (0.45 + 0.85 * ndotl), sky_refl, clamp(0.18 + w_fresnel * 0.75, 0.0, 0.92));
-            water_col += u_sun_color * w_spec * 1.35;
-            water_col = mix(water_col, vec3(0.92, 0.96, 0.99), clamp(edge_foam + rapid_foam, 0.0, 0.85));
-
-            lit = mix(lit, water_col, water_m);
+            // Underwater animated dual-layer sunlight caustics on submerged riverbed
+            float sub_m = smoothstep(-0.08, -0.32, local_h);
+            if (sub_m > 0.01) {
+                vec2 c_uv1 = wp * 0.75 + vec2(0.0, -u_time * 0.95);
+                vec2 c_uv2 = wp * 1.15 + vec2(u_time * 0.35, -u_time * 1.35);
+                float caust = pow(clamp(1.0 - abs(vnoise(c_uv1) * 2.0 - 1.0), 0.0, 1.0), 4.0)
+                            + pow(clamp(1.0 - abs(vnoise(c_uv2) * 2.0 - 1.0), 0.0, 1.0), 4.0) * 0.75;
+                bed_lit += u_sun_color * vec3(0.65, 0.95, 0.92) * caust * 0.55 * sub_m * max(ndotl, 0.2);
+            }
+            lit = mix(lit, bed_lit, bed_m);
         }
 
         vec3 fog_col = mix(u_horizon_color, u_zenith_color, 0.22);
@@ -786,6 +849,12 @@ void main()
     float n_z = sqrt(max(0.0, 1.0 - dot(n_xy, n_xy)));
     vec3 terrain_n = normalize(vec3(n_xy, n_z));
     float grass_mask = tdata.w;
+
+    // Never grow 3D grass blades inside the river channel or submerged shoreline
+    if ((u_biome_mode == 7 || u_biome_mode == 11) && ground_z < u_terrain_anchor.z + 0.05) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
 
     float dist = length(world_xy - u_camera_pos.xy);
     float dist_fade = smoothstep(u_cell_size * float(u_grid_dim) * 0.49, u_cell_size * float(u_grid_dim) * 0.28, dist);
@@ -951,6 +1020,7 @@ uniform float u_time;
 uniform float u_wind_speed;
 uniform float u_cell_size;
 uniform int u_grid_dim;
+uniform int u_species_id; // 0 = Spruce, 1 = Pine, 2 = Birch
 
 out vec3 v_normal;
 out vec3 v_world_pos;
@@ -977,6 +1047,14 @@ void main()
     ivec2 cell = cam_cell + ivec2(gx - u_grid_dim / 2, gy - u_grid_dim / 2);
 
     vec2 cell_f = vec2(cell);
+    // Deterministic treegen species selection: 45% Spruce, 35% Pine, 20% Birch
+    float sp_r = hash21(cell_f + vec2(331.3, 187.1));
+    int cell_species = (sp_r < 0.45) ? 0 : ((sp_r < 0.80) ? 1 : 2);
+    if (cell_species != u_species_id) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+
     vec2 rnd = hash22(cell_f);
     vec2 world_xy = (cell_f + 0.5 + (rnd - 0.5) * 0.78) * u_cell_size;
 
@@ -987,8 +1065,15 @@ void main()
        -rel.x * u_terrain_sin_yaw + rel.y * u_terrain_cos_yaw
     );
 
-    // Keep the central >= 64x64m (72x72m margin) forest glade open and clear of trees!
-    if (max(abs(local_xy.x), abs(local_xy.y)) < 36.5) {
+    // Keep the central >= 64x64m (70x70m margin) clearing open and clear of trees!
+    if (max(abs(local_xy.x), abs(local_xy.y)) < 36.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+
+    // Natural organic grove clustering (avoids artificial uniform grid wall of trees)
+    float grove_keep = hash21(cell_f + vec2(211.7, 97.3));
+    if (grove_keep > 0.68) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -1002,7 +1087,8 @@ void main()
     vec4 tdata = texture(u_terrain_map, uv);
     float ground_z = tdata.x;
     float grass_mask = tdata.w;
-    if (grass_mask < 0.25) {
+    // Keep trees out of riverbeds, shorelines, and steep rock faces
+    if (grass_mask < 0.55 || ground_z < u_terrain_anchor.z + 0.25) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -1054,6 +1140,7 @@ uniform vec3 u_sun_dir;
 uniform vec3 u_sun_color;
 uniform vec3 u_zenith_color;
 uniform vec3 u_horizon_color;
+uniform int u_species_id; // 0 = Spruce, 1 = Pine, 2 = Birch
 
 out vec4 frag_color;
 
@@ -1063,20 +1150,41 @@ void main()
     vec3 L = normalize(u_sun_dir);
     float ndotl = clamp((dot(N, L) + 0.25) / 1.25, 0.0, 1.0);
 
+    // Exact palettes ported from imago/src/viewer/terrain/treegen.ts
     vec3 albedo;
     if (v_part < 0.5) {
-        // Dark pine bark
-        albedo = mix(vec3(0.14, 0.09, 0.06), vec3(0.24, 0.16, 0.10), v_tint);
+        if (u_species_id == 0) {
+            albedo = vec3(0.294, 0.220, 0.165); // Spruce bark #4b382a
+        } else if (u_species_id == 1) {
+            albedo = vec3(0.361, 0.251, 0.173); // Pine bark #5c402c
+        } else {
+            // Silver Birch bark #d9d2c5 with subtle dark horizontal lenticel bands
+            float band = smoothstep(0.74, 0.92, sin(v_world_pos.z * 9.5 + v_tint * 24.0) * 0.5 + 0.5);
+            albedo = mix(vec3(0.851, 0.824, 0.773), vec3(0.24, 0.21, 0.19), band * 0.55);
+        }
     } else {
-        // Layered alpine spruce/pine foliage (deep shaded base -> sunlit emerald crown)
-        vec3 base_pine = mix(vec3(0.03, 0.11, 0.04), vec3(0.05, 0.16, 0.05), v_tint);
-        vec3 top_pine  = mix(vec3(0.08, 0.24, 0.07), vec3(0.14, 0.32, 0.09), v_tint);
-        albedo = mix(base_pine, top_pine, smoothstep(0.15, 0.95, v_ht));
+        vec3 colA, colB;
+        if (u_species_id == 0) {
+            // Spruce: #1d472e -> #2c633b
+            colA = vec3(0.114, 0.278, 0.180);
+            colB = vec3(0.173, 0.388, 0.231);
+        } else if (u_species_id == 1) {
+            // Pine: #285432 -> #3b713d
+            colA = vec3(0.157, 0.329, 0.196);
+            colB = vec3(0.231, 0.443, 0.239);
+        } else {
+            // Birch: #568b3e -> #86a944
+            colA = vec3(0.337, 0.545, 0.243);
+            colB = vec3(0.525, 0.663, 0.267);
+        }
+        vec3 species_leaf = mix(colA, colB, v_tint);
+        // Sunlit canopy top warmth + deep shaded lower branches
+        albedo = mix(species_leaf * 0.78, species_leaf * 1.18 + vec3(0.03, 0.04, 0.0), smoothstep(0.15, 0.95, v_ht));
     }
 
-    float ao = mix(0.45, 1.0, smoothstep(0.0, 0.75, v_ht));
-    vec3 sky_amb = mix(u_horizon_color * 0.40, u_zenith_color * 0.62 + vec3(0.08, 0.12, 0.10), 0.5);
-    vec3 lit = albedo * ao * (sky_amb * 0.75 + u_sun_color * ndotl * 1.15);
+    float ao = mix(0.54, 1.08, smoothstep(0.0, 0.78, v_ht));
+    vec3 sky_amb = mix(u_horizon_color * 0.44, u_zenith_color * 0.65 + vec3(0.10, 0.15, 0.10), 0.55);
+    vec3 lit = albedo * ao * (sky_amb * 0.78 + u_sun_color * ndotl * 1.18);
 
     float fog_t = 1.0 - exp(-pow(v_cam_dist / 420.0, 1.55));
     fog_t = clamp(fog_t * 0.84, 0.0, 0.84);
@@ -1084,6 +1192,316 @@ void main()
     lit = mix(lit, fog_col, fog_t);
     lit = lit / (lit + vec3(0.22)) * 1.16;
     frag_color = vec4(clamp(lit, 0.0, 1.0), 1.0);
+}
+)GLSL";
+
+// === 5-LAYER REAL-TIME RIVER WATER SHADER (biome = 7) ===
+// 1. Depth-based coloring + riverbed pebbles + depth-weighted sky reflection
+// 2. River-aligned (across, along) coordinate system following meandering bends
+// 3. 9-tier flow speed zones (1.55x per tier, rigid translation + seamless cross-fade)
+// 4. Dual-layer flow noise normal tilt + underwater riverbed stone refraction
+// 5. 3-layer directional peak glints + Voronoi cellular equidistant caustic web
+const char* kRiverVertexShader = R"GLSL(
+#version 330 core
+
+layout(location = 0) in vec4 a_local_uv;   // xy = local_xy on terrain, z = across (-1..1), w = along_meters
+layout(location = 1) in vec3 a_flow_info;  // xy = local tangent flow direction, z = speed_tier (0..8)
+
+uniform mat4 u_modelview;
+uniform mat4 u_projection;
+uniform vec3 u_terrain_anchor;
+uniform vec2 u_terrain_size;
+uniform float u_terrain_cos_yaw;
+uniform float u_terrain_sin_yaw;
+uniform sampler2D u_terrain_map; // RGBA32F: [world_z, nx, ny, grass_mask]
+uniform float u_time;
+uniform float u_wind_speed;
+
+out vec3 v_world_pos;
+out vec2 v_flow_uv;
+out vec2 v_flow_dir;
+out float v_depth;
+out float v_bank_edge;
+out float v_speed_tier;
+
+void main()
+{
+    vec2 lxy = a_local_uv.xy;
+    vec2 uv = (lxy + u_terrain_size * 0.5) / u_terrain_size;
+    float bed_z = texture(u_terrain_map, clamp(uv, vec2(0.002), vec2(0.998))).x;
+
+    // Water surface sits cleanly at anchor_z - 0.18m above the guaranteed-submerged riverbed
+    float water_z = u_terrain_anchor.z - 0.18;
+    float depth = water_z - bed_z;
+
+    vec2 wxy = u_terrain_anchor.xy + vec2(
+        lxy.x * u_terrain_cos_yaw - lxy.y * u_terrain_sin_yaw,
+        lxy.x * u_terrain_sin_yaw + lxy.y * u_terrain_cos_yaw
+    );
+    vec2 wflow = normalize(vec2(
+        a_flow_info.x * u_terrain_cos_yaw - a_flow_info.y * u_terrain_sin_yaw,
+        a_flow_info.x * u_terrain_sin_yaw + a_flow_info.y * u_terrain_cos_yaw
+    ));
+
+    // Gentle macro surface undulation damped cleanly to 0 at shorelines
+    float spd = max(u_wind_speed, 0.45);
+    float damp = smoothstep(0.04, 0.55, depth);
+    float f1 = a_local_uv.w * 0.42 - u_time * 1.9 * spd + a_local_uv.z * 1.6;
+    float f2 = a_local_uv.w * 0.88 - u_time * 2.8 * spd - a_local_uv.z * 2.8;
+    float wave_z = (sin(f1) * 0.022 + sin(f2) * 0.010) * damp;
+
+    vec3 wpos = vec3(wxy, water_z + wave_z);
+    v_world_pos = wpos;
+    v_flow_uv = vec2(a_local_uv.z * 16.0, a_local_uv.w);
+    v_flow_dir = wflow;
+    v_depth = depth;
+    v_bank_edge = abs(a_local_uv.z);
+    v_speed_tier = a_flow_info.z;
+
+    gl_Position = u_projection * u_modelview * vec4(wpos, 1.0);
+}
+)GLSL";
+
+const char* kRiverFragmentShader = R"GLSL(
+#version 330 core
+
+in vec3 v_world_pos;
+in vec2 v_flow_uv;
+in vec2 v_flow_dir;
+in float v_depth;
+in float v_bank_edge;
+in float v_speed_tier;
+
+uniform vec3 u_camera_pos;
+uniform vec3 u_sun_dir;
+uniform vec3 u_sun_color;
+uniform vec3 u_zenith_color;
+uniform vec3 u_horizon_color;
+uniform float u_time;
+uniform float u_wind_speed;
+
+out vec4 frag_color;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+vec2 hash22(vec2 p) {
+    return vec2(hash21(p), hash21(p + vec2(37.2, 91.7)));
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 3; ++i) {
+        v += a * vnoise(p);
+        p = rot * p * 2.05 + vec2(17.1, 31.7);
+        a *= 0.5;
+    }
+    return v;
+}
+
+// Layer 4: Dual-layer flow noise normal tilt evaluated with rigid translation (zero distortion)
+vec2 dualNoiseSlope(vec2 uv, float shift) {
+    vec2 uvA = uv * 0.42 - vec2(0.0, shift * 1.00);
+    vec2 uvB = uv * 0.88 - vec2(shift * 0.14, shift * 1.48) + vec2(11.3, 5.7);
+    float eps = 0.09;
+    float aC = fbm(uvA);
+    vec2 sA = vec2(fbm(uvA + vec2(eps, 0.0)) - aC, fbm(uvA + vec2(0.0, eps)) - aC) / eps;
+    float bC = fbm(uvB);
+    vec2 sB = vec2(fbm(uvB + vec2(eps, 0.0)) - bC, fbm(uvB + vec2(0.0, eps)) - bC) / eps;
+    return sA * 0.24 + sB * 0.18;
+}
+
+// Smooth Gerstner macro swell in river-aligned coordinates
+vec2 gerstnerSwellSlope(vec2 p, float shift, out float crest_h) {
+    vec2 s = vec2(0.0);
+    crest_h = 0.0;
+    vec2 dirs[4] = vec2[4](
+        normalize(vec2( 0.16,  0.98)),
+        normalize(vec2(-0.24,  0.97)),
+        normalize(vec2( 0.45,  0.89)),
+        normalize(vec2(-0.50,  0.86))
+    );
+    float freqs[4] = float[4](0.46, 0.84, 1.42, 2.35);
+    float amps[4]  = float[4](0.055, 0.036, 0.022, 0.013);
+    for (int i = 0; i < 4; ++i) {
+        float ph = dot(p, dirs[i]) * freqs[i] - shift * (1.25 + float(i) * 0.35) + float(i) * 1.57;
+        s += dirs[i] * (amps[i] * freqs[i] * cos(ph));
+        crest_h += sin(ph) * amps[i];
+    }
+    return s;
+}
+
+// Layer 5A: 3-layer directional wave peak glints (emerge, stretch, split, vanish — no particles)
+float threeLayerWaveGlint(vec2 uv, float shift) {
+    vec2 d1 = normalize(vec2( 0.24,  0.97));
+    vec2 d2 = normalize(vec2(-0.38,  0.92));
+    vec2 d3 = normalize(vec2( 0.62,  0.78));
+    float w1 = vnoise(vec2(dot(uv, d1) * 1.35 - shift * 1.15, dot(uv, vec2(-d1.y, d1.x)) * 0.75));
+    float w2 = vnoise(vec2(dot(uv, d2) * 2.15 - shift * 1.65, dot(uv, vec2(-d2.y, d2.x)) * 1.15) + vec2(7.3, 2.1));
+    float w3 = vnoise(vec2(dot(uv, d3) * 3.40 - shift * 2.25, dot(uv, vec2(-d3.y, d3.x)) * 1.60) + vec2(15.7, 9.4));
+    float sum_peak = (w1 + w2 + w3) * 0.3333;
+    // Extract only the sharpest constructive-interference wave peaks
+    return pow(smoothstep(0.66, 0.90, sum_peak), 2.4);
+}
+
+// Layer 5B: True Voronoi cellular equidistant caustic web (drifting points -> writhing bright net)
+float voronoiCaustic(vec2 p, float t) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = hash22(n + g);
+            // Smoothly drifting Voronoi seed points
+            o = 0.5 + 0.42 * sin(t * 0.85 + 6.28318 * o);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    // Equidistant ridge between two nearest Voronoi cells -> crisp luminous caustic net!
+    float edge = sqrt(d2) - sqrt(d1);
+    return pow(1.0 - smoothstep(0.0, 0.24, edge), 2.6);
+}
+
+// Organic shoreline & rapids foam
+float organicFoamPattern(vec2 uv, float shift) {
+    vec2 p = uv * 0.45 - vec2(0.0, shift * 0.65);
+    vec2 warp = vec2(fbm(p * 0.6), fbm(p * 0.6 + vec2(4.7, 2.3)));
+    vec2 wp = p + (warp - 0.5) * 1.8;
+    float f1 = smoothstep(0.40, 0.78, fbm(wp * 1.05));
+    float f2 = smoothstep(0.38, 0.76, fbm(wp * 2.20));
+    return clamp(f1 * 0.58 + f2 * 0.42, 0.0, 1.0);
+}
+
+void main()
+{
+    if (v_depth <= -0.02) {
+        discard;
+    }
+
+    float depth = max(v_depth, 0.0);
+    vec3 V = normalize(u_camera_pos - v_world_pos);
+    vec3 L = normalize(u_sun_dir);
+    float cam_dist = length(u_camera_pos - v_world_pos);
+    float spd = max(u_wind_speed, 0.55);
+    float t = u_time * spd;
+    float dist_fade = 1.0 - smoothstep(45.0, 260.0, cam_dist) * 0.62;
+
+    // Layer 3: 9-tier flow speed zones (each tier 1.55x faster, rigid translation + seamless cross-fade)
+    float tier0 = floor(clamp(v_speed_tier, 0.0, 8.0));
+    float tier1 = min(tier0 + 1.0, 8.0);
+    float tier_blend = smoothstep(0.12, 0.88, fract(clamp(v_speed_tier, 0.0, 7.999)));
+    float shift0 = t * (0.28 * pow(1.55, tier0));
+    float shift1 = t * (0.28 * pow(1.55, tier1));
+
+    // Layer 2 + 4: River-aligned dual-layer noise + Gerstner normal tilt (cross-faded across speed tiers)
+    float crest0 = 0.0, crest1 = 0.0;
+    vec2 slope0 = dualNoiseSlope(v_flow_uv, shift0) + gerstnerSwellSlope(v_flow_uv, shift0, crest0);
+    vec2 slope1 = dualNoiseSlope(v_flow_uv + vec2(4.3, 1.7), shift1) + gerstnerSwellSlope(v_flow_uv, shift1, crest1);
+    vec2 tot_slope = mix(slope0, slope1, tier_blend);
+    float crest_h = mix(crest0, crest1, tier_blend);
+
+    float slope_amp = mix(0.50, 1.0, smoothstep(0.05, 0.65, depth)) * dist_fade;
+    tot_slope *= slope_amp;
+    vec2 right_dir = vec2(v_flow_dir.y, -v_flow_dir.x);
+    vec3 N = normalize(vec3(-(right_dir * tot_slope.x + v_flow_dir * tot_slope.y), 1.0));
+
+    // Layer 1 + 4: Refracted riverbed stones/pebbles (wobbling via surface normal tilt!)
+    vec2 refr_wp = v_world_pos.xy + N.xy * clamp(depth * 0.45, 0.05, 0.68);
+    float pebble_lg = vnoise(refr_wp * 1.9);
+    float pebble_sm = vnoise(refr_wp * 5.8);
+    float stone_m = smoothstep(0.46, 0.78, pebble_lg * 0.60 + pebble_sm * 0.40);
+    vec3 sand_bed = mix(vec3(0.54, 0.47, 0.36), vec3(0.76, 0.68, 0.52), fbm(refr_wp * 0.32));
+    vec3 stone_col = mix(vec3(0.24, 0.25, 0.24), vec3(0.44, 0.42, 0.37), pebble_sm);
+    vec3 bed_col = mix(sand_bed, stone_col, stone_m * 0.68);
+
+    // Layer 5B: Voronoi cellular caustic net dancing on the refracted riverbed (cross-faded across tiers)
+    vec2 c_uv0 = v_flow_uv * 0.48 - vec2(0.0, shift0 * 0.55) + N.xy * 0.55;
+    vec2 c_uv1 = v_flow_uv * 0.48 - vec2(0.0, shift1 * 0.55) + N.xy * 0.55 + vec2(2.7, 1.3);
+    float caustic = mix(voronoiCaustic(c_uv0, t), voronoiCaustic(c_uv1, t), tier_blend) * exp(-depth * 0.48);
+    vec3 sunlit_bed = bed_col * (0.48 + 0.76 * max(L.z, 0.22))
+                    + u_sun_color * vec3(0.62, 0.98, 0.95) * caustic * 1.15;
+
+    // Layer 1: Depth-based Beer-Lambert extinction (shallow reveals stones -> deep rich blue/teal)
+    vec3 transmittance = exp(-depth * vec3(1.18, 0.38, 0.24));
+    vec3 shallow_col = vec3(0.06, 0.62, 0.64);
+    vec3 deep_col    = vec3(0.015, 0.16, 0.32);
+    vec3 volume_col  = mix(shallow_col, deep_col, smoothstep(0.30, 2.5, depth));
+    vec3 refracted   = sunlit_bed * transmittance + volume_col * (1.0 - transmittance) * (0.50 + 0.66 * max(L.z, 0.2));
+
+    // Backlit subsurface turquoise glow in crests
+    float sss_view = pow(max(dot(V, -L + N * 0.45), 0.0), 3.4);
+    vec3 sss_col = vec3(0.07, 0.72, 0.68) * u_sun_color * (sss_view * 0.52 + smoothstep(0.01, 0.10, crest_h) * 0.24) * smoothstep(0.18, 1.2, depth);
+
+    // Layer 1: Sky & cloud reflection weighted by both Fresnel and water depth (deeper = stronger reflection)
+    float NoV = max(dot(N, V), 0.001);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+    float depth_refl_w = mix(0.28, 1.0, smoothstep(0.06, 1.45, depth));
+    vec3 R = reflect(-V, N);
+    float sky_t = pow(clamp(R.z, 0.0, 1.0), 0.52);
+    vec3 sky_refl = mix(u_horizon_color * 1.08, u_zenith_color * 1.24, sky_t);
+    float cloud_r = smoothstep(0.48, 0.80, fbm(R.xy / max(R.z + 0.18, 0.18) * 1.4 + vec2(t * 0.02, 0.0)));
+    sky_refl = mix(sky_refl, mix(vec3(0.95, 0.97, 1.0), u_sun_color, 0.25), cloud_r * 0.36 * smoothstep(0.05, 0.35, R.z));
+    vec3 bank_refl = vec3(0.08, 0.24, 0.11) * (0.55 + 0.45 * max(L.z, 0.2));
+    float bank_m = smoothstep(0.55, 0.98, v_bank_edge) * (1.0 - smoothstep(0.06, 0.38, R.z));
+    vec3 env_refl = mix(sky_refl, bank_refl, bank_m * 0.45);
+
+    // Layer 5A: 3-layer directional peak glints + GGX sun specular
+    vec3 H = normalize(L + V);
+    float NoH = max(dot(N, H), 0.0);
+    float NoL = max(dot(N, L), 0.0);
+    float spec_tight = pow(NoH, 420.0) * 4.0;
+    float spec_broad = pow(NoH, 46.0) * 0.35;
+    float glint0 = threeLayerWaveGlint(v_flow_uv, shift0);
+    float glint1 = threeLayerWaveGlint(v_flow_uv + vec2(5.1, 2.9), shift1);
+    float wave_glint = mix(glint0, glint1, tier_blend) * (0.45 + 1.85 * pow(NoH, 16.0));
+    vec3 sun_glint = u_sun_color * (spec_tight + spec_broad + wave_glint) * smoothstep(0.02, 0.20, L.z) * (0.35 + 0.65 * NoL);
+
+    float refl_factor = clamp((fresnel * 0.90 + 0.05) * depth_refl_w, 0.0, 0.94);
+    vec3 water_col = mix(refracted + sss_col, env_refl, refl_factor) + sun_glint;
+
+    // Shoreline & fast-tier rapids foam
+    float foam_pat = mix(organicFoamPattern(v_flow_uv, shift0), organicFoamPattern(v_flow_uv + vec2(3.1, 1.9), shift1), tier_blend);
+    float shore_foam = smoothstep(0.36, 0.03, depth) * smoothstep(0.28, 0.72, foam_pat);
+    float rapids_boost = smoothstep(4.5, 7.8, v_speed_tier) * 0.45;
+    float riffle_foam = (smoothstep(0.04, 0.12, crest_h) + rapids_boost) * smoothstep(0.50, 0.84, foam_pat) * 0.55;
+    float foam_m = clamp(shore_foam * 0.88 + riffle_foam, 0.0, 0.88);
+    vec3 foam_col = mix(vec3(0.86, 0.94, 0.98), vec3(0.99, 0.99, 1.00), max(L.z, 0.3)) * (0.68 + 0.42 * u_sun_color);
+    water_col = mix(water_col, foam_col, foam_m);
+
+    // Atmospheric haze + silky shoreline feather
+    float fog_t = 1.0 - exp(-pow(cam_dist / 520.0, 1.55));
+    fog_t = clamp(fog_t * 0.82, 0.0, 0.82);
+    vec3 fog_col = mix(u_horizon_color, u_zenith_color, 0.22);
+    water_col = mix(water_col, fog_col, fog_t);
+    water_col = water_col / (water_col + vec3(0.22)) * 1.16;
+
+    float alpha = clamp(smoothstep(0.0, 0.14, depth) * (0.86 + 0.14 * fresnel + foam_m * 0.25), 0.0, 0.97);
+    frag_color = vec4(clamp(water_col, 0.0, 1.0), alpha);
 }
 )GLSL";
 
@@ -1096,6 +1514,11 @@ struct TreeVertex {
     float x, y, z;
     float nx, ny, nz;
     float part, ht;
+};
+
+struct RiverVertex {
+    float lx, ly, across, along;
+    float fx, fy, speed_tier;
 };
 
 struct TerrainGpuMesh {
@@ -1150,13 +1573,13 @@ struct TerrainGlState {
     GLint g_zenith_color = -1;
     GLint g_horizon_color = -1;
 
-    // 3D Instanced Alpine Pine Forest resources
+    // 3D Instanced Treegen Woodland Forest resources (Spruce, Pine, Birch)
     GLuint tree_program = 0;
     bool attempted_tree_init = false;
-    GLuint tree_vao = 0;
-    GLuint tree_vbo = 0;
-    GLuint tree_ebo = 0;
-    GLsizei tree_index_count = 0;
+    GLuint tree_vao[3] = {0, 0, 0};
+    GLuint tree_vbo[3] = {0, 0, 0};
+    GLuint tree_ebo[3] = {0, 0, 0};
+    GLsizei tree_index_count[3] = {0, 0, 0};
     GLint t_modelview = -1;
     GLint t_projection = -1;
     GLint t_camera_pos = -1;
@@ -1169,10 +1592,33 @@ struct TerrainGlState {
     GLint t_wind_speed = -1;
     GLint t_cell_size = -1;
     GLint t_grid_dim = -1;
+    GLint t_species_id = -1;
     GLint t_sun_dir = -1;
     GLint t_sun_color = -1;
     GLint t_zenith_color = -1;
     GLint t_horizon_color = -1;
+
+    // FFXIV-Level 4-Cascade River Water resources (Creek Valley biome = 7)
+    GLuint river_program = 0;
+    bool attempted_river_init = false;
+    GLuint river_vao = 0;
+    GLuint river_vbo = 0;
+    GLuint river_ebo = 0;
+    GLsizei river_index_count = 0;
+    GLint r_modelview = -1;
+    GLint r_projection = -1;
+    GLint r_camera_pos = -1;
+    GLint r_terrain_anchor = -1;
+    GLint r_terrain_size = -1;
+    GLint r_terrain_cos_yaw = -1;
+    GLint r_terrain_sin_yaw = -1;
+    GLint r_terrain_map = -1;
+    GLint r_time = -1;
+    GLint r_wind_speed = -1;
+    GLint r_sun_dir = -1;
+    GLint r_sun_color = -1;
+    GLint r_zenith_color = -1;
+    GLint r_horizon_color = -1;
 
     // Live tuning & environment
     int biome_mode = 0;
@@ -1369,7 +1815,7 @@ bool ensureGrassProgram() {
 
 bool ensureTreeProgram() {
     TerrainGlState& st = terrainGl();
-    if (st.tree_program != 0 && st.tree_vao != 0) return true;
+    if (st.tree_program != 0 && st.tree_vao[0] != 0) return true;
     if (st.attempted_tree_init) return false;
     st.attempted_tree_init = true;
 
@@ -1411,29 +1857,52 @@ bool ensureTreeProgram() {
     st.t_wind_speed      = glGetUniformLocation(prog, "u_wind_speed");
     st.t_cell_size       = glGetUniformLocation(prog, "u_cell_size");
     st.t_grid_dim        = glGetUniformLocation(prog, "u_grid_dim");
+    st.t_species_id      = glGetUniformLocation(prog, "u_species_id");
     st.t_sun_dir         = glGetUniformLocation(prog, "u_sun_dir");
     st.t_sun_color       = glGetUniformLocation(prog, "u_sun_color");
     st.t_zenith_color    = glGetUniformLocation(prog, "u_zenith_color");
     st.t_horizon_color   = glGetUniformLocation(prog, "u_horizon_color");
 
-    // Build 3-tier Alpine Pine Tree mesh (trunk + 3 conical bough layers)
-    std::vector<TreeVertex> verts;
-    std::vector<uint16_t> idx;
+    // Port all 3 real treegen species from imago/src/viewer/terrain/treegen.ts:
+    //   0 = Spruce (tapered trunk + 4 layered alpine conifer cones)
+    //   1 = Pine   (tall trunk + 3 flattened asymmetric crown clusters)
+    //   2 = Birch  (slender silver-bark trunk + side branch + 3 airy rounded puffs)
     constexpr float kTwoPi = 6.283185307f;
-    constexpr float kMaxH = 11.2f;
+    constexpr float kPi    = 3.1415926535f;
 
-    // Trunk (5-sided tapered cylinder)
-    {
-        constexpr int kSegs = 5;
+    auto uploadSpeciesMesh = [&](int sp, const std::vector<TreeVertex>& verts, const std::vector<uint16_t>& idx) {
+        glGenVertexArrays(1, &st.tree_vao[sp]);
+        glBindVertexArray(st.tree_vao[sp]);
+
+        glGenBuffers(1, &st.tree_vbo[sp]);
+        glBindBuffer(GL_ARRAY_BUFFER, st.tree_vbo[sp]);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(TreeVertex), verts.data(), GL_STATIC_DRAW);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(0));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(3 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(6 * sizeof(float)));
+
+        glGenBuffers(1, &st.tree_ebo[sp]);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st.tree_ebo[sp]);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint16_t), idx.data(), GL_STATIC_DRAW);
+        st.tree_index_count[sp] = static_cast<GLsizei>(idx.size());
+    };
+
+    auto addCylinder = [](std::vector<TreeVertex>& verts, std::vector<uint16_t>& idx,
+                          float x0, float y0, float z0, float r0,
+                          float x1, float y1, float z1, float r1, int segs, float max_h) {
         const uint16_t base_v = static_cast<uint16_t>(verts.size());
-        for (int i = 0; i < kSegs; ++i) {
-            float a = kTwoPi * static_cast<float>(i) / static_cast<float>(kSegs);
+        for (int i = 0; i < segs; ++i) {
+            float a = kTwoPi * static_cast<float>(i) / static_cast<float>(segs);
             float c = std::cos(a), s = std::sin(a);
-            verts.push_back({c * 0.30f, s * 0.30f, 0.0f,  c, s, 0.0f, 0.0f, 0.0f});
-            verts.push_back({c * 0.16f, s * 0.16f, 3.2f,  c, s, 0.0f, 0.0f, 3.2f / kMaxH});
+            verts.push_back({x0 + c * r0, y0 + s * r0, z0, c, s, 0.0f, 0.0f, std::clamp(z0 / max_h, 0.0f, 1.0f)});
+            verts.push_back({x1 + c * r1, y1 + s * r1, z1, c, s, 0.0f, 0.0f, std::clamp(z1 / max_h, 0.0f, 1.0f)});
         }
-        for (int i = 0; i < kSegs; ++i) {
-            int j = (i + 1) % kSegs;
+        for (int i = 0; i < segs; ++i) {
+            int j = (i + 1) % segs;
             uint16_t b0 = base_v + static_cast<uint16_t>(i * 2);
             uint16_t t0 = b0 + 1;
             uint16_t b1 = base_v + static_cast<uint16_t>(j * 2);
@@ -1441,30 +1910,220 @@ bool ensureTreeProgram() {
             idx.push_back(b0); idx.push_back(b1); idx.push_back(t0);
             idx.push_back(b1); idx.push_back(t1); idx.push_back(t0);
         }
+    };
+
+    auto addConeTier = [](std::vector<TreeVertex>& verts, std::vector<uint16_t>& idx,
+                          float z_base, float height, float radius, int segs,
+                          float ao_lo, float ao_hi, float phase) {
+        const uint16_t base_v = static_cast<uint16_t>(verts.size());
+        const float z_tip = z_base + height;
+        const float slope_len = std::hypot(radius, height);
+        const float nr = height / std::max(slope_len, 1e-4f);
+        const float nz = radius / std::max(slope_len, 1e-4f);
+        // Apex vertex
+        verts.push_back({0.0f, 0.0f, z_tip, 0.0f, 0.0f, 1.0f, 1.0f, ao_hi});
+        // Base skirt ring with subtle organic branch lobing
+        for (int i = 0; i < segs; ++i) {
+            float a = kTwoPi * static_cast<float>(i) / static_cast<float>(segs);
+            float lobe = 1.0f + 0.10f * std::sin(a * 4.0f + phase);
+            float c = std::cos(a), s = std::sin(a);
+            float dz = -0.18f * (lobe - 1.0f) * height;
+            verts.push_back({c * radius * lobe, s * radius * lobe, z_base + dz, c * nr, s * nr, nz, 1.0f, ao_lo});
+        }
+        for (int i = 0; i < segs; ++i) {
+            int j = (i + 1) % segs;
+            idx.push_back(base_v);
+            idx.push_back(base_v + 1 + static_cast<uint16_t>(i));
+            idx.push_back(base_v + 1 + static_cast<uint16_t>(j));
+        }
+    };
+
+    auto addFoliagePuff = [](std::vector<TreeVertex>& verts, std::vector<uint16_t>& idx,
+                             float cx, float cy, float cz, float rx, float ry, float rz,
+                             float z_min, float z_max, int rings, int sectors) {
+        const uint16_t base_v = static_cast<uint16_t>(verts.size());
+        const float z_span = std::max(0.01f, z_max - z_min);
+        for (int r = 0; r <= rings; ++r) {
+            float phi = kPi * static_cast<float>(r) / static_cast<float>(rings) - kPi * 0.5f;
+            float cp = std::cos(phi), sp = std::sin(phi);
+            for (int s = 0; s <= sectors; ++s) {
+                float th = kTwoPi * static_cast<float>(s) / static_cast<float>(sectors);
+                float ct = std::cos(th), st_v = std::sin(th);
+                float lobe = 1.0f + 0.13f * std::sin(th * 3.0f + cx * 1.7f) * std::cos(phi * 2.0f + cy * 1.3f);
+                float nx = cp * ct;
+                float ny = cp * st_v;
+                float nz = sp;
+                float px = cx + nx * rx * lobe;
+                float py = cy + ny * ry * lobe;
+                float pz = cz + nz * rz * lobe;
+                float ht = std::clamp(((pz - z_min) / z_span) * 0.72f + (nz * 0.5f + 0.5f) * 0.28f, 0.0f, 1.0f);
+                verts.push_back({px, py, pz, nx, ny, nz, 1.0f, ht});
+            }
+        }
+        const uint16_t stride = static_cast<uint16_t>(sectors + 1);
+        for (int r = 0; r < rings; ++r) {
+            for (int s = 0; s < sectors; ++s) {
+                uint16_t i0 = base_v + static_cast<uint16_t>(r) * stride + static_cast<uint16_t>(s);
+                uint16_t i1 = i0 + 1;
+                uint16_t i2 = i0 + stride;
+                uint16_t i3 = i2 + 1;
+                idx.push_back(i0); idx.push_back(i1); idx.push_back(i2);
+                idx.push_back(i1); idx.push_back(i3); idx.push_back(i2);
+            }
+        }
+    };
+
+    GLint prev_vao = 0, prev_ab = 0, prev_eb = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_ab);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_eb);
+
+    // Species 0: Treegen Spruce (4 layered alpine conifer cones)
+    {
+        std::vector<TreeVertex> verts;
+        std::vector<uint16_t> idx;
+        addCylinder(verts, idx, 0.0f, 0.0f, 0.0f, 0.29f,  0.0f, 0.0f, 4.5f, 0.13f, 7, 10.2f);
+        addConeTier(verts, idx, 2.00f, 3.75f, 2.65f, 10, 0.20f, 0.58f, 0.0f);
+        addConeTier(verts, idx, 4.10f, 3.35f, 2.18f, 10, 0.36f, 0.74f, 0.8f);
+        addConeTier(verts, idx, 6.15f, 2.95f, 1.56f,  9, 0.54f, 0.88f, 1.6f);
+        addConeTier(verts, idx, 7.95f, 2.15f, 0.90f,  8, 0.72f, 1.00f, 2.4f);
+        uploadSpeciesMesh(0, verts, idx);
     }
 
-    // 3 conical pine bough tiers
-    struct ConeTier { float z0, z1, r, phase; };
-    const ConeTier tiers[3] = {
-        {2.2f,  6.2f,  2.75f, 0.0f},
-        {4.6f,  8.8f,  2.15f, 0.52f},
-        {7.0f, 11.2f,  1.38f, 1.04f},
-    };
-    for (const auto& tr : tiers) {
-        constexpr int kSegs = 6;
-        const uint16_t apex_v = static_cast<uint16_t>(verts.size());
-        verts.push_back({0.0f, 0.0f, tr.z1, 0.0f, 0.0f, 1.0f, 1.0f, tr.z1 / kMaxH});
-        const uint16_t ring_v = static_cast<uint16_t>(verts.size());
-        for (int i = 0; i < kSegs; ++i) {
-            float a = tr.phase + kTwoPi * static_cast<float>(i) / static_cast<float>(kSegs);
-            float c = std::cos(a), s = std::sin(a);
-            verts.push_back({c * tr.r, s * tr.r, tr.z0, c * 0.85f, s * 0.85f, 0.52f, 1.0f, tr.z0 / kMaxH});
+    // Species 1: Treegen Pine (tall trunk + 3 flattened asymmetric crown clusters)
+    {
+        std::vector<TreeVertex> verts;
+        std::vector<uint16_t> idx;
+        addCylinder(verts, idx, 0.0f, 0.0f, 0.0f, 0.32f,  0.08f, 0.03f, 6.45f, 0.16f, 7, 8.6f);
+        addCylinder(verts, idx, 0.04f, 0.02f, 4.60f, 0.14f, -0.78f, 0.48f, 5.75f, 0.07f, 5, 8.6f);
+        addFoliagePuff(verts, idx,  0.18f, -0.06f, 6.30f, 2.38f, 2.16f, 1.22f, 4.6f, 8.4f, 5, 8);
+        addFoliagePuff(verts, idx, -0.88f,  0.56f, 5.68f, 1.80f, 1.65f, 0.94f, 4.6f, 8.4f, 5, 8);
+        addFoliagePuff(verts, idx,  0.68f,  0.44f, 7.18f, 1.58f, 1.66f, 0.90f, 4.6f, 8.4f, 5, 8);
+        uploadSpeciesMesh(1, verts, idx);
+    }
+
+    // Species 2: Treegen Birch (slender white-bark trunk + forked branch + 3 airy rounded puffs)
+    {
+        std::vector<TreeVertex> verts;
+        std::vector<uint16_t> idx;
+        addCylinder(verts, idx, 0.0f, 0.0f, 0.0f, 0.20f,  0.04f, 0.02f, 5.50f, 0.10f, 7, 8.2f);
+        addCylinder(verts, idx, 0.02f, 0.01f, 3.25f, 0.09f,  0.86f, 0.20f, 4.95f, 0.05f, 5, 8.2f);
+        addFoliagePuff(verts, idx,  0.00f,  0.00f, 6.12f, 1.86f, 1.74f, 1.66f, 4.0f, 8.0f, 5, 9);
+        addFoliagePuff(verts, idx,  1.12f,  0.30f, 5.25f, 1.38f, 1.26f, 1.14f, 4.0f, 8.0f, 5, 8);
+        addFoliagePuff(verts, idx, -0.94f, -0.44f, 5.62f, 1.18f, 1.18f, 1.04f, 4.0f, 8.0f, 5, 8);
+        uploadSpeciesMesh(2, verts, idx);
+    }
+
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_ab));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(prev_eb));
+    return true;
+}
+
+bool ensureRiverProgram() {
+    TerrainGlState& st = terrainGl();
+    if (st.river_program != 0 && st.river_vao != 0) return true;
+    if (st.attempted_river_init) return false;
+    st.attempted_river_init = true;
+
+    GLuint vs = compileTerrainStage(GL_VERTEX_SHADER, kRiverVertexShader, "RiverVS");
+    GLuint fs = compileTerrainStage(GL_FRAGMENT_SHADER, kRiverFragmentShader, "RiverFS");
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return false;
+    }
+
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024] = {};
+        glGetProgramInfoLog(prog, sizeof(log) - 1, nullptr, log);
+        LL_WARNS("InRealm") << "River shader link failed: " << log << LL_ENDL;
+        glDeleteProgram(prog);
+        return false;
+    }
+
+    st.river_program     = prog;
+    st.r_modelview       = glGetUniformLocation(prog, "u_modelview");
+    st.r_projection      = glGetUniformLocation(prog, "u_projection");
+    st.r_camera_pos      = glGetUniformLocation(prog, "u_camera_pos");
+    st.r_terrain_anchor  = glGetUniformLocation(prog, "u_terrain_anchor");
+    st.r_terrain_size    = glGetUniformLocation(prog, "u_terrain_size");
+    st.r_terrain_cos_yaw = glGetUniformLocation(prog, "u_terrain_cos_yaw");
+    st.r_terrain_sin_yaw = glGetUniformLocation(prog, "u_terrain_sin_yaw");
+    st.r_terrain_map     = glGetUniformLocation(prog, "u_terrain_map");
+    st.r_time            = glGetUniformLocation(prog, "u_time");
+    st.r_wind_speed      = glGetUniformLocation(prog, "u_wind_speed");
+    st.r_sun_dir         = glGetUniformLocation(prog, "u_sun_dir");
+    st.r_sun_color       = glGetUniformLocation(prog, "u_sun_color");
+    st.r_zenith_color    = glGetUniformLocation(prog, "u_zenith_color");
+    st.r_horizon_color   = glGetUniformLocation(prog, "u_horizon_color");
+
+    // Build high-res meandering river ribbon mesh (28 across x 260 along 1000m valley)
+    constexpr int kAcross = 28;
+    constexpr int kAlong  = 260;
+    std::vector<RiverVertex> verts;
+    std::vector<uint32_t> idx;
+    verts.reserve(static_cast<size_t>(kAcross + 1) * (kAlong + 1));
+    idx.reserve(static_cast<size_t>(kAcross) * kAlong * 6);
+
+    float along_dist = 0.0f;
+    float prev_cx = streamCenterX(-500.0f);
+    float prev_ly = -500.0f;
+
+    for (int j = 0; j <= kAlong; ++j) {
+        const float v = static_cast<float>(j) / static_cast<float>(kAlong);
+        const float ly = -500.0f + v * 1000.0f;
+        const float cx = streamCenterX(ly);
+        const float hw = streamHalfWidth(ly) * 1.45f; // extends slightly into wet banks for seamless feathering
+
+        if (j > 0) {
+            along_dist += std::hypot(cx - prev_cx, ly - prev_ly);
         }
-        for (int i = 0; i < kSegs; ++i) {
-            int j = (i + 1) % kSegs;
-            idx.push_back(apex_v);
-            idx.push_back(ring_v + static_cast<uint16_t>(i));
-            idx.push_back(ring_v + static_cast<uint16_t>(j));
+        prev_cx = cx;
+        prev_ly = ly;
+
+        // Tangent flow direction (flowing downstream toward -Y)
+        const float dcx_dly = (streamCenterX(ly + 1.0f) - streamCenterX(ly - 1.0f)) * 0.5f;
+        float fx = -dcx_dly;
+        float fy = -1.0f;
+        const float inv = 1.0f / std::max(std::hypot(fx, fy), 1e-5f);
+        fx *= inv;
+        fy *= inv;
+
+        // Horizontal extrusion along X scaled by sec(theta) = sqrt(1 + dcx_dly^2)
+        // prevents ribbon self-intersection on bends and matches riverbed d_perp 1:1.
+        const float hw_x = hw * std::sqrt(1.0f + dcx_dly * dcx_dly);
+        const float base_hw = streamHalfWidth(ly);
+        // 9-tier speed zone (0..8): narrower channel = faster flow, wider = slower; center faster than banks
+        const float width_fast = std::clamp((22.0f - base_hw) / 10.0f, 0.0f, 1.0f);
+
+        for (int i = 0; i <= kAcross; ++i) {
+            const float across = static_cast<float>(i) / static_cast<float>(kAcross) * 2.0f - 1.0f;
+            const float lx = cx + across * hw_x;
+            const float center_fast = 1.0f - 0.55f * (across * across);
+            const float speed_tier = std::clamp(width_fast * 5.2f + center_fast * 2.8f, 0.0f, 8.0f);
+            verts.push_back({lx, ly, across, along_dist, fx, fy, speed_tier});
+        }
+    }
+
+    const uint32_t row_stride = static_cast<uint32_t>(kAcross + 1);
+    for (int j = 0; j < kAlong; ++j) {
+        for (int i = 0; i < kAcross; ++i) {
+            uint32_t i0 = static_cast<uint32_t>(j) * row_stride + static_cast<uint32_t>(i);
+            uint32_t i1 = i0 + 1;
+            uint32_t i2 = i0 + row_stride;
+            uint32_t i3 = i2 + 1;
+            idx.push_back(i0); idx.push_back(i1); idx.push_back(i2);
+            idx.push_back(i1); idx.push_back(i3); idx.push_back(i2);
         }
     }
 
@@ -1473,24 +2132,22 @@ bool ensureTreeProgram() {
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_ab);
     glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_eb);
 
-    glGenVertexArrays(1, &st.tree_vao);
-    glBindVertexArray(st.tree_vao);
+    glGenVertexArrays(1, &st.river_vao);
+    glBindVertexArray(st.river_vao);
 
-    glGenBuffers(1, &st.tree_vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, st.tree_vbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(TreeVertex), verts.data(), GL_STATIC_DRAW);
+    glGenBuffers(1, &st.river_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, st.river_vbo);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(RiverVertex), verts.data(), GL_STATIC_DRAW);
 
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(0));
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(RiverVertex), reinterpret_cast<void*>(0));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(TreeVertex), reinterpret_cast<void*>(6 * sizeof(float)));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(RiverVertex), reinterpret_cast<void*>(4 * sizeof(float)));
 
-    glGenBuffers(1, &st.tree_ebo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st.tree_ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint16_t), idx.data(), GL_STATIC_DRAW);
-    st.tree_index_count = static_cast<GLsizei>(idx.size());
+    glGenBuffers(1, &st.river_ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st.river_ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(uint32_t), idx.data(), GL_STATIC_DRAW);
+    st.river_index_count = static_cast<GLsizei>(idx.size());
 
     glBindVertexArray(static_cast<GLuint>(prev_vao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_ab));
@@ -1684,7 +2341,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     }
 
     // 2. Render GPU-Instanced 3D Grass / Autumn Wheat / Ferns / Sparse Desert/Snow Scrub
-    const bool draw_3d_grass = (st.biome_mode == 1 || (st.biome_mode >= 4 && st.biome_mode <= 10))
+    const bool draw_3d_grass = (st.biome_mode == 1 || (st.biome_mode >= 4 && st.biome_mode <= 11))
                             && st.grass_height > 0.05f
                             && glDrawElementsInstanced != nullptr
                             && ensureGrassProgram();
@@ -1732,10 +2389,10 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         }
     }
 
-    // 3. Render GPU-Instanced 3D Alpine Pine Forest (Forest Glade biome = 10)
-    if (st.biome_mode == 10 && glDrawElementsInstanced != nullptr && ensureTreeProgram()) {
-        constexpr int kTreeGridDim = 44; // 44x44 = 1,936 alpine pine trees surrounding the 68x68m glade
-        constexpr float kTreeCellSize = 7.6f;
+    // 3. Render GPU-Instanced Treegen-style Organic Woodland Trees (Creek Valley = 7; Forest Glade = 10 uses GLB plant models)
+    if ((st.biome_mode == 7 || st.biome_mode == 11) && glDrawElementsInstanced != nullptr && ensureTreeProgram()) {
+        constexpr int kTreeGridDim = 36; // 36x36 clustered groves around the 68x68m clearing & river valley
+        constexpr float kTreeCellSize = 10.5f;
 
         glUseProgram(st.tree_program);
         glUniformMatrix4fv(st.t_modelview, 1, GL_FALSE, gGLModelView);
@@ -1751,7 +2408,6 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         glUniform3f(st.t_horizon_color, st.horizon_rgb[0], st.horizon_rgb[1], st.horizon_rgb[2]);
         glUniform1i(st.t_terrain_map, 0);
 
-        glBindVertexArray(st.tree_vao);
         glActiveTexture(GL_TEXTURE0);
 
         for (const auto& layer : built_layers_) {
@@ -1764,13 +2420,53 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
             glUniform2f(st.t_terrain_size, layer.size_meters[0], layer.size_meters[1]);
             glUniform1f(st.t_terrain_cos_yaw, std::cos(layer.rotation_yaw_rad));
             glUniform1f(st.t_terrain_sin_yaw, std::sin(layer.rotation_yaw_rad));
-            glDrawElementsInstanced(
-                GL_TRIANGLES,
-                st.tree_index_count,
-                GL_UNSIGNED_SHORT,
-                nullptr,
-                kTreeGridDim * kTreeGridDim
-            );
+            for (int sp = 0; sp < 3; ++sp) {
+                if (st.tree_vao[sp] == 0 || st.tree_index_count[sp] <= 0) continue;
+                glUniform1i(st.t_species_id, sp);
+                glBindVertexArray(st.tree_vao[sp]);
+                glDrawElementsInstanced(
+                    GL_TRIANGLES,
+                    st.tree_index_count[sp],
+                    GL_UNSIGNED_SHORT,
+                    nullptr,
+                    kTreeGridDim * kTreeGridDim
+                );
+            }
+        }
+    }
+
+    // 4. Render FFXIV-Level 4-Cascade Translucent River Water (Creek Valley biome = 7)
+    if ((st.biome_mode == 7 || st.biome_mode == 11) && ensureRiverProgram()) {
+        LLGLState river_blend(GL_BLEND, GL_TRUE);
+        gGL.blendFunc(LLRender::BF_SOURCE_ALPHA, LLRender::BF_ONE_MINUS_SOURCE_ALPHA);
+        LLGLDepthTest river_depth(GL_TRUE, GL_FALSE, GL_LEQUAL);
+
+        glUseProgram(st.river_program);
+        glUniformMatrix4fv(st.r_modelview, 1, GL_FALSE, gGLModelView);
+        glUniformMatrix4fv(st.r_projection, 1, GL_FALSE, gGLProjection);
+        glUniform3f(st.r_camera_pos, camera_pos[0], camera_pos[1], camera_pos[2]);
+        glUniform1f(st.r_time, t_sec);
+        glUniform1f(st.r_wind_speed, st.wind_speed);
+        glUniform3f(st.r_sun_dir, sun_dir.mV[VX], sun_dir.mV[VY], sun_dir.mV[VZ]);
+        glUniform3f(st.r_sun_color, sun_r, sun_g, sun_b);
+        glUniform3f(st.r_zenith_color, st.zenith_rgb[0], st.zenith_rgb[1], st.zenith_rgb[2]);
+        glUniform3f(st.r_horizon_color, st.horizon_rgb[0], st.horizon_rgb[1], st.horizon_rgb[2]);
+        glUniform1i(st.r_terrain_map, 0);
+
+        glBindVertexArray(st.river_vao);
+        glActiveTexture(GL_TEXTURE0);
+
+        for (const auto& layer : built_layers_) {
+            auto it = st.meshes.find(layer.scene_id);
+            if (it == st.meshes.end() || it->second.height_tex == 0) {
+                continue;
+            }
+            glBindTexture(GL_TEXTURE_2D, it->second.height_tex);
+            glUniform3f(st.r_terrain_anchor, layer.anchor_position[0], layer.anchor_position[1], layer.anchor_position[2]);
+            glUniform2f(st.r_terrain_size, layer.size_meters[0], layer.size_meters[1]);
+            glUniform1f(st.r_terrain_cos_yaw, std::cos(layer.rotation_yaw_rad));
+            glUniform1f(st.r_terrain_sin_yaw, std::sin(layer.rotation_yaw_rad));
+            glDrawElements(GL_TRIANGLES, st.river_index_count, GL_UNSIGNED_INT, nullptr);
         }
     }
 
@@ -1785,7 +2481,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
 }
 
 void setInRealmGroundBiome(int biome_mode) {
-    terrainGl().biome_mode = std::clamp(biome_mode, 0, 10);
+    terrainGl().biome_mode = std::clamp(biome_mode, 0, 11);
 }
 
 int getInRealmGroundBiome() {

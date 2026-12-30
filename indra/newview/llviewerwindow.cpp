@@ -2502,32 +2502,9 @@ void LLViewerWindow::initWorldUI()
         gToolBarView->setVisible(true);
     }
 
-    // Don't preload cef instances on low end hardware
-    const F32Gigabytes MIN_PHYSICAL_MEMORY(8);
-    F32Gigabytes physical_mem = LLMemory::getMaxMemKB();
-    if (physical_mem <= 0)
-    {
-        LLMemory::updateMemoryInfo();
-        physical_mem = LLMemory::getMaxMemKB();
-    }
-
-    if (!gNonInteractive)
-    {
-        if (physical_mem > MIN_PHYSICAL_MEMORY)
-        {
-            LL_INFOS() << "Preloading cef instances" << LL_ENDL;
-
-            LLFloaterReg::getInstance("destinations");
-            LLFloaterReg::getInstance("avatar_welcome_pack");
-            LLFloaterReg::getInstance("search");
-            LLFloaterReg::getInstance("marketplace");
-        }
-        else if (gSavedSettings.getBOOL("FirstLoginThisInstall"))
-        {
-            // Preload the welcome pack for first-time login even on low end hardware
-            LLFloaterReg::getInstance("avatar_welcome_pack");
-        }
-    }
+    // InRealm optimization: never preload hidden Chromium/CEF browser instances at startup
+    // (saves ~500MB-1GB RAM and avoids idle SLPlugin.exe processes).
+    LL_INFOS() << "Skipping CEF preloading (InRealm low-memory mode)" << LL_ENDL;
 }
 
 // Destroy the UI

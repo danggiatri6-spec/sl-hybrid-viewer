@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="420"
+ layout="topleft"
+ name="inrealm_inventory"
+ save_rect="true"
+ title="InRealm Inventory (0 LI)"
+ width="360">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_inrealm_inv_header" top="8" width="340">Owned 0-LI Decor Items (Imago Cloud):</text>
+
+    <button height="24" image_color="0.12 0.56 0.72 1" label="Refresh Inventory" label_color="1 1 1 1" layout="topleft" left="10" name="btn_refresh_inventory" top="28" width="166">
+        <button.commit_callback function="InRealmInventory.Refresh" />
+    </button>
+    <button height="24" label="Sync Parcel Instances" layout="topleft" left="184" name="btn_sync_parcel" top="28" width="166">
+        <button.commit_callback function="InRealmInventory.SyncParcel" />
+    </button>
+
+    <scroll_list
+     column_padding="4"
+     draw_heading="true"
+     follows="left|top|right"
+     height="236"
+     layout="topleft"
+     left="10"
+     name="list_inrealm_inventory"
+     top="60"
+     width="340">
+        <scroll_list.columns label="Item" name="name" relative_width="0.52" />
+        <scroll_list.columns label="Type" name="category" relative_width="0.22" />
+        <scroll_list.columns label="Copy" name="copy" relative_width="0.14" />
+        <scroll_list.columns label="Out" name="deployed" relative_width="0.12" />
+    </scroll_list>
+
+    <button height="26" image_color="0.14 0.56 0.36 1" label="Rez at Avatar (0 LI)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_rez_at_avatar" top="304" width="166">
+        <button.commit_callback function="InRealmInventory.Rez" />
+    </button>
+    <button height="26" label="Copy Selected (+0.5m)" layout="topleft" left="184" name="btn_copy_selected_decor" top="304" width="166">
+        <button.commit_callback function="InRealmInventory.CopyInstance" />
+    </button>
+
+    <button height="24" image_color="0.68 0.22 0.22 1" label="Take All Copies on Parcel" label_color="1 1 1 1" layout="topleft" left="10" name="btn_take_all_copies" top="336" width="340">
+        <button.commit_callback function="InRealmInventory.TakeAllSame" />
+    </button>
+
+    <text follows="left|top" height="36" layout="topleft" left="10" name="txt_inrealm_inv_status" top="368" width="340">Ready (Click Refresh Inventory to load 0-LI items)</text>
+</floater>

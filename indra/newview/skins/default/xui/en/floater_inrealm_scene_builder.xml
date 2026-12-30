@@ -3,108 +3,202 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="560"
+ height="598"
  layout="topleft"
  name="inrealm_scene_builder"
  save_rect="true"
  title="编辑器 (Ctrl+Shift+B)"
  width="340">
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_items" top="10" width="320">Scene Objects</text>
-    <scroll_list
-     draw_heading="false"
-     follows="left|top"
-     height="110"
+
+    <tab_container
+     bg_opaque_color="0.16 0.16 0.18 1"
+     follows="left|top|right"
+     height="434"
      layout="topleft"
      left="10"
-     multi_select="false"
-     name="list_scene_items"
-     top="28"
+     name="inrealm_builder_tabs"
+     tab_position="top"
+     top="10"
      width="320">
-        <scroll_list.commit_callback function="InRealmBuilder.Select" />
-    </scroll_list>
 
-    <button height="24" image_color="0.12 0.56 0.72 1" label="+ GLB..." label_color="1 1 1 1" layout="topleft" left="10" name="btn_load_glb" top="144" width="84">
-        <button.commit_callback function="InRealmBuilder.LoadGlb" />
+        <!-- Tab 0: Whole Scene Editing (场景编辑) -->
+        <panel
+         border="true"
+         height="360"
+         label="场景编辑"
+         layout="topleft"
+         name="tab_builder_scene"
+         width="316">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_scene_root" top="10" width="296">Whole Scene Transform (地形 + 水面 + 全部模型)</text>
+            <check_box
+             follows="left|top"
+             height="20"
+             initial_value="false"
+             label="Gizmo 拖动整体场景 (Move Whole Scene)"
+             layout="topleft"
+             left="10"
+             name="chk_move_whole_scene"
+             top="30"
+             width="296" />
+
+            <text follows="left|top" height="16" layout="topleft" left="10" name="lbl_sr_x" top="60" width="38">X 轴:</text>
+            <button height="24" label="-5m" layout="topleft" left="50"  name="btn_sr_xm5" top="57" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x -5" /></button>
+            <button height="24" label="-1m" layout="topleft" left="114" name="btn_sr_xm"  top="57" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x -1" /></button>
+            <button height="24" label="+1m" layout="topleft" left="178" name="btn_sr_xp"  top="57" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x 1" /></button>
+            <button height="24" label="+5m" layout="topleft" left="242" name="btn_sr_xp5" top="57" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x 5" /></button>
+
+            <text follows="left|top" height="16" layout="topleft" left="10" name="lbl_sr_y" top="90" width="38">Y 轴:</text>
+            <button height="24" label="-5m" layout="topleft" left="50"  name="btn_sr_ym5" top="87" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y -5" /></button>
+            <button height="24" label="-1m" layout="topleft" left="114" name="btn_sr_ym"  top="87" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y -1" /></button>
+            <button height="24" label="+1m" layout="topleft" left="178" name="btn_sr_yp"  top="87" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y 1" /></button>
+            <button height="24" label="+5m" layout="topleft" left="242" name="btn_sr_yp5" top="87" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y 5" /></button>
+
+            <text follows="left|top" height="16" layout="topleft" left="10" name="lbl_sr_z" top="120" width="38">高度 Z:</text>
+            <button height="24" label="-2m"   layout="topleft" left="50"  name="btn_sr_zm2" top="117" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z -2" /></button>
+            <button height="24" label="-0.5m" layout="topleft" left="114" name="btn_sr_zm"  top="117" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z -0.5" /></button>
+            <button height="24" label="+0.5m" layout="topleft" left="178" name="btn_sr_zp"  top="117" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z 0.5" /></button>
+            <button height="24" label="+2m"   layout="topleft" left="242" name="btn_sr_zp2" top="117" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z 2" /></button>
+
+            <text follows="left|top" height="16" layout="topleft" left="10" name="lbl_sr_rot" top="150" width="38">旋转:</text>
+            <button height="24" label="-45°" layout="topleft" left="50"  name="btn_sr_ym45" top="147" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw -45" /></button>
+            <button height="24" label="-15°" layout="topleft" left="114" name="btn_sr_ym15" top="147" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw -15" /></button>
+            <button height="24" label="+15°" layout="topleft" left="178" name="btn_sr_yp15" top="147" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw 15" /></button>
+            <button height="24" label="+45°" layout="topleft" left="242" name="btn_sr_yp45" top="147" width="60"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw 45" /></button>
+
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_root_anchor" top="186" width="296">场景锚点 (Root Pivot)</text>
+            <button height="26" image_color="0.78 0.56 0.10 1" label="设当前人物为锚点" label_color="1 1 1 1" layout="topleft" left="10" name="btn_set_root_avatar" top="206" width="144">
+                <button.commit_callback function="InRealmBuilder.SetRootPoint" parameter="avatar" />
+            </button>
+            <button height="26" image_color="0.62 0.46 0.14 1" label="设选中物体为锚点" label_color="1 1 1 1" layout="topleft" left="160" name="btn_set_root_selected" top="206" width="142">
+                <button.commit_callback function="InRealmBuilder.SetRootPoint" parameter="selected" />
+            </button>
+
+            <text follows="left|top" height="60" layout="topleft" left="10" name="txt_scene_edit_hint" top="246" width="296">本页仅对整个场景（地形 + 水面 + 全部模型）做整体平移与旋转，不会误改单个物品位置。&#x0A;如需编辑单个 GLB 物品，请切换到「物体编辑」标签页。</text>
+        </panel>
+
+        <!-- Tab 1: Individual Object Editing (物体编辑) -->
+        <panel
+         border="true"
+         height="410"
+         label="物体编辑"
+         layout="topleft"
+         name="tab_builder_object"
+         width="316">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="8" name="lbl_items" top="6" width="200">Scene Objects (勾选可多选)</text>
+            <button height="18" label="全选" layout="topleft" left="212" name="btn_builder_check_all" top="4" width="46">
+                <button.commit_callback function="InRealmBuilder.CheckAll" parameter="all" />
+            </button>
+            <button height="18" label="清空" layout="topleft" left="262" name="btn_builder_check_none" top="4" width="46">
+                <button.commit_callback function="InRealmBuilder.CheckAll" parameter="none" />
+            </button>
+            <scroll_list
+             draw_heading="false"
+             follows="left|top"
+             height="100"
+             layout="topleft"
+             left="8"
+             multi_select="false"
+             name="list_scene_items"
+             top="24"
+             width="300">
+                <scroll_list.columns name="checked" width="24" />
+                <scroll_list.columns name="label" relative_width="1.0" />
+                <scroll_list.commit_callback function="InRealmBuilder.Select" />
+            </scroll_list>
+
+            <button height="24" image_color="0.12 0.56 0.72 1" label="+ GLB..." label_color="1 1 1 1" layout="topleft" left="8" name="btn_load_glb" top="128" width="76">
+                <button.commit_callback function="InRealmBuilder.LoadGlb" />
+            </button>
+            <button height="24" label="Attach..." layout="topleft" left="88" name="btn_attach_glb" top="128" width="72">
+                <button.commit_callback function="InRealmBuilder.AttachGlb" />
+            </button>
+            <button height="24" image_color="0.14 0.56 0.36 1" label="Copy" label_color="1 1 1 1" layout="topleft" left="164" name="btn_copy_item" top="128" width="68">
+                <button.commit_callback function="InRealmBuilder.Copy" />
+            </button>
+            <button height="24" image_color="0.68 0.22 0.22 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="236" name="btn_delete_item" top="128" width="72">
+                <button.commit_callback function="InRealmBuilder.Delete" />
+            </button>
+
+            <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="8" name="lbl_sibling_instances" top="156" width="300">Same-Item Copies (0 LI):</text>
+            <combo_box
+             follows="left|top"
+             height="22"
+             layout="topleft"
+             left="8"
+             name="combo_same_item_instances"
+             top="172"
+             width="300">
+                <combo_box.commit_callback function="InRealmBuilder.SelectSibling" />
+            </combo_box>
+
+            <button height="24" label="Move to Avatar" layout="topleft" left="8" name="btn_move_avatar" top="200" width="144">
+                <button.commit_callback function="InRealmBuilder.MoveToAvatar" />
+            </button>
+            <button height="24" label="Move" layout="topleft" left="156" name="btn_gizmo_move" top="200" width="48">
+                <button.commit_callback function="InRealmObject.GizmoMode" parameter="move" />
+            </button>
+            <button height="24" label="Rotate" layout="topleft" left="207" name="btn_gizmo_rotate" top="200" width="50">
+                <button.commit_callback function="InRealmObject.GizmoMode" parameter="rotate" />
+            </button>
+            <button height="24" label="Scale" layout="topleft" left="260" name="btn_gizmo_scale" top="200" width="48">
+                <button.commit_callback function="InRealmObject.GizmoMode" parameter="scale" />
+            </button>
+
+            <text follows="left|top" height="14" layout="topleft" left="8" name="lbl_tx" top="232" width="40">X:</text>
+            <button height="22" label="-1m"   layout="topleft" left="48"  name="btn_x_m1" top="230" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -1" /></button>
+            <button height="22" label="-0.2m" layout="topleft" left="114" name="btn_x_m2" top="230" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -0.2" /></button>
+            <button height="22" label="+0.2m" layout="topleft" left="180" name="btn_x_p2" top="230" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 0.2" /></button>
+            <button height="22" label="+1m"   layout="topleft" left="246" name="btn_x_p1" top="230" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 1" /></button>
+
+            <text follows="left|top" height="14" layout="topleft" left="8" name="lbl_ty" top="258" width="40">Y:</text>
+            <button height="22" label="-1m"   layout="topleft" left="48"  name="btn_y_m1" top="256" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -1" /></button>
+            <button height="22" label="-0.2m" layout="topleft" left="114" name="btn_y_m2" top="256" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -0.2" /></button>
+            <button height="22" label="+0.2m" layout="topleft" left="180" name="btn_y_p2" top="256" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 0.2" /></button>
+            <button height="22" label="+1m"   layout="topleft" left="246" name="btn_y_p1" top="256" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 1" /></button>
+
+            <text follows="left|top" height="14" layout="topleft" left="8" name="lbl_tz" top="284" width="40">Z:</text>
+            <button height="22" label="-1m"   layout="topleft" left="48"  name="btn_z_m1" top="282" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -1" /></button>
+            <button height="22" label="-0.2m" layout="topleft" left="114" name="btn_z_m2" top="282" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -0.2" /></button>
+            <button height="22" label="+0.2m" layout="topleft" left="180" name="btn_z_p2" top="282" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 0.2" /></button>
+            <button height="22" label="+1m"   layout="topleft" left="246" name="btn_z_p1" top="282" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 1" /></button>
+
+            <text follows="left|top" height="14" layout="topleft" left="8" name="lbl_rs" top="312" width="40">Rot/S:</text>
+            <button height="22" label="Yaw -15" layout="topleft" left="48"  name="btn_yaw_m" top="310" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw -15" /></button>
+            <button height="22" label="Yaw +15" layout="topleft" left="114" name="btn_yaw_p" top="310" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw 15" /></button>
+            <button height="22" label="Scale -" layout="topleft" left="180" name="btn_scl_m" top="310" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale -0.1" /></button>
+            <button height="22" label="Scale +" layout="topleft" left="246" name="btn_scl_p" top="310" width="62"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale 0.1" /></button>
+
+            <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="8" name="lbl_mat_tex" top="340" width="300">材质贴图 (Material Texture):</text>
+            <combo_box
+             follows="left|top"
+             height="22"
+             layout="topleft"
+             left="8"
+             name="combo_object_material"
+             top="356"
+             width="300" />
+            <button height="24" image_color="0.16 0.48 0.72 1" label="更换贴图..." label_color="1 1 1 1" layout="topleft" left="8" name="btn_replace_tex" top="382" width="146">
+                <button.commit_callback function="InRealmBuilder.ReplaceTexture" />
+            </button>
+            <button height="24" label="恢复原贴图" layout="topleft" left="162" name="btn_reset_tex" top="382" width="146">
+                <button.commit_callback function="InRealmBuilder.ResetTexture" />
+            </button>
+        </panel>
+    </tab_container>
+
+    <!-- Shared Save Footer -->
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_save_title" top="450" width="320">预设 / 场景名称:</text>
+    <line_editor follows="left|top" height="24" layout="topleft" left="10" max_length_bytes="128" name="input_scene_title" top="468" width="320">我的预设</line_editor>
+
+    <button height="26" image_color="0.14 0.62 0.36 1" label="Save (保存当前场景)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_save_current_scene" top="498" width="320">
+        <button.commit_callback function="InRealmBuilder.SaveAsScene" parameter="current" />
     </button>
-    <button height="24" label="Attach..." layout="topleft" left="98" name="btn_attach_glb" top="144" width="80">
-        <button.commit_callback function="InRealmBuilder.AttachGlb" />
-    </button>
-    <button height="24" image_color="0.14 0.56 0.36 1" label="Copy" label_color="1 1 1 1" layout="topleft" left="182" name="btn_copy_item" top="144" width="72">
-        <button.commit_callback function="InRealmBuilder.Copy" />
-    </button>
-    <button height="24" image_color="0.68 0.22 0.22 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="258" name="btn_delete_item" top="144" width="72">
-        <button.commit_callback function="InRealmBuilder.Delete" />
-    </button>
-
-    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="10" name="lbl_sibling_instances" top="174" width="320">Same-Item Copies (0 LI):</text>
-    <combo_box
-     follows="left|top"
-     height="22"
-     layout="topleft"
-     left="10"
-     name="combo_same_item_instances"
-     top="190"
-     width="320">
-        <combo_box.commit_callback function="InRealmBuilder.SelectSibling" />
-    </combo_box>
-
-    <button height="24" label="Move Selected to Avatar" layout="topleft" left="10" name="btn_move_avatar" top="220" width="320">
-        <button.commit_callback function="InRealmBuilder.MoveToAvatar" />
-    </button>
-
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tx" top="250" width="44">X:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_x_m1" top="248" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_x_m2" top="248" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_x_p2" top="248" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_x_p1" top="248" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="x 1" /></button>
-
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_ty" top="276" width="44">Y:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_y_m1" top="274" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_y_m2" top="274" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_y_p2" top="274" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_y_p1" top="274" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="y 1" /></button>
-
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_tz" top="302" width="44">Z:</text>
-    <button height="22" label="-1m"   layout="topleft" left="54"  name="btn_z_m1" top="300" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -1" /></button>
-    <button height="22" label="-0.2m" layout="topleft" left="124" name="btn_z_m2" top="300" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z -0.2" /></button>
-    <button height="22" label="+0.2m" layout="topleft" left="194" name="btn_z_p2" top="300" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 0.2" /></button>
-    <button height="22" label="+1m"   layout="topleft" left="264" name="btn_z_p1" top="300" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="z 1" /></button>
-
-    <text follows="left|top" height="14" layout="topleft" left="10" name="lbl_rs" top="330" width="44">Rot/S:</text>
-    <button height="22" label="Yaw -15" layout="topleft" left="54"  name="btn_yaw_m" top="328" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw -15" /></button>
-    <button height="22" label="Yaw +15" layout="topleft" left="124" name="btn_yaw_p" top="328" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="yaw 15" /></button>
-    <button height="22" label="Scale -" layout="topleft" left="194" name="btn_scl_m" top="328" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale -0.1" /></button>
-    <button height="22" label="Scale +" layout="topleft" left="264" name="btn_scl_p" top="328" width="66"><button.commit_callback function="InRealmBuilder.Transform" parameter="scale 0.1" /></button>
-
-    <check_box
-     follows="left|top"
-     height="18"
-     initial_value="false"
-     label="Move Whole Scene (GLB + Water)"
-     layout="topleft"
-     left="10"
-     name="chk_move_whole_scene"
-     top="350"
-     width="320" />
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_scene_root" top="368" width="320">Whole Scene (Move / Rotate Root):</text>
-    <button height="22" label="X-" layout="topleft" left="10"  name="btn_sr_xm" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x -1" /></button>
-    <button height="22" label="X+" layout="topleft" left="50"  name="btn_sr_xp" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="x 1" /></button>
-    <button height="22" label="Y-" layout="topleft" left="92"  name="btn_sr_ym" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y -1" /></button>
-    <button height="22" label="Y+" layout="topleft" left="132" name="btn_sr_yp" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="y 1" /></button>
-    <button height="22" label="Z-" layout="topleft" left="174" name="btn_sr_zm" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z -0.5" /></button>
-    <button height="22" label="Z+" layout="topleft" left="214" name="btn_sr_zp" top="386" width="38"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="z 0.5" /></button>
-    <button height="22" label="Rot-" layout="topleft" left="256" name="btn_sr_ym15" top="386" width="36"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw -15" /></button>
-    <button height="22" label="Rot+" layout="topleft" left="294" name="btn_sr_yp15" top="386" width="36"><button.commit_callback function="InRealmBuilder.SceneTransform" parameter="yaw 15" /></button>
-
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_save_title" top="414" width="320">预设 / 场景名称:</text>
-    <line_editor follows="left|top" height="24" layout="topleft" left="10" max_length_bytes="128" name="input_scene_title" top="434" width="320">我的预设</line_editor>
-
-    <button height="28" image_color="0.06 0.68 0.72 1" label="保存为我的预设" label_color="1 1 1 1" layout="topleft" left="10" name="btn_save_as_scene" top="468" width="156">
+    <button height="24" image_color="0.06 0.68 0.72 1" label="另存为我的预设" label_color="1 1 1 1" layout="topleft" left="10" name="btn_save_as_scene" top="530" width="156">
         <button.commit_callback function="InRealmBuilder.SaveAsScene" parameter="private" />
     </button>
-    <button height="28" image_color="0.52 0.28 0.82 1" label="发布公用场景" label_color="1 1 1 1" layout="topleft" left="174" name="btn_publish_public_scene" top="468" width="156">
+    <button height="24" image_color="0.52 0.28 0.82 1" label="发布公用场景" label_color="1 1 1 1" layout="topleft" left="174" name="btn_publish_public_scene" top="530" width="156">
         <button.commit_callback function="InRealmBuilder.SaveAsScene" parameter="public" />
     </button>
 
-    <text follows="left|top" height="34" layout="topleft" left="10" name="txt_builder_status" top="508" width="320">Ready (Ctrl+Shift+B to toggle)</text>
+    <text follows="left|top" height="30" layout="topleft" left="10" name="txt_builder_status" top="560" width="320">Ready (Ctrl+Shift+B to toggle)</text>
 </floater>

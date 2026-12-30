@@ -104,6 +104,8 @@
 #include "lllogininstance.h"
 #include "llvvmquery.h"
 #include "inrealm/llinrealmsessionowner.h"
+#include "inrealm/companion/inrealm_sidecar_host.h"
+#include "inrealm/companion/inrealm_companion_sl_adapter.h"
 #include "inrealm_sl_host_bridge.h"
 
 #if LL_VELOPACK
@@ -1190,16 +1192,9 @@ bool LLAppViewer::init()
     gGLActive = false;
 
 #if !LL_LINUX
-    // Launch VVM update check (Linux updater is future work: Velopack port)
-    if (!gSavedSettings.getBOOL("CmdLineSkipUpdater") && !gNonInteractive)
-    {
-        initVVMUpdateCheck();
-    }
-    else
+    // InRealm: Official Linden Lab VVM / SLUpdater disabled so custom Viewer never pulls official installers.
+    LL_INFOS("InitInfo") << "InRealm: Official SLUpdater disabled." << LL_ENDL;
 #endif
-    {
-        LL_WARNS("InitInfo") << "Skipping updater check." << LL_ENDL;
-    }
 
     {
         // Iterate over --leap command-line options. But this is a bit tricky: if
@@ -1579,6 +1574,10 @@ bool LLAppViewer::doFrame()
                     idle();
                 }
 
+                // Drive Sidecar lifecycle and the remote-control deadman on the Viewer main thread.
+                inrealm::companion::InRealmSidecarHost::instance().processFrameTick();
+                inrealm::companion::InRealmCompanionSlAdapter::processFrameTick();
+
                 {
                     LL_PROFILE_ZONE_NAMED_CATEGORY_APP("df resumeMainloopTimeout");
                     resumeMainloopTimeout("df idle");
@@ -1821,6 +1820,9 @@ void LLAppViewer::flushLFSIO()
 
 bool LLAppViewer::cleanup()
 {
+    // Stop the child and release remote controls before Agent and event-pump teardown.
+    inrealm::companion::InRealmSidecarHost::instance().stopBlocking();
+
     hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shutdown();
 
 #if LL_VELOPACK
@@ -5510,13 +5512,9 @@ void LLAppViewer::idle()
         // be sent immediately.
         static LLFrameStatsTimer viewer_stats_timer(SEND_STATS_PERIOD);
 
-        // Update session stats every large chunk of time
-        // *FIX: (?) SAMANTHA
+        // InRealm: Periodic Linden Lab session telemetry upload disabled.
         if (viewer_stats_timer.getElapsedTimeF32() >= SEND_STATS_PERIOD && !gDisconnected)
         {
-            LL_INFOS() << "Transmitting sessions stats" << LL_ENDL;
-            bool include_preferences = false;
-            send_viewer_stats(include_preferences);
             viewer_stats_timer.reset();
         }
 
@@ -6282,6 +6280,9 @@ void LLAppViewer::idleNetwork()
 
 void LLAppViewer::disconnectViewer()
 {
+    // Stop mobile control before the SL Agent begins disconnect cleanup.
+    inrealm::companion::InRealmSidecarHost::instance().stop();
+
     // Must release the Region Changed subscription before gAgent.cleanup().
     getInRealmSessionOwner().stop();
 
@@ -6704,25 +6705,9 @@ void LLAppViewer::metricsSend(bool enable_reporting)
 
     if (LLAppViewer::sTextureFetch)
     {
-        LLViewerRegion * regionp = gAgent.getRegion();
-
-        if (enable_reporting && regionp)
-        {
-            std::string caps_url = regionp->getCapability("ViewerMetrics");
-
-            LLSD sd = gViewerAssetStats->asLLSD(true);
-
-            // Send a report request into 'thread1' to get the rest of the data
-            // and provide some additional parameters while here.
-            LLAppViewer::sTextureFetch->commandSendMetrics(caps_url,
-                                                           gAgentSessionID,
-                                                           gAgentID,
-                                                           sd);
-        }
-        else
-        {
-            LLAppViewer::sTextureFetch->commandDataBreak();
-        }
+        // InRealm: Official Linden Lab ViewerMetrics telemetry upload disabled.
+        (void)enable_reporting;
+        LLAppViewer::sTextureFetch->commandDataBreak();
     }
 
     // Reset even if we can't report.  Rather than gather up a huge chunk of

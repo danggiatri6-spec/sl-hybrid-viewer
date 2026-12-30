@@ -37,6 +37,7 @@
 
 #include "llviewerhelputil.h"
 #include "llviewerhelp.h"
+#include "llweb.h"
 
 // support for secondlife:///app/help/{TOPIC} SLapps
 class LLHelpHandler : public LLCommandHandler
@@ -95,7 +96,12 @@ std::string LLViewerHelp::getURL(const std::string &topic)
 
 void LLViewerHelp::showTopic(const std::string& topic)
 {
-    LLFloaterReg::showInstance("help_browser", topic);
+    // InRealm: Open help in the system browser instead of spawning an embedded CEF help_browser process.
+    const std::string url = getURL(topic);
+    if (!url.empty())
+    {
+        LLWeb::loadURLExternal(url);
+    }
 }
 
 std::string LLViewerHelp::defaultTopic()

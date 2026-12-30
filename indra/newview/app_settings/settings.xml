@@ -179,7 +179,7 @@
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
     <key>AllowTapTapHoldRun</key>
     <map>
@@ -1796,7 +1796,7 @@
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>1</integer>
     </map>
   <key>ConnectAsGod</key>
     <map>
@@ -2885,7 +2885,7 @@
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>1</integer>
+      <integer>0</integer>
     </map>
     <key>EventURL</key>
     <map>
@@ -13337,7 +13337,7 @@
       <key>Type</key>
       <string>U32</string>
       <key>Value</key>
-      <integer>3</integer>
+      <integer>0</integer>
     </map>
     <key>UpdaterWillingToTest</key>
     <map>
@@ -13513,7 +13513,7 @@
       <key>Type</key>
       <string>U32</string>
       <key>Value</key>
-      <integer>1</integer>
+      <integer>0</integer>
     </map>
     <key>UseFreezeFrame</key>
     <map>
@@ -16845,12 +16845,34 @@
       <key>Type</key>
       <string>String</string>
       <key>Value</key>
-      <string>http://127.0.0.1:8000</string>
+      <string>https://inrealm2-api.onrender.com</string>
     </map>
     <key>InRealmGatewayToken</key>
     <map>
       <key>Comment</key>
       <string>InRealm2 Region Gateway Token (X-InRealm-Gateway)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmOwnerApiKey</key>
+    <map>
+      <key>Comment</key>
+      <string>InRealm2 Owner API Key (INREALM_OWNER_API_KEY) for Scene Builder publish/save</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>String</string>
+      <key>Value</key>
+      <string></string>
+    </map>
+    <key>InRealmViewerSecret</key>
+    <map>
+      <key>Comment</key>
+      <string>InRealm2 Cloud SL viewer HMAC secret (INREALM_VIEWER_SECRET)</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

@@ -46,6 +46,7 @@ public:
 
     InRealmTerrainRenderer& terrainRenderer() { return terrain_renderer_; }
     InRealmWaterRenderer& waterRenderer() { return water_renderer_; }
+    const InRealmWaterRenderer& waterRenderer() const { return water_renderer_; }
 
     void renderFrame(double elapsed_seconds, const std::array<float, 3>& camera_pos);
 

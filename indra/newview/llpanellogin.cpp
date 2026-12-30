@@ -935,17 +935,10 @@ void LLPanelLogin::loadLoginPage()
 
     gViewerWindow->setMenuBackgroundColor(false, !LLGridManager::getInstance()->isInProductionGrid());
 
+    // InRealm optimization: disable login background web page so login never spawns CEF / SLPlugin.exe
     if (sInstance->mWebBrowser)
     {
-        if (sInstance->mWebBrowser->getCurrentNavUrl() != login_uri.asString())
-        {
-            LL_DEBUGS("AppInit") << "loading:    " << login_uri << LL_ENDL;
-            sInstance->mWebBrowser->navigateTo(login_uri.asString(), "text/html");
-        }
-    }
-    else
-    {
-        LL_WARNS("AppInit") << "No web browser control for login panel" << LL_ENDL;
+        sInstance->mWebBrowser->setVisible(false);
     }
 }
 

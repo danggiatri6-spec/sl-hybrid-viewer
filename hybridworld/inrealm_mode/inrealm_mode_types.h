@@ -61,6 +61,7 @@ struct TerrainLayerSpec {
     std::string scene_id;
     int revision_number{1};
     std::array<float, 3> anchor_position{0.0f, 0.0f, 0.0f}; // Arbitrary 3D position (supports high-altitude sky layers)
+    float rotation_yaw_rad{0.0f}; // Unified SceneRoot yaw rotation (radians around Z)
     std::array<float, 2> size_meters{256.0f, 256.0f};
     std::array<float, 2> height_range_meters{-10.0f, 50.0f};
     float skirt_depth_meters{8.0f}; // Downward edge skirt for floating sky islands
@@ -84,6 +85,7 @@ struct TerrainLayerSpec {
 struct WaterLayerSpec {
     std::string scene_id;
     std::array<float, 3> anchor_position{0.0f, 0.0f, 0.0f};
+    float rotation_yaw_rad{0.0f}; // Unified SceneRoot yaw rotation (radians around Z)
     float local_water_level_offset{0.0f}; // Relative to anchor_position[2]
     std::array<float, 2> size_meters{256.0f, 256.0f};
     std::array<float, 4> shallow_color{0.18f, 0.68f, 0.72f, 0.65f};

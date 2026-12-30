@@ -75,7 +75,10 @@ bool LLFloaterDirectory::postBuild()
             panel_tab->setFloaterDirectory(this);
         }
     }
-    findChild<LLPanelDirWeb>("panel_dir_web")->setFloaterDirectory(this);
+    if (LLPanelDirWeb* web_tab = findChild<LLPanelDirWeb>("panel_dir_web", false))
+    {
+        web_tab->setFloaterDirectory(this);
+    }
 
     mPanelAvatarp = findChild<LLPanelProfileSecondLife>("panel_profile_secondlife");
     mPanelAvatarp->setAllowEdit(false);

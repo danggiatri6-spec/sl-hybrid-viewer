@@ -16,8 +16,9 @@
  title="AVATAR WELCOME PACK"
  width="530">
     <web_browser
+      left="0"
       top="25"
-      height="438"
+      height="413"
       width="530"
       follows="all"
       name="avatar_picker_contents"

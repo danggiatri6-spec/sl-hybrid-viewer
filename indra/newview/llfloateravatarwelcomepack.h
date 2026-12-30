@@ -40,6 +40,8 @@ class LLFloaterAvatarWelcomePack:
         LLFloaterAvatarWelcomePack(const LLSD& key);
         ~LLFloaterAvatarWelcomePack();
         bool postBuild() override;
+        void onOpen(const LLSD& key) override;
+        void loadWelcomePackURL();
 
         LLMediaCtrl* mAvatarPicker;
 };

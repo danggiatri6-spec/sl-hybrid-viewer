@@ -16,34 +16,34 @@
      name="txt_extra_parcel_msg"
      top="12"
      width="332"
-     word_wrap="true">每个 Parcel 捆绑 Scene 需要单独计费，费用为 65 L$/week，请确认。你也可以选择改绑到你的这个 Parcel。</text>
-    <button
-     height="28"
-     image_color="0.06 0.68 0.72 1"
-     label="Add Parcel (65 L$/week)"
-     label_color="1 1 1 1"
-     layout="topleft"
-     left="14"
-     name="btn_extra_add_parcel"
-     top="76"
-     width="160">
-        <button.commit_callback
-         function="InRealm.ConfirmExtraParcel"
-         parameter="add" />
-    </button>
+     word_wrap="true">你已绑定了其他 Parcel。请选择将原场景转移到此地块（Change Parcel），或为新地块付费开通（Pay for New Parcel，65 L$/week）。</text>
     <button
      height="28"
      image_color="0.22 0.45 0.78 1"
      label="Change Parcel"
      label_color="1 1 1 1"
      layout="topleft"
-     left="186"
+     left="14"
      name="btn_extra_change_parcel"
      top="76"
      width="160">
         <button.commit_callback
          function="InRealm.ConfirmExtraParcel"
          parameter="change" />
+    </button>
+    <button
+     height="28"
+     image_color="0.06 0.68 0.72 1"
+     label="Pay for New Parcel"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="186"
+     name="btn_extra_add_parcel"
+     top="76"
+     width="160">
+        <button.commit_callback
+         function="InRealm.ConfirmExtraParcel"
+         parameter="pay_new" />
     </button>
     <button
      height="24"

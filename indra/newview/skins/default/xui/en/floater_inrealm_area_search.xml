@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="true"
+ height="430"
+ layout="topleft"
+ min_height="340"
+ min_width="440"
+ name="inrealm_area_search"
+ save_rect="true"
+ title="Area Search (区域物体扫描)"
+ width="480">
+    <line_editor
+     follows="left|top|right"
+     height="22"
+     label="输入物体名称关键词过滤..."
+     layout="topleft"
+     left="10"
+     name="input_area_search_filter"
+     top="10"
+     width="368">
+        <line_editor.commit_callback function="InRealmAreaSearch.Refresh" />
+    </line_editor>
+    <button
+     follows="top|right"
+     height="22"
+     image_color="0.06 0.68 0.72 1"
+     label="Refresh"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="384"
+     name="btn_area_search_refresh"
+     top="10"
+     width="86">
+        <button.commit_callback function="InRealmAreaSearch.Refresh" />
+    </button>
+
+    <button
+     follows="left|top"
+     height="20"
+     label="全部 (All)"
+     layout="topleft"
+     left="10"
+     name="btn_area_filter_all"
+     top="38"
+     width="86">
+        <button.commit_callback function="InRealmAreaSearch.Filter" parameter="all" />
+    </button>
+    <button
+     follows="left|top"
+     height="20"
+     label="SL 物体"
+     layout="topleft"
+     left="102"
+     name="btn_area_filter_sl"
+     top="38"
+     width="86">
+        <button.commit_callback function="InRealmAreaSearch.Filter" parameter="sl" />
+    </button>
+    <button
+     follows="left|top"
+     height="20"
+     label="InRealm GLB"
+     layout="topleft"
+     left="194"
+     name="btn_area_filter_glb"
+     top="38"
+     width="100">
+        <button.commit_callback function="InRealmAreaSearch.Filter" parameter="glb" />
+    </button>
+    <text
+     follows="left|top|right"
+     height="18"
+     layout="topleft"
+     left="302"
+     name="txt_area_search_count"
+     top="40"
+     width="168">0 objects</text>
+
+    <scroll_list
+     column_padding="4"
+     draw_heading="true"
+     follows="all"
+     height="316"
+     layout="topleft"
+     left="10"
+     multi_select="false"
+     name="list_area_search_results"
+     top="64"
+     width="460">
+        <scroll_list.columns label="类型" name="type" width="52" />
+        <scroll_list.columns label="物体名称" name="name" relative_width="0.56" />
+        <scroll_list.columns label="距离" name="dist" width="64" />
+        <scroll_list.columns label="坐标 (X,Y,Z)" name="pos" relative_width="0.44" />
+    </scroll_list>
+
+    <button
+     follows="left|bottom"
+     height="26"
+     image_color="0.16 0.50 0.78 1"
+     label="镜头聚焦 (Zoom)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="10"
+     name="btn_area_zoom"
+     top="392"
+     width="146">
+        <button.commit_callback function="InRealmAreaSearch.Action" parameter="zoom" />
+    </button>
+    <button
+     follows="left|bottom"
+     height="26"
+     image_color="0.14 0.56 0.36 1"
+     label="传送过去 (TP)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="164"
+     name="btn_area_tp"
+     top="392"
+     width="146">
+        <button.commit_callback function="InRealmAreaSearch.Action" parameter="tp" />
+    </button>
+    <button
+     follows="left|bottom|right"
+     height="26"
+     image_color="0.48 0.36 0.72 1"
+     label="选中编辑 (Select)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="318"
+     name="btn_area_select"
+     top="392"
+     width="152">
+        <button.commit_callback function="InRealmAreaSearch.Action" parameter="select" />
+    </button>
+</floater>

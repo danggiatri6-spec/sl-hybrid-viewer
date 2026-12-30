@@ -57,6 +57,7 @@
 #include "inrealm_imago_decor_client.h"
 #include "lllineeditor.h"
 #include "llscrolllistctrl.h"
+#include "lltabcontainer.h"
 #include "llavataractions.h"
 #include "llcompilequeue.h"
 #include "llconsole.h"
@@ -10037,6 +10038,9 @@ void initialize_menus()
     LL_PROFILE_ZONE_SCOPED;
 
     LLFloaterReg::add("inrealm_control", "floater_inrealm_control.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_scene_settings", "floater_inrealm_scene_settings.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto cached_scenes_by_id = std::make_shared<std::unordered_map<std::string, hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>>();
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ToggleMode",
         [](LLUICtrl*, const LLSD&) {
@@ -10056,7 +10060,7 @@ void initialize_menus()
             }
         });
 
-    auto refresh_scenes_list = []() {
+    auto refresh_scenes_list = [cached_scenes_by_id]() {
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
         {
             if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
@@ -10065,7 +10069,7 @@ void initialize_menus()
             }
         }
         hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
-            [](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
+            [cached_scenes_by_id](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
                 LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
                 if (!fl) return;
                 auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
@@ -10074,6 +10078,11 @@ void initialize_menus()
                 {
                     if (txt) txt->setText("Load failed: " + err);
                     return;
+                }
+                cached_scenes_by_id->clear();
+                for (const auto& sc : scenes)
+                {
+                    (*cached_scenes_by_id)[sc.id] = sc;
                 }
                 if (list)
                 {
@@ -10154,7 +10163,7 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FilterScenes",
-        [refresh_scenes_list](LLUICtrl*, const LLSD& param) {
+        [refresh_scenes_list, cached_scenes_by_id](LLUICtrl*, const LLSD& param) {
             const std::string filter = (param.asString() == "private") ? "private" : "public";
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
             {
@@ -10164,7 +10173,7 @@ void initialize_menus()
                 }
             }
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
-                [filter](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
+                [filter, cached_scenes_by_id](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
                     LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
                     if (!fl) return;
                     auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
@@ -10173,6 +10182,11 @@ void initialize_menus()
                     {
                         if (txt) txt->setText("Load failed: " + err);
                         return;
+                    }
+                    cached_scenes_by_id->clear();
+                    for (const auto& sc : scenes)
+                    {
+                        (*cached_scenes_by_id)[sc.id] = sc;
                     }
                     if (list)
                     {
@@ -10202,6 +10216,131 @@ void initialize_menus()
                         if (txt) txt->setText("Loaded " + std::to_string(shown) + " " + filter + " scene(s)");
                     }
                 });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenSceneSettings",
+        [cached_scenes_by_id](LLUICtrl*, const LLSD&) {
+            std::string scene_id;
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            {
+                if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
+                {
+                    if (auto* sel = list->getFirstSelected())
+                    {
+                        scene_id = sel->getValue().asString();
+                    }
+                }
+            }
+            if (scene_id.empty())
+            {
+                scene_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
+            }
+
+            hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary summary;
+            summary.id = scene_id;
+            summary.title = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->currentSceneTitle();
+            if (summary.title.empty()) summary.title = "Active Scene";
+            if (!scene_id.empty())
+            {
+                auto it = cached_scenes_by_id->find(scene_id);
+                if (it != cached_scenes_by_id->end())
+                {
+                    summary = it->second;
+                }
+            }
+
+            LLFloater* sf = LLFloaterReg::showInstance("inrealm_scene_settings");
+            if (!sf) return;
+            sf->setTitle("Setting - " + summary.title);
+            if (auto* header = sf->findChild<LLTextBox>("txt_settings_scene_title"))
+            {
+                header->setText(summary.title);
+            }
+            if (auto* tabs = sf->findChild<LLTabContainer>("inrealm_scene_settings_tabs"))
+            {
+                LLPanel* p_sky    = tabs->getPanelByName("tab_cap_sky");
+                LLPanel* p_ocean  = tabs->getPanelByName("tab_cap_ocean");
+                LLPanel* p_lake   = tabs->getPanelByName("tab_cap_lake");
+                LLPanel* p_river  = tabs->getPanelByName("tab_cap_river");
+                LLPanel* p_season = tabs->getPanelByName("tab_cap_season");
+                LLPanel* p_wind   = tabs->getPanelByName("tab_cap_wind");
+                LLPanel* p_fscale = tabs->getPanelByName("tab_cap_foliage_scale");
+                LLPanel* p_editor = tabs->getPanelByName("tab_cap_editor");
+
+                const bool show_lake = summary.cap_lake || (summary.cap_river_lake && !summary.cap_river);
+                const bool show_river = summary.cap_river;
+                const bool show_wind = summary.cap_wind || summary.cap_season;
+                const bool show_fscale = summary.cap_foliage_scale || summary.cap_season;
+                if (p_sky)    tabs->setTabVisibility(p_sky,    summary.cap_sky);
+                if (p_ocean)  tabs->setTabVisibility(p_ocean,  summary.cap_ocean);
+                if (p_lake)   tabs->setTabVisibility(p_lake,   show_lake);
+                if (p_river)  tabs->setTabVisibility(p_river,  show_river);
+                if (p_season) tabs->setTabVisibility(p_season, summary.cap_season);
+                if (p_wind)   tabs->setTabVisibility(p_wind,   show_wind);
+                if (p_fscale) tabs->setTabVisibility(p_fscale, show_fscale);
+                if (p_editor) tabs->setTabVisibility(p_editor, true);
+
+                if (p_sky && summary.cap_sky)                    tabs->selectTabPanel(p_sky);
+                else if (p_ocean && summary.cap_ocean)           tabs->selectTabPanel(p_ocean);
+                else if (p_lake && show_lake)                    tabs->selectTabPanel(p_lake);
+                else if (p_river && show_river)                  tabs->selectTabPanel(p_river);
+                else if (p_season && summary.cap_season)         tabs->selectTabPanel(p_season);
+                else if (p_wind && show_wind)                    tabs->selectTabPanel(p_wind);
+                else if (p_fscale && show_fscale)                tabs->selectTabPanel(p_fscale);
+                else if (p_editor)                               tabs->selectTabPanel(p_editor);
+            }
+            if (LLUICtrl* ll = sf->findChild<LLUICtrl>("slider_lake_level"))
+            {
+                ll->setValue(hybridworld::inrealm::getLiveWaterLevelOffset());
+            }
+            if (LLUICtrl* rl = sf->findChild<LLUICtrl>("slider_river_level"))
+            {
+                rl->setValue(hybridworld::inrealm::getLiveWaterLevelOffset());
+            }
+            if (LLUICtrl* ss = sf->findChild<LLUICtrl>("slider_inrealm_season_strength"))
+            {
+                ss->setValue(hybridworld::inrealm::getInRealmGlbSeasonStrength());
+            }
+            if (LLUICtrl* w = sf->findChild<LLUICtrl>("slider_inrealm_wind"))
+            {
+                w->setValue(hybridworld::inrealm::getInRealmGlbWindStrength());
+            }
+            if (LLUICtrl* fs = sf->findChild<LLUICtrl>("slider_inrealm_foliage_scale"))
+            {
+                fs->setValue(hybridworld::inrealm::getInRealmGlbFoliageScale());
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Season",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string season = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm season " + season, 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.WindPreset",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string v = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm wind " + v, 0);
+            if (LLFloater* sf = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (LLUICtrl* s = sf->findChild<LLUICtrl>("slider_inrealm_wind"))
+                {
+                    s->setValue(static_cast<F32>(std::atof(v.c_str())));
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FoliageScalePreset",
+        [](LLUICtrl*, const LLSD& param) {
+            const std::string v = param.asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm foliage_scale " + v, 0);
+            if (LLFloater* sf = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (LLUICtrl* s = sf->findChild<LLUICtrl>("slider_inrealm_foliage_scale"))
+                {
+                    s->setValue(static_cast<F32>(std::atof(v.c_str())));
+                }
+            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.DeletePrivateScene",
@@ -10249,7 +10388,30 @@ void initialize_menus()
     auto pending_rez_custom_z = std::make_shared<std::optional<float>>();
     auto has_confirmed_initial_rez_alt = std::make_shared<bool>(false);
 
-    auto run_rez_scene = [pending_rez_scene_id, pending_rez_custom_z](const std::string& scene_id, std::optional<float> custom_z, bool confirm_extra = false) {
+    auto open_inrealm_pay_dialog = []() {
+        // Fixed payee avatar: dreamhomeco
+        static const LLUUID kInRealmPayeeAvatar("9c294d77-bd82-4edd-a638-435ec50196d8");
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+        {
+            if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
+            {
+                txt->setValue("L$65/week per parcel. Enter amount to pay dreamhomeco.");
+            }
+        }
+        LLNotificationsUtil::add("SystemMessageTip",
+            LLSD().with("MESSAGE", "InRealm: Each parcel is L$65/week. Enter your L$ amount to pay dreamhomeco — access & key bind automatically!"));
+        LLFloaterPayUtil::payDirectly(
+            [](const LLUUID& target_id, LLViewerRegion* region, S32 amount, bool is_group, S32 transaction_type, const std::string& description) {
+                if (amount <= 0 || !region) return;
+                give_money(target_id, region, amount, is_group, transaction_type, description);
+                hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                    "/inrealm direct_pay " + std::to_string(amount), 0);
+            },
+            kInRealmPayeeAvatar,
+            false);
+    };
+
+    auto run_rez_scene = [pending_rez_scene_id, pending_rez_custom_z, open_inrealm_pay_dialog](const std::string& scene_id, std::optional<float> custom_z, bool confirm_extra = false) {
         *pending_rez_scene_id = scene_id;
         *pending_rez_custom_z = custom_z;
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
@@ -10261,10 +10423,19 @@ void initialize_menus()
         }
         hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
             scene_id,
-            [](bool ok, const std::string& msg) {
+            [open_inrealm_pay_dialog](bool ok, const std::string& msg) {
                 if (!ok && msg.find("EXTRA_PARCEL_FEE_REQUIRED") != std::string::npos)
                 {
                     LLFloaterReg::showInstance("inrealm_extra_parcel");
+                }
+                else if (!ok && (msg.find("402") != std::string::npos ||
+                                 msg.find("Payment Required") != std::string::npos ||
+                                 msg.find("trial ended") != std::string::npos ||
+                                 msg.find("Pay for InRealm Scene") != std::string::npos ||
+                                 msg.find("429") != std::string::npos ||
+                                 msg.find("欠费") != std::string::npos))
+                {
+                    open_inrealm_pay_dialog();
                 }
                 if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
                 {
@@ -10279,13 +10450,17 @@ void initialize_menus()
     };
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmExtraParcel",
-        [pending_rez_scene_id, pending_rez_custom_z, run_rez_scene](LLUICtrl*, const LLSD& param) {
+        [pending_rez_scene_id, pending_rez_custom_z, run_rez_scene, open_inrealm_pay_dialog](LLUICtrl*, const LLSD& param) {
             const std::string action = param.asString();
             if (LLFloater* ef = LLFloaterReg::findInstance("inrealm_extra_parcel"))
             {
                 ef->closeFloater();
             }
-            if (action == "add" && !pending_rez_scene_id->empty())
+            if (action == "pay_new")
+            {
+                open_inrealm_pay_dialog();
+            }
+            else if (action == "add" && !pending_rez_scene_id->empty())
             {
                 run_rez_scene(*pending_rez_scene_id, *pending_rez_custom_z, true);
             }
@@ -10323,11 +10498,12 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmRezAltitude",
         [pending_rez_scene_id, has_confirmed_initial_rez_alt, run_rez_scene](LLUICtrl*, const LLSD&) {
-            float alt_z = 20.0f;
+            float av_z = 20.0f;
             if (LLViewerRegion* reg = gAgent.getRegion())
             {
-                alt_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
+                av_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
             }
+            float alt_z = av_z;
             if (LLFloater* rf = LLFloaterReg::findInstance("inrealm_rez_altitude"))
             {
                 if (auto* ed = rf->findChild<LLLineEditor>("input_rez_altitude"))
@@ -10337,6 +10513,18 @@ void initialize_menus()
                         LLStringUtil::trim(raw);
                         if (!raw.empty()) alt_z = std::clamp(std::stof(raw), 0.0f, 4096.0f);
                     } catch (...) {}
+                }
+                if (std::fabs(alt_z - av_z) > 100.0f)
+                {
+                    if (LLFloater* ctrl = LLFloaterReg::findInstance("inrealm_control"))
+                    {
+                        if (auto* txt = ctrl->findChild<LLTextBox>("txt_scene_tab_status"))
+                        {
+                            txt->setText(llformat("高度不得偏离当前位置 >100m（允许 %.1f ~ %.1f）",
+                                std::max(0.0f, av_z - 100.0f), std::min(4096.0f, av_z + 100.0f)));
+                        }
+                    }
+                    return;
                 }
                 rf->closeFloater();
             }
@@ -10416,87 +10604,93 @@ void initialize_menus()
         }
     }
 
+    auto set_inrealm_slider_value = [](const std::string& name, F32 value) {
+        if (LLFloater* sf = LLFloaterReg::findInstance("inrealm_scene_settings"))
+        {
+            if (LLUICtrl* c = sf->findChild<LLUICtrl>(name)) c->setValue(value);
+        }
+        if (LLFloater* cf = LLFloaterReg::findInstance("inrealm_control"))
+        {
+            if (LLUICtrl* c = cf->findChild<LLUICtrl>(name)) c->setValue(value);
+        }
+    };
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Weather",
-        [](LLUICtrl*, const LLSD& param) {
+        [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string weather = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm weather " + weather, 0);
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
-            {
-                if (weather == "overcast") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.45f);
-                else if (weather == "rain") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.75f);
-                else if (weather == "snow") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(1.35f);
-                else if (weather == "storm") floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(2.25f);
-                else floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
-            }
+            if (weather == "overcast") set_inrealm_slider_value("slider_inrealm_cloud", 1.45f);
+            else if (weather == "rain") set_inrealm_slider_value("slider_inrealm_cloud", 1.75f);
+            else if (weather == "snow") set_inrealm_slider_value("slider_inrealm_cloud", 1.35f);
+            else if (weather == "storm") set_inrealm_slider_value("slider_inrealm_cloud", 2.25f);
+            else set_inrealm_slider_value("slider_inrealm_cloud", 0.72f);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Preset",
-        [](LLUICtrl* ctrl, const LLSD& param) {
+        [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string preset = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm preset " + preset, 0);
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            if (preset == "lake")
             {
-                if (preset == "lake")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.10f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(0.68f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(0.35f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.45f);
-                }
-                else if (preset == "river")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.22f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.45f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(0.90f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.65f);
-                }
-                else if (preset == "storm")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(1.25f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.65f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(2.20f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(2.10f);
-                }
-                else
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.48f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_speed")->setValue(1.05f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_foam")->setValue(1.25f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
-                }
+                set_inrealm_slider_value("slider_inrealm_wave", 0.10f);
+                set_inrealm_slider_value("slider_inrealm_speed", 0.68f);
+                set_inrealm_slider_value("slider_inrealm_foam", 0.35f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.45f);
+                set_inrealm_slider_value("slider_lake_wave", 0.10f);
+                set_inrealm_slider_value("slider_lake_speed", 0.68f);
+            }
+            else if (preset == "river")
+            {
+                set_inrealm_slider_value("slider_inrealm_wave", 0.22f);
+                set_inrealm_slider_value("slider_inrealm_speed", 1.45f);
+                set_inrealm_slider_value("slider_inrealm_foam", 0.90f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.65f);
+                set_inrealm_slider_value("slider_lake_wave", 0.22f);
+                set_inrealm_slider_value("slider_lake_speed", 1.45f);
+            }
+            else if (preset == "storm")
+            {
+                set_inrealm_slider_value("slider_inrealm_wave", 1.25f);
+                set_inrealm_slider_value("slider_inrealm_speed", 1.65f);
+                set_inrealm_slider_value("slider_inrealm_foam", 2.20f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 2.10f);
+            }
+            else
+            {
+                set_inrealm_slider_value("slider_inrealm_wave", 0.48f);
+                set_inrealm_slider_value("slider_inrealm_speed", 1.05f);
+                set_inrealm_slider_value("slider_inrealm_foam", 1.25f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.72f);
             }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Time",
-        [](LLUICtrl*, const LLSD& param) {
+        [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string t = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm time " + t, 0);
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            if (t == "morning")
             {
-                if (t == "morning")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.20f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.40f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.72f);
-                }
-                else if (t == "evening")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.06f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.85f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.80f);
-                }
-                else if (t == "night")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(-0.24f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(1.45f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.28f);
-                }
-                else
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_sun")->setValue(0.66f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_stars")->setValue(0.30f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_cloud")->setValue(0.68f);
-                }
+                set_inrealm_slider_value("slider_inrealm_sun", 0.20f);
+                set_inrealm_slider_value("slider_inrealm_stars", 0.40f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.72f);
+            }
+            else if (t == "evening")
+            {
+                set_inrealm_slider_value("slider_inrealm_sun", 0.06f);
+                set_inrealm_slider_value("slider_inrealm_stars", 0.85f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.80f);
+            }
+            else if (t == "night")
+            {
+                set_inrealm_slider_value("slider_inrealm_sun", -0.24f);
+                set_inrealm_slider_value("slider_inrealm_stars", 1.45f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.28f);
+            }
+            else
+            {
+                set_inrealm_slider_value("slider_inrealm_sun", 0.66f);
+                set_inrealm_slider_value("slider_inrealm_stars", 0.30f);
+                set_inrealm_slider_value("slider_inrealm_cloud", 0.68f);
             }
         });
 
@@ -10513,27 +10707,8 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PayForParcel",
-        [](LLUICtrl*, const LLSD&) {
-            // Fixed payee avatar: dreamhomeco
-            static const LLUUID kInRealmPayeeAvatar("9c294d77-bd82-4edd-a638-435ec50196d8");
-            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
-            {
-                if (auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status"))
-                {
-                    txt->setValue("L$65/week per parcel. Enter amount to pay dreamhomeco.");
-                }
-            }
-            LLNotificationsUtil::add("SystemMessageTip",
-                LLSD().with("MESSAGE", "InRealm: Each parcel is L$65/week. Enter your L$ amount to pay dreamhomeco — access & key bind automatically!"));
-            LLFloaterPayUtil::payDirectly(
-                [](const LLUUID& target_id, LLViewerRegion* region, S32 amount, bool is_group, S32 transaction_type, const std::string& description) {
-                    if (amount <= 0 || !region) return;
-                    give_money(target_id, region, amount, is_group, transaction_type, description);
-                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
-                        "/inrealm direct_pay " + std::to_string(amount), 0);
-                },
-                kInRealmPayeeAvatar,
-                false);
+        [open_inrealm_pay_dialog](LLUICtrl*, const LLSD&) {
+            open_inrealm_pay_dialog();
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Filter",
@@ -10543,31 +10718,25 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.WaterStyle",
-        [](LLUICtrl*, const LLSD& param) {
+        [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string style = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm water_style " + style, 0);
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            if (style == "glass")
             {
-                if (style == "glass")
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.20f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_shore")->setValue(0.45f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.82f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(0.72f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.08f);
-                    if (LLUICtrl* sb = floater->findChild<LLUICtrl>("slider_inrealm_seabed_range"))
-                    {
-                        sb->setValue(35.0f);
-                    }
-                }
-                else
-                {
-                    floater->getChild<LLUICtrl>("slider_inrealm_wave")->setValue(0.48f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_shore")->setValue(1.00f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_opacity")->setValue(0.94f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_reflect")->setValue(0.92f);
-                    floater->getChild<LLUICtrl>("slider_inrealm_water_hue")->setValue(0.25f);
-                }
+                set_inrealm_slider_value("slider_inrealm_wave", 0.20f);
+                set_inrealm_slider_value("slider_inrealm_shore", 0.45f);
+                set_inrealm_slider_value("slider_inrealm_opacity", 0.82f);
+                set_inrealm_slider_value("slider_inrealm_reflect", 0.72f);
+                set_inrealm_slider_value("slider_inrealm_water_hue", 0.08f);
+                set_inrealm_slider_value("slider_inrealm_seabed_range", 35.0f);
+            }
+            else
+            {
+                set_inrealm_slider_value("slider_inrealm_wave", 0.48f);
+                set_inrealm_slider_value("slider_inrealm_shore", 1.00f);
+                set_inrealm_slider_value("slider_inrealm_opacity", 0.94f);
+                set_inrealm_slider_value("slider_inrealm_reflect", 0.92f);
+                set_inrealm_slider_value("slider_inrealm_water_hue", 0.25f);
             }
         });
 
@@ -10628,6 +10797,224 @@ void initialize_menus()
         });
 
     LLFloaterReg::add("inrealm_scene_builder", "floater_inrealm_scene_builder.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_area_search", "floater_inrealm_area_search.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto area_search_filter_mode = std::make_shared<std::string>("all");
+    auto refresh_area_search_ui = [area_search_filter_mode]() {
+        LLFloater* fl = LLFloaterReg::findInstance("inrealm_area_search");
+        if (!fl) return;
+        auto* list = fl->findChild<LLScrollListCtrl>("list_area_search_results");
+        if (!list) return;
+
+        std::string kw;
+        if (auto* ed = fl->findChild<LLLineEditor>("input_area_search_filter"))
+        {
+            kw = ed->getText();
+            LLStringUtil::toLower(kw);
+        }
+
+        const LLVector3 av_agent = gAgent.getPositionAgent();
+        LLViewerRegion* cur_region = gAgent.getRegion();
+        const std::string mode = *area_search_filter_mode;
+
+        struct AreaRow {
+            std::string row_id;   // "sl:<uuid>" or "glb:<index>"
+            std::string type_tag; // "[SL]" or "[GLB]"
+            std::string name;
+            float dist = 0.0f;
+            float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        };
+        std::vector<AreaRow> results;
+        results.reserve(256);
+
+        // 1. Scan InRealm GLB objects
+        if (mode == "all" || mode == "glb")
+        {
+            auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            const auto items = b.itemsSnapshot();
+            const auto anchor = b.anchorPosition();
+            const float wy = b.worldYawRad();
+            const float cw = std::cos(wy), sw = std::sin(wy);
+            for (int i = 0; i < static_cast<int>(items.size()); ++i)
+            {
+                const auto& it = items[i];
+                std::string lname = it.name;
+                LLStringUtil::toLower(lname);
+                if (!kw.empty() && lname.find(kw) == std::string::npos) continue;
+
+                const float wx = anchor[0] + (it.position[0] * cw - it.position[1] * sw);
+                const float wy_p = anchor[1] + (it.position[0] * sw + it.position[1] * cw);
+                const float wz = anchor[2] + it.position[2];
+                const LLVector3 pos_agent(wx, wy_p, wz);
+                const float dist = (pos_agent - av_agent).magVec();
+                LLVector3 pos_reg = cur_region ? cur_region->getPosRegionFromAgent(pos_agent) : pos_agent;
+                results.push_back({"glb:" + std::to_string(i), "[GLB]", it.name, dist, pos_reg.mV[VX], pos_reg.mV[VY], pos_reg.mV[VZ]});
+            }
+        }
+
+        // 2. Scan SL root objects in gObjectList
+        if (mode == "all" || mode == "sl")
+        {
+            const S32 num_objs = gObjectList.getNumObjects();
+            for (S32 i = 0; i < num_objs; ++i)
+            {
+                LLViewerObject* obj = gObjectList.getObject(i);
+                if (!obj || obj->isDead() || obj->isAvatar() || obj->isAttachment() || !obj->isRoot()) continue;
+                if (obj->getPCode() != LL_PCODE_VOLUME) continue;
+                if (cur_region && obj->getRegion() != cur_region) continue;
+
+                const LLVector3 pos_agent = obj->getPositionAgent();
+                const float dist = (pos_agent - av_agent).magVec();
+                if (dist > 256.0f) continue;
+
+                const LLVector3 sc = obj->getScale();
+                std::string name = llformat(
+                    "%s (%.1fx%.1fx%.1fm) %s",
+                    obj->isMesh() ? "SL Mesh" : "SL Prim",
+                    sc.mV[VX], sc.mV[VY], sc.mV[VZ],
+                    obj->getID().asString().substr(0, 8).c_str());
+                std::string lname = name;
+                LLStringUtil::toLower(lname);
+                if (!kw.empty() && lname.find(kw) == std::string::npos) continue;
+
+                const LLVector3 pos_reg = obj->getPositionRegion();
+                results.push_back({"sl:" + obj->getID().asString(), "[SL]", name, dist, pos_reg.mV[VX], pos_reg.mV[VY], pos_reg.mV[VZ]});
+            }
+        }
+
+        std::sort(results.begin(), results.end(), [](const AreaRow& a, const AreaRow& b) {
+            return a.dist < b.dist;
+        });
+
+        list->deleteAllItems();
+        const size_t limit = std::min<size_t>(results.size(), 400);
+        for (size_t i = 0; i < limit; ++i)
+        {
+            const auto& r = results[i];
+            LLSD row;
+            row["id"] = r.row_id;
+            row["columns"][0]["column"] = "type";
+            row["columns"][0]["value"] = r.type_tag;
+            row["columns"][1]["column"] = "name";
+            row["columns"][1]["value"] = r.name;
+            row["columns"][2]["column"] = "dist";
+            row["columns"][2]["value"] = llformat("%.1fm", r.dist);
+            row["columns"][3]["column"] = "pos";
+            row["columns"][3]["value"] = llformat("%.0f, %.0f, %.0f", r.rx, r.ry, r.rz);
+            list->addElement(row);
+        }
+        if (auto* cnt = fl->findChild<LLTextBox>("txt_area_search_count"))
+        {
+            cnt->setText(llformat("%d objects", static_cast<int>(results.size())));
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenAreaSearch",
+        [refresh_area_search_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("inrealm_area_search");
+            refresh_area_search_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Refresh",
+        [refresh_area_search_ui](LLUICtrl*, const LLSD&) {
+            refresh_area_search_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Filter",
+        [area_search_filter_mode, refresh_area_search_ui](LLUICtrl*, const LLSD& param) {
+            const std::string p = param.asString();
+            if (p == "all" || p == "sl" || p == "glb")
+            {
+                *area_search_filter_mode = p;
+                refresh_area_search_ui();
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Action",
+        [](LLUICtrl*, const LLSD& param) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_area_search");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_area_search_results");
+            if (!list || !list->getFirstSelected()) return;
+            const std::string row_id = list->getFirstSelected()->getValue().asString();
+            const std::string act = param.asString();
+
+            if (row_id.rfind("glb:", 0) == 0)
+            {
+                const int idx = std::atoi(row_id.substr(4).c_str());
+                auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+                const auto items = b.itemsSnapshot();
+                if (idx < 0 || idx >= static_cast<int>(items.size())) return;
+                const auto anchor = b.anchorPosition();
+                const float wy = b.worldYawRad();
+                const float cw = std::cos(wy), sw = std::sin(wy);
+                const auto& it = items[idx];
+                const LLVector3 pos_agent(
+                    anchor[0] + (it.position[0] * cw - it.position[1] * sw),
+                    anchor[1] + (it.position[0] * sw + it.position[1] * cw),
+                    anchor[2] + it.position[2]);
+                const LLVector3d pos_global = gAgent.getPosGlobalFromAgent(pos_agent);
+                if (act == "zoom")
+                {
+                    gAgentCamera.setFocusOnAvatar(FALSE, FALSE);
+                    gAgentCamera.setFocusGlobal(pos_global, LLUUID::null);
+                    gAgentCamera.setCameraPosAndFocusGlobal(pos_global + LLVector3d(0.0, -8.0, 4.0), pos_global, LLUUID::null);
+                }
+                else if (act == "tp")
+                {
+                    gAgent.teleportViaLocation(pos_global + LLVector3d(0.0, -2.0, 1.5));
+                }
+                else if (act == "select")
+                {
+                    b.selectIndex(idx);
+                    b.setGizmoVisible(true);
+                    LLFloaterReg::showInstance("inrealm_scene_builder");
+                }
+            }
+            else if (row_id.rfind("sl:", 0) == 0)
+            {
+                const LLUUID obj_id(row_id.substr(3));
+                LLViewerObject* obj = gObjectList.findObject(obj_id);
+                if (!obj || obj->isDead()) return;
+                const LLVector3d pos_global = obj->getPositionGlobal();
+                if (act == "zoom")
+                {
+                    gAgentCamera.setFocusOnAvatar(FALSE, FALSE);
+                    gAgentCamera.setFocusGlobal(pos_global, obj_id);
+                    gAgentCamera.setCameraPosAndFocusGlobal(pos_global + LLVector3d(0.0, -6.0, 3.0), pos_global, obj_id);
+                }
+                else if (act == "tp")
+                {
+                    gAgent.teleportViaLocation(pos_global + LLVector3d(0.0, -2.0, 1.5));
+                }
+                else if (act == "select")
+                {
+                    LLSelectMgr::getInstance()->deselectAll();
+                    LLSelectMgr::getInstance()->selectObjectAndFamily(obj);
+                }
+            }
+        });
+
+    auto get_checked_builder_indices = []() -> std::vector<int> {
+        std::vector<int> out;
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+        {
+            if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
+            {
+                const auto rows = list->getAllData();
+                for (LLScrollListItem* row : rows)
+                {
+                    if (!row) continue;
+                    LLScrollListCell* chk = row->getColumn(0);
+                    if (chk && chk->getValue().asBoolean())
+                    {
+                        out.push_back(row->getValue().asInteger());
+                    }
+                }
+            }
+        }
+        return out;
+    };
 
     auto refresh_builder_ui = [](const std::string& status_msg) {
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
@@ -10637,6 +11024,23 @@ void initialize_menus()
             int sel = builder.selectedIndex();
             if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
             {
+                // Preserve checked checkboxes across list rebuilds by matching item index/id
+                std::unordered_set<std::string> checked_ids;
+                const auto old_rows = list->getAllData();
+                for (LLScrollListItem* old_r : old_rows)
+                {
+                    if (!old_r) continue;
+                    LLScrollListCell* c0 = old_r->getColumn(0);
+                    if (c0 && c0->getValue().asBoolean())
+                    {
+                        const int old_idx = old_r->getValue().asInteger();
+                        if (old_idx >= 0 && old_idx < static_cast<int>(items.size()))
+                        {
+                            checked_ids.insert(items[old_idx].id);
+                        }
+                    }
+                }
+                const S32 prev_scroll = list->getScrollPos();
                 list->deleteAllItems();
                 for (int i = 0; i < static_cast<int>(items.size()); ++i)
                 {
@@ -10644,13 +11048,18 @@ void initialize_menus()
                     std::string tag = it.model_key.empty() ? "[Placeholder] " : "[GLB] ";
                     LLSD row;
                     row["id"] = i;
-                    row["columns"][0]["value"] = tag + it.name;
+                    row["columns"][0]["column"] = "checked";
+                    row["columns"][0]["type"] = "checkbox";
+                    row["columns"][0]["value"] = (checked_ids.find(it.id) != checked_ids.end());
+                    row["columns"][1]["column"] = "label";
+                    row["columns"][1]["value"] = tag + it.name;
                     list->addElement(row);
                 }
                 if (sel >= 0 && sel < static_cast<int>(items.size()))
                 {
                     list->selectNthItem(sel);
                 }
+                list->setScrollPos(prev_scroll);
             }
             const auto siblings = builder.siblingIndicesForSelected();
             if (auto* lbl = fl->findChild<LLTextBox>("lbl_sibling_instances"))
@@ -10684,6 +11093,36 @@ void initialize_menus()
             if (auto* btn_copy = fl->findChild<LLButton>("btn_copy_item"))
             {
                 btn_copy->setEnabled(builder.isSelectedCopyable());
+            }
+            if (auto* mcombo = fl->findChild<LLComboBox>("combo_object_material"))
+            {
+                const int prev_mat = mcombo->getValue().isInteger() ? mcombo->getValue().asInteger() : -1;
+                mcombo->removeall();
+                const auto mats = builder.selectedMaterialNames();
+                if (!mats.empty())
+                {
+                    mcombo->add("All Materials (全部材质)", LLSD(-1));
+                    for (int mi = 0; mi < static_cast<int>(mats.size()); ++mi)
+                    {
+                        mcombo->add(llformat("#%d %s", mi, mats[mi].c_str()), LLSD(mi));
+                    }
+                    mcombo->setEnabled(true);
+                    mcombo->setValue(LLSD((prev_mat >= -1 && prev_mat < static_cast<int>(mats.size())) ? prev_mat : -1));
+                }
+                else
+                {
+                    mcombo->add("(请先选中 GLB 物体)", LLSD(-1));
+                    mcombo->setEnabled(false);
+                }
+            }
+            if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
+            {
+                const std::string cur_txt = ed->getText();
+                const std::string cur_scene = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->currentSceneTitle();
+                if (!cur_scene.empty() && (cur_txt.empty() || cur_txt == "我的预设"))
+                {
+                    ed->setText(cur_scene);
+                }
             }
             if (!status_msg.empty())
             {
@@ -10733,7 +11172,61 @@ void initialize_menus()
             }
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.CheckAll",
+        [](LLUICtrl*, const LLSD& param) {
+            const bool check = (param.asString() == "all");
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
+                {
+                    const auto rows = list->getAllData();
+                    for (LLScrollListItem* row : rows)
+                    {
+                        if (!row) continue;
+                        if (LLScrollListCell* chk = row->getColumn(0))
+                        {
+                            chk->setValue(LLSD(check));
+                        }
+                    }
+                }
+                if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
+                {
+                    txt->setText(check ? std::string("已全选列表物体") : std::string("已清空勾选"));
+                }
+            }
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Copy",
+        [refresh_builder_ui, get_checked_builder_indices](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
+            auto checked = get_checked_builder_indices();
+            if (!checked.empty())
+            {
+                int copied = 0;
+                std::string err;
+                for (int idx : checked)
+                {
+                    bridge->sceneBuilder().selectIndex(idx);
+                    if (bridge->sceneBuilder().duplicateSelected(0.5f, 0.0f, 0.0f, &err) >= 0)
+                    {
+                        ++copied;
+                    }
+                }
+                refresh_builder_ui(copied > 0 ? llformat("已批量复制 %d 个物体 (0 LI)", copied) : ("Copy failed: " + err));
+                return;
+            }
+            std::string err;
+            int idx = bridge->sceneBuilder().duplicateSelected(
+                0.5f, 0.0f, 0.0f, &err);
+            refresh_builder_ui(idx >= 0 ? "Copied instance (0 LI)" : ("Copy failed: " + err));
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.ReplaceTexture",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
             if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
@@ -10741,10 +11234,37 @@ void initialize_menus()
                 refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
                 return;
             }
-            std::string err;
-            int idx = bridge->sceneBuilder().duplicateSelected(
-                0.5f, 0.0f, 0.0f, &err);
-            refresh_builder_ui(idx >= 0 ? "Copied instance (0 LI)" : ("Copy failed: " + err));
+            int mat_idx = -1;
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* mcombo = fl->findChild<LLComboBox>("combo_object_material"))
+                {
+                    if (mcombo->getValue().isInteger()) mat_idx = mcombo->getValue().asInteger();
+                }
+            }
+            LLFilePicker& picker = LLFilePicker::instance();
+            if (picker.getOpenFile(LLFilePicker::FFLOAD_IMAGE))
+            {
+                const std::string path = picker.getFirstFile();
+                std::string err;
+                bool ok = bridge->sceneBuilder().replaceSelectedMaterialTexture(mat_idx, path, err);
+                refresh_builder_ui(ok ? "已更换选中材质贴图！" : ("换贴图失败: " + err));
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.ResetTexture",
+        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            int mat_idx = -1;
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+            {
+                if (auto* mcombo = fl->findChild<LLComboBox>("combo_object_material"))
+                {
+                    if (mcombo->getValue().isInteger()) mat_idx = mcombo->getValue().asInteger();
+                }
+            }
+            bool ok = bridge->sceneBuilder().resetSelectedMaterialTexture(mat_idx);
+            refresh_builder_ui(ok ? "已恢复原贴图。" : "请先选中一个 GLB 物体。");
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
@@ -10801,11 +11321,37 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Delete",
-        [refresh_builder_ui](LLUICtrl*, const LLSD&) {
+        [refresh_builder_ui, get_checked_builder_indices](LLUICtrl*, const LLSD&) {
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
             if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
             {
                 refresh_builder_ui("Permission denied: only the scene owner can edit this scene.");
+                return;
+            }
+            auto checked = get_checked_builder_indices();
+            if (!checked.empty())
+            {
+                std::sort(checked.begin(), checked.end(), std::greater<int>());
+                int removed = 0;
+                for (int idx : checked)
+                {
+                    bridge->sceneBuilder().selectIndex(idx);
+                    if (bridge->sceneBuilder().removeSelected())
+                    {
+                        ++removed;
+                    }
+                }
+                if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
+                {
+                    if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
+                    {
+                        for (LLScrollListItem* row : list->getAllData())
+                        {
+                            if (row && row->getColumn(0)) row->getColumn(0)->setValue(LLSD(false));
+                        }
+                    }
+                }
+                refresh_builder_ui(removed > 0 ? llformat("已批量删除 %d 个物体", removed) : "Nothing removed");
                 return;
             }
             bool ok = bridge->sceneBuilder().removeSelected();
@@ -10827,7 +11373,7 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Transform",
-        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+        [refresh_builder_ui, get_checked_builder_indices](LLUICtrl*, const LLSD& param) {
             std::istringstream iss(param.asString());
             std::string axis;
             float val = 0.0f;
@@ -10861,6 +11407,23 @@ void initialize_menus()
                 refresh_builder_ui(status);
                 return;
             }
+            auto checked = get_checked_builder_indices();
+            if (!checked.empty())
+            {
+                const int prev_sel = b.selectedIndex();
+                for (int idx : checked)
+                {
+                    b.selectIndex(idx);
+                    if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
+                    else if (axis == "y") b.moveSelected(0.0f, val, 0.0f);
+                    else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
+                    else if (axis == "yaw") b.rotateSelectedYaw(val);
+                    else if (axis == "scale") b.scaleSelected(val);
+                }
+                if (prev_sel >= 0) b.selectIndex(prev_sel);
+                refresh_builder_ui(llformat("已批量调整 %d 个物体", static_cast<int>(checked.size())));
+                return;
+            }
             if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
             else if (axis == "y") b.moveSelected(0.0f, val, 0.0f);
             else if (axis == "z") b.moveSelected(0.0f, 0.0f, val);
@@ -10891,6 +11454,47 @@ void initialize_menus()
             const float yaw_deg = b.worldYawRad() * (180.0f / 3.14159265358979323846f);
             char status[160];
             std::snprintf(status, sizeof(status), "SceneRoot+Water: (%.1f, %.1f, %.1f) yaw=%.1f deg", a[0], a[1], a[2], yaw_deg);
+            refresh_builder_ui(status);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SetRootPoint",
+        [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                refresh_builder_ui("Permission denied: only the scene owner can set root point.");
+                return;
+            }
+            auto& b = bridge->sceneBuilder();
+            const std::string mode = param.asString();
+            float wx = 0.0f, wy = 0.0f;
+            if (mode == "selected")
+            {
+                if (b.selectedIndex() < 0)
+                {
+                    refresh_builder_ui("请先选中一个 GLB 模型，或点击 Set Root (Avatar XY)。");
+                    return;
+                }
+                const auto c = b.selectedWorldCenter();
+                wx = c[0];
+                wy = c[1];
+            }
+            else
+            {
+                const LLVector3 av = gAgent.getPositionAgent();
+                wx = av.mV[VX];
+                wy = av.mV[VY];
+            }
+            b.setRootPointXY(wx, wy);
+            bridge->syncWaterAnchorFromBuilder();
+            const auto a = b.anchorPosition();
+            LLVector3 reg_v(a[0], a[1], a[2]);
+            if (LLViewerRegion* reg = gAgent.getRegion())
+            {
+                reg_v = reg->getPosRegionFromAgent(reg_v);
+            }
+            char status[180];
+            std::snprintf(status, sizeof(status), "Root Point XY 已设为 (%.1f, %.1f) [Z=%.1f 保持不变]，请保存/发布", reg_v.mV[VX], reg_v.mV[VY], reg_v.mV[VZ]);
             refresh_builder_ui(status);
         });
 
@@ -10950,8 +11554,12 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.SaveAsScene",
         [refresh_builder_ui](LLUICtrl*, const LLSD& param) {
-            const bool is_public = (param.asString() == "public");
-            std::string title = is_public ? "New Public Scene" : "我的预设";
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            const std::string mode = param.asString();
+            const bool is_public = (mode == "public") || (mode == "current" && bridge->isCurrentScenePublic());
+            std::string title = !bridge->currentSceneTitle().empty()
+                ? bridge->currentSceneTitle()
+                : (is_public ? "New Public Scene" : "我的预设");
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
             {
                 if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
@@ -10959,8 +11567,7 @@ void initialize_menus()
                     if (!ed->getText().empty()) title = ed->getText();
                 }
             }
-            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
-            refresh_builder_ui(is_public ? "正在发布公用场景 (Creator)..." : "正在保存为我的预设...");
+            refresh_builder_ui(is_public ? "正在保存/更新公用场景..." : "正在保存为我的预设...");
             bridge->handleChatCommand(std::string(is_public ? "/inrealm save_public " : "/inrealm save_private ") + title, 0);
         });
 

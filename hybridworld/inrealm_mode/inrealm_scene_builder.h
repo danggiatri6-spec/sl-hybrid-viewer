@@ -35,6 +35,8 @@ public:
     void setWorldYawRad(float yaw_rad);
     float worldYawRad() const;
     void moveSceneAnchor(float dx, float dy, float dz);
+    void setRootPointXY(float world_x, float world_y);
+    void setRootMarkerVisible(bool visible);
     void rotateSceneYaw(float delta_deg);
 
     // Load from cloud-downloaded GLB bytes (used for formatVersion 1 scenes like Tropical island #1)
@@ -63,6 +65,9 @@ public:
     bool isSelectedCopyable() const;
     void selectIndex(int idx);
     int selectedIndex() const;
+    std::vector<std::string> selectedMaterialNames() const;
+    bool replaceSelectedMaterialTexture(int material_index, const std::string& image_path, std::string& out_error);
+    bool resetSelectedMaterialTexture(int material_index);
 
     // SL-style direct 3D picking & translation gizmo
     int pickItemByRay(const std::array<float, 3>& ray_origin, const std::array<float, 3>& ray_dir) const;
@@ -93,8 +98,23 @@ public:
 
     std::vector<SceneBuilderItem> itemsSnapshot() const;
 
+    // True while background-parsed cloud GLB models are still queued for GPU upload.
+    bool hasPendingCloudModels() const;
+
     // Render all GLB models + placeholders + selected bounding box
     void renderAll(const std::array<float, 3>& camera_pos);
+
+    // Render an offscreen half-res planar mirror reflection of all GLB mountains & trees above water_z
+    unsigned int renderPlanarReflection(
+        const std::array<float, 3>& camera_pos,
+        float water_z,
+        int& out_vp_w,
+        int& out_vp_h
+    );
+
+    // Sample top-down baked GLB surface height (world/agent Z) at (world_x, world_y).
+    // Returns true if a GLB surface exists underneath (world_x, world_y).
+    bool sampleGlbSurfaceHeight(float world_x, float world_y, float& out_surface_z) const;
 
     // Build inrealm-scene-pack v1 manifest JSON
     std::string buildManifestJson(const std::string& scene_id, const std::string& title) const;
@@ -121,9 +141,54 @@ private:
     std::string current_water_path_;
     int selected_index_{-1};
     bool gizmo_visible_{false};
+    bool root_marker_visible_{false};
     GizmoMode gizmo_mode_{GizmoMode::Move};
     int active_gizmo_axis_{-1};
     uint32_t next_id_{1};
 };
+
+void setInRealmGlbSeason(int season_mode);
+void setInRealmGlbSeasonStrength(float strength);
+float getInRealmGlbSeasonStrength();
+void randomizeInRealmGlbSeasonColors();
+void setInRealmGlbSeasonColorSeed(int seed);
+int getInRealmGlbSeasonColorSeed();
+void setInRealmGlbSunDir(const float dir[3]);
+void setInRealmGlbWindStrength(float strength);
+float getInRealmGlbWindStrength();
+void setInRealmGlbFoliageScale(float scale);
+float getInRealmGlbFoliageScale();
+
+// Automatic SL house / building OBB cutout for GPU instanced 3D meadow grass
+struct GrassCutoutObb {
+    float cx{0.0f};
+    float cy{0.0f};
+    float half_x{1.0f};
+    float half_y{1.0f};
+    float yaw_rad{0.0f};
+};
+void setInRealmGrassCutouts(const std::vector<GrassCutoutObb>& cutouts);
+void setInRealmGrassDensity(float density);
+float getInRealmGrassDensity();
+void setInRealmGrassHeight(float height_m);
+float getInRealmGrassHeight();
+void setInRealmGrassSway(float sway);
+float getInRealmGrassSway();
+void setInRealmGrassMaxElev(float max_elev_m);
+float getInRealmGrassMaxElev();
+void setInRealmGrassFlowerRatio(float ratio);
+float getInRealmGrassFlowerRatio();
+void randomizeInRealmGrassSeed();
+void setInRealmGrassSeed(int seed);
+int getInRealmGrassSeed();
+
+// Rain wetness (0..1) + planar reflection texture for wet ground puddles
+void setInRealmRainWetness(float wetness);
+float getInRealmRainWetness();
+void setInRealmPlanarReflectionTex(unsigned int tex_id, int vp_w, int vp_h);
+
+// Snow footprints (fade out & expire after 600 seconds / 10 minutes)
+void addInRealmSnowFootprint(float x, float y, float z, float yaw_rad, double now_sec, bool is_right);
+void clearInRealmSnowFootprints();
 
 } // namespace hybridworld::inrealm

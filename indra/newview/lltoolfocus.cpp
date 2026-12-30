@@ -53,6 +53,15 @@
 #include "llmorphview.h"
 #include "llfloaterreg.h"
 #include "llfloatercamera.h"
+#include "inrealm_sl_host_bridge.h"
+
+namespace hybridworld::inrealm {
+bool pickInRealmGlbSurfacePoint(
+    const InRealmSceneBuilder& builder,
+    const std::array<float, 3>& ray_origin,
+    const std::array<float, 3>& ray_dir,
+    std::array<float, 3>& out_hit_point);
+}
 #include "llmenugl.h"
 
 // Globals
@@ -217,6 +226,28 @@ void LLToolCamera::pickCallback(const LLPickInfo& pick_info)
     else if (pick_info.mKeyMask & MASK_ALT ||
             (LLToolMgr::getInstance()->getCurrentTool()->getName() == "Camera"))
     {
+        // In InRealm mode, allow Alt-Click / Camera Focus directly onto any point on client-side GLB meshes
+        if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            bridge && bridge->controller().mode() == hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode)
+        {
+            const LLVector3 cam_orig = LLViewerCamera::getInstance()->getOrigin();
+            const LLVector3 ray_dir = gViewerWindow->mouseDirectionGlobal(pick_info.mMousePt.mX, pick_info.mMousePt.mY);
+            std::array<float, 3> hit_agent{0.0f, 0.0f, 0.0f};
+            if (hybridworld::inrealm::pickInRealmGlbSurfacePoint(
+                    bridge->sceneBuilder(),
+                    {cam_orig.mV[VX], cam_orig.mV[VY], cam_orig.mV[VZ]},
+                    {ray_dir.mV[VX], ray_dir.mV[VY], ray_dir.mV[VZ]},
+                    hit_agent))
+            {
+                const LLVector3d hit_global = gAgent.getPosGlobalFromAgent(
+                    LLVector3(hit_agent[0], hit_agent[1], hit_agent[2]));
+                gAgentCamera.setFocusOnAvatar(false, ANIMATE);
+                gAgentCamera.setFocusGlobal(hit_global, LLUUID::null);
+                camera->mValidClickPoint = true;
+                return;
+            }
+        }
+
         LLViewerObject* hit_obj = pick_info.getObject();
         if (hit_obj)
         {

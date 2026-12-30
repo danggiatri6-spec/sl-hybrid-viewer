@@ -1,0 +1,404 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="392"
+ layout="topleft"
+ name="inrealm_scene_settings"
+ save_rect="true"
+ title="Scene Settings"
+ width="420">
+    <text
+     follows="left|top"
+     font="SansSerifBold"
+     height="18"
+     layout="topleft"
+     left="10"
+     name="txt_settings_scene_title"
+     top="10"
+     width="400">Scene Settings</text>
+
+    <tab_container
+     bg_opaque_color="0.16 0.16 0.18 1"
+     follows="all"
+     height="316"
+     layout="topleft"
+     left="10"
+     name="inrealm_scene_settings_tabs"
+     tab_position="left"
+     tab_width="82"
+     top="32"
+     width="400">
+
+        <!-- Capability Tab 1: Sky (天空) -->
+        <panel
+         border="true"
+         height="316"
+         label="天空"
+         layout="topleft"
+         name="tab_cap_sky"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_time_of_day" top="10" width="292">Time of Day</text>
+            <button follows="left|top" height="24" label="Morning" layout="topleft" left="10"  name="btn_time_morning" top="28" width="69">
+                <button.commit_callback function="InRealm.Time" parameter="morning" />
+            </button>
+            <button follows="left|top" height="24" label="Noon"    layout="topleft" left="84"  name="btn_time_noon"    top="28" width="69">
+                <button.commit_callback function="InRealm.Time" parameter="noon" />
+            </button>
+            <button follows="left|top" height="24" label="Evening" layout="topleft" left="158" name="btn_time_evening" top="28" width="69">
+                <button.commit_callback function="InRealm.Time" parameter="evening" />
+            </button>
+            <button follows="left|top" height="24" label="Night"   layout="topleft" left="232" name="btn_time_night"   top="28" width="70">
+                <button.commit_callback function="InRealm.Time" parameter="night" />
+            </button>
+
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_weather" top="58" width="292">Weather System</text>
+            <button follows="left|top" height="22" label="Clear"  layout="topleft" left="10"  name="btn_weather_clear"    top="76" width="55">
+                <button.commit_callback function="InRealm.Weather" parameter="clear" />
+            </button>
+            <button follows="left|top" height="22" label="Cloudy" layout="topleft" left="69"  name="btn_weather_overcast" top="76" width="55">
+                <button.commit_callback function="InRealm.Weather" parameter="overcast" />
+            </button>
+            <button follows="left|top" height="22" label="Rain"   layout="topleft" left="128" name="btn_weather_rain"     top="76" width="55">
+                <button.commit_callback function="InRealm.Weather" parameter="rain" />
+            </button>
+            <button follows="left|top" height="22" label="Snow"   layout="topleft" left="187" name="btn_weather_snow"     top="76" width="55">
+                <button.commit_callback function="InRealm.Weather" parameter="snow" />
+            </button>
+            <button follows="left|top" height="22" label="雷雨"  layout="topleft" left="246" name="btn_weather_storm"    top="76" width="56">
+                <button.commit_callback function="InRealm.Weather" parameter="storm" />
+            </button>
+
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.62" label="Sun Angle"     label_width="96" layout="topleft" left="10" max_val="0.98"  min_val="-0.30" name="slider_inrealm_sun"       show_text="true" top="106" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="sun" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="38"   label="Sun Azimuth"   label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_sun_azim"  show_text="true" top="128" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="sun_azim" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.42" label="Moon Angle"    label_width="96" layout="topleft" left="10" max_val="0.92"  min_val="0.05"  name="slider_inrealm_moon_elev" show_text="true" top="150" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon_elev" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="48"   label="Moon Azimuth"  label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_moon_azim" show_text="true" top="172" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon_azim" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Moon Phase"    label_width="96" layout="topleft" left="10" max_val="1.0"   min_val="0.0"   name="slider_inrealm_moon"      show_text="true" top="194" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.85" label="Star Density"  label_width="96" layout="topleft" left="10" max_val="2.0"   min_val="0.0"   name="slider_inrealm_stars"     show_text="true" top="216" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="stars" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="10" max_val="2.5"   min_val="0.0"   name="slider_inrealm_cloud"     show_text="true" top="238" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="cloud" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="Aurora"        label_width="96" layout="topleft" left="10" max_val="1.5"   min_val="0.0"   name="slider_inrealm_aurora"    show_text="true" top="260" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="aurora" />
+            </slider>
+        </panel>
+
+        <!-- Capability Tab 2: Ocean (海水) -->
+        <panel
+         border="true"
+         height="316"
+         label="海水"
+         layout="topleft"
+         name="tab_cap_ocean"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_water" top="8" width="292">Ocean &amp; Glass Sea Tuning</text>
+            <button follows="left|top" height="22" image_color="0.08 0.42 0.62 1" label="Ocean" layout="topleft" left="10" name="btn_water_style_ocean" top="26" width="142">
+                <button.commit_callback function="InRealm.WaterStyle" parameter="ocean" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.06 0.68 0.72 1" label="Glass Sea" layout="topleft" left="160" name="btn_water_style_glass" top="26" width="142">
+                <button.commit_callback function="InRealm.WaterStyle" parameter="glass" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"    label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"           show_text="true" top="52"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="wave" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"     label_width="96" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"          show_text="true" top="76"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="speed" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="20"   label="Wave Direction" label_width="96" layout="topleft" left="10" max_val="360" min_val="0"    name="slider_inrealm_wave_dir"       show_text="true" top="100" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="wave_dir" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"           show_text="true" top="124" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="foam" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"          show_text="true" top="148" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="shore" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"        label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity"        show_text="true" top="172" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity"   label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect"        show_text="true" top="196" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.25" label="Water Color"    label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_hue"      show_text="true" top="220" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="Sky Color Sync" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_sky_sync" show_text="true" top="244" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="1"    initial_value="25"   label="Seabed Range"   label_width="96" layout="topleft" left="10" max_val="80"  min_val="0"    name="slider_inrealm_seabed_range"   show_text="true" top="266" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="seabed_range" />
+            </slider>
+            <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="海平面高度 (m)" label_width="96" layout="topleft" left="10" max_val="5.0" min_val="-5.0" name="slider_ocean_level"            show_text="true" top="288" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_level" />
+            </slider>
+        </panel>
+
+        <!-- Capability Tab 3A: Lake (湖水) -->
+        <panel
+         border="true"
+         height="316"
+         label="湖水"
+         layout="topleft"
+         name="tab_cap_lake"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_lake" top="10" width="292">Calm Lake Water (湖水设置)</text>
+            <button follows="left|top" height="26" image_color="0.06 0.56 0.62 1" label="应用静谧湖水预设 (Calm Lake)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_preset_lake" top="30" width="292">
+                <button.commit_callback function="InRealm.Preset" parameter="lake" />
+            </button>
+            <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="湖面高度 (m)"   label_width="96" layout="topleft" left="10" max_val="5.0"  min_val="-5.0" name="slider_lake_level"    show_text="true" top="66"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_level" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.12" label="微涟漪 (Ripple)" label_width="96" layout="topleft" left="10" max_val="0.8"  min_val="0.0"  name="slider_lake_wave"     show_text="true" top="92"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="wave" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.82" label="湖水透明度"     label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.15" name="slider_lake_opacity"  show_text="true" top="118" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.95" label="镜面反射"       label_width="96" layout="topleft" left="10" max_val="1.5"  min_val="0.0"  name="slider_lake_reflect"  show_text="true" top="144" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.49" label="湖水色调"       label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.0"  name="slider_lake_hue"      show_text="true" top="170" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.70" label="天空倒影同步"   label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.0"  name="slider_lake_sky_sync" show_text="true" top="196" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
+            </slider>
+        </panel>
+
+        <!-- Capability Tab 3B: River / Stream (溪水) -->
+        <panel
+         border="true"
+         height="316"
+         label="溪水"
+         layout="topleft"
+         name="tab_cap_river"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_river" top="10" width="292">Alpine Stream / River (溪水设置)</text>
+            <button follows="left|top" height="26" image_color="0.10 0.52 0.72 1" label="应用流动溪水预设 (Alpine River)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_preset_river" top="30" width="292">
+                <button.commit_callback function="InRealm.Preset" parameter="river" />
+            </button>
+            <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="溪面高度 (m)"   label_width="96" layout="topleft" left="10" max_val="5.0"  min_val="-5.0" name="slider_river_level"    show_text="true" top="66"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_level" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.15" label="水流速度"       label_width="96" layout="topleft" left="10" max_val="3.0"  min_val="0.0"  name="slider_river_speed"    show_text="true" top="92"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="speed" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="20"   label="溪水流向 (°)"   label_width="96" layout="topleft" left="10" max_val="360"  min_val="0"    name="slider_river_flow_dir" show_text="true" top="118" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="flow_dir" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.65" label="激流白沫"       label_width="96" layout="topleft" left="10" max_val="1.5"  min_val="0.0"  name="slider_river_foam"     show_text="true" top="144" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="foam" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.72" label="溪水清澈度"     label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.15" name="slider_river_opacity"  show_text="true" top="170" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.46" label="溪水色调"       label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.0"  name="slider_river_hue"      show_text="true" top="196" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
+            </slider>
+        </panel>
+
+        <!-- Capability Tab 4: Seasons (四季) -->
+        <panel
+         border="true"
+         height="316"
+         label="四季"
+         layout="topleft"
+         name="tab_cap_season"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_season_title" top="12" width="292">4-Season Foliage &amp; Snow Control</text>
+            <button follows="left|top" height="32" image_color="0.22 0.62 0.24 1" label="春 · Spring" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_spring" top="36" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="spring" />
+            </button>
+            <button follows="left|top" height="32" image_color="0.10 0.46 0.20 1" label="夏 · Summer" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_summer" top="36" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="summer" />
+            </button>
+            <button follows="left|top" height="32" image_color="0.78 0.42 0.10 1" label="秋 · Autumn" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_autumn" top="76" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="autumn" />
+            </button>
+            <button follows="left|top" height="32" image_color="0.46 0.64 0.80 1" label="冬 · Winter" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_winter" top="76" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="winter" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="1.00" label="季节强度" label_width="80" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_season_strength" show_text="true" top="122" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="season_strength" />
+            </slider>
+            <button follows="left|top" height="30" image_color="0.62 0.34 0.78 1" label="随机生成树色" label_color="1 1 1 1" layout="topleft" left="10" name="btn_season_random" top="156" width="186">
+                <button.commit_callback function="InRealm.Season" parameter="random" />
+            </button>
+            <button follows="left|top" height="30" label="重置默认" layout="topleft" left="204" name="btn_season_reset_tint" top="156" width="98">
+                <button.commit_callback function="InRealm.Season" parameter="reset" />
+            </button>
+            <text follows="left|top" height="64" layout="topleft" left="10" name="txt_season_hint" top="198" width="292">点击「随机生成树色」可随机整片树林的色彩层次。&#x0A;拖动「季节强度」(0.00-1.00) 实时调节变色深浅。</text>
+        </panel>
+
+        <!-- Capability Tab 5: Wind Sway (风力) -->
+        <panel
+         border="true"
+         height="316"
+         label="风力"
+         layout="topleft"
+         name="tab_cap_wind"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_wind_title" top="14" width="292">Wind Strength (植物摇摆幅度)</text>
+            <button follows="left|top" height="28" label="静止 (0.0)" layout="topleft" left="10"  name="btn_wind_calm"   top="38" width="69">
+                <button.commit_callback function="InRealm.WindPreset" parameter="0.0" />
+            </button>
+            <button follows="left|top" height="28" label="微风 (0.6)" layout="topleft" left="84"  name="btn_wind_breeze" top="38" width="69">
+                <button.commit_callback function="InRealm.WindPreset" parameter="0.6" />
+            </button>
+            <button follows="left|top" height="28" label="大风 (1.5)" layout="topleft" left="158" name="btn_wind_strong" top="38" width="69">
+                <button.commit_callback function="InRealm.WindPreset" parameter="1.5" />
+            </button>
+            <button follows="left|top" height="28" label="狂风 (2.6)" layout="topleft" left="232" name="btn_wind_gale"   top="38" width="70">
+                <button.commit_callback function="InRealm.WindPreset" parameter="2.6" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="0.60" label="摇摆幅度" label_width="80" layout="topleft" left="10" max_val="3.00" min_val="0.00" name="slider_inrealm_wind" show_text="true" top="84" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="wind" />
+            </slider>
+            <text follows="left|top" height="60" layout="topleft" left="10" name="txt_wind_hint" top="122" width="292">Real-time GPU vertex wind sway for trees, shrubs &amp; grass.&#x0A;Roots stay anchored while crowns and foliage flutter organically.</text>
+        </panel>
+
+        <!-- Capability Tab 6: Foliage Scale (植物缩放) -->
+        <panel
+         border="true"
+         height="316"
+         label="植物缩放"
+         layout="topleft"
+         name="tab_cap_foliage_scale"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_fscale_title" top="14" width="292">Plant &amp; Tree Scale (植物缩放)</text>
+            <button follows="left|top" height="28" label="0.6x 小" layout="topleft" left="10"  name="btn_fscale_06" top="38" width="69">
+                <button.commit_callback function="InRealm.FoliageScalePreset" parameter="0.60" />
+            </button>
+            <button follows="left|top" height="28" label="1.0x 默认" layout="topleft" left="84"  name="btn_fscale_10" top="38" width="69">
+                <button.commit_callback function="InRealm.FoliageScalePreset" parameter="1.00" />
+            </button>
+            <button follows="left|top" height="28" label="1.4x 大" layout="topleft" left="158" name="btn_fscale_14" top="38" width="69">
+                <button.commit_callback function="InRealm.FoliageScalePreset" parameter="1.40" />
+            </button>
+            <button follows="left|top" height="28" label="1.8x 巨木" layout="topleft" left="232" name="btn_fscale_18" top="38" width="70">
+                <button.commit_callback function="InRealm.FoliageScalePreset" parameter="1.80" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="1.00" label="植物倍率" label_width="80" layout="topleft" left="10" max_val="2.50" min_val="0.40" name="slider_inrealm_foliage_scale" show_text="true" top="84" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="foliage_scale" />
+            </slider>
+            <text follows="left|top" height="60" layout="topleft" left="10" name="txt_fscale_hint" top="122" width="292">Uniformly scales all trees, shrubs &amp; plants around their ground base&#x0A;in real time without affecting terrain, rocks or buildings.</text>
+        </panel>
+
+        <!-- Sub-Tab 7: Dynamic Meadow Grass (草地) -->
+        <panel
+         border="true"
+         height="316"
+         label="草地"
+         layout="topleft"
+         name="tab_cap_grass"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_grass_title" top="14" width="292">3D Meadow Grass (平地/低坡草地)</text>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="0.55" label="草地密度" label_width="80" layout="topleft" left="10" max_val="2.00" min_val="0.00" name="slider_inrealm_grass_density" show_text="true" top="44" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_density" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="0.45" label="草地高度" label_width="80" layout="topleft" left="10" max_val="4.80" min_val="0.15" name="slider_inrealm_grass_height_3d" show_text="true" top="78" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_height" />
+            </slider>
+            <slider decimal_digits="1" follows="left|top" height="20" increment="0.5" initial_value="0.0" label="平地高度" label_width="80" layout="topleft" left="10" max_val="30.0" min_val="-5.0" name="slider_inrealm_grass_max_elev" show_text="true" top="112" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_max_elev" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="0.38" label="野花比例" label_width="80" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_grass_flowers" show_text="true" top="144" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_flowers" />
+            </slider>
+            <button follows="left|top" height="26" image_color="0.22 0.56 0.30 1" label="随机重排草丛与野花" label_color="1 1 1 1" layout="topleft" left="10" name="btn_grass_random" top="174" width="292">
+                <button.commit_callback function="InRealm.Slider" parameter="grass_random" />
+            </button>
+            <text follows="left|top" height="90" layout="topleft" left="10" name="txt_grass_hint" top="208" width="292">平地茂密并向高处逐渐稀疏至消失（水体下方和陡崖不长草）。&#x0A;自动识别 SL 房子与 GLB 建筑占地并实时挖空。&#x0A;摇摆跟随「风力」页，换季跟随「四季」页。</text>
+        </panel>
+
+        <!-- Sub-Tab 8: Editor & Land Biomes (编辑器) -->
+        <panel
+         border="true"
+         height="316"
+         label="编辑器"
+         layout="topleft"
+         name="tab_cap_editor"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_editor_tools" top="10" width="292">Scene Builder &amp; Ground Biomes</text>
+            <button follows="left|top" height="28" image_color="0.18 0.42 0.62 1" label="打开场景编辑器 (Scene Builder)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_open_scene_builder" top="30" width="292">
+                <button.commit_callback function="InRealmBuilder.Toggle" />
+            </button>
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_land_mode" top="68" width="292">Ground Biomes (68x68m flat)</text>
+            <button follows="left|top" height="22" image_color="0.08 0.42 0.62 1" label="Ocean"  label_color="1 1 1 1" layout="topleft" left="10"  name="btn_ground_ocean"  top="86" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="ocean" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.16 0.56 0.24 1" label="Grass"  label_color="1 1 1 1" layout="topleft" left="84"  name="btn_ground_meadow" top="86" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="meadow" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.10 0.46 0.28 1" label="Slopes" label_color="1 1 1 1" layout="topleft" left="158" name="btn_ground_alpine" top="86" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="alpine" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.46 0.62 0.78 1" label="Snow"   label_color="1 1 1 1" layout="topleft" left="232" name="btn_ground_snow"   top="86" width="70">
+                <button.commit_callback function="InRealm.GroundMode" parameter="snow" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.10 0.52 0.54 1" label="Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_ground_stream" top="112" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="stream" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.72 0.50 0.22 1" label="Desert" label_color="1 1 1 1" layout="topleft" left="84"  name="btn_ground_desert" top="112" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="desert" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.74 0.42 0.12 1" label="Autumn" label_color="1 1 1 1" layout="topleft" left="158" name="btn_ground_autumn" top="112" width="69">
+                <button.commit_callback function="InRealm.GroundMode" parameter="autumn" />
+            </button>
+            <button follows="left|top" height="22" image_color="0.08 0.34 0.16 1" label="Forest" label_color="1 1 1 1" layout="topleft" left="232" name="btn_ground_forest" top="112" width="70">
+                <button.commit_callback function="InRealm.GroundMode" parameter="forest" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.44" label="Grass Height" label_width="96" layout="topleft" left="10" max_val="4.80" min_val="0.00" name="slider_inrealm_grass_height" show_text="true" top="144" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_height" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Grass Wind" label_width="96" layout="topleft" left="10" max_val="3.00" min_val="0.00" name="slider_inrealm_grass_wind" show_text="true" top="170" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="grass_wind" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.40" label="Wildflowers" label_width="96" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_flowers" show_text="true" top="196" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="flowers" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Hill Slope" label_width="96" layout="topleft" left="10" max_val="2.00" min_val="0.00" name="slider_inrealm_slope" show_text="true" top="222" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="slope" />
+            </slider>
+        </panel>
+    </tab_container>
+
+    <!-- Always-visible footer: 保存环境设置 + 场景编辑器快捷入口 -->
+    <button
+     height="28"
+     image_color="0.06 0.68 0.72 1"
+     label="保存环境设置"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="10"
+     name="btn_save_scene_env"
+     top="354"
+     width="196">
+        <button.commit_callback function="InRealm.SaveEnv" />
+    </button>
+    <button
+     height="28"
+     image_color="0.18 0.42 0.62 1"
+     label="打开场景编辑器"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="214"
+     name="btn_footer_open_builder"
+     top="354"
+     width="196">
+        <button.commit_callback function="InRealmBuilder.Toggle" />
+    </button>
+</floater>

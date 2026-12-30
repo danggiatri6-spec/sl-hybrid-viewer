@@ -283,14 +283,34 @@ void LLWebRTCVoiceClient::cleanupSingleton()
 
 //---------------------------------------------------
 
+static bool sWebRTCInitialized = false;
+
 void LLWebRTCVoiceClient::init(LLPumpIO* pump)
 {
-    // constructor will set up LLVoiceClient::getInstance()
-    initWebRTC();
+    // InRealm: Lazy-init WebRTC voice engine only when voice is actually enabled.
+    // Read settings directly (do NOT call LLVoiceClient::getInstance() here to avoid LLSingleton re-entrancy).
+    const bool voice_enabled =
+        gSavedSettings.getBOOL("EnableVoiceChat") &&
+        !gSavedSettings.getBOOL("CmdLineDisableVoice") &&
+        !gNonInteractive;
+    if (voice_enabled)
+    {
+        initWebRTC();
+    }
+    else
+    {
+        LL_INFOS("Voice") << "InRealm: Deferring WebRTC voice initialization until EnableVoiceChat is turned on." << LL_ENDL;
+    }
 }
 
 void LLWebRTCVoiceClient::initWebRTC()
 {
+    if (sWebRTCInitialized || sShuttingDown)
+    {
+        return;
+    }
+    sWebRTCInitialized = true;
+
     llwebrtc::init(this);
 
     mWebRTCDeviceInterface = llwebrtc::getDeviceInterface();
@@ -343,12 +363,21 @@ void LLWebRTCVoiceClient::terminate()
     mVoiceEnabled = false;
     sShuttingDown = true; // so that coroutines won't post more work.
 
+    if (!sWebRTCInitialized)
+    {
+        sWebRTCTerminated = true;
+        mWebRTCDeviceInterface = nullptr;
+        LL_INFOS("Voice") << "WebRTC was never initialized; skipping terminate()." << LL_ENDL;
+        return;
+    }
+
     LL_INFOS("Voice") << "Draining WebRTC connections" << LL_ENDL;
     drainConnections();
 
     LL_INFOS("Voice") << "Calling llwebrtc::terminate()" << LL_ENDL;
     sWebRTCTerminated = true;
     llwebrtc::terminate();
+    sWebRTCInitialized = false;
 
     mWebRTCDeviceInterface = nullptr;
 }
@@ -972,6 +1001,10 @@ void LLWebRTCVoiceClient::tuningStart()
 {
     if (!mIsInTuningMode)
     {
+        if (!sWebRTCInitialized && !sShuttingDown)
+        {
+            initWebRTC();
+        }
         if (mWebRTCDeviceInterface)
         {
             mWebRTCDeviceInterface->setTuningMode(true);
@@ -1844,6 +1877,12 @@ void LLWebRTCVoiceClient::setVoiceEnabled(bool enabled)
         LL_INFOS("Voice") << "setVoiceEnabled(" << (enabled ? "true" : "false")
             << ") called while shutting down; ignoring." << LL_ENDL;
         return;
+    }
+
+    if (enabled && !sWebRTCInitialized)
+    {
+        LL_INFOS("Voice") << "InRealm: On-demand initializing WebRTC voice engine." << LL_ENDL;
+        initWebRTC();
     }
 
     if (enabled != mVoiceEnabled)

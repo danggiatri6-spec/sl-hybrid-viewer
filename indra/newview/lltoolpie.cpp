@@ -660,6 +660,12 @@ bool LLToolPie::walkToClickedLocation()
         return false;
     }
 
+    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        bridge && bridge->controller().mode() == hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode)
+    {
+        return false;
+    }
+
     LLUIUsage::instance().logCommand("Agent.WalkToClickedLocation");
 
     LLPickInfo saved_pick = mPick;
@@ -737,6 +743,11 @@ bool LLToolPie::walkToClickedLocation()
 
 bool LLToolPie::teleportToClickedLocation()
 {
+    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        bridge && bridge->controller().mode() == hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode)
+    {
+        return false;
+    }
     if (gAgentCamera.getCameraMode() == CAMERA_MODE_MOUSELOOK)
     {
         // We do not handle hover in mouselook as we do in other modes, so
@@ -975,6 +986,11 @@ void LLToolPie::stopClickToWalk()
 
 bool LLToolPie::handleDoubleClick(S32 x, S32 y, MASK mask)
 {
+    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        bridge && bridge->controller().mode() == hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode)
+    {
+        return true;
+    }
     if (gDebugClicks)
     {
         LL_INFOS() << "LLToolPie handleDoubleClick (becoming mouseDown)" << LL_ENDL;

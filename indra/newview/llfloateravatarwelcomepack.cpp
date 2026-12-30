@@ -48,17 +48,36 @@ LLFloaterAvatarWelcomePack::~LLFloaterAvatarWelcomePack()
     }
 }
 
+void LLFloaterAvatarWelcomePack::loadWelcomePackURL()
+{
+    if (!mAvatarPicker)
+    {
+        return;
+    }
+
+    mAvatarPicker->setErrorPageURL(gSavedSettings.getString("GenericErrorPageURL"));
+    std::string url = gSavedSettings.getString("AvatarWelcomePack");
+    url = LLWeb::expandURLSubstitutions(url, LLSD());
+    if (!url.empty())
+    {
+        mAvatarPicker->navigateTo(url, HTTP_CONTENT_TEXT_HTML);
+    }
+}
+
 bool LLFloaterAvatarWelcomePack::postBuild()
 {
     mAvatarPicker = findChild<LLMediaCtrl>("avatar_picker_contents");
     if (mAvatarPicker)
     {
         mAvatarPicker->clearCache();
-        mAvatarPicker->setErrorPageURL(gSavedSettings.getString("GenericErrorPageURL"));
-        std::string url = gSavedSettings.getString("AvatarWelcomePack");
-        url = LLWeb::expandURLSubstitutions(url, LLSD());
-        mAvatarPicker->navigateTo(url, HTTP_CONTENT_TEXT_HTML);
+        loadWelcomePackURL();
     }
 
     return true;
+}
+
+void LLFloaterAvatarWelcomePack::onOpen(const LLSD& key)
+{
+    LLFloater::onOpen(key);
+    loadWelcomePackURL();
 }

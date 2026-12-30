@@ -3633,7 +3633,7 @@ void LLPipeline::postSort(LLCamera &camera)
             continue;
         }
 
-        if (!group->mAvatarp && group->getSpatialPartition())
+        if (!group->mAvatarp && group->getSpatialPartition() && !group->getSpatialPartition()->isBridge())
         {
             const U32 dtype = group->getSpatialPartition()->mDrawableType;
             if (dtype == LLPipeline::RENDER_TYPE_VOLUME ||

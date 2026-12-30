@@ -9,10 +9,19 @@
 #include "llviewertexture.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace hybridworld::inrealm {
+
+void setInRealmGlbWaterLevelZ(float z);
+void setAutoWaterFlowmap(unsigned int tex_id);
+void setCustomWaterFlowmapRgb(const std::vector<uint8_t>& rgb_bytes, int w, int h);
+void clearCustomWaterFlowmap();
 
 struct LiveOceanTuning {
     float wave_height = 0.48f;
@@ -24,6 +33,8 @@ struct LiveOceanTuning {
     float reflectivity = 0.92f;
     float water_hue = 0.25f;       // 0..1: Tropical Turquoise -> Cobalt Blue -> Emerald -> Violet -> Amber
     float sky_color_sync = 0.45f;  // 0..1: how strongly water color adapts to sky mood
+    int water_mode = 0;            // 0=Ocean/GlassSea, 1=Lake (湖水), 2=River/Stream (溪流)
+    float water_level_offset = 0.0f; // -5.0m .. +5.0m live water level adjustment for Lake/River
     float glass_sea = 0.0f;        // 0.0 = Standard Ocean, 1.0 = Tropical Glass Sea
     float seabed_enabled = 25.0f;  // Near-shore seabed fade range in meters (0..80m, 0 = off)
     float deep_rgb[3] = {0.012f, 0.102f, 0.188f};    // web3duvm #031a30
@@ -105,6 +116,22 @@ float getLiveOceanWaveDirection() {
     return liveOceanTuning().wave_dir_deg;
 }
 
+void setLiveWaterMode(int mode) {
+    liveOceanTuning().water_mode = std::clamp(mode, 0, 2);
+}
+
+int getLiveWaterMode() {
+    return liveOceanTuning().water_mode;
+}
+
+void setLiveWaterLevelOffset(float offset_m) {
+    liveOceanTuning().water_level_offset = std::clamp(offset_m, -5.0f, 5.0f);
+}
+
+float getLiveWaterLevelOffset() {
+    return liveOceanTuning().water_level_offset;
+}
+
 void getLiveOceanColorTuning(float& out_hue, float& out_sky_sync) {
     const auto& t = liveOceanTuning();
     out_hue = t.water_hue;
@@ -147,19 +174,23 @@ void setLiveOceanEnvironment(
 void applyLiveOceanPreset(const std::string& preset) {
     auto& t = liveOceanTuning();
     if (preset == "lake") {
-        t.wave_height = 0.10f; t.wave_speed = 0.68f; t.foam_scale = 0.35f;
+        t.water_mode = 1;
+        t.wave_height = 0.12f; t.wave_speed = 0.65f; t.foam_scale = 0.25f;
         t.deep_rgb[0] = 0.020f; t.deep_rgb[1] = 0.133f; t.deep_rgb[2] = 0.173f;
         t.shallow_rgb[0] = 0.078f; t.shallow_rgb[1] = 0.459f; t.shallow_rgb[2] = 0.439f;
-    } else if (preset == "river") {
+    } else if (preset == "river" || preset == "stream") {
+        t.water_mode = 2;
         t.wave_height = 0.22f; t.wave_speed = 1.45f; t.foam_scale = 0.90f;
         t.deep_rgb[0] = 0.027f; t.deep_rgb[1] = 0.157f; t.deep_rgb[2] = 0.200f;
         t.shallow_rgb[0] = 0.102f; t.shallow_rgb[1] = 0.522f; t.shallow_rgb[2] = 0.486f;
     } else if (preset == "storm") {
+        t.water_mode = 0;
         t.wave_height = 1.25f; t.wave_speed = 1.65f; t.foam_scale = 2.20f;
         t.deep_rgb[0] = 0.010f; t.deep_rgb[1] = 0.055f; t.deep_rgb[2] = 0.105f;
         t.shallow_rgb[0] = 0.035f; t.shallow_rgb[1] = 0.210f; t.shallow_rgb[2] = 0.260f;
     } else {
         // Default: web3duvm ocean preset
+        t.water_mode = 0;
         t.wave_height = 0.48f; t.wave_speed = 1.05f; t.foam_scale = 1.25f;
         t.deep_rgb[0] = 0.012f; t.deep_rgb[1] = 0.102f; t.deep_rgb[2] = 0.188f;
         t.shallow_rgb[0] = 0.043f; t.shallow_rgb[1] = 0.420f; t.shallow_rgb[2] = 0.478f;
@@ -471,6 +502,7 @@ uniform float u_water_hue;
 uniform float u_sky_sync;
 uniform float u_glass_sea;
 uniform float u_seabed;
+uniform int u_water_mode;
 uniform vec3 u_deep_color;
 uniform vec3 u_shallow_color;
 uniform vec3 u_zenith_color;
@@ -486,6 +518,11 @@ uniform sampler2D u_slope3;
 uniform sampler2D u_glb_height;
 uniform int u_has_glb_height;
 uniform vec3 u_glb_bounds;
+uniform sampler2D u_flowmap;
+uniform int u_has_flowmap;
+uniform sampler2D u_planar_refl;
+uniform int u_has_planar_refl;
+uniform vec2 u_viewport_size;
 
 out vec4 frag_color;
 
@@ -608,7 +645,8 @@ void main()
         if (hm_uv.x > 0.002 && hm_uv.x < 0.998 && hm_uv.y > 0.002 && hm_uv.y < 0.998) {
             float glb_z = texture(u_glb_height, hm_uv).r;
             if (glb_z > -10000.0) {
-                if (glb_z > u_base_z + 0.12) {
+                // Leave generous 1.8m margin past the wave surface so hardware Z-buffer handles the exact seam-free shoreline!
+                if (glb_z > v_world_pos.z + 1.80) {
                     discard;
                 }
                 has_glb_bed = true;
@@ -686,15 +724,91 @@ void main()
 
     float scale_slope = v_amp_scale * v_amp_fade * 1.15;
     vec2 slope_rot;
-    if (has_glb_bed) {
+    float stream_foam_streak = 0.0;
+    float cw = cos(u_wave_dir_rad);
+    float sw = sin(u_wave_dir_rad);
+    vec2 stream_flow_dir = vec2(cw, sw);
+    if (u_water_mode == 1) {
+        // Dedicated Alpine Lake (湖水): mirror-calm micro-ripples with glass-smooth wind slicks
+        float lake_calm = mix(0.28, 0.72, slick);
+        slope_rot = (s0.xy * 0.02 + s1.xy * 0.05 + s2.xy * sl2 * 0.32 + s3.xy * sl3 * 0.52) * (scale_slope * lake_calm);
+    } else if (u_water_mode == 2) {
+        // Dedicated Flowing Stream / River (溪流):
+        // 1) Auto-baked valley flowmap or custom water/flowmap.png + obstacle deflection
+        vec2 base_flow = vec2(cw, sw);
+        vec2 local_flow = base_flow;
+        float impact_foam = 0.0;
+        float wake_foam = 0.0;
+        float rapids_boost = 0.0;
+        if (u_has_glb_height > 0 && u_glb_bounds.z > 1.0) {
+            vec2 g_uv = (v_world_pos.xy - u_glb_bounds.xy) / (u_glb_bounds.z * 2.0) + vec2(0.5);
+            if (g_uv.x > 0.01 && g_uv.x < 0.99 && g_uv.y > 0.01 && g_uv.y < 0.99) {
+                if (u_has_flowmap > 0) {
+                    vec3 fm = texture(u_flowmap, g_uv).rgb;
+                    vec2 map_vec = fm.rg * 2.0 - 1.0;
+                    float mlen = length(map_vec);
+                    if (mlen > 0.08) {
+                        vec2 mdir = map_vec / mlen;
+                        local_flow = normalize(mix(base_flow, mdir, clamp(mlen * 0.85, 0.0, 0.85)));
+                    }
+                    rapids_boost = fm.b;
+                }
+                float eps_uv = 1.6 / (u_glb_bounds.z * 2.0);
+                float hx1 = texture(u_glb_height, g_uv + vec2(eps_uv, 0.0)).r;
+                float hx0 = texture(u_glb_height, g_uv - vec2(eps_uv, 0.0)).r;
+                float hy1 = texture(u_glb_height, g_uv + vec2(0.0, eps_uv)).r;
+                float hy0 = texture(u_glb_height, g_uv - vec2(0.0, eps_uv)).r;
+                if (hx1 > -1e4 && hx0 > -1e4 && hy1 > -1e4 && hy0 > -1e4) {
+                    vec2 grad_h = vec2(hx1 - hx0, hy1 - hy0);
+                    float grad_len = length(grad_h);
+                    float obs_prox = (1.0 - smoothstep(0.0, 2.4, glb_bed_depth)) * smoothstep(0.04, 0.45, grad_len);
+                    if (obs_prox > 0.01) {
+                        vec2 g_dir = grad_h / max(grad_len, 1e-4);
+                        vec2 tang = vec2(-g_dir.y, g_dir.x);
+                        if (dot(tang, local_flow) < 0.0) tang = -tang;
+                        local_flow = normalize(mix(local_flow, tang, obs_prox * 0.78));
+                        impact_foam = max(dot(base_flow, g_dir), 0.0) * obs_prox * 0.85;
+                    }
+                }
+                float up_step = 2.8 / (u_glb_bounds.z * 2.0);
+                float h_up1 = texture(u_glb_height, g_uv - local_flow * up_step).r;
+                float h_up2 = texture(u_glb_height, g_uv - local_flow * (up_step * 2.2)).r;
+                float up_obs = max(smoothstep(u_base_z - 1.1, u_base_z + 0.1, h_up1),
+                                   smoothstep(u_base_z - 0.8, u_base_z + 0.15, h_up2) * 0.7);
+                wake_foam = up_obs * 0.65;
+            }
+        }
+        stream_flow_dir = local_flow;
+        // 2) Valve Dual-Phase Advection (two half-cycle phases cross-faded -> zero stretching/popping)
+        vec2 flow_perp = vec2(-local_flow.y, local_flow.x);
+        vec2 s_uv = vec2(dot(v_world_pos.xy, local_flow), dot(v_world_pos.xy, flow_perp));
+        float flow_cycle = u_time * (0.42 + rapids_boost * 0.25);
+        float ph0 = fract(flow_cycle);
+        float ph1 = fract(flow_cycle + 0.5);
+        float ph_blend = abs(2.0 * ph0 - 1.0);
+        vec2 adv0 = vec2(s_uv.x * 0.36 - ph0 * 3.8, s_uv.y * 1.45);
+        vec2 adv1 = vec2(s_uv.x * 0.36 - ph1 * 3.8, s_uv.y * 1.45);
+        float n1 = mix(fbm(adv0), fbm(adv1), ph_blend);
+        float n1x = mix(fbm(adv0 + vec2(0.10, 0.0)), fbm(adv1 + vec2(0.10, 0.0)), ph_blend) - n1;
+        float n1y = mix(fbm(adv0 + vec2(0.0, 0.10)), fbm(adv1 + vec2(0.0, 0.10)), ph_blend) - n1;
+        vec2 adv2_0 = vec2(s_uv.x * 0.82 - ph0 * 5.6, s_uv.y * 2.80);
+        vec2 adv2_1 = vec2(s_uv.x * 0.82 - ph1 * 5.6, s_uv.y * 2.80);
+        float n2 = mix(fbm(adv2_0), fbm(adv2_1), ph_blend);
+        float n2x = mix(fbm(adv2_0 + vec2(0.07, 0.0)), fbm(adv2_1 + vec2(0.07, 0.0)), ph_blend) - n2;
+        float n2y = mix(fbm(adv2_0 + vec2(0.0, 0.07)), fbm(adv2_1 + vec2(0.0, 0.07)), ph_blend) - n2;
+        vec2 flow_slope = vec2(n1x * 1.7 + n2x * 1.2, n1y * 2.6 + n2y * 1.9) * clamp(0.45 + v_amp_scale * 0.9, 0.25, 1.85);
+        slope_rot = flow_slope + s3.xy * (0.24 * scale_slope);
+        // 3) Directional whitewater ribbons + upstream impact + downstream wake trails + rapids boost
+        float ribbon = smoothstep(0.56, 0.85, n1 * 0.55 + n2 * 0.45);
+        float streak_base = ribbon * smoothstep(0.42, 0.78, valueNoise(vec2(s_uv.x * 0.16 - ph0 * 2.4, s_uv.y * 1.7)));
+        stream_foam_streak = clamp((streak_base * (0.65 + rapids_boost * 0.55) + wake_foam * ribbon * 0.95 + impact_foam) * clamp(u_foam_scale * 0.75, 0.0, 1.25), 0.0, 0.92);
+    } else if (has_glb_bed) {
         // Inland river / lake over GLB bed: suppress 160m/36m ocean swells, emphasize crisp 9.5m/2.1m ripples
         float calm = mix(0.42, 0.72, clamp(glb_bed_depth / 5.0, 0.0, 1.0));
         slope_rot = (s0.xy * 0.14 + s1.xy * 0.24 + s2.xy * sl2 * 0.85 + s3.xy * sl3 * 1.15) * (scale_slope * calm);
     } else {
         slope_rot = (s0.xy + s1.xy + s2.xy * sl2 + s3.xy * sl3) * scale_slope;
     }
-    float cw = cos(u_wave_dir_rad);
-    float sw = sin(u_wave_dir_rad);
     vec2 slope = vec2(cw * slope_rot.x - sw * slope_rot.y, sw * slope_rot.x + cw * slope_rot.y);
     vec3 N = normalize(vec3(-slope.x, -slope.y, 1.0));
 
@@ -702,11 +816,16 @@ void main()
     vec2 m2 = (s0.zw + s1.zw + s2.zw * (sl2 * sl2) + s3.zw * (sl3 * sl3)) * (scale_slope * scale_slope);
     vec2 var_xy = max(vec2(0.0004), m2 - slope_rot * slope_rot);
     float roughness = clamp(sqrt(var_xy.x + var_xy.y) * 0.85 + 0.016, 0.018, 0.38);
+    if (u_water_mode == 1) {
+        roughness = clamp(roughness * 0.45, 0.008, 0.14);
+    }
 
     vec3 V = normalize(u_camera_pos - v_world_pos);
     vec3 L = normalize(u_sun_dir);
     vec3 H = normalize(L + V);
+)GLSL";
 
+const char* kOceanFragmentShaderPart3 = R"GLSL(
     // 2. Island coastal shallow-to-deep bathymetry
     float dist_island = length(to_anchor);
     float inner_r = u_island_radius * 0.38;
@@ -729,6 +848,37 @@ void main()
     float sun_vis = smoothstep(-0.08, 0.08, L.z);
     float sun_dot = max(dot(R, L), 0.0);
     sky_refl += u_sun_color * (pow(sun_dot, 22.0) * 0.28 + pow(sun_dot, 180.0) * 0.52) * sun_vis;
+    // Real planar mirror reflection of GLB mountains & trees (Lake / River / Ocean)
+    float planar_hit_alpha = 0.0;
+    if (u_has_planar_refl > 0 && u_viewport_size.x > 1.0 && u_viewport_size.y > 1.0) {
+        vec2 screen_uv = gl_FragCoord.xy / u_viewport_size;
+        float distort_amp = (u_water_mode == 1) ? 0.015 : ((u_water_mode == 2) ? 0.026 : 0.036);
+        vec2 refl_uv = clamp(screen_uv + N.xy * distort_amp, vec2(0.002), vec2(0.998));
+        vec4 planar = texture(u_planar_refl, refl_uv);
+        planar_hit_alpha = clamp(planar.a, 0.0, 1.0);
+        float planar_strength = (u_water_mode == 1) ? 0.96 : ((u_water_mode == 2) ? 0.80 : 0.74);
+        sky_refl = mix(sky_refl, planar.rgb, planar_hit_alpha * planar_strength);
+    } else if (u_water_mode == 1 && u_has_glb_height > 0 && u_glb_bounds.z > 1.0) {
+        // Fallback silhouette reflection when planar FBO is unavailable
+        vec2 r_horiz = normalize(R.xy + vec2(1e-5, 0.0));
+        float mtn_hit = 0.0;
+        for (int ri = 0; ri < 2; ++ri) {
+            float d_m = (ri == 0) ? 22.0 : 62.0;
+            vec2 sample_xy = v_world_pos.xy + r_horiz * d_m;
+            vec2 r_uv = (sample_xy - u_glb_bounds.xy) / (u_glb_bounds.z * 2.0) + vec2(0.5);
+            if (r_uv.x > 0.0 && r_uv.x < 1.0 && r_uv.y > 0.0 && r_uv.y < 1.0) {
+                float hz = texture(u_glb_height, r_uv).r;
+                if (hz > -1e4) {
+                    float ray_z = v_world_pos.z + R.z * d_m;
+                    mtn_hit = max(mtn_hit, smoothstep(-1.0, 8.0, hz - ray_z) * ((ri == 0) ? 0.85 : 0.65));
+                }
+            }
+        }
+        if (mtn_hit > 0.01) {
+            vec3 mtn_refl = mix(vec3(0.05, 0.11, 0.09), u_horizon_color * 0.42, clamp(sky_up * 2.2, 0.0, 1.0));
+            sky_refl = mix(sky_refl, mtn_refl, mtn_hit * 0.82);
+        }
+    }
 
     // 4. Custom Water Hue + Sky-Adaptive Tint + Coastal Turquoise -> Deep Beer-Lambert
     vec3 custom_shallow;
@@ -762,10 +912,14 @@ void main()
         float c_vis = smoothstep(0.15, 0.75, glb_bed_depth) * (1.0 - smoothstep(1.8, 4.5, glb_bed_depth));
         if (c_vis > 0.01) {
             vec2 cuv = v_uv_xy + slope * 0.35;
+            if (u_water_mode == 2) {
+                // Stream bed caustics advected downstream along local flow vector
+                cuv -= stream_flow_dir * (u_time * 1.15);
+            }
             float ca1 = abs(sin(cuv.x * 1.45 + cuv.y * 0.95 + u_time * 1.2 + fbm(cuv * 0.55) * 3.0));
             float ca2 = abs(sin(cuv.x * 0.92 - cuv.y * 1.38 - u_time * 1.05 + fbm(cuv * 0.55 + 3.7) * 3.0));
             float caust = pow(1.0 - min(ca1, ca2), 3.5) * c_vis;
-            water_body += vec3(0.45, 0.88, 0.86) * caust * 0.42 * sun_vis;
+            water_body += vec3(0.45, 0.88, 0.86) * caust * (u_water_mode == 2 ? 0.58 : 0.42) * sun_vis;
         }
     }
     if (near_shore_seabed > 0.005) {
@@ -789,7 +943,10 @@ void main()
     float ambient_base = mix(0.32, 0.72, clamp(sky_lum * 2.1, 0.0, 1.0));
     vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
     float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
-    float refl_mix = clamp((fresnel * 0.65 + 0.05) * depth_refl_mod * u_reflectivity, 0.0, 0.76);
+    float lake_refl_boost = (u_water_mode == 1) ? (planar_hit_alpha * 0.34) : (planar_hit_alpha * 0.16);
+    float refl_mix = (u_water_mode == 1)
+        ? clamp((fresnel * 0.85 + 0.14 + lake_refl_boost) * mix(0.55, 1.0, depth_refl_mod) * u_reflectivity, 0.0, 0.92)
+        : clamp((fresnel * 0.65 + 0.06 + lake_refl_boost) * depth_refl_mod * u_reflectivity, 0.0, 0.82);
     vec3 surface_col = mix(lit_body, sky_refl, refl_mix);
 
     // 5. Dual-Lobe Sun Glint + LEAN Roughness + 3-Layer Sliding Diamond Sparkles
@@ -824,7 +981,16 @@ void main()
     float open_foam = smoothstep(0.45, 0.82, foam_noise) * soft_froth * web_boost;
 
     float glb_foam = glb_contact_foam * (0.45 + 0.75 * soft_froth) * clamp(u_shore_width * 0.75, 0.0, 1.85);
-    float total_foam = clamp(coastal_foam + whitecap_foam + open_foam + glb_foam, 0.0, 0.96) * (1.0 - horizon_fog * 0.85);
+    float total_foam = 0.0;
+    if (u_water_mode == 1) {
+        // Lake: no ocean whitecaps or rolling surf rings, only delicate shoreline contact foam
+        total_foam = clamp(glb_foam * 0.45 + coastal_foam * 0.12, 0.0, 0.65) * (1.0 - horizon_fog * 0.85);
+    } else if (u_water_mode == 2) {
+        // Stream / River: directional whitewater streaks + rock/bank contact foam (no ocean surf rings)
+        total_foam = clamp(stream_foam_streak + glb_foam * 1.15, 0.0, 0.92) * (1.0 - horizon_fog * 0.85);
+    } else {
+        total_foam = clamp(coastal_foam + whitecap_foam + open_foam + glb_foam, 0.0, 0.96) * (1.0 - horizon_fog * 0.85);
+    }
     vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
 
     // Match sky dome's horizon scattering band so ocean horizon melts seamlessly into sky!
@@ -895,6 +1061,7 @@ struct OceanGlState {
     GLint u_sky_sync = -1;
     GLint u_glass_sea = -1;
     GLint u_seabed = -1;
+    GLint u_water_mode = -1;
     GLint u_deep_color = -1;
     GLint u_shallow_color = -1;
     GLint u_zenith_color = -1;
@@ -904,12 +1071,27 @@ struct OceanGlState {
     GLint u_glb_height = -1;
     GLint u_has_glb_height = -1;
     GLint u_glb_bounds = -1;
+    GLint u_flowmap = -1;
+    GLint u_has_flowmap = -1;
+    GLint u_planar_refl = -1;
+    GLint u_has_planar_refl = -1;
+    GLint u_viewport_size = -1;
 
-    // Baked GLB top-down heightmap info (updated by InRealmSceneBuilder)
+    // Baked GLB top-down heightmap, flowmap & planar reflection info
+    GLuint planar_refl_tex = 0;
+    int planar_vp_w = 0;
+    int planar_vp_h = 0;
     GLuint glb_height_tex = 0;
     float glb_center_x = 0.0f;
     float glb_center_y = 0.0f;
     float glb_half_extent = 1.0f;
+    GLuint auto_flowmap_tex = 0;
+    GLuint custom_flowmap_tex = 0;
+    bool has_pending_custom_flowmap = false;
+    bool clear_custom_flowmap = false;
+    std::vector<uint8_t> pending_flowmap_rgb;
+    int pending_flowmap_w = 0;
+    int pending_flowmap_h = 0;
 
     // Uniform locations: FFT passes
     GLint init_uSpecA0 = -1, init_uSpecA1 = -1, init_uSpecB0 = -1, init_uSpecB1 = -1;
@@ -941,7 +1123,69 @@ GLuint compileShaderStage(GLenum type, const char* src, const char* label) {
     return shader;
 }
 
+static uint64_t fnv1a64(uint64_t h, const void* data, size_t len) {
+    const auto* p = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < len; ++i) {
+        h ^= static_cast<uint64_t>(p[i]);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static std::filesystem::path oceanShaderCachePath(const char* vs_src, const char* fs_src, const char* label, bool bind_pos_attrib) {
+    std::filesystem::path dir;
+#ifdef _WIN32
+    if (const char* local = std::getenv("LOCALAPPDATA")) {
+        dir = std::filesystem::path(local) / "InRealmViewer" / "shader_cache";
+    }
+#endif
+    if (dir.empty()) {
+        std::error_code ec;
+        dir = std::filesystem::temp_directory_path(ec) / "InRealmViewer_shader_cache";
+    }
+    uint64_t h = 14695981039346656037ULL;
+    if (vs_src) h = fnv1a64(h, vs_src, std::strlen(vs_src));
+    if (fs_src) h = fnv1a64(h, fs_src, std::strlen(fs_src));
+    const uint8_t bp = bind_pos_attrib ? 1 : 0;
+    h = fnv1a64(h, &bp, 1);
+    const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+    const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    if (vendor) h = fnv1a64(h, vendor, std::strlen(vendor));
+    if (renderer) h = fnv1a64(h, renderer, std::strlen(renderer));
+    if (version) h = fnv1a64(h, version, std::strlen(version));
+    char fname[128] = {};
+    std::snprintf(fname, sizeof(fname), "ocean_%s_%016llx.bin",
+                  label ? label : "prog", static_cast<unsigned long long>(h));
+    return dir / fname;
+}
+
 GLuint linkProgram(const char* vs_src, const char* fs_src, const char* label, bool bind_pos_attrib = false) {
+    const std::filesystem::path cache_path = oceanShaderCachePath(vs_src, fs_src, label, bind_pos_attrib);
+    constexpr uint32_t kCacheMagic = 0x42535249u; // 'IRSB'
+
+    // Fast path: load pre-compiled OpenGL program binary from disk cache (~5ms instead of ~1s/program)
+    if (glProgramBinary) {
+        std::ifstream in(cache_path, std::ios::binary);
+        if (in.is_open()) {
+            uint32_t header[3] = {};
+            if (in.read(reinterpret_cast<char*>(header), sizeof(header)) &&
+                header[0] == kCacheMagic && header[2] > 0 && header[2] < 32u * 1024u * 1024u) {
+                std::vector<char> bin(header[2]);
+                if (in.read(bin.data(), static_cast<std::streamsize>(bin.size()))) {
+                    GLuint prog = glCreateProgram();
+                    glProgramBinary(prog, static_cast<GLenum>(header[1]), bin.data(), static_cast<GLsizei>(bin.size()));
+                    GLint linked = GL_FALSE;
+                    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+                    if (linked) {
+                        return prog;
+                    }
+                    glDeleteProgram(prog);
+                }
+            }
+        }
+    }
+
     GLuint vs = compileShaderStage(GL_VERTEX_SHADER, vs_src, label);
     GLuint fs = compileShaderStage(GL_FRAGMENT_SHADER, fs_src, label);
     if (!vs || !fs) {
@@ -955,6 +1199,9 @@ GLuint linkProgram(const char* vs_src, const char* fs_src, const char* label, bo
     if (bind_pos_attrib) {
         glBindAttribLocation(prog, 0, "a_pos");
     }
+    if (glProgramParameteri) {
+        glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    }
     glLinkProgram(prog);
     glDeleteShader(vs);
     glDeleteShader(fs);
@@ -967,6 +1214,28 @@ GLuint linkProgram(const char* vs_src, const char* fs_src, const char* label, bo
         LL_WARNS("InRealm") << "Ocean shader link failed (" << label << "): " << log << LL_ENDL;
         glDeleteProgram(prog);
         return 0;
+    }
+
+    // Save compiled program binary to disk cache for near-instant subsequent launches
+    if (glGetProgramBinary) {
+        GLint bin_len = 0;
+        glGetProgramiv(prog, GL_PROGRAM_BINARY_LENGTH, &bin_len);
+        if (bin_len > 0 && bin_len < 32 * 1024 * 1024) {
+            std::vector<char> bin(static_cast<size_t>(bin_len));
+            GLsizei out_len = 0;
+            GLenum bin_fmt = 0;
+            glGetProgramBinary(prog, bin_len, &out_len, &bin_fmt, bin.data());
+            if (out_len > 0) {
+                std::error_code ec;
+                std::filesystem::create_directories(cache_path.parent_path(), ec);
+                std::ofstream out(cache_path, std::ios::binary | std::ios::trunc);
+                if (out.is_open()) {
+                    const uint32_t header[3] = { kCacheMagic, static_cast<uint32_t>(bin_fmt), static_cast<uint32_t>(out_len) };
+                    out.write(reinterpret_cast<const char*>(header), sizeof(header));
+                    out.write(bin.data(), out_len);
+                }
+            }
+        }
     }
     return prog;
 }
@@ -996,7 +1265,7 @@ bool ensureOceanProgram() {
     }
     st.attempted_init = true;
 
-    const std::string ocean_fs = std::string(kOceanFragmentShaderPart1) + "\n" + kOceanFragmentShaderPart2;
+    const std::string ocean_fs = std::string(kOceanFragmentShaderPart1) + "\n" + kOceanFragmentShaderPart2 + "\n" + kOceanFragmentShaderPart3;
     st.program       = linkProgram(kOceanVertexShader, ocean_fs.c_str(), "OceanSurface", true);
     st.prog_init     = linkProgram(kQuadVertexShader, kFftInitFragShader, "FftInit");
     st.prog_evolve   = linkProgram(kQuadVertexShader, kFftEvolveFragShader, "FftEvolve");
@@ -1029,6 +1298,7 @@ bool ensureOceanProgram() {
     st.u_sky_sync      = glGetUniformLocation(prog, "u_sky_sync");
     st.u_glass_sea     = glGetUniformLocation(prog, "u_glass_sea");
     st.u_seabed        = glGetUniformLocation(prog, "u_seabed");
+    st.u_water_mode    = glGetUniformLocation(prog, "u_water_mode");
     st.u_deep_color    = glGetUniformLocation(prog, "u_deep_color");
     st.u_shallow_color = glGetUniformLocation(prog, "u_shallow_color");
     st.u_zenith_color  = glGetUniformLocation(prog, "u_zenith_color");
@@ -1043,6 +1313,11 @@ bool ensureOceanProgram() {
     st.u_glb_height     = glGetUniformLocation(prog, "u_glb_height");
     st.u_has_glb_height = glGetUniformLocation(prog, "u_has_glb_height");
     st.u_glb_bounds     = glGetUniformLocation(prog, "u_glb_bounds");
+    st.u_flowmap        = glGetUniformLocation(prog, "u_flowmap");
+    st.u_has_flowmap    = glGetUniformLocation(prog, "u_has_flowmap");
+    st.u_planar_refl    = glGetUniformLocation(prog, "u_planar_refl");
+    st.u_has_planar_refl = glGetUniformLocation(prog, "u_has_planar_refl");
+    st.u_viewport_size  = glGetUniformLocation(prog, "u_viewport_size");
 
     // FFT uniform locations
     st.init_uSpecA0  = glGetUniformLocation(st.prog_init, "uSpecA[0]");
@@ -1446,10 +1721,25 @@ void InRealmWaterRenderer::clearAll() {
     layers_.clear();
 }
 
+bool InRealmWaterRenderer::primaryWaterLevelZ(float& out_z) const {
+    if (layers_.empty()) {
+        return false;
+    }
+    out_z = layers_.front().anchor_position[2] +
+            layers_.front().local_water_level_offset +
+            liveOceanTuning().water_level_offset;
+    return true;
+}
+
 void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::array<float, 3>& camera_pos) {
     if (layers_.empty()) {
+        setInRealmGlbWaterLevelZ(-1e5f);
         return;
     }
+    setInRealmGlbWaterLevelZ(
+        layers_.front().anchor_position[2] +
+        layers_.front().local_water_level_offset +
+        liveOceanTuning().water_level_offset);
 
     LLVector3 sun_dir(0.45f, 0.35f, 0.82f);
     LLColor4 sun_diffuse(1.0f, 0.96f, 0.90f, 1.0f);
@@ -1489,13 +1779,13 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     GLint prev_array_buf = 0;
     GLint prev_elem_buf = 0;
     GLint prev_active_tex = 0;
-    GLint prev_tex[9] = {};
+    GLint prev_tex[11] = {};
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_array_buf);
     glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &prev_elem_buf);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_tex);
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 11; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex[i]);
     }
@@ -1526,6 +1816,50 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         glUniform3f(st.u_glb_bounds, 0.0f, 0.0f, 1.0f);
     }
 
+    // Upload or clear optional custom water/flowmap.png on GL thread
+    if (st.clear_custom_flowmap) {
+        if (st.custom_flowmap_tex != 0) {
+            glDeleteTextures(1, &st.custom_flowmap_tex);
+            st.custom_flowmap_tex = 0;
+        }
+        st.clear_custom_flowmap = false;
+    }
+    if (st.has_pending_custom_flowmap && !st.pending_flowmap_rgb.empty() && st.pending_flowmap_w > 0 && st.pending_flowmap_h > 0) {
+        if (st.custom_flowmap_tex == 0) {
+            glGenTextures(1, &st.custom_flowmap_tex);
+        }
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, st.custom_flowmap_tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, st.pending_flowmap_w, st.pending_flowmap_h, 0, GL_RGB, GL_UNSIGNED_BYTE, st.pending_flowmap_rgb.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        st.has_pending_custom_flowmap = false;
+        st.pending_flowmap_rgb.clear();
+    }
+    const GLuint active_flow_tex = (st.custom_flowmap_tex != 0) ? st.custom_flowmap_tex : st.auto_flowmap_tex;
+    if (active_flow_tex != 0) {
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, active_flow_tex);
+        glUniform1i(st.u_flowmap, 9);
+        glUniform1i(st.u_has_flowmap, 1);
+    } else {
+        glUniform1i(st.u_has_flowmap, 0);
+    }
+
+    if (st.planar_refl_tex != 0 && st.planar_vp_w > 0 && st.planar_vp_h > 0) {
+        glActiveTexture(GL_TEXTURE10);
+        glBindTexture(GL_TEXTURE_2D, st.planar_refl_tex);
+        glUniform1i(st.u_planar_refl, 10);
+        glUniform1i(st.u_has_planar_refl, 1);
+        glUniform2f(st.u_viewport_size, static_cast<float>(st.planar_vp_w), static_cast<float>(st.planar_vp_h));
+    } else {
+        glUniform1i(st.u_has_planar_refl, 0);
+        glUniform2f(st.u_viewport_size, 1.0f, 1.0f);
+    }
+
     glUniform1f(st.u_time, t * tune.wave_speed);
     glUniform3f(st.u_camera_pos, camera_pos[0], camera_pos[1], camera_pos[2]);
     if (tune.has_custom_env) {
@@ -1547,16 +1881,21 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glUniform1f(st.u_sky_sync, tune.sky_color_sync);
     glUniform1f(st.u_glass_sea, tune.glass_sea);
     glUniform1f(st.u_seabed, tune.seabed_enabled);
+    glUniform1i(st.u_water_mode, tune.water_mode);
     glUniform3f(st.u_deep_color, tune.deep_rgb[0], tune.deep_rgb[1], tune.deep_rgb[2]);
     glUniform3f(st.u_shallow_color, tune.shallow_rgb[0], tune.shallow_rgb[1], tune.shallow_rgb[2]);
     glUniform3f(st.u_zenith_color, tune.zenith_rgb[0], tune.zenith_rgb[1], tune.zenith_rgb[2]);
     glUniform3f(st.u_horizon_color, tune.horizon_rgb[0], tune.horizon_rgb[1], tune.horizon_rgb[2]);
     glUniformMatrix4fv(st.u_projection, 1, GL_FALSE, gGLProjection);
 
+    const GLboolean prev_poly_off = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-2.0f, -2.0f);
+
     for (const auto& water : layers_) {
         const float ocean_half = std::max({water.size_meters[0] * 0.5f, water.size_meters[1] * 0.5f, 1536.0f});
         const float island_radius = std::max(water.size_meters[0], water.size_meters[1]) * 0.48f;
-        const float base_z = water.anchor_position[2] + water.local_water_level_offset;
+        const float base_z = water.anchor_position[2] + water.local_water_level_offset + tune.water_level_offset;
 
         glUniformMatrix4fv(st.u_modelview, 1, GL_FALSE, gGLModelView);
         glUniform2f(st.u_anchor_xy, water.anchor_position[0], water.anchor_position[1]);
@@ -1568,7 +1907,11 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
     }
 
-    for (int i = 0; i < 9; ++i) {
+    if (!prev_poly_off) {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+
+    for (int i = 0; i < 11; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex[i]));
     }
@@ -1587,6 +1930,33 @@ void setGlbHeightmapForWater(unsigned int tex_id, float center_x, float center_y
     st.glb_center_x = center_x;
     st.glb_center_y = center_y;
     st.glb_half_extent = half_extent;
+}
+
+void setPlanarReflectionForWater(unsigned int tex_id, int vp_w, int vp_h) {
+    OceanGlState& st = oceanGl();
+    st.planar_refl_tex = static_cast<GLuint>(tex_id);
+    st.planar_vp_w = vp_w;
+    st.planar_vp_h = vp_h;
+}
+
+void setAutoWaterFlowmap(unsigned int tex_id) {
+    oceanGl().auto_flowmap_tex = static_cast<GLuint>(tex_id);
+}
+
+void setCustomWaterFlowmapRgb(const std::vector<uint8_t>& rgb_bytes, int w, int h) {
+    OceanGlState& st = oceanGl();
+    st.pending_flowmap_rgb = rgb_bytes;
+    st.pending_flowmap_w = w;
+    st.pending_flowmap_h = h;
+    st.has_pending_custom_flowmap = true;
+    st.clear_custom_flowmap = false;
+}
+
+void clearCustomWaterFlowmap() {
+    OceanGlState& st = oceanGl();
+    st.has_pending_custom_flowmap = false;
+    st.pending_flowmap_rgb.clear();
+    st.clear_custom_flowmap = true;
 }
 
 } // namespace hybridworld::inrealm

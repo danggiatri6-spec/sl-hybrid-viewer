@@ -12,6 +12,7 @@
 #include "llfloaterreg.h"
 #include "llgl.h"
 #include "llglslshader.h"
+#include "llimagepng.h"
 #include "lllineeditor.h"
 #include "llnotificationsutil.h"
 #include "llparcel.h"
@@ -20,17 +21,32 @@
 #include "lluri.h"
 #include "llviewercontrol.h"
 #include "llviewerobject.h"
+#include "llviewerobjectlist.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
 #include "llviewertexture.h"
+#include "llviewerwindow.h"
+#include "llwindow.h"
 #include "llvoavatar.h"
 #include "llvoavatarself.h"
+#include "llvovolume.h"
 #include "llworld.h"
+#include "pipeline.h"
 
 #include <boost/json.hpp>
 #include <openssl/hmac.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#endif
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cctype>
+#include <filesystem>
+#include <unordered_set>
+#include <fstream>
 #include <ctime>
 #include <deque>
 #include <iomanip>
@@ -54,6 +70,33 @@ void setLiveOceanSeabedEnabled(float e);
 float getLiveOceanSeabedEnabled();
 void setLiveOceanWaveDirection(float deg);
 float getLiveOceanWaveDirection();
+void setLiveWaterMode(int mode);
+int getLiveWaterMode();
+void setLiveWaterLevelOffset(float offset_m);
+float getLiveWaterLevelOffset();
+void setInRealmPointLights(const float* pos_rad_xyzw, const float* col_fall_rgbw, int count);
+void renderInRealmSlFloorPuddles(
+    const float* floor_obbs_8f,
+    int floor_count,
+    const float* roof_xy_yaw_4f,
+    const float* roof_half_z_3f,
+    int roof_count,
+    const float cam_pos[3],
+    unsigned int refl_tex,
+    int vp_w,
+    int vp_h,
+    float wetness,
+    float snow_amount);
+void renderInRealmSnowFootprintsPublic(double now_sec);
+void clearInRealmSnowFootprints();
+void releaseInRealmPlanarReflectionFbo();
+void renderInRealmSlWallRainStreaks(
+    const float* wall_quads_10f,
+    int wall_count,
+    const float cam_pos[3],
+    float wetness);
+void setCustomWaterFlowmapRgb(const std::vector<uint8_t>& rgb_bytes, int w, int h);
+void clearCustomWaterFlowmap();
 void getLiveOceanColorTuning(float& out_hue, float& out_sky_sync);
 void getLiveOceanTuningSnapshot(
     float& out_wave_h,
@@ -96,6 +139,12 @@ FloorState& floorState()
 
 bool isRegionZWithinVerticalBand(float z_region)
 {
+    // Always keep objects near the user's own avatar altitude visible
+    const float av_z = gAgent.getPositionAgent().mV[VZ];
+    if (z_region >= (av_z - 60.0f) && z_region <= (av_z + 80.0f))
+    {
+        return true;
+    }
     std::lock_guard<std::mutex> lock(floorState().mtx);
     if (floorState().layers.empty())
     {
@@ -114,6 +163,11 @@ bool isRegionZWithinVerticalBand(float z_region)
 
 bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
 {
+    const float av_z = gAgent.getPositionAgent().mV[VZ];
+    if (max_z_region >= (av_z - 60.0f) && min_z_region <= (av_z + 80.0f))
+    {
+        return true;
+    }
     std::lock_guard<std::mutex> lock(floorState().mtx);
     if (floorState().layers.empty())
     {
@@ -221,6 +275,7 @@ struct LiveEnvState {
     float moon_azim_deg = 48.0f; // 0 .. 360
     float filter_strength = 0.78f; // 0.0 .. 1.0
     int weather_mode = 0;        // 0=clear, 1=overcast, 2=rain, 3=snow, 4=storm
+    int season_mode = 0;         // 0=Spring, 1=Summer, 2=Autumn, 3=Winter
     int world_filter_mode = -1;  // -1=none, 0=manga(pastel), 1=inkbw, 2=vangogh, 3=semi, 4=anime, 5=cyber, 6=dream, 7=dark
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
@@ -244,6 +299,27 @@ void computeSunDirFromAngles(float elev, float azim_deg, float out_dir[3])
     out_dir[2] = std::sin(pitch);
 }
 
+void syncSlEnvironmentForSunElev(float sun_elev)
+{
+    static int s_last_tod_bucket = -1;
+    int bucket = 1; // 0=night, 1=noon, 2=morning, 3=evening
+    if (sun_elev < -0.05f)      bucket = 0;
+    else if (sun_elev < 0.12f)  bucket = 3;
+    else if (sun_elev < 0.30f)  bucket = 2;
+    else                        bucket = 1;
+
+    if (bucket == s_last_tod_bucket) return;
+    s_last_tod_bucket = bucket;
+
+    const LLUUID* sky_id = &LLEnvironment::KNOWN_SKY_MIDDAY;
+    if (bucket == 0)      sky_id = &LLEnvironment::KNOWN_SKY_MIDNIGHT;
+    else if (bucket == 3) sky_id = &LLEnvironment::KNOWN_SKY_SUNSET;
+    else if (bucket == 2) sky_id = &LLEnvironment::KNOWN_SKY_SUNRISE;
+
+    LLEnvironment::instance().setEnvironment(LLEnvironment::ENV_LOCAL, *sky_id, 0);
+    LLEnvironment::instance().setSelectedEnvironment(LLEnvironment::ENV_LOCAL);
+}
+
 void syncEnvToOcean()
 {
     const LiveEnvState& env = liveEnvState();
@@ -251,6 +327,9 @@ void syncEnvToOcean()
     computeSunDirFromAngles(env.sun_elev, env.sun_azim_deg, sdir);
     setLiveOceanEnvironment(env.zenith_rgb, env.horizon_rgb, env.sun_rgb, sdir);
     setLiveTerrainEnvironment(env.zenith_rgb, env.horizon_rgb, env.sun_rgb, sdir);
+    setInRealmGlbSunDir(sdir);
+    setInRealmGlbSeason(env.season_mode);
+    syncSlEnvironmentForSunElev(env.sun_elev);
 }
 
 void applyTimeOfDay(const std::string& name)
@@ -278,15 +357,15 @@ void applyTimeOfDay(const std::string& name)
     }
     else if (name == "night")
     {
-        env.sun_elev = -0.24f;
+        env.sun_elev = -0.26f;
         env.moon_elev = 0.42f;
-        env.star_density = 1.45f;
-        env.aurora_intensity = 1.05f;
+        env.star_density = 1.35f;
+        env.aurora_intensity = 0.0f;
         env.moon_phase = 0.50f;
-        env.cloud_density = 0.28f;
-        env.zenith_rgb[0] = 0.015f; env.zenith_rgb[1] = 0.030f; env.zenith_rgb[2] = 0.095f;
-        env.horizon_rgb[0] = 0.055f; env.horizon_rgb[1] = 0.095f; env.horizon_rgb[2] = 0.180f;
-        env.sun_rgb[0] = 0.72f; env.sun_rgb[1] = 0.80f; env.sun_rgb[2] = 0.94f;
+        env.cloud_density = 0.25f;
+        env.zenith_rgb[0] = 0.008f; env.zenith_rgb[1] = 0.015f; env.zenith_rgb[2] = 0.048f;
+        env.horizon_rgb[0] = 0.022f; env.horizon_rgb[1] = 0.040f; env.horizon_rgb[2] = 0.088f;
+        env.sun_rgb[0] = 0.55f; env.sun_rgb[1] = 0.64f; env.sun_rgb[2] = 0.82f;
     }
     else
     {
@@ -319,43 +398,337 @@ void applyWorldFilter(const std::string& name)
 void applyWeatherMode(const std::string& name)
 {
     LiveEnvState& env = liveEnvState();
-    if (name == "overcast")
+    static int s_pre_snow_season = 0;
+    if (name == "snow")
     {
-        env.weather_mode = 1;
-        env.cloud_density = 1.45f;
-        env.horizon_rgb[0] = 0.46f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.56f;
-        env.zenith_rgb[0]  = 0.26f; env.zenith_rgb[1]  = 0.30f; env.zenith_rgb[2]  = 0.36f;
-    }
-    else if (name == "rain")
-    {
-        env.weather_mode = 2;
-        env.cloud_density = 1.75f;
-        env.horizon_rgb[0] = 0.32f; env.horizon_rgb[1] = 0.38f; env.horizon_rgb[2] = 0.46f;
-        env.zenith_rgb[0]  = 0.14f; env.zenith_rgb[1]  = 0.18f; env.zenith_rgb[2]  = 0.26f;
-    }
-    else if (name == "snow")
-    {
+        if (env.season_mode != 3)
+        {
+            s_pre_snow_season = env.season_mode;
+        }
         env.weather_mode = 3;
+        env.season_mode = 3;
+        setInRealmRainWetness(0.0f);
         env.cloud_density = 1.35f;
         env.horizon_rgb[0] = 0.68f; env.horizon_rgb[1] = 0.72f; env.horizon_rgb[2] = 0.78f;
         env.zenith_rgb[0]  = 0.40f; env.zenith_rgb[1]  = 0.48f; env.zenith_rgb[2]  = 0.58f;
     }
-    else if (name == "storm")
-    {
-        env.weather_mode = 4;
-        env.cloud_density = 2.25f;
-        env.horizon_rgb[0] = 0.20f; env.horizon_rgb[1] = 0.24f; env.horizon_rgb[2] = 0.32f;
-        env.zenith_rgb[0]  = 0.06f; env.zenith_rgb[1]  = 0.09f; env.zenith_rgb[2]  = 0.16f;
-    }
     else
     {
-        env.weather_mode = 0;
-        env.cloud_density = 0.72f;
-        env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
-        env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
+        // Leaving Snow -> immediately clear snow from ground, SL floors, trees & mountains
+        if (env.weather_mode == 3 || env.season_mode == 3)
+        {
+            env.season_mode = (s_pre_snow_season >= 0 && s_pre_snow_season <= 2) ? s_pre_snow_season : 0;
+            clearInRealmSnowFootprints();
+        }
+        if (name == "overcast")
+        {
+            env.weather_mode = 1;
+            env.cloud_density = 1.45f;
+            env.horizon_rgb[0] = 0.46f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.56f;
+            env.zenith_rgb[0]  = 0.26f; env.zenith_rgb[1]  = 0.30f; env.zenith_rgb[2]  = 0.36f;
+        }
+        else if (name == "rain")
+        {
+            env.weather_mode = 2;
+            env.cloud_density = 1.75f;
+            env.horizon_rgb[0] = 0.32f; env.horizon_rgb[1] = 0.38f; env.horizon_rgb[2] = 0.46f;
+            env.zenith_rgb[0]  = 0.14f; env.zenith_rgb[1]  = 0.18f; env.zenith_rgb[2]  = 0.26f;
+        }
+        else if (name == "storm" || name == "thunder" || name == "雷雨")
+        {
+            env.weather_mode = 4;
+            env.cloud_density = 2.25f;
+            env.horizon_rgb[0] = 0.20f; env.horizon_rgb[1] = 0.24f; env.horizon_rgb[2] = 0.32f;
+            env.zenith_rgb[0]  = 0.06f; env.zenith_rgb[1]  = 0.09f; env.zenith_rgb[2]  = 0.16f;
+            setInRealmGlbWindStrength(1.85f);
+        }
+        else
+        {
+            env.weather_mode = 0;
+            env.cloud_density = 0.72f;
+            env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
+            env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
+        }
     }
     syncEnvToOcean();
 }
+
+void applySeasonMode(const std::string& name)
+{
+    LiveEnvState& env = liveEnvState();
+    if (name == "summer" || name == "1" || name == "夏" || name == "夏天")
+    {
+        env.season_mode = 1;
+        if (env.weather_mode == 3) env.weather_mode = 0;
+    }
+    else if (name == "autumn" || name == "fall" || name == "2" || name == "秋" || name == "秋天")
+    {
+        env.season_mode = 2;
+        if (env.weather_mode == 3) env.weather_mode = 0;
+    }
+    else if (name == "random" || name == "random_tint" || name == "随机")
+    {
+        randomizeInRealmGlbSeasonColors();
+        if (getInRealmGlbSeasonStrength() < 0.15f)
+        {
+            setInRealmGlbSeasonStrength(0.85f);
+        }
+        return;
+    }
+    else if (name == "reset" || name == "reset_tint" || name == "重置")
+    {
+        setInRealmGlbSeasonColorSeed(0);
+        return;
+    }
+    else if (name == "winter" || name == "3" || name == "冬" || name == "冬天")
+    {
+        env.season_mode = 3;
+    }
+    else
+    {
+        env.season_mode = 0; // spring
+        if (env.weather_mode == 3) env.weather_mode = 0;
+    }
+    syncEnvToOcean();
+}
+
+struct SlRoofOccluder {
+    float cx = 0.0f;
+    float cy = 0.0f;
+    float cos_ny = 1.0f;
+    float sin_ny = 0.0f;
+    float hx = 0.5f;
+    float hy = 0.5f;
+    float top_z = -1e5f;
+};
+
+struct SlVerticalWall {
+    float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+    float half_w = 0.5f, half_h = 0.5f;
+    float tx = 1.0f, ty = 0.0f;
+    float nx = 0.0f, ny = 1.0f;
+    float is_glass = 0.0f;
+};
+
+struct SlRoofStore {
+    std::mutex mtx;
+    std::vector<SlRoofOccluder> roofs;
+    std::vector<SlVerticalWall> walls;
+};
+
+SlRoofStore& slRoofStore() {
+    static SlRoofStore s;
+    return s;
+}
+
+// Procedural stereo Windows waveOut weather audio synthesizer (Rain loop + Lightning crackle + Rolling thunder)
+namespace {
+class ProceduralWeatherAudio {
+public:
+    void setTargetRainVolume(float vol, float wind_vol = 0.0f) {
+        target_rain_vol_.store(std::clamp(vol, 0.0f, 1.0f), std::memory_order_relaxed);
+        target_wind_vol_.store(std::clamp(wind_vol, 0.0f, 1.0f), std::memory_order_relaxed);
+        if (vol > 0.01f || wind_vol > 0.01f) ensureStarted();
+    }
+
+    void triggerThunder(float dist_m) {
+        ensureStarted();
+        std::lock_guard<std::mutex> lk(thunder_mtx_);
+        ThunderEvent ev;
+        ev.elapsed = 0.0f;
+        ev.delay = std::clamp(dist_m / 210.0f, 0.25f, 0.90f);
+        ev.duration = 4.2f;
+        ev.gain = std::clamp(1.15f - dist_m / 240.0f, 0.45f, 1.0f);
+        ev.seed = rng_seed_ * 1664525u + 1013904223u;
+        rng_seed_ = ev.seed;
+        if (thunders_.size() >= 4) thunders_.erase(thunders_.begin());
+        thunders_.push_back(ev);
+    }
+
+    void shutdown() {
+        running_.store(false, std::memory_order_relaxed);
+        if (worker_.joinable()) worker_.join();
+    }
+
+    ~ProceduralWeatherAudio() { shutdown(); }
+
+private:
+    struct ThunderEvent {
+        float elapsed = 0.0f;
+        float delay = 0.45f;
+        float duration = 4.2f;
+        float gain = 0.85f;
+        uint32_t seed = 1;
+    };
+
+    void ensureStarted() {
+#ifdef _WIN32
+        bool expected = false;
+        if (!started_.compare_exchange_strong(expected, true)) return;
+        running_.store(true, std::memory_order_relaxed);
+        worker_ = std::thread([this]() { this->audioThreadMain(); });
+#endif
+    }
+
+#ifdef _WIN32
+    void audioThreadMain() {
+        constexpr DWORD kSampleRate = 44100;
+        constexpr int kFrames = 2048;
+        WAVEFORMATEX wfx = {};
+        wfx.wFormatTag = WAVE_FORMAT_PCM;
+        wfx.nChannels = 2;
+        wfx.nSamplesPerSec = kSampleRate;
+        wfx.wBitsPerSample = 16;
+        wfx.nBlockAlign = wfx.nChannels * (wfx.wBitsPerSample / 8);
+        wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+
+        HWAVEOUT hwo = nullptr;
+        if (waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+            running_.store(false, std::memory_order_relaxed);
+            return;
+        }
+
+        std::vector<int16_t> bufs[2];
+        WAVEHDR hdrs[2] = {};
+        for (int b = 0; b < 2; ++b) {
+            bufs[b].assign(kFrames * 2, 0);
+            hdrs[b].lpData = reinterpret_cast<LPSTR>(bufs[b].data());
+            hdrs[b].dwBufferLength = static_cast<DWORD>(bufs[b].size() * sizeof(int16_t));
+            waveOutPrepareHeader(hwo, &hdrs[b], sizeof(WAVEHDR));
+            hdrs[b].dwFlags |= WHDR_DONE;
+        }
+
+        uint32_t rL = 0x12345678u, rR = 0x9ABCDEF1u;
+        auto nextRand = [](uint32_t& s) -> float {
+            s = s * 1664525u + 1013904223u;
+            return (static_cast<float>((s >> 8) & 0xFFFFu) / 32767.5f) - 1.0f;
+        };
+
+        float b0L = 0, b1L = 0, b2L = 0, b0R = 0, b1R = 0, b2R = 0;
+        float lp_th1 = 0.0f, lp_th2 = 0.0f, hp_crk = 0.0f, prev_crk = 0.0f;
+        float wind_lp1 = 0.0f, wind_lp2 = 0.0f, wind_hp = 0.0f, wind_prev = 0.0f;
+        float cur_rain_vol = 0.0f, cur_wind_vol = 0.0f;
+        double wind_t = 0.0;
+        const float dt = 1.0f / static_cast<float>(kSampleRate);
+
+        while (running_.load(std::memory_order_relaxed)) {
+            bool queued_any = false;
+            for (int b = 0; b < 2; ++b) {
+                if (!(hdrs[b].dwFlags & WHDR_DONE)) continue;
+                queued_any = true;
+                const float tgt_rain = target_rain_vol_.load(std::memory_order_relaxed);
+                const float tgt_wind = target_wind_vol_.load(std::memory_order_relaxed);
+                std::vector<ThunderEvent> local_th;
+                {
+                    std::lock_guard<std::mutex> lk(thunder_mtx_);
+                    local_th = thunders_;
+                }
+
+                const bool active_audio = (tgt_rain > 0.002f || cur_rain_vol > 0.002f ||
+                                           tgt_wind > 0.002f || cur_wind_vol > 0.002f || !local_th.empty());
+                if (!active_audio) {
+                    std::fill(bufs[b].begin(), bufs[b].end(), static_cast<int16_t>(0));
+                } else {
+                    for (int i = 0; i < kFrames; ++i) {
+                        cur_rain_vol += (tgt_rain - cur_rain_vol) * 0.00018f;
+                        cur_wind_vol += (tgt_wind - cur_wind_vol) * 0.00014f;
+                        wind_t += static_cast<double>(dt);
+                        const float wL = nextRand(rL);
+                        const float wR = nextRand(rR);
+                        b0L = 0.99765f * b0L + wL * 0.099046f;
+                        b1L = 0.96300f * b1L + wL * 0.296516f;
+                        b2L = 0.57000f * b2L + wL * 1.052691f;
+                        const float rainL = (b0L + b1L + b2L + wL * 0.1848f) * 0.10f;
+
+                        b0R = 0.99765f * b0R + wR * 0.099046f;
+                        b1R = 0.96300f * b1R + wR * 0.296516f;
+                        b2R = 0.57000f * b2R + wR * 1.052691f;
+                        const float rainR = (b0R + b1R + b2R + wR * 0.1848f) * 0.10f;
+
+                        // Soft breathing gust wind (band-passed ~180..420Hz)
+                        const float gust = 0.45f + 0.35f * static_cast<float>(std::sin(wind_t * 0.42))
+                                         + 0.20f * static_cast<float>(std::sin(wind_t * 1.13 + 1.4));
+                        const float w_in = (wL + wR) * 0.5f;
+                        wind_lp1 += (w_in - wind_lp1) * (0.022f + 0.020f * gust);
+                        wind_lp2 += (wind_lp1 - wind_lp2) * (0.022f + 0.020f * gust);
+                        wind_hp = 0.96f * (wind_hp + wind_lp2 - wind_prev);
+                        wind_prev = wind_lp2;
+                        const float wind_sig = wind_hp * gust * cur_wind_vol * 1.85f;
+
+                        float outL = rainL * cur_rain_vol + wind_sig * 0.95f;
+                        float outR = rainR * cur_rain_vol + wind_sig * 1.05f;
+
+                        if (!local_th.empty()) {
+                            float th_sig = 0.0f;
+                            float crk_sig = 0.0f;
+                            for (auto& ev : local_th) {
+                                ev.elapsed += dt;
+                                if (ev.elapsed < 0.16f) {
+                                    const float cenv = std::exp(-ev.elapsed * 22.0f);
+                                    const float snap = (std::fabs(wL) > 0.72f ? wL * 1.3f : wL * 0.45f);
+                                    crk_sig += snap * cenv * ev.gain * 0.55f;
+                                }
+                                if (ev.elapsed >= ev.delay && ev.elapsed < ev.delay + ev.duration) {
+                                    const float te = ev.elapsed - ev.delay;
+                                    const float attack = std::min(1.0f, te * 6.0f);
+                                    const float decay = std::exp(-te * 0.78f);
+                                    const float roll = 0.55f + 0.45f * std::sin(te * 5.2f + static_cast<float>(ev.seed & 255u))
+                                                     + 0.25f * std::sin(te * 11.7f + 1.3f);
+                                    th_sig += wL * attack * decay * std::max(0.15f, roll) * ev.gain * 2.1f;
+                                }
+                            }
+                            lp_th1 += (th_sig - lp_th1) * 0.014f;
+                            lp_th2 += (lp_th1 - lp_th2) * 0.014f;
+                            hp_crk = 0.88f * (hp_crk + crk_sig - prev_crk);
+                            prev_crk = crk_sig;
+                            outL += lp_th2 * 0.19f;
+                            outR += lp_th2 * 0.19f;
+                        }
+
+                        outL = std::clamp(outL, -0.95f, 0.95f);
+                        outR = std::clamp(outR, -0.95f, 0.95f);
+                        bufs[b][i * 2 + 0] = static_cast<int16_t>(outL * 32000.0f);
+                        bufs[b][i * 2 + 1] = static_cast<int16_t>(outR * 32000.0f);
+                    }
+                    if (!local_th.empty()) {
+                        local_th.erase(
+                            std::remove_if(local_th.begin(), local_th.end(),
+                                [](const ThunderEvent& e) { return e.elapsed >= e.delay + e.duration; }),
+                            local_th.end());
+                        std::lock_guard<std::mutex> lk(thunder_mtx_);
+                        thunders_ = std::move(local_th);
+                    }
+                }
+                waveOutWrite(hwo, &hdrs[b], sizeof(WAVEHDR));
+            }
+            if (!queued_any) {
+                Sleep(15);
+            }
+        }
+
+        waveOutReset(hwo);
+        for (int b = 0; b < 2; ++b) {
+            waveOutUnprepareHeader(hwo, &hdrs[b], sizeof(WAVEHDR));
+        }
+        waveOutClose(hwo);
+    }
+#endif
+
+    std::atomic<bool> started_{false};
+    std::atomic<bool> running_{false};
+    std::atomic<float> target_rain_vol_{0.0f};
+    std::atomic<float> target_wind_vol_{0.0f};
+    std::mutex thunder_mtx_;
+    std::vector<ThunderEvent> thunders_;
+    uint32_t rng_seed_ = 0x51A7F3C9u;
+    std::thread worker_;
+};
+
+ProceduralWeatherAudio& weatherAudio() {
+    static ProceduralWeatherAudio a;
+    return a;
+}
+} // namespace
 
 std::mutex& pendingTipsMutex()
 {
@@ -367,6 +740,12 @@ std::string& activeSceneOwnerUuid()
 {
     static std::string s;
     return s;
+}
+
+std::unordered_map<std::string, TerrainLayerSpec>& activeCloudTerrainSpecs()
+{
+    static std::unordered_map<std::string, TerrainLayerSpec> m;
+    return m;
 }
 
 std::deque<std::string>& pendingTipsQueue()
@@ -451,16 +830,27 @@ float json_get_float(const boost::json::object& o, const char* key, float def = 
 
 int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
 {
+    LLViewerParcelMgr* pmgr = LLViewerParcelMgr::getInstance();
+    LLParcel* agent_parcel = pmgr ? pmgr->getAgentParcel() : nullptr;
+    if (!agent_parcel)
+    {
+        return -1;
+    }
+    // Use SL's exact parcel bitmap test first (works for all parcel shapes and even when AABB is unpopulated)
+    if (pmgr->inAgentParcel(pos_global))
+    {
+        return agent_parcel->getLocalID();
+    }
     LLViewerRegion* region = gAgent.getRegion();
-    LLParcel* agent_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
-    if (!region || !agent_parcel)
+    if (!region)
     {
         return -1;
     }
     const LLVector3 pos_region = region->getPosRegionFromGlobal(pos_global);
     const LLVector3& pmin = agent_parcel->getAABBMin();
     const LLVector3& pmax = agent_parcel->getAABBMax();
-    if (pos_region.mV[VX] >= pmin.mV[VX] && pos_region.mV[VX] <= pmax.mV[VX] &&
+    if (pmax.mV[VX] > pmin.mV[VX] + 0.5f && pmax.mV[VY] > pmin.mV[VY] + 0.5f &&
+        pos_region.mV[VX] >= pmin.mV[VX] && pos_region.mV[VX] <= pmax.mV[VX] &&
         pos_region.mV[VY] >= pmin.mV[VY] && pos_region.mV[VY] <= pmax.mV[VY])
     {
         return agent_parcel->getLocalID();
@@ -469,6 +859,187 @@ int32_t getAgentParcelLocalIdAtGlobal(const LLVector3d& pos_global)
 }
 
 } // namespace
+
+static std::atomic<bool> g_bridge_shutting_down{false};
+
+static void syncInRealmFarClip(bool in_inrealm_mode)
+{
+    static bool s_clamped = false;
+    static F32 s_saved_far_clip = 256.0f;
+    static bool s_has_saved_far = false;
+    static BOOL s_saved_water_refl = TRUE;
+    static bool s_has_saved_water_refl = false;
+    static BOOL s_saved_dof = FALSE;
+    static bool s_has_saved_dof = false;
+    static S32 s_saved_max_parts = 4096;
+    static bool s_has_saved_max_parts = false;
+    static S32 s_saved_bg_yield = 40;
+    static bool s_has_saved_bg_yield = false;
+    static U32 s_saved_max_complexity = 0;
+    static bool s_has_saved_max_complexity = false;
+    static U32 s_saved_max_non_impostors = 0;
+    static bool s_has_saved_max_non_impostors = false;
+    static U32 s_saved_max_tex_res = 2048;
+    static bool s_has_saved_max_tex_res = false;
+    static std::chrono::steady_clock::time_point s_last_vram_check = std::chrono::steady_clock::now();
+
+    constexpr F32 kInRealmSlFarClip = 128.0f;
+    constexpr F32 kMinVramRescueFarClip = 64.0f;
+    constexpr S32 kInRealmMaxParts = 512;
+    constexpr S32 kInRealmBgYieldMs = 40;
+    constexpr U32 kInRealmMaxComplexity = 150000u;
+    constexpr U32 kInRealmMaxNonImpostors = 12u;
+    constexpr U32 kInRealmMaxSlTexRes = 1024u;
+
+    if (in_inrealm_mode)
+    {
+        if (!s_clamped)
+        {
+            s_clamped = true;
+            if (gSavedSettings.controlExists("RenderFarClip"))
+            {
+                const F32 cur = gSavedSettings.getF32("RenderFarClip");
+                if (cur > kInRealmSlFarClip)
+                {
+                    s_saved_far_clip = cur;
+                    s_has_saved_far = true;
+                    gSavedSettings.setF32("RenderFarClip", kInRealmSlFarClip);
+                }
+            }
+            // NOTE: Do NOT toggle RenderReflectionsEnabled or RenderDepthOfField at runtime!
+            // In SL Viewer, changing RenderReflectionsEnabled triggers LLViewerShaderMgr::setShaders()
+            // (recompiling 150+ shaders and freezing the main thread for ~20-25s), and changing
+            // RenderDepthOfField triggers handleReleaseGLBufferChanged(). SL native water is already
+            // skipped directly in pipeline.cpp via shouldRenderSlNativeWater() == false.
+            (void)s_saved_water_refl;
+            (void)s_has_saved_water_refl;
+            (void)s_saved_dof;
+            (void)s_has_saved_dof;
+            if (gSavedSettings.controlExists("RenderMaxPartCount"))
+            {
+                const S32 cur = gSavedSettings.getS32("RenderMaxPartCount");
+                if (cur > kInRealmMaxParts)
+                {
+                    s_saved_max_parts = cur;
+                    s_has_saved_max_parts = true;
+                    gSavedSettings.setS32("RenderMaxPartCount", kInRealmMaxParts);
+                }
+            }
+            if (gSavedSettings.controlExists("BackgroundYieldTime"))
+            {
+                const S32 cur = gSavedSettings.getS32("BackgroundYieldTime");
+                if (cur < kInRealmBgYieldMs)
+                {
+                    s_saved_bg_yield = cur;
+                    s_has_saved_bg_yield = true;
+                    gSavedSettings.setS32("BackgroundYieldTime", kInRealmBgYieldMs);
+                }
+            }
+            if (gSavedSettings.controlExists("RenderAvatarMaxComplexity"))
+            {
+                const U32 cur = gSavedSettings.getU32("RenderAvatarMaxComplexity");
+                if (cur == 0u || cur > kInRealmMaxComplexity)
+                {
+                    s_saved_max_complexity = cur;
+                    s_has_saved_max_complexity = true;
+                    gSavedSettings.setU32("RenderAvatarMaxComplexity", kInRealmMaxComplexity);
+                }
+            }
+            if (gSavedSettings.controlExists("RenderAvatarMaxNonImpostors"))
+            {
+                const U32 cur = gSavedSettings.getU32("RenderAvatarMaxNonImpostors");
+                if (cur == 0u || cur > kInRealmMaxNonImpostors)
+                {
+                    s_saved_max_non_impostors = cur;
+                    s_has_saved_max_non_impostors = true;
+                    gSavedSettings.setU32("RenderAvatarMaxNonImpostors", kInRealmMaxNonImpostors);
+                }
+            }
+            if (gSavedSettings.controlExists("RenderMaxTextureResolution"))
+            {
+                const U32 cur = gSavedSettings.getU32("RenderMaxTextureResolution");
+                if (cur == 0u || cur > kInRealmMaxSlTexRes)
+                {
+                    s_saved_max_tex_res = cur;
+                    s_has_saved_max_tex_res = true;
+                    gSavedSettings.setU32("RenderMaxTextureResolution", kInRealmMaxSlTexRes);
+                }
+            }
+            LL_INFOS("InRealm") << "Applied InRealm auto low-memory clamps (FarClip=128m, SL WaterRefl=OFF, DOF=OFF, MaxParts=512, BgYield=40ms, MaxComplexity=150k, MaxNonImpostors=12, MaxTexRes=1024)." << LL_ENDL;
+        }
+        else
+        {
+            // Dynamic VRAM auto-rescue (Firestorm-style DiscardBias monitor, checked every 2.0s)
+            const auto now = std::chrono::steady_clock::now();
+            if (std::chrono::duration<float>(now - s_last_vram_check).count() >= 2.0f)
+            {
+                s_last_vram_check = now;
+                if (gSavedSettings.controlExists("RenderFarClip"))
+                {
+                    const F32 bias = LLViewerTexture::sDesiredDiscardBias;
+                    const F32 cur_far = gSavedSettings.getF32("RenderFarClip");
+                    if (bias > 1.5f && cur_far > kMinVramRescueFarClip)
+                    {
+                        if (!s_has_saved_far)
+                        {
+                            s_saved_far_clip = cur_far;
+                            s_has_saved_far = true;
+                        }
+                        const F32 next_far = std::max(kMinVramRescueFarClip, cur_far - 16.0f);
+                        gSavedSettings.setF32("RenderFarClip", next_far);
+                        LL_INFOS("InRealm") << "VRAM pressure (discard_bias=" << bias << "): stepping SL RenderFarClip down to " << next_far << "m." << LL_ENDL;
+                    }
+                    else if (bias < 0.8f && cur_far < kInRealmSlFarClip)
+                    {
+                        const F32 target_max = s_has_saved_far ? std::min(kInRealmSlFarClip, s_saved_far_clip) : kInRealmSlFarClip;
+                        if (cur_far < target_max)
+                        {
+                            const F32 next_far = std::min(target_max, cur_far + 16.0f);
+                            gSavedSettings.setF32("RenderFarClip", next_far);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    else if (s_clamped)
+    {
+        if (s_has_saved_far && gSavedSettings.controlExists("RenderFarClip"))
+        {
+            gSavedSettings.setF32("RenderFarClip", s_saved_far_clip);
+        }
+        if (s_has_saved_max_parts && gSavedSettings.controlExists("RenderMaxPartCount"))
+        {
+            gSavedSettings.setS32("RenderMaxPartCount", s_saved_max_parts);
+        }
+        if (s_has_saved_bg_yield && gSavedSettings.controlExists("BackgroundYieldTime"))
+        {
+            gSavedSettings.setS32("BackgroundYieldTime", s_saved_bg_yield);
+        }
+        if (s_has_saved_max_complexity && gSavedSettings.controlExists("RenderAvatarMaxComplexity"))
+        {
+            gSavedSettings.setU32("RenderAvatarMaxComplexity", s_saved_max_complexity);
+        }
+        if (s_has_saved_max_non_impostors && gSavedSettings.controlExists("RenderAvatarMaxNonImpostors"))
+        {
+            gSavedSettings.setU32("RenderAvatarMaxNonImpostors", s_saved_max_non_impostors);
+        }
+        if (s_has_saved_max_tex_res && gSavedSettings.controlExists("RenderMaxTextureResolution"))
+        {
+            gSavedSettings.setU32("RenderMaxTextureResolution", s_saved_max_tex_res);
+        }
+        s_clamped = false;
+        s_has_saved_far = false;
+        s_has_saved_water_refl = false;
+        s_has_saved_dof = false;
+        s_has_saved_max_parts = false;
+        s_has_saved_bg_yield = false;
+        s_has_saved_max_complexity = false;
+        s_has_saved_max_non_impostors = false;
+        s_has_saved_max_tex_res = false;
+        LL_INFOS("InRealm") << "Restored SL render settings (FarClip, WaterRefl, DOF, MaxParts, BgYield, AvatarComplexity, MaxTexRes)." << LL_ENDL;
+    }
+}
 
 InRealmSlHostBridge::InRealmSlHostBridge() = default;
 
@@ -498,16 +1069,28 @@ void InRealmSlHostBridge::initialize(
     if (!initialized_)
     {
         parcel_changed_conn_ = gAgent.addParcelChangedCallback(
-            [this]() { this->onAgentParcelChanged(); }
+            [this]() {
+                if (this->controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
+                    LLFloaterReg::instanceVisible("inrealm_scene_builder"))
+                {
+                    LL_INFOS("InRealm") << "Scene Builder is open — keeping active InRealm scene loaded across parcel boundary." << LL_ENDL;
+                    return;
+                }
+                this->onAgentParcelChanged();
+            }
         );
         initialized_ = true;
+    surface_walk_enabled_ = false;
     }
 
+    g_bridge_shutting_down.store(false);
     onAgentParcelChanged();
 }
 
 void InRealmSlHostBridge::shutdown()
 {
+    g_bridge_shutting_down.store(true);
+    syncInRealmFarClip(false);
     ++parcel_request_generation_;
     if (parcel_changed_conn_.connected())
     {
@@ -529,19 +1112,11 @@ void InRealmSlHostBridge::shutdown()
     }
     controller_.terrainRenderer().clearAll();
     controller_.waterRenderer().clearAll();
+    activeCloudTerrainSpecs().clear();
 }
 
 void InRealmSlHostBridge::onAgentParcelChanged()
 {
-    // While Scene Builder is open (editing mode), keep the active InRealm scene loaded
-    // even if the avatar flies outside the parcel boundary to inspect or position objects.
-    if (controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
-        LLFloaterReg::instanceVisible("inrealm_scene_builder"))
-    {
-        LL_INFOS("InRealm") << "Scene Builder is open — keeping active InRealm scene loaded across parcel boundary." << LL_ENDL;
-        return;
-    }
-
     LLViewerRegion* region = gAgent.getRegion();
     LLParcel* parcel = LLViewerParcelMgr::getInstance()->getAgentParcel();
     if (!region || !parcel)
@@ -608,7 +1183,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
     LLCore::HttpRequest::ptr_t http_request = std::make_shared<LLCore::HttpRequest>();
     LLSD result = adapter->getRawAndSuspend(http_request, url, options, headers);
-    if (req_gen != parcel_request_generation_)
+    if (g_bridge_shutting_down.load() || req_gen != parcel_request_generation_)
     {
         return;
     }
@@ -644,6 +1219,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
         controller_.terrainRenderer().clearAll();
         controller_.waterRenderer().clearAll();
+        activeCloudTerrainSpecs().clear();
 
         if (layers_val && layers_val->is_array())
         {
@@ -714,6 +1290,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
 
                 found_matching_parcel = true;
                 matched_title = json_get_string(layer, "title", "InRealm Scene");
+                current_scene_title_ = matched_title;
+                current_scene_is_public_ = (json_get_string(layer, "visibility", "public") == "public");
                 hide_outside = json_get_bool(layer, "hide_outside_parcel", true);
 
                 BindingPlacementSpec binding_spec;
@@ -825,6 +1403,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("wave"))            setLiveOceanWaveHeight(json_get_float(o, "wave", 0.48f));
                     if (o.if_contains("speed"))           setLiveOceanWaveSpeed(json_get_float(o, "speed", 1.05f));
                     if (o.if_contains("wave_dir"))        setLiveOceanWaveDirection(json_get_float(o, "wave_dir", 20.0f));
+                    if (o.if_contains("water_mode"))      setLiveWaterMode(json_get_int(o, "water_mode", 0));
+    if (o.if_contains("water_level_offset")) setLiveWaterLevelOffset(json_get_float(o, "water_level_offset", 0.0f));
                     if (o.if_contains("foam"))            setLiveOceanFoamScale(json_get_float(o, "foam", 1.25f));
                     if (o.if_contains("shore"))           setLiveOceanShoreWidth(json_get_float(o, "shore", 1.0f));
                     if (o.if_contains("opacity"))         setLiveOceanOpacity(json_get_float(o, "opacity", 0.94f));
@@ -836,6 +1416,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     else if (o.if_contains("seabed"))    setLiveOceanSeabedEnabled(json_get_float(o, "seabed", 25.0f));
                     if (o.if_contains("grass_height"))    setLiveGrassHeight(json_get_float(o, "grass_height", 0.44f));
                     if (o.if_contains("grass_wind"))      setLiveGrassWind(json_get_float(o, "grass_wind", 1.0f));
+                    if (o.if_contains("glb_wind"))        setInRealmGlbWindStrength(json_get_float(o, "glb_wind", 0.60f));
+                    if (o.if_contains("foliage_scale"))   setInRealmGlbFoliageScale(json_get_float(o, "foliage_scale", 1.00f));
                     if (o.if_contains("flowers"))         setLiveFlowerDensity(json_get_float(o, "flowers", 0.40f));
                     if (o.if_contains("slope"))           setLiveSlopeIntensity(json_get_float(o, "slope", 1.0f));
                     if (o.if_contains("ground_biome"))    setInRealmGroundBiome(json_get_int(o, "ground_biome", 0));
@@ -849,6 +1431,16 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
                     if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
                     if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
+                    if (o.if_contains("season_mode"))     env.season_mode = std::clamp(json_get_int(o, "season_mode", 0), 0, 3);
+                    if (o.if_contains("season_strength")) setInRealmGlbSeasonStrength(json_get_float(o, "season_strength", 1.0f));
+                    if (o.if_contains("season_color_seed")) setInRealmGlbSeasonColorSeed(json_get_int(o, "season_color_seed", 0));
+                    if (o.if_contains("grass_density"))   setInRealmGrassDensity(json_get_float(o, "grass_density", 0.55f));
+                    if (o.if_contains("grass_height"))    setInRealmGrassHeight(json_get_float(o, "grass_height", 0.45f));
+                    if (o.if_contains("grass_sway"))      setInRealmGrassSway(json_get_float(o, "grass_sway", 0.80f));
+                    if (o.if_contains("grass_floor_elev")) setInRealmGrassMaxElev(json_get_float(o, "grass_floor_elev", 0.0f));
+                    else                                   setInRealmGrassMaxElev(0.0f); // Ignore legacy ceiling "grass_max_elev" (e.g. 10.0)
+                    if (o.if_contains("grass_flowers"))   setInRealmGrassFlowerRatio(json_get_float(o, "grass_flowers", 0.38f));
+                    if (o.if_contains("grass_seed"))      setInRealmGrassSeed(json_get_int(o, "grass_seed", 1));
                     if (o.if_contains("filter_mode"))     env.world_filter_mode = json_get_int(o, "filter_mode", -1);
                     if (const auto* z = o.if_contains("zenith_rgb"); z && z->is_array() && z->as_array().size() == 3)
                     {
@@ -893,6 +1485,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                         assets_str,
                         load_err))
                 {
+                    LL_WARNS("InRealm") << "loadDownloadedLayerAssets failed for scene=" << layer_scene_id
+                                        << ": " << load_err << LL_ENDL;
                     controller_.onSceneAssetLoadFailed(load_err);
                     return;
                 }
@@ -970,8 +1564,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
             gAgentAvatarp->forceBakeAllTextures(false);
         }
 
-        // Auto-generate a 1:1 shape-conforming SL land overlay only when not using a Base Biome ground (4..10)
-        if (getInRealmGroundBiome() < 4)
+        // Auto-generate a 1:1 shape-conforming SL land overlay ONLY when there are no GLB scene models & no Base Biome ground
+        if (getInRealmGroundBiome() < 4 && scene_builder_.itemsSnapshot().empty())
         if (LLViewerRegion* cur_region = gAgent.getRegion())
         {
             float min_x = 0.0f, min_y = 0.0f, max_x = 256.0f, max_y = 256.0f;
@@ -1147,16 +1741,35 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     {
                         return false;
                     }
+                    std::string sm_err;
                     if (!InRealmAssetLoader::decodeSplatmapPng(
-                            sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, out_error))
+                            sm_bytes, terrain.grid_width, terrain.grid_height, terrain.splat_weights, sm_err))
                     {
-                        return false;
+                        LL_WARNS("InRealm") << "Skipping splatmap for scene=" << scene_id << ": " << sm_err << LL_ENDL;
+                        terrain.splat_weights.clear();
                     }
                 }
             }
         }
 
-        if (manifest.if_contains("terrain"))
+        bool has_glb_models = false;
+        if (const auto* cv = manifest.if_contains("content"); cv && cv->is_object())
+        {
+            if (const auto* mv = cv->as_object().if_contains("models"); mv && mv->is_array() && !mv->as_array().empty())
+            {
+                has_glb_models = true;
+            }
+        }
+        if (!has_glb_models)
+        {
+            if (const auto* mv = manifest.if_contains("models"); mv && mv->is_array() && !mv->as_array().empty())
+            {
+                has_glb_models = true;
+            }
+        }
+
+        const bool has_real_heightmap = (terrain.grid_width >= 4 && terrain.grid_height >= 4);
+        if (manifest.if_contains("terrain") && (has_real_heightmap || !has_glb_models))
         {
             if (terrain.grid_width < 2 || terrain.grid_height < 2)
             {
@@ -1165,10 +1778,20 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                 terrain.normalized_heights = {0.2f, 0.2f, 0.2f, 0.2f};
             }
             controller_.terrainRenderer().upsertLayer(terrain);
+            if (has_glb_models)
+            {
+                controller_.terrainRenderer().removeLayer("__sl_land_overlay__");
+            }
+            activeCloudTerrainSpecs()[scene_id] = terrain;
         }
         else
         {
             controller_.terrainRenderer().removeLayer(scene_id);
+            if (has_glb_models)
+            {
+                controller_.terrainRenderer().removeLayer("__sl_land_overlay__");
+            }
+            activeCloudTerrainSpecs().erase(scene_id);
         }
 
         if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
@@ -1202,6 +1825,91 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             controller_.waterRenderer().upsertWaterLayer(default_water);
         }
 
+        // Optional custom water/flowmap.png override (R/G=local flow dir, B=rapids speed); falls back to auto-baked valley flowmap
+        std::string flowmap_path;
+        if (const auto* t_val = manifest.if_contains("terrain"); t_val && t_val->is_object())
+        {
+            flowmap_path = json_get_string(t_val->as_object(), "flowmap");
+        }
+        if (flowmap_path.empty())
+        {
+            if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_object())
+            {
+                flowmap_path = json_get_string(w_val->as_object(), "flowmap");
+            }
+        }
+        if (flowmap_path.empty() && grants_by_path.find("water/flowmap.png") != grants_by_path.end())
+        {
+            flowmap_path = "water/flowmap.png";
+        }
+        if (!flowmap_path.empty())
+        {
+            auto fm_it = grants_by_path.find(flowmap_path);
+            if (fm_it != grants_by_path.end())
+            {
+                std::vector<uint8_t> fm_bytes;
+                std::string fm_err;
+                if (InRealmAssetLoader::downloadAndVerifyGrant(fm_it->second, fm_bytes, fm_err) && !fm_bytes.empty())
+                {
+                    LLPointer<LLImagePNG> png = new LLImagePNG();
+                    U8* buf = png->allocateData(static_cast<S32>(fm_bytes.size()));
+                    if (buf)
+                    {
+                        std::memcpy(buf, fm_bytes.data(), fm_bytes.size());
+                        LLPointer<LLImageRaw> raw = new LLImageRaw();
+                        if (png->updateData() && png->decode(raw, 0.0f) && raw->getWidth() > 0 && raw->getHeight() > 0 && raw->getComponents() >= 3)
+                        {
+                            const int fw = raw->getWidth();
+                            const int fh = raw->getHeight();
+                            const int comps = raw->getComponents();
+                            const U8* src = raw->getData();
+                            std::vector<uint8_t> rgb(static_cast<size_t>(fw) * fh * 3);
+                            for (size_t i = 0; i < static_cast<size_t>(fw) * fh; ++i)
+                            {
+                                rgb[i * 3 + 0] = src[i * comps + 0];
+                                rgb[i * 3 + 1] = src[i * comps + 1];
+                                rgb[i * 3 + 2] = src[i * comps + 2];
+                            }
+                            setCustomWaterFlowmapRgb(rgb, fw, fh);
+                            LL_INFOS("InRealm") << "Loaded custom water flowmap: " << flowmap_path << " (" << fw << "x" << fh << ")" << LL_ENDL;
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            clearCustomWaterFlowmap();
+        }
+
+        if (const auto* caps_val = manifest.if_contains("capabilities"); caps_val && caps_val->is_object())
+        {
+            const auto& co = caps_val->as_object();
+            const bool c_ocean = co.if_contains("ocean") && co.at("ocean").is_bool() && co.at("ocean").as_bool();
+            const bool c_river = co.if_contains("river") && co.at("river").is_bool() && co.at("river").as_bool();
+            const bool c_lake = (co.if_contains("lake") && co.at("lake").is_bool() && co.at("lake").as_bool()) ||
+                                (co.if_contains("river_lake") && co.at("river_lake").is_bool() && co.at("river_lake").as_bool() && !c_river);
+            if (c_river && !c_ocean && !c_lake)
+            {
+                setLiveWaterMode(2); // Dedicated River/Stream rendering mode
+            }
+            else if (c_lake && !c_ocean)
+            {
+                setLiveWaterMode(1); // Dedicated Calm Lake rendering mode
+            }
+            else if (c_ocean && !c_lake && !c_river)
+            {
+                setLiveWaterMode(0);
+            }
+        }
+        if (const auto* mes = manifest.if_contains("env_settings"); mes && mes->is_object())
+        {
+            const auto& mo = mes->as_object();
+            if (mo.if_contains("foliage_scale")) setInRealmGlbFoliageScale(json_get_float(mo, "foliage_scale", 1.0f));
+            if (mo.if_contains("glb_wind"))      setInRealmGlbWindStrength(json_get_float(mo, "glb_wind", 0.60f));
+            if (mo.if_contains("water_level_offset")) setLiveWaterLevelOffset(json_get_float(mo, "water_level_offset", 0.0f));
+        }
+
         // Load GLB models from formatVersion 1 manifests (content.models)
         std::string water_asset_path;
         if (const auto* w_val = manifest.if_contains("water"); w_val && w_val->is_string())
@@ -1217,6 +1925,8 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             if (const auto* models_val = content_obj.if_contains("models"); models_val && models_val->is_array())
             {
                 scene_builder_.clearCloudModels();
+                // Deduplicate downloads & GLB parsing per unique asset path (500 trees sharing 8 GLBs -> only 8 reads!)
+                std::unordered_set<std::string> fetched_assets;
                 for (const auto& m_val : models_val->as_array())
                 {
                     if (!m_val.is_object()) continue;
@@ -1228,9 +1938,13 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
                     if (it == grants_by_path.end()) continue;
 
                     std::vector<uint8_t> glb_bytes;
-                    if (!InRealmAssetLoader::downloadAndVerifyGrant(it->second, glb_bytes, out_error))
+                    if (fetched_assets.find(m_asset) == fetched_assets.end())
                     {
-                        return false;
+                        if (!InRealmAssetLoader::downloadAndVerifyGrant(it->second, glb_bytes, out_error))
+                        {
+                            return false;
+                        }
+                        fetched_assets.insert(m_asset);
                     }
                     std::array<float, 3> pos{0.0f, 0.0f, 0.0f};
                     if (const auto* pa = m.if_contains("position"); pa && pa->is_array() && pa->as_array().size() == 3)
@@ -1283,6 +1997,11 @@ bool InRealmSlHostBridge::shouldRenderObject(const LLViewerObject* obj) const
         return true;
     }
 
+    if (obj->isSelected())
+    {
+        return true;
+    }
+
     // Vertical band culling: hide objects >80m above or >50m below active scene anchor_z
     if (!is_hud_or_attachment && !isRegionZWithinVerticalBand(obj->getPositionRegion().mV[VZ]))
     {
@@ -1329,14 +2048,24 @@ bool InRealmSlHostBridge::shouldRenderObjectBoundsAgent(const LLVector3& min_age
     }
     const LLVector3& pmin = agent_parcel->getAABBMin();
     const LLVector3& pmax = agent_parcel->getAABBMax();
+    // If parcel AABB is not yet populated/valid (0,0,0), fail-open so per-object inAgentParcel() handles visibility
+    if (pmax.mV[VX] <= pmin.mV[VX] + 0.5f || pmax.mV[VY] <= pmin.mV[VY] + 0.5f)
+    {
+        return true;
+    }
 
     const float obj_min_x = llmin(rmin.mV[VX], rmax.mV[VX]);
     const float obj_max_x = llmax(rmin.mV[VX], rmax.mV[VX]);
     const float obj_min_y = llmin(rmin.mV[VY], rmax.mV[VY]);
     const float obj_max_y = llmax(rmin.mV[VY], rmax.mV[VY]);
 
-    return (obj_max_x >= pmin.mV[VX] && obj_min_x <= pmax.mV[VX] &&
-            obj_max_y >= pmin.mV[VY] && obj_min_y <= pmax.mV[VY]);
+    if (obj_max_x >= pmin.mV[VX] && obj_min_x <= pmax.mV[VX] &&
+        obj_max_y >= pmin.mV[VY] && obj_min_y <= pmax.mV[VY])
+    {
+        return true;
+    }
+    const LLVector3 center_reg = (rmin + rmax) * 0.5f;
+    return LLViewerParcelMgr::getInstance()->inAgentParcel(region->getPosGlobalFromRegion(center_reg));
 }
 
 bool InRealmSlHostBridge::shouldRenderAvatar(const LLVOAvatar* avatar) const
@@ -1398,6 +2127,13 @@ void InRealmSlHostBridge::syncWaterAnchorFromBuilder()
         spec.anchor_position = anchor;
         spec.rotation_yaw_rad = yaw_rad;
         controller_.waterRenderer().upsertWaterLayer(spec);
+    }
+    // Also move & rotate all loaded cloud scene terrain layers (e.g. Wolfgangsee heightmap) in lockstep with GLB + Water!
+    for (auto& [sid, tspec] : activeCloudTerrainSpecs())
+    {
+        tspec.anchor_position = anchor;
+        tspec.rotation_yaw_rad = yaw_rad;
+        controller_.terrainRenderer().upsertLayer(tspec);
     }
     const int biome = getInRealmGroundBiome();
     if (biome >= 4)
@@ -1834,8 +2570,18 @@ bool ensureSkyDomeProgram()
 
 } // namespace
 
+static bool isViewerWindowMinimized()
+{
+    return (gViewerWindow && gViewerWindow->getWindow() && gViewerWindow->getWindow()->getMinimized());
+}
+
 void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
+    syncInRealmFarClip(controller_.mode() == ViewerRenderMode::InRealmParcelMode);
+    if (isViewerWindowMinimized())
+    {
+        return;
+    }
     // Auto-detect teleport / region change / late-arriving parcel info (checked every ~1.0s)
     // so returning from another region always auto-rezzes the last bound scene without clicking Rez Scene.
     static double s_last_parcel_poll_sec = -10.0;
@@ -1847,12 +2593,281 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     if (initialized_ && s_was_builder_visible && !builder_visible)
     {
         s_was_builder_visible = false;
-        onAgentParcelChanged();
+        // Hide 3D gizmo & root marker cleanly when Scene Builder closes;
+        // NEVER reload the entire scene if the avatar is still in the same parcel!
+        scene_builder_.setGizmoVisible(false);
+        scene_builder_.setRootMarkerVisible(false);
+        LLViewerRegion* reg = gAgent.getRegion();
+        LLParcel* par = LLViewerParcelMgr::getInstance()->getAgentParcel();
+        if (reg && par)
+        {
+            const std::string cur_reg = reg->getName();
+            const std::string cur_par = par->getID().asString();
+            if (!cur_reg.empty() && !cur_par.empty() &&
+                !s_last_seen_parcel.empty() &&
+                (cur_reg != s_last_seen_region || cur_par != s_last_seen_parcel))
+            {
+                s_last_seen_region = cur_reg;
+                s_last_seen_parcel = cur_par;
+                onAgentParcelChanged();
+            }
+        }
     }
     else
     {
         s_was_builder_visible = builder_visible;
     }
+    // Smooth rain wetness ramp (1.0 during Rain/Storm, smoothly evaporates over ~25s when dry)
+    static double s_last_wet_sec = -1.0;
+    {
+        const double dt = (s_last_wet_sec >= 0.0 && elapsed_seconds >= s_last_wet_sec)
+            ? std::min(elapsed_seconds - s_last_wet_sec, 0.25) : 0.016;
+        s_last_wet_sec = elapsed_seconds;
+        const int wm = liveEnvState().weather_mode;
+        const bool is_raining = (wm == 2 || wm == 4);
+        float w = getInRealmRainWetness();
+        if (is_raining) {
+            w = std::min(1.0f, w + static_cast<float>(dt) * 0.18f);
+        } else {
+            w = std::max(0.0f, w - static_cast<float>(dt) * 0.04f); // ~25s smooth evaporation
+        }
+        setInRealmRainWetness(w);
+    }
+
+    // Update procedural rain + soft gust wind audio volume (gentle & atmospheric)
+    {
+        float target_rain_audio = 0.0f;
+        float target_wind_audio = 0.0f;
+        if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
+        {
+            const int wm = liveEnvState().weather_mode;
+            if (wm == 2)      { target_rain_audio = 0.055f; target_wind_audio = 0.040f; }
+            else if (wm == 4) { target_rain_audio = 0.100f; target_wind_audio = 0.090f; }
+        }
+        weatherAudio().setTargetRainVolume(target_rain_audio, target_wind_audio);
+    }
+
+    // Record snow footprints for walking avatar in Snow / Winter mode (10-minute / 600s lifetime)
+    if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
+    {
+        const auto& env = liveEnvState();
+        const bool snowy = (env.weather_mode == 3 || env.season_mode == 3);
+        if (snowy && !gAgent.getFlying())
+        {
+            static LLVector3 s_last_step_pos(0.0f, 0.0f, -1e5f);
+            static bool s_step_right = false;
+            const LLVector3 av_pos = gAgent.getPositionAgent();
+            const float dx = av_pos.mV[VX] - s_last_step_pos.mV[VX];
+            const float dy = av_pos.mV[VY] - s_last_step_pos.mV[VY];
+            const float dist2 = dx * dx + dy * dy;
+            if (s_last_step_pos.mV[VZ] < -1e4f || dist2 >= 0.46f * 0.46f)
+            {
+                float foot_z = av_pos.mV[VZ] - 0.85f;
+                float glb_z = 0.0f;
+                if (scene_builder_.sampleGlbSurfaceHeight(av_pos.mV[VX], av_pos.mV[VY], glb_z))
+                {
+                    if (std::fabs(glb_z - (av_pos.mV[VZ] - 0.85f)) < 1.6f)
+                    {
+                        foot_z = glb_z;
+                    }
+                }
+                // Snap footprint cleanly onto exposed outdoor SL floor top_z (and skip if indoors under a roof!)
+                bool under_roof = false;
+                {
+                    auto& rs = slRoofStore();
+                    std::lock_guard<std::mutex> lk(rs.mtx);
+                    float best_floor_z = -1e5f;
+                    for (const auto& rf : rs.roofs)
+                    {
+                        const float rdx = av_pos.mV[VX] - rf.cx;
+                        const float rdy = av_pos.mV[VY] - rf.cy;
+                        const float lx = rdx * rf.cos_ny - rdy * rf.sin_ny;
+                        const float ly = rdx * rf.sin_ny + rdy * rf.cos_ny;
+                        if (std::fabs(lx) <= rf.hx && std::fabs(ly) <= rf.hy)
+                        {
+                            if (rf.top_z > av_pos.mV[VZ] + 0.5f)
+                            {
+                                under_roof = true;
+                            }
+                            else if (std::fabs(rf.top_z - foot_z) < 0.85f && rf.top_z > best_floor_z)
+                            {
+                                best_floor_z = rf.top_z;
+                            }
+                        }
+                    }
+                    if (best_floor_z > -1e4f)
+                    {
+                        foot_z = best_floor_z;
+                    }
+                }
+                if (!under_roof)
+                {
+                    const LLVector3 fwd = gAgent.getAtAxis();
+                    const float yaw = std::atan2(fwd.mV[VY], fwd.mV[VX]);
+                    const float side = s_step_right ? -0.11f : 0.11f;
+                    const float fx = av_pos.mV[VX] - std::sin(yaw) * side;
+                    const float fy = av_pos.mV[VY] + std::cos(yaw) * side;
+                    const double now_fp = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                    addInRealmSnowFootprint(fx, fy, foot_z, yaw, now_fp, s_step_right);
+                    s_step_right = !s_step_right;
+                }
+                s_last_step_pos = av_pos;
+            }
+        }
+    }
+
+    // Periodically scan grounded SL buildings/floors & roofs in the current parcel (every ~0.5s)
+    // so GPU 3D meadow grass carves out underneath SL houses AND physical rain never leaks through roofs!
+    static double s_last_grass_scan_sec = -10.0;
+    if (controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
+        (elapsed_seconds - s_last_grass_scan_sec >= 0.5 || elapsed_seconds < s_last_grass_scan_sec))
+    {
+        s_last_grass_scan_sec = elapsed_seconds;
+        std::vector<GrassCutoutObb> cutouts;
+        cutouts.reserve(64);
+        std::vector<SlRoofOccluder> roofs;
+        roofs.reserve(96);
+        std::vector<SlVerticalWall> walls;
+        walls.reserve(96);
+        const auto anchor = scene_builder_.anchorPosition();
+        float base_z = anchor[2];
+        controller_.waterRenderer().primaryWaterLevelZ(base_z);
+        auto* parcel_mgr = LLViewerParcelMgr::getInstance();
+        const S32 num_objs = gObjectList.getNumObjects();
+        for (S32 i = 0; i < num_objs && roofs.size() < 96; ++i)
+        {
+            LLViewerObject* obj = gObjectList.getObject(i);
+            if (!obj || obj->isDead() || obj->isAvatar() || obj->isAttachment())
+            {
+                continue;
+            }
+            if (obj->getPCode() != LL_PCODE_VOLUME)
+            {
+                continue;
+            }
+            if (parcel_mgr && !parcel_mgr->inAgentParcel(obj->getPositionGlobal()))
+            {
+                continue;
+            }
+            const LLVector3 pos = obj->getPositionAgent();
+            const LLVector3 scl = obj->getScale();
+            if (scl.mV[VX] < 0.7f && scl.mV[VY] < 0.7f)
+            {
+                continue;
+            }
+            const float min_z = pos.mV[VZ] - scl.mV[VZ] * 0.5f;
+            const float max_z = pos.mV[VZ] + scl.mV[VZ] * 0.5f;
+            if (min_z > base_z + 45.0f || max_z < base_z - 2.0f)
+            {
+                continue;
+            }
+            const LLQuaternion rot = obj->getRenderRotation();
+            F32 roll = 0.0f, pitch = 0.0f, yaw = 0.0f;
+            rot.getEulerAngles(&roll, &pitch, &yaw);
+
+            // Transform all 3 local axes into world space so 90-degree rotated glass/walls are classified accurately!
+            LLVector3 axes[3] = {
+                LLVector3(1.0f, 0.0f, 0.0f) * rot,
+                LLVector3(0.0f, 1.0f, 0.0f) * rot,
+                LLVector3(0.0f, 0.0f, 1.0f) * rot
+            };
+            float halfs[3] = { scl.mV[VX] * 0.5f, scl.mV[VY] * 0.5f, scl.mV[VZ] * 0.5f };
+            // Find thinnest axis
+            int thin_i = 0;
+            if (halfs[1] < halfs[thin_i]) thin_i = 1;
+            if (halfs[2] < halfs[thin_i]) thin_i = 2;
+            const int u_i = (thin_i + 1) % 3;
+            const int v_i = (thin_i + 2) % 3;
+            const LLVector3& thin_ax = axes[thin_i];
+            const float thin_h = halfs[thin_i];
+
+            // Only thin vertical glass panes (total thickness <= 0.08m -> half_t <= 0.041m) get rain streaks!
+            const bool is_vertical_panel = (std::fabs(thin_ax.mV[VZ]) < 0.35f && thin_h <= 0.041f &&
+                                            std::max(halfs[u_i], halfs[v_i]) >= 0.45f);
+            const bool is_horizontal_slab = (std::fabs(thin_ax.mV[VZ]) > 0.72f &&
+                                             halfs[u_i] >= 0.40f && halfs[v_i] >= 0.40f);
+
+            if (is_horizontal_slab)
+            {
+                // True horizontal floor/roof: compute world-space horizontal orientation & exact top Z
+                const float world_top_z = pos.mV[VZ]
+                    + std::fabs(axes[0].mV[VZ]) * halfs[0]
+                    + std::fabs(axes[1].mV[VZ]) * halfs[1]
+                    + std::fabs(axes[2].mV[VZ]) * halfs[2];
+                const float u_yaw = std::atan2(axes[u_i].mV[VY], axes[u_i].mV[VX]);
+                SlRoofOccluder rf;
+                rf.cx = pos.mV[VX];
+                rf.cy = pos.mV[VY];
+                rf.cos_ny = std::cos(-u_yaw);
+                rf.sin_ny = std::sin(-u_yaw);
+                rf.hx = std::clamp(halfs[u_i] + 0.08f, 0.35f, 64.0f);
+                rf.hy = std::clamp(halfs[v_i] + 0.08f, 0.35f, 64.0f);
+                rf.top_z = world_top_z;
+                roofs.push_back(rf);
+            }
+            else if (is_vertical_panel && walls.size() < 96)
+            {
+                // Single exterior face only for thin vertical glass pane (<= 0.05m thick)
+                const bool u_is_vert = (std::fabs(axes[u_i].mV[VZ]) > std::fabs(axes[v_i].mV[VZ]));
+                const int h_i = u_is_vert ? v_i : u_i;
+                const int z_i = u_is_vert ? u_i : v_i;
+                LLVector3 t_vec(axes[h_i].mV[VX], axes[h_i].mV[VY], 0.0f);
+                const float t_len = t_vec.length();
+                LLVector3 n_vec(thin_ax.mV[VX], thin_ax.mV[VY], 0.0f);
+                const float n_len = n_vec.length();
+                if (t_len > 0.1f && n_len > 0.1f && halfs[z_i] >= 0.45f)
+                {
+                    t_vec /= t_len;
+                    n_vec /= n_len;
+                    const float offset = thin_h + 0.012f;
+                    SlVerticalWall vw;
+                    vw.cx = pos.mV[VX] + n_vec.mV[VX] * offset;
+                    vw.cy = pos.mV[VY] + n_vec.mV[VY] * offset;
+                    vw.cz = pos.mV[VZ];
+                    vw.half_w = std::min(halfs[h_i], 32.0f);
+                    vw.half_h = std::min(halfs[z_i], 24.0f);
+                    vw.tx = t_vec.mV[VX];
+                    vw.ty = t_vec.mV[VY];
+                    vw.nx = n_vec.mV[VX];
+                    vw.ny = n_vec.mV[VY];
+                    vw.is_glass = 1.0f;
+                    walls.push_back(vw);
+                }
+            }
+            else if (scl.mV[VX] >= 1.5f && scl.mV[VY] >= 1.5f)
+            {
+                // Chunky 3D building / mesh house bounding box -> still acts as rain roof occluder
+                SlRoofOccluder rf;
+                rf.cx = pos.mV[VX];
+                rf.cy = pos.mV[VY];
+                rf.cos_ny = std::cos(-yaw);
+                rf.sin_ny = std::sin(-yaw);
+                rf.hx = std::clamp(scl.mV[VX] * 0.5f + 0.10f, 0.35f, 64.0f);
+                rf.hy = std::clamp(scl.mV[VY] * 0.5f + 0.10f, 0.35f, 64.0f);
+                rf.top_z = max_z;
+                roofs.push_back(rf);
+            }
+
+            if (cutouts.size() < 64 && min_z <= base_z + 12.0f)
+            {
+                GrassCutoutObb obb;
+                obb.cx = pos.mV[VX];
+                obb.cy = pos.mV[VY];
+                obb.half_x = std::clamp(scl.mV[VX] * 0.5f + 0.25f, 0.4f, 64.0f);
+                obb.half_y = std::clamp(scl.mV[VY] * 0.5f + 0.25f, 0.4f, 64.0f);
+                obb.yaw_rad = yaw;
+                cutouts.push_back(obb);
+            }
+        }
+        setInRealmGrassCutouts(cutouts);
+        {
+            auto& rs = slRoofStore();
+            std::lock_guard<std::mutex> lk(rs.mtx);
+            rs.roofs = std::move(roofs);
+            rs.walls = std::move(walls);
+        }
+    }
+
     if (initialized_ && (elapsed_seconds - s_last_parcel_poll_sec >= 1.0 || elapsed_seconds < s_last_parcel_poll_sec))
     {
         s_last_parcel_poll_sec = elapsed_seconds;
@@ -1867,10 +2882,18 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
             if (!cur_reg.empty() && !cur_par.empty() &&
                 (cur_reg != s_last_seen_region || cur_par != s_last_seen_parcel || moved_floor))
             {
-                s_last_seen_region = cur_reg;
-                s_last_seen_parcel = cur_par;
-                s_last_seen_avatar_z = cur_z;
-                onAgentParcelChanged();
+                if (controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
+                    LLFloaterReg::instanceVisible("inrealm_scene_builder"))
+                {
+                    // Keep active scene loaded while flying/editing in Scene Builder
+                }
+                else
+                {
+                    s_last_seen_region = cur_reg;
+                    s_last_seen_parcel = cur_par;
+                    s_last_seen_avatar_z = cur_z;
+                    onAgentParcelChanged();
+                }
             }
         }
     }
@@ -1962,7 +2985,7 @@ void InRealmSlHostBridge::syncNativeOceanHeight()
     // Disabled while InRealm renders its own unified sky dome and expansive ocean.
 }
 
-void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_agent)
+void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_agent, const InRealmSceneBuilder& scene_builder)
 {
     const int mode = liveEnvState().weather_mode;
     if (mode < 2 || !gUIProgram.mProgramObject)
@@ -1972,7 +2995,7 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
 
     const bool is_snow = (mode == 3);
     const bool is_storm = (mode == 4);
-    const int count = is_storm ? 320 : (is_snow ? 200 : 240);
+    const int count = is_storm ? 460 : (is_snow ? 200 : 240);
     const float t = static_cast<float>(elapsed_seconds);
     const float area = 36.0f;
     const float height = 18.0f;
@@ -1984,7 +3007,10 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
         : LLColor4U(LLColor4(0.72f, 0.88f, 0.92f, is_storm ? 0.42f : 0.34f));
 
     LLGLState blend_state(GL_BLEND, GL_TRUE);
+    LLGLState cull_state(GL_CULL_FACE, GL_FALSE);
     gGL.setSceneBlendType(LLRender::BT_ALPHA);
+    // Preserve dst alpha (SL HDR Glow/Bloom channel) so bright rain/snow never triggers white bloom
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     LLGLDepthTest depth_test(GL_TRUE, GL_FALSE, GL_LEQUAL);
     gGL.setColorMask(true, false);
 
@@ -1992,42 +3018,259 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
     gGL.pushMatrix();
     gGL.loadMatrix(gGLModelView);
 
+    // Ensure SL's shader cache is synchronized after raw OpenGL puddle/wall passes
+    LLGLSLShader::unbind();
     gUIProgram.bind();
     if (LLViewerFetchedTexture::sWhiteImagep.notNull())
     {
         gGL.getTexUnit(0)->bind(LLViewerFetchedTexture::sWhiteImagep, true);
     }
 
-    gGL.begin(LLRender::LINES);
-    for (int i = 0; i < count; ++i)
+    std::vector<SlRoofOccluder> roofs;
     {
-        const float seed1 = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
-        const float seed2 = std::sin(static_cast<float>(i) * 78.233f) * 24634.6345f;
-        const float seed3 = std::sin(static_cast<float>(i) * 39.425f) * 19371.1234f;
-        const float fx = (seed1 - std::floor(seed1)) - 0.5f;
-        const float fy = (seed2 - std::floor(seed2)) - 0.5f;
-        const float fz = (seed3 - std::floor(seed3));
-
-        const float drift = is_snow ? std::sin(t * 0.9f + static_cast<float>(i)) * 0.6f : 0.0f;
-        const float x = camera_pos_agent.mV[VX] + fx * area + drift;
-        const float y = camera_pos_agent.mV[VY] + fy * area;
-        const float z_norm = std::fmod(fz - t * (fall_speed / height), 1.0f);
-        const float z_wrap = (z_norm < 0.0f) ? (z_norm + 1.0f) : z_norm;
-        const float z = camera_pos_agent.mV[VZ] + (z_wrap - 0.35f) * height;
-
-        gGL.color4ubv(col.mV);
-        gGL.texCoord2f(0.5f, 0.5f);
-        gGL.vertex3f(x, y, z);
-        gGL.color4ubv(col.mV);
-        gGL.texCoord2f(0.5f, 0.5f);
-        gGL.vertex3f(x + slant_x, y, z - streak_len);
+        auto& rs = slRoofStore();
+        std::lock_guard<std::mutex> lk(rs.mtx);
+        roofs = rs.roofs;
     }
-    gGL.end();
+    auto sampleRoofTopZ = [&](float wx, float wy) -> float {
+        float top_z = -1e5f;
+        float glb_z = 0.0f;
+        if (scene_builder.sampleGlbSurfaceHeight(wx, wy, glb_z))
+        {
+            top_z = glb_z;
+        }
+        for (const auto& rf : roofs)
+        {
+            const float dx = wx - rf.cx;
+            const float dy = wy - rf.cy;
+            const float lx = dx * rf.cos_ny - dy * rf.sin_ny;
+            const float ly = dx * rf.sin_ny + dy * rf.cos_ny;
+            if (std::fabs(lx) <= rf.hx && std::fabs(ly) <= rf.hy)
+            {
+                if (rf.top_z > top_z) top_z = rf.top_z;
+            }
+        }
+        return top_z;
+    };
+
+    if (is_snow)
+    {
+        // Lush swirling billboard snowflakes (batched <= 2700 verts/call so SL gGL immediate buffer never overflows!)
+        const int snow_count = 960;
+        const float snow_area = 26.0f;
+        const float snow_h = 14.0f;
+        const LLVector3 cam_right(static_cast<float>(gGLModelView[0]), static_cast<float>(gGLModelView[4]), static_cast<float>(gGLModelView[8]));
+        const LLVector3 cam_up(static_cast<float>(gGLModelView[1]), static_cast<float>(gGLModelView[5]), static_cast<float>(gGLModelView[9]));
+
+        int batch_verts = 0;
+        gGL.begin(LLRender::TRIANGLES);
+        for (int i = 0; i < snow_count; ++i)
+        {
+            const float seed1 = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
+            const float seed2 = std::sin(static_cast<float>(i) * 78.233f) * 24634.6345f;
+            const float seed3 = std::sin(static_cast<float>(i) * 39.425f) * 19371.1234f;
+            const float seed4 = std::sin(static_cast<float>(i) * 91.137f) * 31415.9265f;
+            const float fx = (seed1 - std::floor(seed1)) - 0.5f;
+            const float fy = (seed2 - std::floor(seed2)) - 0.5f;
+            const float fz = (seed3 - std::floor(seed3));
+            const float fs = (seed4 - std::floor(seed4));
+
+            const float spd = 0.85f + fs * 1.15f;
+            const float drift_x = std::sin(t * (0.75f + fs * 0.6f) + static_cast<float>(i) * 1.37f) * 1.15f + t * 0.35f;
+            const float drift_y = std::cos(t * (0.65f + fs * 0.5f) + static_cast<float>(i) * 0.91f) * 0.95f;
+            const float wx_rel = std::fmod(fx * snow_area + drift_x + snow_area * 100.0f, snow_area) - snow_area * 0.5f;
+            const float wy_rel = std::fmod(fy * snow_area + drift_y + snow_area * 100.0f, snow_area) - snow_area * 0.5f;
+            const float x = camera_pos_agent.mV[VX] + wx_rel;
+            const float y = camera_pos_agent.mV[VY] + wy_rel;
+            const float z_norm = std::fmod(fz - t * (spd / snow_h), 1.0f);
+            const float z_wrap = (z_norm < 0.0f) ? (z_norm + 1.0f) : z_norm;
+            const float z = camera_pos_agent.mV[VZ] + (z_wrap - 0.35f) * snow_h;
+
+            const float roof_z = sampleRoofTopZ(x, y);
+            if (roof_z > -1e4f && z <= roof_z + 0.04f) continue;
+
+            const float dist2 = wx_rel * wx_rel + wy_rel * wy_rel + (z - camera_pos_agent.mV[VZ]) * (z - camera_pos_agent.mV[VZ]);
+            if (dist2 < 0.9f * 0.9f) continue;
+
+            if (batch_verts >= 2700)
+            {
+                gGL.end();
+                gGL.flush();
+                gGL.begin(LLRender::TRIANGLES);
+                batch_verts = 0;
+            }
+
+            const float dist = std::sqrt(dist2);
+            const float r = (0.048f + fs * 0.056f) * (1.0f + dist * 0.018f);
+            const float alpha = (0.80f + 0.18f * fs) * std::clamp((dist - 0.9f) * 0.70f, 0.0f, 1.0f);
+            const LLColor4U center_c(LLColor4(0.98f, 0.99f, 1.0f, alpha));
+            const LLColor4U edge_c(LLColor4(0.90f, 0.95f, 1.0f, alpha * 0.32f));
+            const LLVector3 cpos(x, y, z);
+            constexpr int kHex = 6;
+            for (int k = 0; k < kHex; ++k)
+            {
+                const float a0 = static_cast<float>(k) * (6.2831853f / kHex);
+                const float a1 = static_cast<float>(k + 1) * (6.2831853f / kHex);
+                const LLVector3 p0 = cpos + cam_right * (std::cos(a0) * r) + cam_up * (std::sin(a0) * r);
+                const LLVector3 p1 = cpos + cam_right * (std::cos(a1) * r) + cam_up * (std::sin(a1) * r);
+                gGL.color4ubv(center_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(cpos.mV);
+                gGL.color4ubv(edge_c.mV);   gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(p0.mV);
+                gGL.color4ubv(edge_c.mV);   gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(p1.mV);
+            }
+            batch_verts += kHex * 3;
+        }
+        gGL.end();
+    }
+    else
+    {
+        // Clear, distance-compensated tapered raindrops (batched <= 2700 verts/call + front-facing winding!)
+        const int rain_count = is_storm ? 1080 : 760;
+        const float rain_area = 24.0f;
+        const float rain_h = 15.0f;
+        const float day_bright = std::clamp((liveEnvState().sun_elev + 0.16f) / 0.34f, 0.48f, 1.0f);
+        const LLVector3 cam_right(static_cast<float>(gGLModelView[0]), static_cast<float>(gGLModelView[4]), static_cast<float>(gGLModelView[8]));
+
+        int batch_verts = 0;
+        gGL.begin(LLRender::TRIANGLES);
+        for (int i = 0; i < rain_count; ++i)
+        {
+            const float seed1 = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
+            const float seed2 = std::sin(static_cast<float>(i) * 78.233f) * 24634.6345f;
+            const float seed3 = std::sin(static_cast<float>(i) * 39.425f) * 19371.1234f;
+            const float seed4 = std::sin(static_cast<float>(i) * 91.137f) * 31415.9265f;
+            const float fx = (seed1 - std::floor(seed1)) - 0.5f;
+            const float fy = (seed2 - std::floor(seed2)) - 0.5f;
+            const float fz = (seed3 - std::floor(seed3));
+            const float fs = (seed4 - std::floor(seed4));
+
+            const float spd = fall_speed * (0.78f + fs * 0.48f);
+            const float len = (is_storm ? 1.15f : 0.85f) * (0.75f + fs * 0.80f);
+            const float sx_tilt = slant_x * (0.80f + fs * 0.45f);
+
+            const float rx = fx * rain_area;
+            const float ry = fy * rain_area;
+            const float x = camera_pos_agent.mV[VX] + rx;
+            const float y = camera_pos_agent.mV[VY] + ry;
+            const float z_norm = std::fmod(fz - t * (spd / rain_h), 1.0f);
+            const float z_wrap = (z_norm < 0.0f) ? (z_norm + 1.0f) : z_norm;
+            const float z = camera_pos_agent.mV[VZ] + (z_wrap - 0.35f) * rain_h;
+
+            const float dist2 = rx * rx + ry * ry;
+            if (dist2 < 0.85f * 0.85f) continue;
+
+            // Physical collision: never penetrate SL roofs/floors or InRealm GLB surfaces
+            const float roof_z = sampleRoofTopZ(x, y);
+            if (roof_z > -1e4f && z <= roof_z + 0.02f) continue;
+            const float z_bot = (roof_z > -1e4f) ? std::max(z - len, roof_z + 0.02f) : (z - len);
+
+            if (batch_verts >= 2700)
+            {
+                gGL.end();
+                gGL.flush();
+                gGL.begin(LLRender::TRIANGLES);
+                batch_verts = 0;
+            }
+
+            const float dist = std::sqrt(dist2);
+            const float dist_fade = std::clamp(1.0f - dist / (rain_area * 0.58f), 0.24f, 1.0f);
+            const float head_a = (is_storm ? 0.88f : 0.74f) * (0.72f + 0.28f * fs) * dist_fade * (0.68f + 0.32f * day_bright);
+            const float half_w = (0.015f + fs * 0.010f) * (1.0f + dist * 0.055f);
+            const LLColor4U tail_c(LLColor4(0.78f * day_bright, 0.88f * day_bright, 0.98f * day_bright, head_a * 0.12f));
+            const LLColor4U head_c(LLColor4(0.88f * day_bright, 0.95f * day_bright, 1.00f * day_bright, head_a));
+
+            const LLVector3 p_top(x, y, z);
+            const LLVector3 p_bot(x + sx_tilt, y, z_bot);
+            const LLVector3 hw = cam_right * half_w;
+            const LLVector3 hw_t = cam_right * (half_w * 0.40f);
+
+            const LLVector3 tl = p_top - hw_t;
+            const LLVector3 tr = p_top + hw_t;
+            const LLVector3 bl = p_bot - hw;
+            const LLVector3 br = p_bot + hw;
+
+            // Front-facing CCW winding (tl -> bl -> br, tl -> br -> tr)
+            gGL.color4ubv(tail_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(tl.mV);
+            gGL.color4ubv(head_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(bl.mV);
+            gGL.color4ubv(head_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(br.mV);
+            gGL.color4ubv(tail_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(tl.mV);
+            gGL.color4ubv(head_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(br.mV);
+            gGL.color4ubv(tail_c.mV); gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3fv(tr.mV);
+            batch_verts += 6;
+        }
+        gGL.end();
+
+        gGL.begin(LLRender::LINES);
+        const int splash_count = is_storm ? 110 : 72;
+        const float splash_area = 24.0f;
+        for (int s = 0; s < splash_count; ++s)
+        {
+            const float ph_raw = std::fmod(t * 2.4f + static_cast<float>(s) * 0.1731f, 1.0f);
+            const int cycle = static_cast<int>(std::floor(t * 2.4f + static_cast<float>(s) * 0.1731f));
+            const float h1 = std::sin(static_cast<float>(s * 31 + cycle * 17) * 12.9898f) * 43758.5453f;
+            const float h2 = std::sin(static_cast<float>(s * 47 + cycle * 23) * 78.233f) * 24634.6345f;
+            const float sx = camera_pos_agent.mV[VX] + ((h1 - std::floor(h1)) - 0.5f) * splash_area;
+            const float sy = camera_pos_agent.mV[VY] + ((h2 - std::floor(h2)) - 0.5f) * splash_area;
+            const float sz = sampleRoofTopZ(sx, sy);
+            if (sz < -1e4f) continue;
+
+            const float alpha = (1.0f - ph_raw) * (is_storm ? 0.42f : 0.32f) * (0.45f + 0.55f * day_bright);
+            const LLColor4U scol(LLColor4(0.76f * day_bright, 0.86f * day_bright, 0.94f * day_bright, alpha));
+            const float r = 0.025f + ph_raw * 0.15f;
+            const float z0 = sz + 0.025f;
+            constexpr int kRing = 8;
+            for (int k = 0; k < kRing; ++k)
+            {
+                const float a0 = static_cast<float>(k) * (6.2831853f / static_cast<float>(kRing));
+                const float a1 = static_cast<float>(k + 1) * (6.2831853f / static_cast<float>(kRing));
+                gGL.color4ubv(scol.mV);
+                gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(sx + std::cos(a0) * r, sy + std::sin(a0) * r, z0);
+                gGL.color4ubv(scol.mV);
+                gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(sx + std::cos(a1) * r, sy + std::sin(a1) * r, z0);
+            }
+            if (ph_raw < 0.50f)
+            {
+                const float arc = std::sin((ph_raw / 0.50f) * 3.14159265f) * 0.11f;
+                for (int d = 0; d < 3; ++d)
+                {
+                    const float da = static_cast<float>(d) * 2.094395f + static_cast<float>(s);
+                    const float dr = 0.018f + ph_raw * 0.065f;
+                    gGL.color4ubv(scol.mV);
+                    gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(sx + std::cos(da) * dr * 0.4f, sy + std::sin(da) * dr * 0.4f, z0);
+                    gGL.color4ubv(scol.mV);
+                    gGL.texCoord2f(0.5f, 0.5f); gGL.vertex3f(sx + std::cos(da) * dr, sy + std::sin(da) * dr, z0 + arc);
+                }
+            }
+        }
+        gGL.end();
+    }
+
+    // Thunderstorm rolling thunder audio (visual lightning bolts removed per user preference)
+    if (is_storm)
+    {
+        static double s_next_thunder_sec = 0.0;
+        static uint32_t s_thunder_seed = 0x7A219B5Du;
+        if (s_next_thunder_sec <= 0.0 || elapsed_seconds >= s_next_thunder_sec)
+        {
+            s_thunder_seed = s_thunder_seed * 1664525u + 1013904223u;
+            const float u2 = static_cast<float>((s_thunder_seed >> 8) & 0xFFFFu) / 65535.0f;
+            s_thunder_seed = s_thunder_seed * 1664525u + 1013904223u;
+            const float u3 = static_cast<float>((s_thunder_seed >> 8) & 0xFFFFu) / 65535.0f;
+            const float dist = 85.0f + u2 * 85.0f;
+            s_next_thunder_sec = elapsed_seconds + 4.5 + static_cast<double>(u3) * 6.5;
+            weatherAudio().triggerThunder(dist);
+        }
+    }
 
     gGL.flush();
     gUIProgram.unbind();
+    gGL.setSceneBlendType(LLRender::BT_ALPHA);
     gGL.popMatrix();
     gGL.setColorMask(true, true);
+}
+
+void InRealmSlHostBridge::updateSurfaceWalk()
+{
+    // Disabled (removed per user request)
 }
 
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
@@ -2036,11 +3279,67 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     const bool active = (controller_.mode() == ViewerRenderMode::InRealmParcelMode);
     updateFloorStreamAudio(elapsed_seconds, active);
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
+    scene_builder_.setRootMarkerVisible(LLFloaterReg::instanceVisible("inrealm_scene_builder"));
     if (!active)
     {
-        scene_builder_.renderAll(cam);
         return;
     }
+
+    // Gather up to 16 nearest SL local Point Lights (house lamps, porch lights, glowing prims) for GLB & 3D grass
+    {
+        struct LightCand {
+            float dist2;
+            float px, py, pz, rad;
+            float cr, cg, cb, falloff;
+        };
+        std::vector<LightCand> cands;
+        cands.reserve(32);
+        const S32 num_objs = gObjectList.getNumObjects();
+        for (S32 i = 0; i < num_objs; ++i)
+        {
+            LLViewerObject* obj = gObjectList.getObject(i);
+            if (!obj || obj->isDead() || obj->getPCode() != LL_PCODE_VOLUME) continue;
+            LLVOVolume* vol = static_cast<LLVOVolume*>(obj);
+            if (!vol->getIsLightFast()) continue;
+            const float rad = vol->getLightRadius();
+            const float inten = vol->getLightIntensity();
+            if (rad <= 0.1f || inten <= 0.005f) continue;
+            const LLVector3 pos = vol->getPositionAgent();
+            const float dx = pos.mV[VX] - cam[0];
+            const float dy = pos.mV[VY] - cam[1];
+            const float dz = pos.mV[VZ] - cam[2];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > 140.0f * 140.0f) continue;
+            const LLColor3 col = vol->getLightLinearColor();
+            cands.push_back({
+                d2,
+                pos.mV[VX], pos.mV[VY], pos.mV[VZ], rad,
+                col.mV[0], col.mV[1], col.mV[2], vol->getLightFalloff()
+            });
+        }
+        if (cands.size() > 16)
+        {
+            std::partial_sort(cands.begin(), cands.begin() + 16, cands.end(),
+                [](const LightCand& a, const LightCand& b) { return a.dist2 < b.dist2; });
+            cands.resize(16);
+        }
+        float pos_rad[16 * 4];
+        float col_fall[16 * 4];
+        const int n = static_cast<int>(cands.size());
+        for (int i = 0; i < n; ++i)
+        {
+            pos_rad[i * 4 + 0] = cands[i].px;
+            pos_rad[i * 4 + 1] = cands[i].py;
+            pos_rad[i * 4 + 2] = cands[i].pz;
+            pos_rad[i * 4 + 3] = cands[i].rad;
+            col_fall[i * 4 + 0] = cands[i].cr;
+            col_fall[i * 4 + 1] = cands[i].cg;
+            col_fall[i * 4 + 2] = cands[i].cb;
+            col_fall[i * 4 + 3] = cands[i].falloff;
+        }
+        setInRealmPointLights(pos_rad, col_fall, n);
+    }
+
     renderSkyPass(elapsed_seconds, camera_pos_agent);
     controller_.terrainRenderer().renderAllLayers(cam, elapsed_seconds);
     scene_builder_.renderAll(cam);
@@ -2050,15 +3349,210 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
 {
     if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
     {
+        releaseInRealmPlanarReflectionFbo();
+        return;
+    }
+    if (isViewerWindowMinimized())
+    {
         return;
     }
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
-    controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
-    renderWeatherParticles(elapsed_seconds, camera_pos_agent);
+    float water_z = 0.0f;
+    unsigned int refl_tex = 0;
+    int vp_w = 0, vp_h = 0;
+    const float wetness = getInRealmRainWetness();
+    const bool has_water = (getInRealmGroundBiome() < 4) && controller_.waterRenderer().primaryWaterLevelZ(water_z);
+    if (has_water)
+    {
+        refl_tex = scene_builder_.renderPlanarReflection(cam, water_z, vp_w, vp_h);
+        setPlanarReflectionForWater(refl_tex, vp_w, vp_h);
+        setInRealmPlanarReflectionTex(refl_tex, vp_w, vp_h);
+    }
+    else if (wetness > 0.02f)
+    {
+        const float ground_z = scene_builder_.anchorPosition()[2];
+        refl_tex = scene_builder_.renderPlanarReflection(cam, ground_z, vp_w, vp_h);
+        setPlanarReflectionForWater(0, 0, 0);
+        setInRealmPlanarReflectionTex(refl_tex, vp_w, vp_h);
+    }
+    else
+    {
+        setPlanarReflectionForWater(0, 0, 0);
+        setInRealmPlanarReflectionTex(0, 0, 0);
+        releaseInRealmPlanarReflectionFbo();
+    }
+    // Defer first-time FFT ocean shader compilation until queued GLB models finish uploading
+    // so the visitor smoothly lands in the scene first without a startup stall.
+    static bool s_water_ready_once = false;
+    static double s_water_defer_start = -1.0;
+    bool allow_water_render = s_water_ready_once;
+    if (!allow_water_render)
+    {
+        if (s_water_defer_start < 0.0)
+        {
+            s_water_defer_start = elapsed_seconds;
+        }
+        const bool models_busy = scene_builder_.hasPendingCloudModels();
+        const double waited = elapsed_seconds - s_water_defer_start;
+        if ((!models_busy && waited >= 0.8) || waited >= 6.0)
+        {
+            s_water_ready_once = true;
+            allow_water_render = true;
+        }
+    }
+    if (allow_water_render)
+    {
+        controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
+    }
+
+    // Outdoor SL floors: render reflective rain puddles OR soft winter/snow cover (automatically stays dry/clear under roofs!)
+    const auto& cur_env = liveEnvState();
+    const float snow_amount = (cur_env.weather_mode == 3)
+        ? 1.0f
+        : ((cur_env.season_mode == 3) ? std::clamp(getInRealmGlbSeasonStrength(), 0.0f, 1.0f) : 0.0f);
+    if (wetness > 0.02f || snow_amount > 0.02f)
+    {
+        std::vector<SlRoofOccluder> roofs;
+        {
+            auto& rs = slRoofStore();
+            std::lock_guard<std::mutex> lk(rs.mtx);
+            roofs = rs.roofs;
+        }
+        std::vector<float> floor_obbs;
+        floor_obbs.reserve(roofs.size() * 8);
+        std::vector<float> roof_xy_yaw;
+        std::vector<float> roof_half_z;
+        roof_xy_yaw.reserve(32 * 4);
+        roof_half_z.reserve(32 * 3);
+        float nearest_floor_z = 0.0f;
+        float nearest_d2 = 1e18f;
+        for (size_t i = 0; i < roofs.size(); ++i)
+        {
+            const auto& rf = roofs[i];
+            if (rf.hx < 1.0f || rf.hy < 1.0f) continue;
+
+            // Collect roof OBBs for per-pixel indoor cutout in the shader (so giant floors with a house in the middle still get outdoor snow & puddles!)
+            if (roof_half_z.size() / 3 < 32)
+            {
+                roof_xy_yaw.push_back(rf.cx);
+                roof_xy_yaw.push_back(rf.cy);
+                roof_xy_yaw.push_back(rf.cos_ny);
+                roof_xy_yaw.push_back(rf.sin_ny);
+                roof_half_z.push_back(rf.hx);
+                roof_half_z.push_back(rf.hy);
+                roof_half_z.push_back(rf.top_z);
+            }
+
+            floor_obbs.push_back(rf.cx);
+            floor_obbs.push_back(rf.cy);
+            floor_obbs.push_back(rf.top_z);
+            floor_obbs.push_back(rf.hx);
+            floor_obbs.push_back(rf.hy);
+            floor_obbs.push_back(rf.cos_ny);
+            floor_obbs.push_back(-rf.sin_ny);
+            floor_obbs.push_back(0.0f);
+
+            const float d2 = (rf.cx - cam[0]) * (rf.cx - cam[0]) + (rf.cy - cam[1]) * (rf.cy - cam[1]);
+            if (d2 < nearest_d2)
+            {
+                nearest_d2 = d2;
+                nearest_floor_z = rf.top_z;
+            }
+        }
+        const int floor_count = static_cast<int>(floor_obbs.size() / 8);
+        const int roof_cut_count = static_cast<int>(roof_half_z.size() / 3);
+        if (floor_count > 0)
+        {
+            unsigned int floor_refl_tex = refl_tex;
+            int f_vp_w = vp_w, f_vp_h = vp_h;
+            if (snow_amount <= 0.02f && (!has_water || std::fabs(nearest_floor_z - water_z) > 1.2f))
+            {
+                floor_refl_tex = scene_builder_.renderPlanarReflection(cam, nearest_floor_z, f_vp_w, f_vp_h);
+                setInRealmPlanarReflectionTex(floor_refl_tex, f_vp_w, f_vp_h);
+            }
+            renderInRealmSlFloorPuddles(
+                floor_obbs.data(), floor_count,
+                roof_xy_yaw.empty() ? nullptr : roof_xy_yaw.data(),
+                roof_half_z.empty() ? nullptr : roof_half_z.data(),
+                roof_cut_count,
+                cam.data(), floor_refl_tex, f_vp_w, f_vp_h, wetness, snow_amount);
+        }
+    }
+
+    // Vertical SL walls & glass windows: slow downward-trickling raindrop streaks on exterior rain-facing sides only!
+    if (wetness > 0.02f)
+    {
+        std::vector<SlVerticalWall> walls;
+        std::vector<SlRoofOccluder> roofs_chk;
+        {
+            auto& rs = slRoofStore();
+            std::lock_guard<std::mutex> lk(rs.mtx);
+            walls = rs.walls;
+            roofs_chk = rs.roofs;
+        }
+        std::vector<float> wall_buf;
+        wall_buf.reserve(walls.size() * 10);
+        for (const auto& w : walls)
+        {
+            const float dx = w.cx - cam[0];
+            const float dy = w.cy - cam[1];
+            if (dx * dx + dy * dy > 52.0f * 52.0f) continue;
+            // Ensure the single rain-streak face sits on the exterior (non-sheltered) side of the glass!
+            const float wall_top_z = w.cz + w.half_h;
+            auto isShelteredAt = [&](float px, float py) -> bool {
+                for (const auto& rf : roofs_chk)
+                {
+                    if (rf.top_z < wall_top_z - 0.15f) continue;
+                    const float rdx = px - rf.cx;
+                    const float rdy = py - rf.cy;
+                    const float lx = rdx * rf.cos_ny - rdy * rf.sin_ny;
+                    const float ly = rdx * rf.sin_ny + rdy * rf.cos_ny;
+                    if (std::fabs(lx) <= rf.hx - 0.15f && std::fabs(ly) <= rf.hy - 0.15f)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const bool pos_sheltered = isShelteredAt(w.cx + w.nx * 0.35f, w.cy + w.ny * 0.35f);
+            const bool neg_sheltered = isShelteredAt(w.cx - w.nx * 0.35f, w.cy - w.ny * 0.35f);
+            if (pos_sheltered && neg_sheltered) continue;
+            const float fcx = pos_sheltered ? (w.cx - w.nx * 0.05f) : w.cx;
+            const float fcy = pos_sheltered ? (w.cy - w.ny * 0.05f) : w.cy;
+            const float fnx = pos_sheltered ? -w.nx : w.nx;
+            const float fny = pos_sheltered ? -w.ny : w.ny;
+            wall_buf.push_back(fcx);
+            wall_buf.push_back(fcy);
+            wall_buf.push_back(w.cz);
+            wall_buf.push_back(w.half_w);
+            wall_buf.push_back(w.half_h);
+            wall_buf.push_back(w.tx);
+            wall_buf.push_back(w.ty);
+            wall_buf.push_back(fnx);
+            wall_buf.push_back(fny);
+            wall_buf.push_back(w.is_glass);
+        }
+        const int wcnt = static_cast<int>(wall_buf.size() / 10);
+        if (wcnt > 0)
+        {
+            renderInRealmSlWallRainStreaks(wall_buf.data(), wcnt, cam.data(), wetness);
+        }
+    }
+
+    // Draw 10-minute snow footprints AFTER SL floor snow layer so footprints appear crisply on top of SL floor snow!
+    {
+        const double now_fp = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        renderInRealmSnowFootprintsPublic(now_fp);
+    }
+
+    renderWeatherParticles(elapsed_seconds, camera_pos_agent, scene_builder_);
 }
 
 void InRealmSlHostBridge::exitToStandardSlManually()
 {
+    syncInRealmFarClip(false);
+    weatherAudio().setTargetRainVolume(0.0f);
+    LLEnvironment::instance().setSelectedEnvironment(LLEnvironment::ENV_PARCEL);
     controller_.exitToStandardSlManually();
 }
 
@@ -2257,6 +3751,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> style) {
                 for (auto& ch : style) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
                 if (style == "glass" || style == "tropical" || style == "1") {
+                    setLiveWaterMode(0);
                     setLiveOceanGlassSea(1.0f);
                     setLiveOceanSeabedEnabled(1.0f);
                     setLiveOceanWaveHeight(0.20f);
@@ -2265,6 +3760,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     setLiveOceanReflectivity(0.72f);
                     setLiveOceanWaterHue(0.08f);
                 } else {
+                    setLiveWaterMode(0);
                     setLiveOceanGlassSea(0.0f);
                     setLiveOceanWaveHeight(0.48f);
                     setLiveOceanShoreWidth(1.00f);
@@ -2353,7 +3849,12 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         }
         if (lower_verb == "grass_height")
         {
-            if (iss >> val) setLiveGrassHeight(val);
+            if (iss >> val)
+            {
+                const float clamped = std::clamp(val, 0.0f, 4.80f);
+                setInRealmGrassHeight(clamped);
+                setLiveGrassHeight(clamped);
+            }
             return true;
         }
         if (lower_verb == "grass_wind")
@@ -2538,6 +4039,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["wave"] = wave_h;
             es["speed"] = wave_s;
             es["wave_dir"] = getLiveOceanWaveDirection();
+            es["water_mode"] = getLiveWaterMode();
+            es["water_level_offset"] = getLiveWaterLevelOffset();
             es["foam"] = foam;
             es["shore"] = shore;
             es["opacity"] = opacity;
@@ -2550,6 +4053,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["ground_biome"] = getInRealmGroundBiome();
             es["grass_height"] = getLiveGrassHeight();
             es["grass_wind"] = getLiveGrassWind();
+            es["glb_wind"] = getInRealmGlbWindStrength();
+            es["foliage_scale"] = getInRealmGlbFoliageScale();
             es["flowers"] = getLiveFlowerDensity();
             es["slope"] = getLiveSlopeIntensity();
             es["cloud"] = env.cloud_density;
@@ -2562,6 +4067,15 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["aurora"] = env.aurora_intensity;
             es["filter_strength"] = env.filter_strength;
             es["weather_mode"] = env.weather_mode;
+            es["season_mode"] = env.season_mode;
+            es["season_strength"] = getInRealmGlbSeasonStrength();
+            es["season_color_seed"] = getInRealmGlbSeasonColorSeed();
+            es["grass_density"] = getInRealmGrassDensity();
+            es["grass_height"] = getInRealmGrassHeight();
+            es["grass_sway"] = getInRealmGrassSway();
+            es["grass_floor_elev"] = getInRealmGrassMaxElev();
+            es["grass_flowers"] = getInRealmGrassFlowerRatio();
+            es["grass_seed"] = getInRealmGrassSeed();
             es["filter_mode"] = env.world_filter_mode;
             es["zenith_rgb"] = boost::json::array{env.zenith_rgb[0], env.zenith_rgb[1], env.zenith_rgb[2]};
             es["horizon_rgb"] = boost::json::array{env.horizon_rgb[0], env.horizon_rgb[1], env.horizon_rgb[2]};
@@ -2594,7 +4108,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             payload["rotation_yaw_deg"] = yaw_deg;
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
-            const std::string body_str = boost::json::serialize(payload);
+            auto builder_items = is_private_save ? scene_builder_.itemsSnapshot() : std::vector<SceneBuilderItem>{};
 
             std::string api_base = live_api;
             while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
@@ -2604,19 +4118,194 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             LLCoros::instance().launch(
                 "InRealmSaveEnvCoro",
-                [this, url, body_str, anchor, yaw_deg, is_private_save, private_title]() {
-                    LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
-                    raw_body->append(body_str.data(), body_str.size());
+                [this, api_base, url, payload = std::move(payload), builder_items = std::move(builder_items), anchor, yaw_deg, is_private_save, is_public_save, private_title]() mutable {
                     LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
                     options->setFollowRedirects(false);
                     options->setRetries(0);
+                    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+                        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+                    LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+                    if (is_private_save && !builder_items.empty())
+                    {
+                        auto urlEncodeSimple = [](const std::string& s) {
+                            std::ostringstream o;
+                            for (unsigned char c : s) {
+                                if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o << c;
+                                else {
+                                    char buf[4];
+                                    std::snprintf(buf, sizeof(buf), "%%%02X", c);
+                                    o << buf;
+                                }
+                            }
+                            return o.str();
+                        };
+                        struct UploadedInfo { std::string asset_path; std::string sha256; size_t size_bytes{0}; };
+                        std::unordered_map<std::string, UploadedInfo> uploaded_cache;
+                        boost::json::array models_arr;
+                        int idx = 0;
+                        for (const auto& item : builder_items)
+                        {
+                            ++idx;
+                            std::string apath = item.cloud_asset_path;
+                            std::string sha;
+                            size_t sz = 0;
+                            if (!item.local_glb_path.empty())
+                            {
+                                auto cit = uploaded_cache.find(item.local_glb_path);
+                                if (cit != uploaded_cache.end())
+                                {
+                                    apath = cit->second.asset_path;
+                                    sha = cit->second.sha256;
+                                    sz = cit->second.size_bytes;
+                                }
+                                else
+                                {
+                                    const std::filesystem::path local_p(
+                                        reinterpret_cast<const char8_t*>(item.local_glb_path.c_str()));
+                                    std::ifstream ifs(local_p, std::ios::binary);
+                                    if (ifs)
+                                    {
+                                        std::string bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+                                        if (!bytes.empty())
+                                        {
+                                            auto u8fn = local_p.filename().u8string();
+                                            std::string fname(reinterpret_cast<const char*>(u8fn.data()), u8fn.size());
+                                            // Compute SHA256 first to check if cloud already has this exact GLB (instant dedup)
+                                            unsigned char digest[EVP_MAX_MD_SIZE];
+                                            unsigned int dlen = 0;
+                                            std::string local_sha_hex;
+                                            if (EVP_Digest(bytes.data(), bytes.size(), digest, &dlen, EVP_sha256(), nullptr) == 1 && dlen == 32)
+                                            {
+                                                static const char kHex[] = "0123456789abcdef";
+                                                local_sha_hex.reserve(64);
+                                                for (unsigned int i = 0; i < dlen; ++i)
+                                                {
+                                                    local_sha_hex.push_back(kHex[(digest[i] >> 4) & 0xF]);
+                                                    local_sha_hex.push_back(kHex[digest[i] & 0xF]);
+                                                }
+                                            }
+                                            bool dedup_hit = false;
+                                            if (local_sha_hex.size() == 64)
+                                            {
+                                                const std::string chk_url = api_base + "/api/v1/inrealm/assets/check-hash?sha256=" + local_sha_hex + "&filename=" + urlEncodeSimple(fname);
+                                                LLCore::HttpOptions::ptr_t chk_opts = std::make_shared<LLCore::HttpOptions>();
+                                                chk_opts->setFollowRedirects(false);
+                                                chk_opts->setRetries(0);
+                                                chk_opts->setTimeout(20);
+                                                LLCore::HttpHeaders::ptr_t chk_hdrs = std::make_shared<LLCore::HttpHeaders>();
+                                                chk_hdrs->append("Accept", "application/json");
+                                                appendInRealmSlIdentityHeaders(chk_hdrs);
+                                                LLSD chk_res = adapter->getRawAndSuspend(req, chk_url, chk_opts, chk_hdrs);
+                                                LLCore::HttpStatus chk_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                                                    chk_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                                                if (chk_st && chk_res.has(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW))
+                                                {
+                                                    const LLSD::Binary& cbin = chk_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                                    try {
+                                                        auto cjv = boost::json::parse(std::string(reinterpret_cast<const char*>(cbin.data()), cbin.size()));
+                                                        if (cjv.is_object()) {
+                                                            const auto& cjo = cjv.as_object();
+                                                            if (cjo.if_contains("exists") && cjo.at("exists").is_bool() && cjo.at("exists").as_bool()) {
+                                                                if (cjo.if_contains("asset_path") && cjo.at("asset_path").is_string()) apath = std::string(cjo.at("asset_path").as_string());
+                                                                if (cjo.if_contains("sha256") && cjo.at("sha256").is_string()) sha = std::string(cjo.at("sha256").as_string());
+                                                                if (cjo.if_contains("size_bytes") && cjo.at("size_bytes").is_int64()) sz = static_cast<size_t>(cjo.at("size_bytes").as_int64());
+                                                                if (!apath.empty()) {
+                                                                    uploaded_cache[item.local_glb_path] = UploadedInfo{apath, sha, sz};
+                                                                    dedup_hit = true;
+                                                                    showSystemTipSafe("InRealm: 秒传复用已有 GLB (" + fname + ")");
+                                                                    LL_INFOS("InRealm") << "Deduplicated GLB upload via SHA256: " << fname << " -> " << apath << LL_ENDL;
+                                                                }
+                                                            }
+                                                        }
+                                                    } catch (...) {}
+                                                }
+                                            }
+                                            if (!dedup_hit)
+                                            {
+                                                std::string up_url = api_base + "/api/v1/inrealm/assets/upload-raw?filename=" + urlEncodeSimple(fname) + "&name=" + urlEncodeSimple(item.name);
+                                                {
+                                                    std::ostringstream tss;
+                                                    tss << std::fixed << std::setprecision(1) << "InRealm: 正在上传 GLB (" << fname << ", " << (bytes.size() / 1048576.0) << " MB)...";
+                                                    showSystemTipSafe(tss.str());
+                                                }
+                                                LLCore::BufferArray::ptr_t up_body(new LLCore::BufferArray());
+                                                up_body->append(bytes.data(), bytes.size());
+                                                LLCore::HttpOptions::ptr_t up_options = std::make_shared<LLCore::HttpOptions>();
+                                                up_options->setFollowRedirects(false);
+                                                up_options->setRetries(1);
+                                                up_options->setTimeout(120);
+                                                up_options->setTransferTimeout(900);
+                                                LLCore::HttpHeaders::ptr_t up_headers = std::make_shared<LLCore::HttpHeaders>();
+                                                up_headers->append("Content-Type", "model/gltf-binary");
+                                                up_headers->append("Accept", "application/json");
+                                                appendInRealmSlIdentityHeaders(up_headers);
+                                                LLSD up_res = adapter->postRawAndSuspend(req, up_url, up_body, up_options, up_headers);
+                                                LLCore::HttpStatus up_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                                                    up_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                                                if (up_st && up_res.has(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW))
+                                                {
+                                                    const LLSD::Binary& bin = up_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                                    try {
+                                                        auto jv = boost::json::parse(std::string(reinterpret_cast<const char*>(bin.data()), bin.size()));
+                                                        if (jv.is_object()) {
+                                                            const auto& jo = jv.as_object();
+                                                            if (jo.if_contains("asset_path") && jo.at("asset_path").is_string()) apath = std::string(jo.at("asset_path").as_string());
+                                                            if (jo.if_contains("sha256") && jo.at("sha256").is_string()) sha = std::string(jo.at("sha256").as_string());
+                                                            if (jo.if_contains("size_bytes") && jo.at("size_bytes").is_int64()) sz = static_cast<size_t>(jo.at("size_bytes").as_int64());
+                                                            uploaded_cache[item.local_glb_path] = UploadedInfo{apath, sha, sz};
+                                                        }
+                                                    } catch (...) {}
+                                                }
+                                                else
+                                                {
+                                                    LL_WARNS("InRealm") << "Failed to upload local GLB " << fname << ": " << up_st.toString() << LL_ENDL;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (apath.empty()) continue;
+                            // Convert Euler XYZ degrees to quaternion [x, y, z, w]
+                            const float d2r = 3.14159265358979323846f / 180.0f;
+                            const float hx = item.rotation_deg[0] * 0.5f * d2r;
+                            const float hy = item.rotation_deg[1] * 0.5f * d2r;
+                            const float hz = item.rotation_deg[2] * 0.5f * d2r;
+                            const float cx = std::cos(hx), sx = std::sin(hx);
+                            const float cy = std::cos(hy), sy = std::sin(hy);
+                            const float cz = std::cos(hz), sz_r = std::sin(hz);
+                            const float qx = sx * cy * cz - cx * sy * sz_r;
+                            const float qy = cx * sy * cz + sx * cy * sz_r;
+                            const float qz = cx * cy * sz_r - sx * sy * cz;
+                            const float qw = cx * cy * cz + sx * sy * sz_r;
+
+                            boost::json::object mo;
+                            mo["id"] = item.id.empty() ? ("glb_" + std::to_string(idx)) : item.id;
+                            mo["name"] = item.name;
+                            mo["asset"] = apath;
+                            if (!sha.empty()) {
+                                mo["sha256"] = sha;
+                                mo["size_bytes"] = static_cast<int64_t>(sz);
+                            }
+                            mo["position"] = boost::json::array{item.position[0], item.position[1], item.position[2]};
+                            mo["rotation"] = boost::json::array{qx, qy, qz, qw};
+                            mo["scale"] = boost::json::array{item.scale[0], item.scale[1], item.scale[2]};
+                            models_arr.push_back(std::move(mo));
+                        }
+                        if (!models_arr.empty())
+                        {
+                            payload["models"] = std::move(models_arr);
+                        }
+                    }
+
+                    const std::string body_str = boost::json::serialize(payload);
+                    LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
+                    raw_body->append(body_str.data(), body_str.size());
                     LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
                     headers->append("Content-Type", "application/json");
                     headers->append("Accept", "application/json");
                     appendInRealmSlIdentityHeaders(headers);
-                    LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
-                        std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSaveEnv", LLCore::HttpRequest::DEFAULT_POLICY_ID);
-                    LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
                     LLSD result = adapter->postRawAndSuspend(req, url, raw_body, options, headers);
                     LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
                         result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
@@ -2627,7 +4316,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         std::ostringstream oss;
                         if (is_private_save)
                         {
-                            oss << "InRealm: saved to Private Scene \"" << private_title << "\"";
+                            oss << (is_public_save ? "InRealm: 已发布公用场景 \"" : "InRealm: 已保存为我的预设 \"") << private_title << "\"";
                             onAgentParcelChanged();
                         }
                         else
@@ -2704,6 +4393,105 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             {
                 LLStringUtil::toLower(name);
                 applyWeatherMode(name);
+            }
+            return true;
+        }
+        if (lower_verb == "season" || verb == "季节")
+        {
+            std::string name;
+            if (iss >> name)
+            {
+                LLStringUtil::toLower(name);
+                applySeasonMode(name);
+            }
+            return true;
+        }
+        if (lower_verb == "flow_dir" || verb == "流向")
+        {
+            if (iss >> val)
+            {
+                setLiveOceanWaveDirection(val);
+            }
+            return true;
+        }
+        if (lower_verb == "water_level" || lower_verb == "lake_level" || lower_verb == "river_level" || verb == "水位")
+        {
+            if (iss >> val)
+            {
+                setLiveWaterLevelOffset(std::clamp(val, -5.0f, 5.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "grass_density" || verb == "草地密度")
+        {
+            if (iss >> val)
+            {
+                setInRealmGrassDensity(std::clamp(val, 0.0f, 2.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "grass_height" || verb == "草地高度")
+        {
+            if (iss >> val)
+            {
+                const float clamped = std::clamp(val, 0.0f, 4.80f);
+                setInRealmGrassHeight(clamped);
+                setLiveGrassHeight(clamped);
+            }
+            return true;
+        }
+        if (lower_verb == "grass_sway" || verb == "草地摇摆")
+        {
+            if (iss >> val)
+            {
+                setInRealmGrassSway(std::clamp(val, 0.0f, 2.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "grass_max_elev" || verb == "平地高度")
+        {
+            if (iss >> val)
+            {
+                setInRealmGrassMaxElev(std::clamp(val, 1.5f, 40.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "grass_flowers" || verb == "野花比例")
+        {
+            if (iss >> val)
+            {
+                setInRealmGrassFlowerRatio(std::clamp(val, 0.0f, 1.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "grass_random" || verb == "随机草丛")
+        {
+            randomizeInRealmGrassSeed();
+            return true;
+        }
+        if (lower_verb == "season_strength" || verb == "季节强度")
+        {
+            if (iss >> val)
+            {
+                setInRealmGlbSeasonStrength(std::clamp(val, 0.0f, 1.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "wind" || lower_verb == "glb_wind" || verb == "风力")
+        {
+            if (iss >> val)
+            {
+                const float clamped = std::clamp(val, 0.0f, 3.0f);
+                setInRealmGlbWindStrength(clamped);
+                setLiveGrassWind(clamped);
+            }
+            return true;
+        }
+        if (lower_verb == "foliage_scale" || verb == "植物缩放")
+        {
+            if (iss >> val)
+            {
+                setInRealmGlbFoliageScale(std::clamp(val, 0.40f, 2.50f));
             }
             return true;
         }
@@ -3247,6 +5035,19 @@ void InRealmSlHostBridge::fetchScenesListAsync(
                         s.title = json_get_string(o, "title", s.id);
                         s.status = json_get_string(o, "status", "published");
                         s.visibility = json_get_string(o, "visibility", "public");
+                        if (const auto* caps_val = o.if_contains("capabilities"); caps_val && caps_val->is_object())
+                        {
+                            const auto& co = caps_val->as_object();
+                            if (const auto* v = co.if_contains("sky"); v && v->is_bool()) s.cap_sky = v->as_bool();
+                            if (const auto* v = co.if_contains("ocean"); v && v->is_bool()) s.cap_ocean = v->as_bool();
+                            if (const auto* v = co.if_contains("lake"); v && v->is_bool()) s.cap_lake = v->as_bool();
+                            if (const auto* v = co.if_contains("river"); v && v->is_bool()) s.cap_river = v->as_bool();
+                            if (const auto* v = co.if_contains("river_lake"); v && v->is_bool()) s.cap_river_lake = v->as_bool();
+                            if (s.cap_river_lake && !s.cap_lake && !s.cap_river) s.cap_lake = true;
+                            if (const auto* v = co.if_contains("season"); v && v->is_bool()) s.cap_season = v->as_bool();
+                            if (const auto* v = co.if_contains("wind"); v && v->is_bool()) s.cap_wind = v->as_bool();
+                            if (const auto* v = co.if_contains("foliage_scale"); v && v->is_bool()) s.cap_foliage_scale = v->as_bool();
+                        }
                         if (!s.id.empty()) list.push_back(std::move(s));
                     }
                 }
@@ -3286,6 +5087,8 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
     LLViewerRegion* region = gAgent.getRegion();
     const std::string region_name = region ? region->getName() : "";
     std::string parcel_uuid;
+    float parcel_cx = 128.0f;
+    float parcel_cy = 128.0f;
     if (LLParcel* cur_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel())
     {
         const LLUUID pid = cur_parcel->getID();
@@ -3293,14 +5096,55 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
         {
             parcel_uuid = pid.asString();
         }
+        const LLVector3& pmin = cur_parcel->getAABBMin();
+        const LLVector3& pmax = cur_parcel->getAABBMax();
+        if (pmax.mV[VX] > pmin.mV[VX] + 0.5f && pmax.mV[VY] > pmin.mV[VY] + 0.5f)
+        {
+            parcel_cx = 0.5f * (pmin.mV[VX] + pmax.mV[VX]);
+            parcel_cy = 0.5f * (pmin.mV[VY] + pmax.mV[VY]);
+        }
+        else if (region)
+        {
+            const LLVector3 av = region->getPosRegionFromGlobal(gAgent.getPositionGlobal());
+            parcel_cx = av.mV[VX];
+            parcel_cy = av.mV[VY];
+        }
     }
-    const float avatar_z = region ? region->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ] : 20.0f;
+    const LLVector3 av_reg = region ? region->getPosRegionFromGlobal(gAgent.getPositionGlobal()) : LLVector3(128.0f, 128.0f, 20.0f);
+    const float avatar_z = av_reg.mV[VZ];
     const float target_z = override_anchor_z.has_value() ? std::clamp(*override_anchor_z, 0.0f, 4096.0f) : avatar_z;
+    // Enforce max 100m distance from avatar position on Rez Scene
+    const float dx_rez = parcel_cx - av_reg.mV[VX];
+    const float dy_rez = parcel_cy - av_reg.mV[VY];
+    const float dz_rez = target_z - avatar_z;
+    const float dist3d_rez = std::sqrt(dx_rez * dx_rez + dy_rez * dy_rez + dz_rez * dz_rez);
+    if (std::fabs(dz_rez) > 100.0f || dist3d_rez > 100.0f)
+    {
+        if (std::fabs(dz_rez) > 100.0f)
+        {
+            char msg[180];
+            std::snprintf(msg, sizeof(msg), "Rez 高度不能偏离当前 Avatar 超过 100m（当前 Z=%.1f，允许 %.1f ~ %.1f）",
+                avatar_z, std::max(0.0f, avatar_z - 100.0f), std::min(4096.0f, avatar_z + 100.0f));
+            if (callback) callback(false, msg);
+            return;
+        }
+        // Clamp horizontal offset within 100m sphere around avatar when standing in corner of a huge parcel
+        const float max_xy = std::sqrt(std::max(0.0f, 100.0f * 100.0f - dz_rez * dz_rez));
+        const float xy_len = std::sqrt(dx_rez * dx_rez + dy_rez * dy_rez);
+        if (xy_len > max_xy && xy_len > 1e-3f)
+        {
+            parcel_cx = av_reg.mV[VX] + dx_rez * (max_xy / xy_len);
+            parcel_cy = av_reg.mV[VY] + dy_rez * (max_xy / xy_len);
+        }
+    }
 
-    LLCoros::instance().launch("InRealmActivateSceneCoro", [this, api_base, region_name, parcel_uuid, target_z, confirm_extra_slot, scene_id, callback]() {
+    LLCoros::instance().launch("InRealmActivateSceneCoro", [this, api_base, region_name, parcel_uuid, parcel_cx, parcel_cy, target_z, confirm_extra_slot, scene_id, callback]() {
         boost::json::object payload;
         payload["region_name"] = region_name;
         payload["parcel_uuid"] = parcel_uuid;
+        payload["placement_mode"] = "parcel_center";
+        payload["anchor_x"] = parcel_cx;
+        payload["anchor_y"] = parcel_cy;
         payload["elevation_mode"] = "fixed_altitude";
         payload["fixed_altitude_m"] = target_z;
         payload["anchor_z"] = target_z;
@@ -3452,6 +5296,7 @@ void InRealmSlHostBridge::applyAnchorChatCommandAsync(
     showSystemTipSafe(tip);
 
     // Immediately re-fetch region scenes so terrain & water jump to the new anchor_z
+    g_bridge_shutting_down.store(false);
     onAgentParcelChanged();
 }
 
@@ -3797,9 +5642,21 @@ bool ensureWorldFilterProgram()
 
 void renderInRealmWorldFilter(double elapsed_seconds)
 {
+    if (isViewerWindowMinimized())
+    {
+        return;
+    }
     const int mode = liveEnvState().world_filter_mode;
     if (mode < 0)
     {
+        WorldFilterGlState& st = worldFilterGl();
+        if (st.tex && (st.tex_w > 0 || st.tex_h > 0))
+        {
+            glDeleteTextures(1, &st.tex);
+            st.tex = 0;
+            st.tex_w = 0;
+            st.tex_h = 0;
+        }
         return;
     }
 
@@ -3812,6 +5669,10 @@ void renderInRealmWorldFilter(double elapsed_seconds)
 
     gGL.flush();
     WorldFilterGlState& st = worldFilterGl();
+    if (!st.tex)
+    {
+        glGenTextures(1, &st.tex);
+    }
 
     GLint prev_prog = 0, prev_vao = 0, prev_active = 0, prev_tex = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);

@@ -68,6 +68,14 @@ public:
         std::string title;
         std::string status;
         std::string visibility = "public";
+        bool cap_sky = true;
+        bool cap_ocean = true;
+        bool cap_lake = false;
+        bool cap_river = false;
+        bool cap_river_lake = false;
+        bool cap_season = false;
+        bool cap_wind = false;
+        bool cap_foliage_scale = false;
     };
 
     void fetchScenesListAsync(
@@ -83,6 +91,11 @@ public:
         const std::string& scene_id,
         std::function<void(bool, const std::string&)> callback
     );
+    std::string currentSceneTitle() const { return current_scene_title_; }
+    bool isCurrentScenePublic() const { return current_scene_is_public_; }
+    void setSurfaceWalkEnabled(bool enabled) { surface_walk_enabled_ = enabled; }
+    bool isSurfaceWalkEnabled() const { return surface_walk_enabled_; }
+    void updateSurfaceWalk();
 
 private:
     void fetchAndApplyParcelLayersAsync(
@@ -124,6 +137,9 @@ private:
 
     InRealmModeController controller_;
     InRealmSceneBuilder scene_builder_;
+    std::string current_scene_title_;
+    bool current_scene_is_public_{false};
+    bool surface_walk_enabled_{true};
 };
 
 } // namespace hybridworld::inrealm
