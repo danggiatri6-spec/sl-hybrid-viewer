@@ -801,6 +801,12 @@
              function="InRealm.OpenAreaSearch" />
         </menu_item_call>
         <menu_item_call
+         label="Marketplace Inventory..."
+         name="Marketplace Inventory">
+            <menu_item_call.on_click
+             function="InRealm.OpenMarketplaceInventory" />
+        </menu_item_call>
+        <menu_item_call
          label="About land"
          name="About Land">
             <menu_item_call.on_click

@@ -39,12 +39,12 @@
     <button
      follows="left|top"
      height="20"
-     label="全部 (All)"
+     label="全部"
      layout="topleft"
      left="10"
      name="btn_area_filter_all"
      top="38"
-     width="86">
+     width="58">
         <button.commit_callback function="InRealmAreaSearch.Filter" parameter="all" />
     </button>
     <button
@@ -52,31 +52,44 @@
      height="20"
      label="SL 物体"
      layout="topleft"
-     left="102"
+     left="72"
      name="btn_area_filter_sl"
      top="38"
-     width="86">
+     width="68">
         <button.commit_callback function="InRealmAreaSearch.Filter" parameter="sl" />
     </button>
     <button
      follows="left|top"
      height="20"
-     label="InRealm GLB"
+     label="InRealm"
      layout="topleft"
-     left="194"
+     left="144"
      name="btn_area_filter_glb"
      top="38"
-     width="100">
+     width="72">
         <button.commit_callback function="InRealmAreaSearch.Filter" parameter="glb" />
+    </button>
+    <button
+     follows="left|top"
+     height="20"
+     image_color="0.58 0.24 0.24 1"
+     label="黑名单"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="220"
+     name="btn_area_filter_blacklist"
+     top="38"
+     width="72">
+        <button.commit_callback function="InRealmAreaSearch.Filter" parameter="blacklist" />
     </button>
     <text
      follows="left|top|right"
      height="18"
      layout="topleft"
-     left="302"
+     left="300"
      name="txt_area_search_count"
      top="40"
-     width="168">0 objects</text>
+     width="170">0 objects</text>
 
     <scroll_list
      column_padding="4"
@@ -99,39 +112,52 @@
      follows="left|bottom"
      height="26"
      image_color="0.16 0.50 0.78 1"
-     label="镜头聚焦 (Zoom)"
+     label="聚焦 (Zoom)"
      label_color="1 1 1 1"
      layout="topleft"
      left="10"
      name="btn_area_zoom"
      top="392"
-     width="146">
+     width="108">
         <button.commit_callback function="InRealmAreaSearch.Action" parameter="zoom" />
     </button>
     <button
      follows="left|bottom"
      height="26"
      image_color="0.14 0.56 0.36 1"
-     label="传送过去 (TP)"
+     label="传送 (TP)"
      label_color="1 1 1 1"
      layout="topleft"
-     left="164"
+     left="124"
      name="btn_area_tp"
      top="392"
-     width="146">
+     width="108">
         <button.commit_callback function="InRealmAreaSearch.Action" parameter="tp" />
+    </button>
+    <button
+     follows="left|bottom"
+     height="26"
+     image_color="0.48 0.36 0.72 1"
+     label="选中 (Select)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="238"
+     name="btn_area_select"
+     top="392"
+     width="112">
+        <button.commit_callback function="InRealmAreaSearch.Action" parameter="select" />
     </button>
     <button
      follows="left|bottom|right"
      height="26"
-     image_color="0.48 0.36 0.72 1"
-     label="选中编辑 (Select)"
+     image_color="0.68 0.24 0.24 1"
+     label="拉黑 / 恢复"
      label_color="1 1 1 1"
      layout="topleft"
-     left="318"
-     name="btn_area_select"
+     left="356"
+     name="btn_area_derender"
      top="392"
-     width="152">
-        <button.commit_callback function="InRealmAreaSearch.Action" parameter="select" />
+     width="114">
+        <button.commit_callback function="InRealmAreaSearch.Action" parameter="derender" />
     </button>
 </floater>

@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SL Marketplace Inventory</title>
+<style>
+  :root {
+    --bg-root: #0d0f14;
+    --bg-panel: #141720;
+    --bg-card: #1a1e2a;
+    --bg-card-hover: #222838;
+    --bg-input: #0f121a;
+    --border: #262c3d;
+    --border-active: #6366f1;
+    --text-main: #eef2ff;
+    --text-muted: #8b95b0;
+    --text-dim: #5e6780;
+    --accent: #6366f1;
+    --accent-hover: #4f46e5;
+    --cyan: #38bdf8;
+    --amber: #f59e0b;
+    --danger: #ef4444;
+    --danger-hover: #dc2626;
+    --radius: 6px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg-root);
+    color: var(--text-main);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Layout */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  /* Top Bar */
+  .topbar {
+    height: 52px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .logo {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.4px;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .logo-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+  }
+  .search-wrap {
+    flex: 1;
+    max-width: 460px;
+    position: relative;
+  }
+  .search-input {
+    width: 100%;
+    height: 34px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text-main);
+    padding: 0 32px 0 12px;
+    font-size: 13px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-clear {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text-muted); cursor: pointer;
+    font-size: 14px; display: none;
+  }
+  .search-clear.show { display: block; }
+
+  .topbar-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-main);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-card-hover); border-color: #3a435c; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-cyan { background: #0c4a6e; border-color: #0284c7; color: #e0f2fe; }
+  .btn-cyan:hover { background: #075985; }
+  .btn-danger { background: #450a0a; border-color: var(--danger); color: #fecaca; }
+  .btn-danger:hover { background: var(--danger-hover); color: #fff; }
+  .btn-sm { height: 26px; padding: 0 8px; font-size: 11px; }
+
+  .conn-badge {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 10px;
+    background: #1e2433;
+    border: 1px solid var(--border);
+    color: var(--cyan);
+  }
+
+  /* Main Body */
+  .main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* Left Sidebar */
+  .sidebar {
+    width: 228px;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 12px 10px;
+    flex-shrink: 0;
+  }
+  .side-section { margin-bottom: 16px; }
+  .side-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-dim);
+    padding: 4px 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .side-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .side-item:hover { background: var(--bg-card); color: var(--text-main); }
+  .side-item.active { background: #232846; color: #fff; font-weight: 600; }
+  .side-count {
+    font-size: 11px;
+    color: var(--text-dim);
+    background: var(--bg-input);
+    padding: 1px 6px;
+    border-radius: 10px;
+  }
+  .side-item.active .side-count { background: var(--accent); color: #fff; }
+  .brand-search {
+    width: 100%;
+    height: 26px;
+    margin: 4px 0 6px;
+    padding: 0 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-main);
+    font-size: 11px;
+    outline: none;
+  }
+  .brand-search:focus { border-color: var(--accent); }
+  .toggle-link {
+    font-size: 11px;
+    color: var(--cyan);
+    cursor: pointer;
+    padding: 4px 8px;
+    display: inline-block;
+  }
+
+  /* Content Area */
+  .content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--bg-root);
+  }
+  .filter-bar {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #10131b;
+    flex-shrink: 0;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 12px;
+    background: #232846;
+    border: 1px solid var(--accent);
+    color: #e0e7ff;
+    font-size: 11px;
+  }
+  .chip button {
+    background: none; border: none; color: #c7d2fe; cursor: pointer; font-size: 12px;
+  }
+  .result-info {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Grid Container */
+  .grid-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+    position: relative;
+  }
+  .card:hover { border-color: #465070; background: var(--bg-card-hover); }
+  .card.selected { border-color: var(--accent); }
+
+  .card-thumb {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: #12151e;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .card-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .card-badges {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    letter-spacing: 0.3px;
+  }
+  .badge-worn { background: var(--accent); color: #fff; }
+  .badge-attached { background: #0284c7; color: #fff; }
+  .badge-dup { background: var(--amber); color: #111; }
+  .badge-nocopy { background: #7f1d1d; color: #fecaca; }
+
+  /* Quick Actions Bar (always visible so Wear/Attach/Rez are discoverable) */
+  .card-hover-actions {
+    background: rgba(13, 15, 20, 0.96);
+    padding: 5px 6px;
+    display: flex;
+    gap: 4px;
+    justify-content: center;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .card-body {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .card-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .card-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .card-brand {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Right Detail Drawer */
+  .drawer {
+    width: 300px;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: none;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+  .drawer.open { display: flex; }
+  .drawer-header {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .drawer-title { font-weight: 600; font-size: 13px; }
+  .drawer-close {
+    background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px;
+  }
+  .drawer-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .drawer-preview {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: #10131b;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .drawer-preview img { width: 100%; height: 100%; object-fit: cover; }
+  .meta-table {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    background: var(--bg-input);
+    padding: 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+  .meta-row { display: flex; justify-content: space-between; gap: 8px; }
+  .meta-key { color: var(--text-dim); flex-shrink: 0; }
+  .meta-val { color: var(--text-main); text-align: right; word-break: break-all; }
+  .action-stack { display: flex; flex-direction: column; gap: 8px; }
+  .attach-row { display: flex; gap: 6px; }
+  .select {
+    flex: 1;
+    height: 32px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text-main);
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  /* Modal (Duplicate Scanner & Confirm) */
+  .modal-mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal-mask.open { display: flex; }
+  .modal {
+    width: 640px;
+    max-width: 92vw;
+    max-height: 82vh;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+  }
+  .modal-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    flex: 1;
+    display: block;
+    min-height: 220px;
+  }
+  .modal-footer {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .dup-group {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    overflow: hidden;
+    flex-shrink: 0;
+    margin-bottom: 12px;
+  }
+  .dup-group-head {
+    padding: 8px 12px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .dup-row {
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid #1b202e;
+    font-size: 12px;
+  }
+  .dup-row:last-child { border-bottom: none; }
+  .dup-keep { color: var(--cyan); font-weight: 600; font-size: 11px; }
+  .dup-warn { color: var(--amber); font-size: 11px; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: #1e2436;
+    border: 1px solid var(--accent);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    display: none;
+    z-index: 200;
+  }
+  .toast.show { display: block; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2c3448; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="logo">
+      <span class="logo-dot"></span>
+      <span>INVENTORY MARKET</span>
+    </div>
+    <div class="search-wrap">
+      <input id="searchInput" class="search-input" type="text" placeholder="搜索商品名、品牌/创作者、文件夹路径..." autocomplete="off">
+      <button id="searchClear" class="search-clear" title="清空">×</button>
+    </div>
+    <div class="topbar-actions">
+      <span id="connBadge" class="conn-badge">Mock 预览模式</span>
+      <button id="btnScanDup" class="btn">扫描重复项</button>
+      <button id="btnRefresh" class="btn">刷新</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="side-section">
+        <div class="side-title"><span>Inventory 分类</span></div>
+        <div id="catPrimary"></div>
+        <div id="catSecondary" style="display:none;"></div>
+      </div>
+
+      <div class="side-section">
+        <div class="side-title"><span>快捷筛选</span></div>
+        <div id="quickFilters">
+          <div class="side-item" data-quick="worn"><span>当前穿戴 / 挂载</span><span class="side-count" id="cntWorn">0</span></div>
+          <div class="side-item" data-quick="dup"><span>存在重复副本</span><span class="side-count" id="cntDup">0</span></div>
+          <div class="side-item" data-quick="nocopy"><span>No-Copy 物品</span><span class="side-count" id="cntNoCopy">0</span></div>
+        </div>
+      </div>
+
+      <div class="side-section">
+        <div class="side-title"><span>品牌 / 创作者</span></div>
+        <input id="brandSearch" class="brand-search" type="text" placeholder="筛选品牌...">
+        <div id="brandList"></div>
+        <span id="toggleAllBrands" class="toggle-link" style="display:none;">展开全部品牌</span>
+      </div>
+    </aside>
+
+    <!-- Center Marketplace Grid -->
+    <section class="content">
+      <div class="filter-bar">
+        <div id="activeChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        <div class="result-info" id="resultInfo">共 0 件物品</div>
+      </div>
+      <div class="grid-scroll" id="gridScroll">
+        <div class="grid" id="itemGrid"></div>
+      </div>
+    </section>
+
+    <!-- Right Detail Drawer -->
+    <aside class="drawer" id="detailDrawer">
+      <div class="drawer-header">
+        <span class="drawer-title">物品详情</span>
+        <button class="drawer-close" id="closeDrawer">×</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- Duplicate Scanner Modal -->
+<div class="modal-mask" id="dupModal">
+  <div class="modal">
+    <div class="modal-header">
+      <strong>重复物品扫描（自动保护 No-Copy 与 Outfit 链接）</strong>
+      <button class="drawer-close" id="closeDupModal">×</button>
+    </div>
+    <div class="modal-body" id="dupModalBody"></div>
+    <div class="modal-footer">
+      <span id="dupSummary" style="font-size:12px;color:var(--text-muted);"></span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="cancelDupModal">取消</button>
+        <button class="btn btn-danger" id="confirmDupTrash">将选中副本移入 Trash</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // === Config from URL Query Params ===
+  const params = new URLSearchParams(location.search);
+  const API_BASE = params.get("api") || "";     // e.g. http://127.0.0.1:19800
+  const API_TOKEN = params.get("token") || "";
+  const CDN_BASE = params.get("cdn") || "https://inrealm2-api.onrender.com";
+
+  const PRIMARY_CATS = ["All", "Objects", "Clothing", "Body Parts", "Outfits", "Received Items"];
+  const HIDDEN_CATS = new Set(["Textures", "Sounds", "Animations", "Gestures", "Landmarks", "Notecards", "Scripts", "Calling Cards", "Settings", "Materials"]);
+  const SECONDARY_CATS = [];
+  const ATTACH_POINTS = [
+    "Default", "Right Hand", "Left Hand", "Head", "Spine", "Chest", "Pelvis",
+    "Left Pec", "Right Pec", "HUD Center", "HUD Top Left", "HUD Top Right"
+  ];
+
+  // === State ===
+  let allItems = [];
+  let dupKeyMap = new Map(); // dupKey -> array of items
+  let state = {
+    category: "All",
+    brand: null,
+    quick: null,
+    search: "",
+    brandFilter: "",
+    showAllBrands: false,
+    selectedId: null
+  };
+
+  // === Mock Data (Used when opened directly without Viewer Bridge) ===
+  function getMockItems() {
+    const svg = (label, bg) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+          <rect width="100%" height="100%" fill="${bg}"/>
+          <text x="50%" y="52%" fill="#e2e8f0" font-family="sans-serif" font-size="20" font-weight="bold" text-anchor="middle">${label}</text>
+        </svg>`
+      )}`;
+    return [
+      { item_uuid: "i-101", asset_uuid: "a-101", name: "Cyberpunk Trench Coat - Black", folder_type: "Clothing", folder_path: "Clothing/Outerwear", creator_uuid: "c-1", creator_name: "NeonAtelier", brand_name: "NeonAtelier", is_worn: true, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 2, created_at: 1700000100, preview_url: svg("Trench Coat", "#1e1b4b") },
+      { item_uuid: "i-102", asset_uuid: "a-101", name: "Cyberpunk Trench Coat - Black", folder_type: "Received Items", folder_path: "Received Items/NeonAtelier Box", creator_uuid: "c-1", creator_name: "NeonAtelier", brand_name: "NeonAtelier", is_worn: false, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 0, created_at: 1700005000, preview_url: svg("Trench Coat", "#1e1b4b") },
+      { item_uuid: "i-103", asset_uuid: "a-103", name: "Tropical Villa Lounge Sofa", folder_type: "Objects", folder_path: "Objects/Furniture/Living", creator_uuid: "c-2", creator_name: "DreamHomeCo", brand_name: "DreamHomeCo", is_worn: false, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 0, created_at: 1700000200, preview_url: svg("Lounge Sofa", "#0f172a") },
+      { item_uuid: "i-104", asset_uuid: "a-103", name: "Tropical Villa Lounge Sofa", folder_type: "Objects", folder_path: "Objects/Backup", creator_uuid: "c-2", creator_name: "DreamHomeCo", brand_name: "DreamHomeCo", is_worn: false, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 0, created_at: 1700009000, preview_url: svg("Lounge Sofa", "#0f172a") },
+      { item_uuid: "i-105", asset_uuid: "a-105", name: "Holographic Visor HUD v2", folder_type: "Objects", folder_path: "Objects/HUDs", creator_uuid: "c-1", creator_name: "NeonAtelier", brand_name: "NeonAtelier", is_worn: false, is_attached: true, attach_point: "HUD Top Right", can_copy: true, can_mod: false, can_trans: false, outfit_ref_count: 1, created_at: 1700000300, preview_url: svg("Visor HUD", "#0c4a6e") },
+      { item_uuid: "i-106", asset_uuid: "a-106", name: "Limited Gold Katana (Gacha)", folder_type: "Objects", folder_path: "Objects/Weapons", creator_uuid: "c-3", creator_name: "KuroForge", brand_name: "KuroForge", is_worn: false, is_attached: false, can_copy: false, can_mod: false, can_trans: true, outfit_ref_count: 0, created_at: 1700000400, preview_url: svg("Gold Katana", "#451a03") },
+      { item_uuid: "i-107", asset_uuid: "a-106", name: "Limited Gold Katana (Gacha)", folder_type: "Objects", folder_path: "Objects/Weapons", creator_uuid: "c-3", creator_name: "KuroForge", brand_name: "KuroForge", is_worn: false, is_attached: false, can_copy: false, can_mod: false, can_trans: true, outfit_ref_count: 0, created_at: 1700000450, preview_url: svg("Gold Katana", "#451a03") },
+      { item_uuid: "i-108", asset_uuid: "a-108", name: "Ruth2v4 Natural Skin - Tone 02", folder_type: "Body Parts", folder_path: "Body Parts/Skins", creator_uuid: "c-4", creator_name: "MakeSkin Studio", brand_name: "MakeSkin Studio", is_worn: true, is_attached: false, can_copy: true, can_mod: false, can_trans: false, outfit_ref_count: 3, created_at: 1700000500, preview_url: svg("Skin Tone 02", "#312e81") },
+      { item_uuid: "i-109", asset_uuid: "a-109", name: "Palm Tree Low-LI Cluster", folder_type: "Objects", folder_path: "Objects/Landscaping", creator_uuid: "c-2", creator_name: "DreamHomeCo", brand_name: "DreamHomeCo", is_worn: false, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 0, created_at: 1700000600, preview_url: svg("Palm Cluster", "#1e293b") },
+      { item_uuid: "i-110", asset_uuid: "a-110", name: "Nightclub Casual Outfit", folder_type: "My Outfits", folder_path: "My Outfits/Nightclub", creator_uuid: "c-1", creator_name: "NeonAtelier", brand_name: "NeonAtelier", is_worn: false, is_attached: false, can_copy: true, can_mod: true, can_trans: false, outfit_ref_count: 0, created_at: 1700000700, preview_url: svg("Outfit #1", "#2e1065") },
+      { item_uuid: "i-111", asset_uuid: "a-111", name: "Bento Idle Stand Pack", folder_type: "Animations", folder_path: "Animations/AO", creator_uuid: "c-5", creator_name: "CineStage", brand_name: "CineStage", is_worn: false, is_attached: false, can_copy: true, can_mod: false, can_trans: false, outfit_ref_count: 0, created_at: 1700000800, preview_url: "" }
+    ];
+  }
+
+  // === Helpers ===
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function fallbackThumb(type) {
+    const label = (type || "ITEM").slice(0, 10);
+    return `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+        <rect width="100%" height="100%" fill="#161b26"/>
+        <text x="50%" y="54%" fill="#64748b" font-family="sans-serif" font-size="13" text-anchor="middle">${label}</text>
+      </svg>`
+    )}`;
+  }
+
+  function getBrand(item) {
+    return item.brand_name || item.creator_name || "Unknown";
+  }
+
+  function getDupKey(item) {
+    // Only Copyable items participate in deduplication
+    if (!item.can_copy) return null;
+    return `${item.asset_uuid}|${item.creator_uuid}|${item.can_copy ? 1 : 0}${item.can_mod ? 1 : 0}${item.can_trans ? 1 : 0}`;
+  }
+
+  function rebuildDupMap() {
+    dupKeyMap.clear();
+    for (const item of allItems) {
+      const k = getDupKey(item);
+      if (!k) continue;
+      if (!dupKeyMap.has(k)) dupKeyMap.set(k, []);
+      dupKeyMap.get(k).push(item);
+    }
+    for (const [k, arr] of dupKeyMap.entries()) {
+      if (arr.length < 2) dupKeyMap.delete(k);
+    }
+  }
+
+  function getDupCount(item) {
+    const k = getDupKey(item);
+    return k && dupKeyMap.has(k) ? dupKeyMap.get(k).length : 1;
+  }
+
+  // === API Layer ===
+  async function fetchInventory() {
+    const badge = document.getElementById("connBadge");
+    if (!API_BASE) {
+      allItems = getMockItems();
+      badge.textContent = "Mock 预览模式";
+      rebuildDupMap();
+      renderAll();
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/api/inventory`, {
+        headers: API_TOKEN ? { "Authorization": `Bearer ${API_TOKEN}` } : {}
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      // Hide non-product asset folders & DEMO items
+      const demoRe = /(^|[\s_\-\[\(\{])demo([\s_\-\]\)\}]|$)/i;
+      allItems = (data.items || []).filter(it => !HIDDEN_CATS.has(it.folder_type) && !demoRe.test(it.name || ""));
+      badge.textContent = "已连接 Viewer";
+      rebuildDupMap();
+      renderAll();
+      // Start progressive background Marketplace preview resolution on visible items first
+      enrichCloudPreviews(allItems);
+    } catch (err) {
+      badge.textContent = "连接失败 (已切Mock)";
+      allItems = getMockItems();
+      rebuildDupMap();
+      renderAll();
+      showToast(`Viewer 连接失败: ${err.message}`);
+    }
+  }
+
+  let previewLoopToken = 0;
+  async function enrichCloudPreviews(items) {
+    if (!CDN_BASE || !items.length) return;
+    const myToken = ++previewLoopToken;
+    const badge = document.getElementById("connBadge");
+    // Prioritize items missing preview_url (unique normalized names, up to 240/session)
+    const missing = items.filter(i => !i.preview_url);
+    if (!missing.length) return;
+
+    const batchSize = 16;
+    const maxRounds = 12;
+    let totalHits = 0;
+    let cursor = 0;
+
+    for (let round = 0; round < maxRounds && cursor < missing.length; round++) {
+      if (myToken !== previewLoopToken) return;
+      const chunk = missing.slice(cursor, cursor + batchSize);
+      cursor += batchSize;
+      badge.textContent = `匹配预览图 ${Math.min(cursor, missing.length)}/${missing.length} (命中 ${totalHits})`;
+      try {
+        const res = await fetch(`${CDN_BASE}/api/previews/resolve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: chunk.map(i => ({
+              item_uuid: i.item_uuid,
+              asset_uuid: i.asset_uuid || "",
+              creator_uuid: i.creator_uuid || "",
+              creator_name: "",
+              name: i.name || ""
+            }))
+          })
+        });
+        if (!res.ok) continue;
+        const map = await res.json();
+        let roundHits = 0;
+        for (const item of chunk) {
+          const hit = map[item.item_uuid];
+          if (hit && hit.preview_url) {
+            item.preview_url = hit.preview_url;
+            if (hit.product_url) item.product_url = hit.product_url;
+            if (hit.product_title) item.product_title = hit.product_title;
+            roundHits++;
+          }
+        }
+        if (roundHits > 0) {
+          totalHits += roundHits;
+          // Propagate hit to any duplicate items with the exact same name in memory
+          const nameMap = new Map();
+          for (const it of chunk) {
+            if (it.preview_url) nameMap.set((it.name || "").trim().toLowerCase(), it.preview_url);
+          }
+          for (const it of allItems) {
+            if (!it.preview_url) {
+              const hitUrl = nameMap.get((it.name || "").trim().toLowerCase());
+              if (hitUrl) it.preview_url = hitUrl;
+            }
+          }
+          renderGrid();
+        }
+      } catch (_) {}
+      await new Promise(r => setTimeout(r, 350));
+    }
+    badge.textContent = totalHits > 0 ? `已连接 · 命中 ${totalHits} 图` : "已连接 Viewer";
+  }
+
+  async function bindCloudPreview(item, url) {
+    if (!CDN_BASE) return false;
+    try {
+      const res = await fetch(`${CDN_BASE}/api/previews/bind`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: item.name,
+          preview_url: url,
+          creator_name: item.creator_name || ""
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      item.preview_url = url;
+      showToast("已保存到服务器，同名商品将自动复用");
+      renderAll();
+      if (state.selectedId === item.item_uuid) renderDrawer(item.item_uuid);
+      return true;
+    } catch (err) {
+      showToast(`绑定失败: ${err.message}`);
+      return false;
+    }
+  }
+
+  async function sendAction(action, itemIds, extra = {}) {
+    const ids = Array.isArray(itemIds) ? itemIds : [itemIds];
+    if (API_BASE) {
+      try {
+        const res = await fetch(`${API_BASE}/api/action`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(API_TOKEN ? { "Authorization": `Bearer ${API_TOKEN}` } : {})
+          },
+          body: JSON.stringify({ action, item_uuids: ids, ...extra })
+        });
+        if (!res.ok) {
+          if (res.status === 401) throw new Error("HTTP 401 (Token 已过期，请从 Viewer 重新打开库存页面)");
+          throw new Error(`HTTP ${res.status}`);
+        }
+      } catch (err) {
+        showToast(`操作失败: ${err.message}`);
+        return false;
+      }
+    }
+    // Optimistic local state update
+    if (action === "wear") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      if (it) it.is_worn = true;
+      showToast(`已穿戴: ${it?.name || ""}`);
+    } else if (action === "take_off") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      if (it) it.is_worn = false;
+      showToast(`已脱下: ${it?.name || ""}`);
+    } else if (action === "attach") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      if (it) { it.is_attached = true; it.attach_point = extra.attach_point || "Default"; }
+      showToast(`已挂载 (${extra.attach_point || "Default"}): ${it?.name || ""}`);
+    } else if (action === "detach") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      if (it) it.is_attached = false;
+      showToast(`已卸下挂载: ${it?.name || ""}`);
+    } else if (action === "rez") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      showToast(`已放置到前方地面 (Rez): ${it?.name || ""}`);
+    } else if (action === "open_folder") {
+      const it = allItems.find(x => x.item_uuid === ids[0]);
+      showToast(`已在 SL Inventory 打开文件夹: ${it?.folder_path || it?.name || ""}`);
+    } else if (action === "trash") {
+      const idSet = new Set(ids);
+      allItems = allItems.filter(x => !idSet.has(x.item_uuid));
+      if (idSet.has(state.selectedId)) closeDrawer();
+      rebuildDupMap();
+      showToast(`已将 ${ids.length} 件物品移入 Trash`);
+    }
+    renderAll();
+    if (state.selectedId) renderDrawer(state.selectedId);
+    return true;
+  }
+
+  // === Filtering ===
+  function getFilteredItems() {
+    const q = state.search.trim().toLowerCase();
+    return allItems.filter(item => {
+      if (state.category !== "All" && item.folder_type !== state.category) return false;
+      if (state.brand && getBrand(item) !== state.brand) return false;
+      if (state.quick === "worn" && !item.is_worn && !item.is_attached) return false;
+      if (state.quick === "dup" && getDupCount(item) < 2) return false;
+      if (state.quick === "nocopy" && item.can_copy) return false;
+      if (q) {
+        const hay = `${item.name} ${getBrand(item)} ${item.folder_path || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  // === Renderers ===
+  function renderSidebar() {
+    const catCounts = { All: allItems.length };
+    const brandCounts = new Map();
+    let wornCnt = 0, dupCnt = 0, noCopyCnt = 0;
+
+    for (const item of allItems) {
+      catCounts[item.folder_type] = (catCounts[item.folder_type] || 0) + 1;
+      const b = getBrand(item);
+      brandCounts.set(b, (brandCounts.get(b) || 0) + 1);
+      if (item.is_worn || item.is_attached) wornCnt++;
+      if (getDupCount(item) > 1) dupCnt++;
+      if (!item.can_copy) noCopyCnt++;
+    }
+
+    const renderCatList = (elId, list) => {
+      document.getElementById(elId).innerHTML = list.map(c => `
+        <div class="side-item ${state.category === c ? "active" : ""}" data-cat="${c}">
+          <span>${c === "All" ? "全部物品" : c}</span>
+          <span class="side-count">${catCounts[c] || 0}</span>
+        </div>
+      `).join("");
+    };
+    renderCatList("catPrimary", PRIMARY_CATS);
+    renderCatList("catSecondary", SECONDARY_CATS);
+
+    document.getElementById("cntWorn").textContent = wornCnt;
+    document.getElementById("cntDup").textContent = dupCnt;
+    document.getElementById("cntNoCopy").textContent = noCopyCnt;
+    document.querySelectorAll("#quickFilters .side-item").forEach(el => {
+      el.classList.toggle("active", el.dataset.quick === state.quick);
+    });
+
+    // Brands sorted by count desc
+    const bf = state.brandFilter.trim().toLowerCase();
+    const sortedBrands = [...brandCounts.entries()]
+      .filter(([name]) => !bf || name.toLowerCase().includes(bf))
+      .sort((a, b) => b[1] - a[1]);
+
+    const visibleBrands = state.showAllBrands ? sortedBrands : sortedBrands.slice(0, 10);
+    document.getElementById("brandList").innerHTML = visibleBrands.map(([name, cnt]) => `
+      <div class="side-item ${state.brand === name ? "active" : ""}" data-brand="${name}">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
+        <span class="side-count">${cnt}</span>
+      </div>
+    `).join("");
+
+    const toggleBtn = document.getElementById("toggleAllBrands");
+    if (sortedBrands.length > 10) {
+      toggleBtn.style.display = "inline-block";
+      toggleBtn.textContent = state.showAllBrands ? "收起品牌 ▴" : `展开全部 (${sortedBrands.length}) ▾`;
+    } else {
+      toggleBtn.style.display = "none";
+    }
+  }
+
+  function renderChips(count) {
+    const chips = [];
+    if (state.category !== "All") chips.push({ label: `分类: ${state.category}`, clear: () => state.category = "All" });
+    if (state.brand) chips.push({ label: `品牌: ${state.brand}`, clear: () => state.brand = null });
+    if (state.quick) {
+      const map = { worn: "当前穿戴/挂载", dup: "存在重复", nocopy: "No-Copy" };
+      chips.push({ label: map[state.quick], clear: () => state.quick = null });
+    }
+    if (state.search.trim()) chips.push({ label: `搜索: ${state.search}`, clear: () => { state.search = ""; document.getElementById("searchInput").value = ""; } });
+
+    const container = document.getElementById("activeChips");
+    container.innerHTML = "";
+    for (const ch of chips) {
+      const span = document.createElement("span");
+      span.className = "chip";
+      span.innerHTML = `${ch.label} <button>×</button>`;
+      span.querySelector("button").onclick = () => { ch.clear(); renderAll(); };
+      container.appendChild(span);
+    }
+    document.getElementById("resultInfo").textContent = `共 ${count} 件物品`;
+  }
+
+  function renderGrid() {
+    const items = getFilteredItems();
+    renderChips(items.length);
+    const grid = document.getElementById("itemGrid");
+    if (!items.length) {
+      grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-dim);padding:48px 0;">没有匹配的物品</div>`;
+      return;
+    }
+
+    grid.innerHTML = items.map(item => {
+      const thumb = item.preview_url || fallbackThumb(item.folder_type);
+      const dupCnt = getDupCount(item);
+      const isObj = item.asset_type
+        ? item.asset_type === "object"
+        : (item.folder_type === "Objects" || item.folder_type === "Received Items");
+      const isWearable = item.asset_type
+        ? (item.asset_type === "clothing" || item.asset_type === "bodypart")
+        : (item.folder_type === "Clothing" || item.folder_type === "Body Parts" || item.folder_type === "My Outfits");
+
+      let quickBtns = "";
+      if (isWearable) {
+        quickBtns = item.is_worn
+          ? `<button class="btn btn-sm" data-act="take_off" data-id="${item.item_uuid}">Take Off</button>`
+          : `<button class="btn btn-sm btn-primary" data-act="wear" data-id="${item.item_uuid}">Wear</button>`;
+      } else if (isObj) {
+        quickBtns = `
+          ${item.is_attached
+            ? `<button class="btn btn-sm" data-act="detach" data-id="${item.item_uuid}">Detach</button>`
+            : `<button class="btn btn-sm btn-primary" data-act="attach" data-id="${item.item_uuid}">Attach</button>`}
+        `;
+      }
+      quickBtns += `<button class="btn btn-sm" data-act="open_folder" data-id="${item.item_uuid}" title="在 SL Inventory 打开所在文件夹">Open Folder</button>`;
+
+      return `
+        <div class="card ${state.selectedId === item.item_uuid ? "selected" : ""}" data-card="${item.item_uuid}">
+          <div class="card-thumb">
+            <img src="${thumb}" loading="lazy" alt="" data-fallback="${fallbackThumb(item.folder_type)}" data-retry="0">
+            <div class="card-badges">
+              <div style="display:flex;gap:4px;">
+                ${item.is_worn ? `<span class="badge badge-worn">WORN</span>` : ""}
+                ${item.is_attached ? `<span class="badge badge-attached">ATTACHED</span>` : ""}
+              </div>
+              <div style="display:flex;gap:4px;">
+                ${!item.can_copy ? `<span class="badge badge-nocopy">NO-COPY</span>` : ""}
+                ${dupCnt > 1 ? `<span class="badge badge-dup">×${dupCnt}</span>` : ""}
+              </div>
+            </div>
+          </div>
+          ${quickBtns ? `<div class="card-hover-actions">${quickBtns}</div>` : ""}
+          <div class="card-body">
+            <div class="card-name" title="${item.name}">${item.name}</div>
+            <div class="card-meta">
+              <span class="card-brand">${getBrand(item)}</span>
+              <span>${item.folder_type}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderDrawer(itemId) {
+    const item = allItems.find(x => x.item_uuid === itemId);
+    if (!item) return closeDrawer();
+    state.selectedId = itemId;
+    const drawer = document.getElementById("detailDrawer");
+    drawer.classList.add("open");
+
+    const perms = [
+      item.can_copy ? "Copy" : "No-Copy",
+      item.can_mod ? "Mod" : "No-Mod",
+      item.can_trans ? "Trans" : "No-Trans"
+    ].join(" / ");
+
+    const inUse = item.is_worn || item.is_attached;
+    const thumb = item.preview_url || fallbackThumb(item.folder_type);
+
+    document.getElementById("drawerBody").innerHTML = `
+      <div class="drawer-preview"><img src="${thumb}" alt=""></div>
+      <div style="font-size:14px;font-weight:700;">${item.name}</div>
+      <div class="meta-table">
+        <div class="meta-row"><span class="meta-key">品牌 / 创作者</span><span class="meta-val">${getBrand(item)}</span></div>
+        <div class="meta-row"><span class="meta-key">分类</span><span class="meta-val">${item.folder_type}</span></div>
+        <div class="meta-row"><span class="meta-key">路径</span><span class="meta-val">${item.folder_path || "-"}</span></div>
+        <div class="meta-row"><span class="meta-key">权限</span><span class="meta-val" style="${!item.can_copy ? "color:var(--danger);font-weight:600;" : ""}">${perms}</span></div>
+        <div class="meta-row"><span class="meta-key">Outfit 引用</span><span class="meta-val">${item.outfit_ref_count || 0} 个套装</span></div>
+        <div class="meta-row"><span class="meta-key">Item UUID</span><span class="meta-val" style="font-family:monospace;font-size:11px;">${item.item_uuid}</span></div>
+      </div>
+
+      <div class="action-stack">
+        ${item.is_worn
+          ? `<button class="btn" id="dTakeOff">Take Off (脱下)</button>`
+          : `<button class="btn btn-primary" id="dWear">Wear (穿戴)</button>`}
+
+        <div class="attach-row">
+          <select class="select" id="dAttachPoint">
+            ${ATTACH_POINTS.map(p => `<option value="${p}" ${item.attach_point === p ? "selected" : ""}>${p}</option>`).join("")}
+          </select>
+          ${item.is_attached
+            ? `<button class="btn" id="dDetach">Detach</button>`
+            : `<button class="btn btn-primary" id="dAttach">Attach</button>`}
+        </div>
+
+        <button class="btn" id="dOpenFolder">Open Folder</button>
+        <a class="btn" style="text-decoration:none;justify-content:center;" target="_blank" rel="noopener" href="https://marketplace.secondlife.com/products/search?search%5Bkeywords%5D=${encodeURIComponent(item.name)}">去 Marketplace 搜预览图 ↗</a>
+        <div style="display:flex;gap:6px;">
+          <input id="dBindUrl" class="brand-search" style="margin:0;flex:1;height:30px;" type="text" placeholder="粘贴预览图 URL 保存到服务器...">
+          <button class="btn btn-sm" id="dBindBtn" style="height:30px;">保存</button>
+        </div>
+        <button class="btn btn-danger" id="dTrash" ${inUse ? "disabled title='请先脱下或卸下挂载'" : ""}>
+          ${inUse ? "使用中无法删除" : "移入回收站 (Trash)"}
+        </button>
+      </div>
+    `;
+
+    const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    bind("dWear", () => sendAction("wear", item.item_uuid));
+    bind("dTakeOff", () => sendAction("take_off", item.item_uuid));
+    bind("dAttach", () => sendAction("attach", item.item_uuid, { attach_point: document.getElementById("dAttachPoint").value }));
+    bind("dDetach", () => sendAction("detach", item.item_uuid));
+    bind("dOpenFolder", () => sendAction("open_folder", item.item_uuid));
+    bind("dBindBtn", () => {
+      const u = (document.getElementById("dBindUrl").value || "").trim();
+      if (!u.startsWith("http")) { showToast("请输入有效的 http/https 图片地址"); return; }
+      bindCloudPreview(item, u);
+    });
+    bind("dTrash", () => {
+      if (!item.can_copy) {
+        if (!confirm(`警告：『${item.name}』是 No-Copy（不可复制）物品！清空 Trash 后将永久丢失，确定移入回收站吗？`)) return;
+      }
+      sendAction("trash", item.item_uuid);
+    });
+  }
+
+  function closeDrawer() {
+    state.selectedId = null;
+    document.getElementById("detailDrawer").classList.remove("open");
+    document.querySelectorAll(".card.selected").forEach(c => c.classList.remove("selected"));
+  }
+
+  // === Duplicate Scanner Modal (Paginated so 700+ groups stay snappy & visible) ===
+  let dupAllGroups = [];
+  let dupSelectedIds = new Set();
+  let dupVisibleCount = 50;
+
+  function renderDupGroups() {
+    const body = document.getElementById("dupModalBody");
+    const slice = dupAllGroups.slice(0, dupVisibleCount);
+    const remaining = dupAllGroups.length - slice.length;
+
+    const toolbar = `
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+        <button class="btn btn-sm" id="dupSelectAll">全选多余副本</button>
+        <button class="btn btn-sm" id="dupSelectNone">全部取消</button>
+        <span style="margin-left:auto;font-size:11px;color:var(--text-muted);">已显示 ${slice.length} / ${dupAllGroups.length} 组</span>
+      </div>
+    `;
+
+    const html = slice.map(group => {
+      const sorted = group._sorted;
+      const keepId = sorted[0].item_uuid;
+      return `
+        <div class="dup-group">
+          <div class="dup-group-head">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sorted[0].name} <span style="color:var(--text-muted);font-weight:400;">(${getBrand(sorted[0])})</span></span>
+            <span style="color:var(--amber);flex-shrink:0;margin-left:8px;">共 ${sorted.length} 份</span>
+          </div>
+          ${sorted.map(it => {
+            const isKeep = it.item_uuid === keepId;
+            const locked = it.is_worn || it.is_attached;
+            const checked = !isKeep && !locked && dupSelectedIds.has(it.item_uuid);
+            return `
+              <div class="dup-row">
+                <input type="checkbox" class="dup-check" value="${it.item_uuid}" ${checked ? "checked" : ""} ${isKeep || locked ? "disabled" : ""}>
+                <div style="flex:1;min-width:0;">
+                  <div style="color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${it.folder_path || it.folder_type}</div>
+                  <div style="font-size:11px;color:var(--text-dim);">UUID: ${it.item_uuid}</div>
+                </div>
+                ${isKeep ? `<span class="dup-keep">建议保留</span>` : ""}
+                ${it.outfit_ref_count > 0 ? `<span class="dup-warn">被 ${it.outfit_ref_count} 套 Outfit 引用</span>` : ""}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }).join("");
+
+    const moreBtn = remaining > 0
+      ? `<button class="btn" id="dupLoadMore" style="width:100%;justify-content:center;margin-top:4px;">加载更多 (${remaining} 组)</button>`
+      : "";
+
+    body.innerHTML = toolbar + html + moreBtn;
+
+    body.querySelectorAll(".dup-check").forEach(cb => {
+      cb.onchange = () => {
+        if (cb.checked) dupSelectedIds.add(cb.value);
+        else dupSelectedIds.delete(cb.value);
+        updateDupSummary();
+      };
+    });
+    const selAll = document.getElementById("dupSelectAll");
+    if (selAll) selAll.onclick = () => {
+      dupAllGroups.forEach(g => g._removable.forEach(id => dupSelectedIds.add(id)));
+      renderDupGroups();
+      updateDupSummary();
+    };
+    const selNone = document.getElementById("dupSelectNone");
+    if (selNone) selNone.onclick = () => {
+      dupSelectedIds.clear();
+      renderDupGroups();
+      updateDupSummary();
+    };
+    const more = document.getElementById("dupLoadMore");
+    if (more) more.onclick = () => {
+      dupVisibleCount += 50;
+      renderDupGroups();
+    };
+  }
+
+  function updateDupSummary() {
+    document.getElementById("dupSummary").textContent = `发现 ${dupAllGroups.length} 组重复，已勾选 ${dupSelectedIds.size} 件多余副本`;
+    document.getElementById("confirmDupTrash").disabled = dupSelectedIds.size === 0;
+  }
+
+  function openDupModal() {
+    rebuildDupMap();
+    const body = document.getElementById("dupModalBody");
+    const rawGroups = [...dupKeyMap.values()];
+    dupSelectedIds.clear();
+    dupVisibleCount = 50;
+
+    if (!rawGroups.length) {
+      dupAllGroups = [];
+      body.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:32px 0;">未发现可安全清理的重复物品（已自动跳过所有 No-Copy 物品）。</div>`;
+      document.getElementById("dupSummary").textContent = "0 个重复组";
+      document.getElementById("confirmDupTrash").disabled = true;
+    } else {
+      dupAllGroups = rawGroups.map(group => {
+        const sorted = [...group].sort((a, b) => {
+          const score = x => (x.is_worn || x.is_attached ? 1000 : 0) + ((x.outfit_ref_count || 0) * 100);
+          const diff = score(b) - score(a);
+          return diff !== 0 ? diff : (a.created_at || 0) - (b.created_at || 0);
+        });
+        const keepId = sorted[0].item_uuid;
+        const removable = sorted.filter(it => it.item_uuid !== keepId && !it.is_worn && !it.is_attached).map(it => it.item_uuid);
+        removable.forEach(id => dupSelectedIds.add(id));
+        return { _sorted: sorted, _removable: removable };
+      });
+      renderDupGroups();
+      updateDupSummary();
+    }
+    document.getElementById("dupModal").classList.add("open");
+  }
+
+  function renderAll() {
+    renderSidebar();
+    renderGrid();
+  }
+
+  // === Event Listeners ===
+  // Search with IME composition + 150ms debounce (CEF friendly)
+  let isComposing = false, searchTimer = null;
+  const searchInput = document.getElementById("searchInput");
+  const searchClear = document.getElementById("searchClear");
+  const triggerSearch = () => {
+    state.search = searchInput.value;
+    searchClear.classList.toggle("show", !!state.search);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => renderGrid(), 150);
+  };
+  searchInput.addEventListener("compositionstart", () => isComposing = true);
+  searchInput.addEventListener("compositionend", () => { isComposing = false; triggerSearch(); });
+  searchInput.addEventListener("input", () => { if (!isComposing) triggerSearch(); });
+  searchClear.onclick = () => { searchInput.value = ""; triggerSearch(); };
+
+  // Brand mini-search
+  document.getElementById("brandSearch").addEventListener("input", e => {
+    state.brandFilter = e.target.value;
+    renderSidebar();
+  });
+
+  // Sidebar clicks
+  document.querySelector(".sidebar").addEventListener("click", e => {
+    const item = e.target.closest(".side-item");
+    if (!item) return;
+    if (item.dataset.cat) {
+      state.category = item.dataset.cat;
+      renderAll();
+    } else if (item.dataset.brand) {
+      state.brand = state.brand === item.dataset.brand ? null : item.dataset.brand;
+      renderAll();
+    } else if (item.dataset.quick) {
+      state.quick = state.quick === item.dataset.quick ? null : item.dataset.quick;
+      renderAll();
+    }
+  });
+
+  const toggleMoreEl = document.getElementById("toggleMoreCats");
+  if (toggleMoreEl) toggleMoreEl.onclick = e => {
+    const el = document.getElementById("catSecondary");
+    const open = el.style.display === "none";
+    el.style.display = open ? "block" : "none";
+    e.target.textContent = open ? "收起素材类 ▴" : "展开素材类 ▾";
+  };
+  document.getElementById("toggleAllBrands").onclick = () => {
+    state.showAllBrands = !state.showAllBrands;
+    renderSidebar();
+  };
+
+  // Grid clicks (Card select & Hover Quick Actions)
+  document.getElementById("itemGrid").addEventListener("click", e => {
+    const btn = e.target.closest("[data-act]");
+    if (btn) {
+      e.stopPropagation();
+      sendAction(btn.dataset.act, btn.dataset.id);
+      return;
+    }
+    const card = e.target.closest("[data-card]");
+    if (card) {
+      renderDrawer(card.dataset.card);
+      document.querySelectorAll(".card.selected").forEach(c => c.classList.remove("selected"));
+      card.classList.add("selected");
+    }
+  });
+
+  // Retry local Viewer thumbnails that returned HTTP 202 (still downloading from SL)
+  document.getElementById("itemGrid").addEventListener("error", e => {
+    const img = e.target;
+    if (!img || img.tagName !== "IMG") return;
+    const src = img.getAttribute("src") || "";
+    const retries = parseInt(img.dataset.retry || "0", 10);
+    if (src.includes("/api/thumb/") && retries < 4) {
+      img.dataset.retry = String(retries + 1);
+      setTimeout(() => { img.src = src.split("&r=")[0] + "&r=" + Date.now(); }, 1800);
+    } else if (img.dataset.fallback && img.src !== img.dataset.fallback) {
+      img.src = img.dataset.fallback;
+    }
+  }, true);
+
+  document.getElementById("closeDrawer").onclick = closeDrawer;
+  document.getElementById("btnRefresh").onclick = fetchInventory;
+  document.getElementById("btnScanDup").onclick = openDupModal;
+  document.getElementById("closeDupModal").onclick = () => document.getElementById("dupModal").classList.remove("open");
+  document.getElementById("cancelDupModal").onclick = () => document.getElementById("dupModal").classList.remove("open");
+  document.getElementById("confirmDupTrash").onclick = async () => {
+    const ids = [...dupSelectedIds];
+    if (!ids.length) return;
+    const btn = document.getElementById("confirmDupTrash");
+    btn.disabled = true;
+    const batchSize = 50;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const chunk = ids.slice(i, i + batchSize);
+      showToast(`正在移入 Trash: ${Math.min(i + chunk.length, ids.length)} / ${ids.length} ...`);
+      await sendAction("trash", chunk);
+    }
+    btn.disabled = false;
+    document.getElementById("dupModal").classList.remove("open");
+  };
+
+  // Boot
+  fetchInventory();
+})();
+</script>
+</body>
+</html>

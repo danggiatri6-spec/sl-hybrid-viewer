@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="true"
+ height="500"
+ layout="topleft"
+ min_height="460"
+ min_width="480"
+ name="inrealm_plant_pack"
+ save_rect="true"
+ title="InRealm 植物礼物包 (Private Scene)"
+ width="500">
+    <!-- Top Parcel Binding Status & Change Parcel -->
+    <text
+     follows="left|top|right"
+     font="SansSerifBold"
+     height="18"
+     layout="topleft"
+     left="12"
+     name="txt_plant_pack_parcel"
+     top="10"
+     width="350">Private Scene: 未绑定地块（每名 Avatar 免费拥有 1 个地块）</text>
+    <button
+     follows="top|right"
+     height="22"
+     image_color="0.72 0.48 0.14 1"
+     label="Change Parcel"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="370"
+     name="btn_plant_pack_change_parcel"
+     top="8"
+     width="118">
+        <button.commit_callback function="InRealmPlantPack.ChangeParcel" />
+    </button>
+
+    <!-- 3 Ecological One-Click Presets -->
+    <text follows="left|top" height="16" layout="topleft" left="12" name="lbl_pp_presets" top="36" width="84">生态一键预设:</text>
+    <button follows="left|top" height="22" image_color="0.16 0.48 0.36 1" label="高山松林" label_color="1 1 1 1" layout="topleft" left="98" name="btn_pp_preset_alpine" top="34" width="86">
+        <button.commit_callback function="InRealmPlantPack.Preset" parameter="alpine" />
+    </button>
+    <button follows="left|top" height="22" image_color="0.12 0.52 0.68 1" label="海滨度假" label_color="1 1 1 1" layout="topleft" left="188" name="btn_pp_preset_coastal" top="34" width="86">
+        <button.commit_callback function="InRealmPlantPack.Preset" parameter="coastal" />
+    </button>
+    <button follows="left|top" height="22" image_color="0.28 0.54 0.24 1" label="温带林地" label_color="1 1 1 1" layout="topleft" left="278" name="btn_pp_preset_woodland" top="34" width="86">
+        <button.commit_callback function="InRealmPlantPack.Preset" parameter="woodland" />
+    </button>
+    <button follows="top|right" height="22" label="刷新目录" layout="topleft" left="406" name="btn_pp_reload" top="34" width="82">
+        <button.commit_callback function="InRealmPlantPack.Reload" />
+    </button>
+
+    <!-- Biome Filter Tabs -->
+    <button follows="left|top" height="20" label="全部" layout="topleft" left="12" name="btn_pp_filter_all" top="62" width="60">
+        <button.commit_callback function="InRealmPlantPack.Filter" parameter="all" />
+    </button>
+    <button follows="left|top" height="20" label="高山" layout="topleft" left="76" name="btn_pp_filter_alpine" top="62" width="60">
+        <button.commit_callback function="InRealmPlantPack.Filter" parameter="alpine" />
+    </button>
+    <button follows="left|top" height="20" label="海滨" layout="topleft" left="140" name="btn_pp_filter_coastal" top="62" width="60">
+        <button.commit_callback function="InRealmPlantPack.Filter" parameter="coastal" />
+    </button>
+    <button follows="left|top" height="20" label="树林" layout="topleft" left="204" name="btn_pp_filter_woodland" top="62" width="60">
+        <button.commit_callback function="InRealmPlantPack.Filter" parameter="woodland" />
+    </button>
+    <text follows="left|top|right" height="18" layout="topleft" left="272" name="txt_pp_summary" top="64" width="216">已选 0 种 · 目标 0 棵</text>
+
+    <!-- Plant Catalog List (with checkbox & per-species quantity) -->
+    <scroll_list
+     column_padding="4"
+     draw_heading="true"
+     follows="all"
+     height="266"
+     layout="topleft"
+     left="12"
+     multi_select="false"
+     name="list_plant_pack_items"
+     top="88"
+     width="476">
+        <scroll_list.columns label="选" name="checked" width="26" />
+        <scroll_list.columns label="植物名称" name="name" relative_width="0.44" />
+        <scroll_list.columns label="生态/层" name="layer" width="84" />
+        <scroll_list.columns label="面数" name="tris" width="62" />
+        <scroll_list.columns label="数量" name="qty" width="52" />
+    </scroll_list>
+
+    <!-- Selected Species Quantity Stepper (-5 / -1 / +1 / +5) & Preview Link -->
+    <text follows="left|bottom" height="18" layout="topleft" left="12" name="txt_pp_selected_info" top="362" width="210">选中左侧植物调节棵数</text>
+    <button follows="left|bottom" height="24" label="-5" layout="topleft" left="226" name="btn_pp_qty_m5" top="358" width="38">
+        <button.commit_callback function="InRealmPlantPack.AdjustQty" parameter="-5" />
+    </button>
+    <button follows="left|bottom" height="24" label="-1" layout="topleft" left="268" name="btn_pp_qty_m1" top="358" width="38">
+        <button.commit_callback function="InRealmPlantPack.AdjustQty" parameter="-1" />
+    </button>
+    <button follows="left|bottom" height="24" image_color="0.16 0.56 0.34 1" label="+1" label_color="1 1 1 1" layout="topleft" left="310" name="btn_pp_qty_p1" top="358" width="38">
+        <button.commit_callback function="InRealmPlantPack.AdjustQty" parameter="1" />
+    </button>
+    <button follows="left|bottom" height="24" image_color="0.16 0.56 0.34 1" label="+5" label_color="1 1 1 1" layout="topleft" left="352" name="btn_pp_qty_p5" top="358" width="38">
+        <button.commit_callback function="InRealmPlantPack.AdjustQty" parameter="5" />
+    </button>
+    <button follows="bottom|right" height="24" image_color="0.24 0.44 0.68 1" label="看预览图" label_color="1 1 1 1" layout="topleft" left="398" name="btn_pp_preview_img" top="358" width="90">
+        <button.commit_callback function="InRealmPlantPack.OpenPreview" />
+    </button>
+
+    <!-- Density & Foundation Planting Controls -->
+    <text follows="left|bottom" height="18" layout="topleft" left="12" name="lbl_pp_density" top="394" width="56">繁茂度:</text>
+    <button follows="left|bottom" height="22" label="稀疏" layout="topleft" left="70" name="btn_pp_dens_sparse" top="390" width="52">
+        <button.commit_callback function="InRealmPlantPack.Density" parameter="sparse" />
+    </button>
+    <button follows="left|bottom" height="22" label="适中" layout="topleft" left="126" name="btn_pp_dens_medium" top="390" width="52">
+        <button.commit_callback function="InRealmPlantPack.Density" parameter="medium" />
+    </button>
+    <button follows="left|bottom" height="22" label="茂密" layout="topleft" left="182" name="btn_pp_dens_dense" top="390" width="52">
+        <button.commit_callback function="InRealmPlantPack.Density" parameter="dense" />
+    </button>
+    <check_box
+     follows="left|bottom"
+     height="20"
+     initial_value="true"
+     label="房屋贴墙花境 (Foundation)"
+     layout="topleft"
+     left="248"
+     name="chk_pp_foundation"
+     top="392"
+     width="220" />
+
+    <!-- Primary Actions (Coexists with Public Scene!) -->
+    <button
+     follows="left|bottom"
+     height="28"
+     image_color="0.14 0.62 0.36 1"
+     label="一键布置 (Rez Private)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="12"
+     name="btn_pp_rez"
+     top="422"
+     width="180">
+        <button.commit_callback function="InRealmPlantPack.Rez" />
+    </button>
+    <button
+     follows="left|bottom"
+     height="28"
+     image_color="0.16 0.50 0.78 1"
+     label="换一批 (Seed+1)"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="198"
+     name="btn_pp_reroll"
+     top="422"
+     width="144">
+        <button.commit_callback function="InRealmPlantPack.Reroll" />
+    </button>
+    <button
+     follows="bottom|right"
+     height="28"
+     image_color="0.68 0.22 0.22 1"
+     label="清空植物"
+     label_color="1 1 1 1"
+     layout="topleft"
+     left="348"
+     name="btn_pp_clear"
+     top="422"
+     width="140">
+        <button.commit_callback function="InRealmPlantPack.Clear" />
+    </button>
+
+    <!-- Status Bar -->
+    <text
+     follows="left|bottom|right"
+     height="18"
+     layout="topleft"
+     left="12"
+     name="txt_pp_status"
+     top="460"
+     width="476">上限 60 件（乔木 ≤ 20 棵，不分档）· 可与公共 Scene 叠加 Rez</text>
+</floater>

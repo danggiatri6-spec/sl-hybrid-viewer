@@ -155,6 +155,18 @@
           function="Object.EnableUnmute" />
     </menu_item_call>
     <menu_item_call
+          label="Derender (Temp)"
+          name="Object InRealm Derender">
+        <menu_item_call.on_click
+          function="Object.InRealmDerender" />
+    </menu_item_call>
+    <menu_item_call
+          label="Derender + Blacklist"
+          name="Object InRealm Derender Blacklist">
+        <menu_item_call.on_click
+          function="Object.InRealmDerenderBlacklist" />
+    </menu_item_call>
+    <menu_item_call
         enabled="false"
         label="Return"
         name="Return...">

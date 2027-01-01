@@ -31,6 +31,9 @@
 #endif
 
 #include "llviewermenu.h"
+#include "inrealm/inrealm_derender_blacklist.h"
+#include "inrealm/inrealm_marketplace_inventory_server.h"
+#include "inrealm/inrealm_plant_pack.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -10099,7 +10102,9 @@ void initialize_menus()
                         if (s_scene_filter == "public" && is_private) continue;
                         LLSD row;
                         row["id"] = s.id;
-                        std::string label = s.title + " [" + (is_private ? "private" : s.status) + "]";
+                        const bool is_basic = (s.id.rfind("basic_", 0) == 0 || s.title.rfind("Basic -", 0) == 0 || s.title.rfind("Basic:", 0) == 0);
+                        std::string tier_tag = is_private ? "环境预设" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
+                        std::string label = s.title + " [" + tier_tag + "]";
                         if (s.id == cur_id)
                         {
                             label = "* " + label;
@@ -10202,7 +10207,9 @@ void initialize_menus()
                             if (filter == "public" && is_private) continue;
                             LLSD row;
                             row["id"] = s.id;
-                            std::string label = s.title + " [" + (is_private ? "private" : s.status) + "]";
+                            const bool is_basic = (s.id.rfind("basic_", 0) == 0 || s.title.rfind("Basic -", 0) == 0 || s.title.rfind("Basic:", 0) == 0);
+                        std::string tier_tag = is_private ? "环境预设" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
+                        std::string label = s.title + " [" + tier_tag + "]";
                             if (s.id == cur_id)
                             {
                                 label = "* " + label;
@@ -10278,7 +10285,10 @@ void initialize_menus()
                 if (p_season) tabs->setTabVisibility(p_season, summary.cap_season);
                 if (p_wind)   tabs->setTabVisibility(p_wind,   show_wind);
                 if (p_fscale) tabs->setTabVisibility(p_fscale, show_fscale);
-                if (p_editor) tabs->setTabVisibility(p_editor, true);
+                const bool show_editor =
+                    (summary.visibility != "public") ||
+                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->isCurrentUserCreator();
+                if (p_editor) tabs->setTabVisibility(p_editor, show_editor);
 
                 if (p_sky && summary.cap_sky)                    tabs->selectTabPanel(p_sky);
                 else if (p_ocean && summary.cap_ocean)           tabs->selectTabPanel(p_ocean);
@@ -10315,6 +10325,39 @@ void initialize_menus()
         [](LLUICtrl*, const LLSD& param) {
             const std::string season = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm season " + season, 0);
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (auto* chk = fl->findChild<LLCheckBoxCtrl>("chk_auto_season")) chk->setValue(false);
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AutoCycle",
+        [](LLUICtrl* ctrl, const LLSD& param) {
+            const std::string which = param.asString();
+            const bool on = ctrl ? ctrl->getValue().asBoolean() : false;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                std::string("/inrealm auto ") + which + (on ? " on" : " off"), 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AutoCycleMode",
+        [](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                "/inrealm auto mode local", 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SyncLocation",
+        [](LLUICtrl*, const LLSD&) {
+            std::string loc;
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                {
+                    loc = ed->getText();
+                }
+            }
+            LLStringUtil::trim(loc);
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
+                "/inrealm auto location " + loc, 0);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.WindPreset",
@@ -10428,11 +10471,11 @@ void initialize_menus()
                 {
                     LLFloaterReg::showInstance("inrealm_extra_parcel");
                 }
-                else if (!ok && (msg.find("402") != std::string::npos ||
+                else if (!ok && (msg.find("HTTP 402") != std::string::npos ||
                                  msg.find("Payment Required") != std::string::npos ||
                                  msg.find("trial ended") != std::string::npos ||
                                  msg.find("Pay for InRealm Scene") != std::string::npos ||
-                                 msg.find("429") != std::string::npos ||
+                                 msg.find("HTTP 429") != std::string::npos ||
                                  msg.find("欠费") != std::string::npos))
                 {
                     open_inrealm_pay_dialog();
@@ -10496,8 +10539,42 @@ void initialize_menus()
             }
         });
 
+    auto load_confirmed_rez_scenes = []() -> std::unordered_set<std::string> {
+        std::unordered_set<std::string> s;
+        const std::string path = gDirUtilp ? gDirUtilp->getExpandedFilename(LL_PATH_PER_SL_ACCOUNT, "inrealm_rez_alt_confirmed.txt") : "";
+        if (!path.empty())
+        {
+            std::ifstream in(path);
+            std::string line;
+            while (std::getline(in, line))
+            {
+                LLStringUtil::trim(line);
+                if (!line.empty()) s.insert(line);
+            }
+        }
+        return s;
+    };
+    auto mark_confirmed_rez_scene = [](const std::string& sid) {
+        const std::string path = gDirUtilp ? gDirUtilp->getExpandedFilename(LL_PATH_PER_SL_ACCOUNT, "inrealm_rez_alt_confirmed.txt") : "";
+        if (!path.empty() && !sid.empty())
+        {
+            std::ofstream out(path, std::ios::app);
+            if (out.is_open()) out << sid << "\n";
+        }
+    };
+    auto confirmed_rez_scenes = std::make_shared<std::unordered_set<std::string>>();
+    auto confirmed_rez_loaded = std::make_shared<bool>(false);
+    auto ensure_confirmed_rez_loaded = [confirmed_rez_scenes, confirmed_rez_loaded, load_confirmed_rez_scenes]() {
+        if (*confirmed_rez_loaded) return;
+        const std::string path = gDirUtilp ? gDirUtilp->getExpandedFilename(LL_PATH_PER_SL_ACCOUNT, "inrealm_rez_alt_confirmed.txt") : "";
+        if (path.empty()) return; // Not logged in yet; try again on click
+        *confirmed_rez_scenes = load_confirmed_rez_scenes();
+        *confirmed_rez_loaded = true;
+    };
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmRezAltitude",
-        [pending_rez_scene_id, has_confirmed_initial_rez_alt, run_rez_scene](LLUICtrl*, const LLSD&) {
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, mark_confirmed_rez_scene, run_rez_scene](LLUICtrl*, const LLSD&) {
+            ensure_confirmed_rez_loaded();
             float av_z = 20.0f;
             if (LLViewerRegion* reg = gAgent.getRegion())
             {
@@ -10531,12 +10608,17 @@ void initialize_menus()
             *has_confirmed_initial_rez_alt = true;
             if (!pending_rez_scene_id->empty())
             {
+                if (confirmed_rez_scenes->insert(*pending_rez_scene_id).second)
+                {
+                    mark_confirmed_rez_scene(*pending_rez_scene_id);
+                }
                 run_rez_scene(*pending_rez_scene_id, alt_z);
             }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
-        [pending_rez_scene_id, has_confirmed_initial_rez_alt, run_rez_scene](LLUICtrl*, const LLSD&) {
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, run_rez_scene](LLUICtrl*, const LLSD&) {
+            ensure_confirmed_rez_loaded();
             LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
@@ -10547,7 +10629,8 @@ void initialize_menus()
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (!*has_confirmed_initial_rez_alt)
+            // Only prompt for altitude on a scene's very first rez when no altitude has been confirmed yet
+            if (confirmed_rez_scenes->find(scene_id) == confirmed_rez_scenes->end())
             {
                 *pending_rez_scene_id = scene_id;
                 float av_z = 20.0f;
@@ -10619,11 +10702,15 @@ void initialize_menus()
         [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string weather = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm weather " + weather, 0);
-            if (weather == "overcast") set_inrealm_slider_value("slider_inrealm_cloud", 1.45f);
-            else if (weather == "rain") set_inrealm_slider_value("slider_inrealm_cloud", 1.75f);
-            else if (weather == "snow") set_inrealm_slider_value("slider_inrealm_cloud", 1.35f);
-            else if (weather == "storm") set_inrealm_slider_value("slider_inrealm_cloud", 2.25f);
-            else set_inrealm_slider_value("slider_inrealm_cloud", 0.72f);
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (auto* chk = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather")) chk->setValue(false);
+            }
+            if (weather == "overcast") { set_inrealm_slider_value("slider_inrealm_cloud", 1.45f); set_inrealm_slider_value("slider_inrealm_haze", 0.25f); }
+            else if (weather == "rain") { set_inrealm_slider_value("slider_inrealm_cloud", 1.75f); set_inrealm_slider_value("slider_inrealm_haze", 0.55f); }
+            else if (weather == "snow") { set_inrealm_slider_value("slider_inrealm_cloud", 1.35f); set_inrealm_slider_value("slider_inrealm_haze", 0.35f); }
+            else if (weather == "storm") { set_inrealm_slider_value("slider_inrealm_cloud", 2.25f); set_inrealm_slider_value("slider_inrealm_haze", 1.00f); }
+            else { set_inrealm_slider_value("slider_inrealm_cloud", 0.72f); set_inrealm_slider_value("slider_inrealm_haze", 0.00f); }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.Preset",
@@ -10668,6 +10755,10 @@ void initialize_menus()
         [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string t = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm time " + t, 0);
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            {
+                if (auto* chk = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) chk->setValue(false);
+            }
             if (t == "morning")
             {
                 set_inrealm_slider_value("slider_inrealm_sun", 0.20f);
@@ -10827,10 +10918,14 @@ void initialize_menus()
         std::vector<AreaRow> results;
         results.reserve(256);
 
-        // 1. Scan InRealm GLB objects
-        if (mode == "all" || mode == "glb")
+        // 1. Scan InRealm GLB objects (hidden for non-creator users in public scenes)
+        auto* area_bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        const bool can_view_glb_items =
+            area_bridge->sceneBuilder().currentCloudSceneId().empty() ||
+            area_bridge->canCurrentUserModifyScene();
+        if (can_view_glb_items && (mode == "all" || mode == "glb"))
         {
-            auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            auto& b = area_bridge->sceneBuilder();
             const auto items = b.itemsSnapshot();
             const auto anchor = b.anchorPosition();
             const float wy = b.worldYawRad();
@@ -10882,6 +10977,19 @@ void initialize_menus()
             }
         }
 
+        // 3. Permanently blacklisted objects
+        if (mode == "blacklist")
+        {
+            const auto bl = InRealmDerenderBlacklist::instance().snapshot();
+            for (const auto& kv : bl)
+            {
+                std::string lname = kv.second;
+                LLStringUtil::toLower(lname);
+                if (!kw.empty() && lname.find(kw) == std::string::npos && kv.first.find(kw) == std::string::npos) continue;
+                results.push_back({"bl:" + kv.first, "[BLK]", kv.second, 0.0f, 0.0f, 0.0f, 0.0f});
+            }
+        }
+
         std::sort(results.begin(), results.end(), [](const AreaRow& a, const AreaRow& b) {
             return a.dist < b.dist;
         });
@@ -10915,6 +11023,11 @@ void initialize_menus()
             refresh_area_search_ui();
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenMarketplaceInventory",
+        [](LLUICtrl*, const LLSD&) {
+            InRealmMarketplaceInventoryServer::instance().openInBrowser();
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Refresh",
         [refresh_area_search_ui](LLUICtrl*, const LLSD&) {
             refresh_area_search_ui();
@@ -10923,7 +11036,7 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Filter",
         [area_search_filter_mode, refresh_area_search_ui](LLUICtrl*, const LLSD& param) {
             const std::string p = param.asString();
-            if (p == "all" || p == "sl" || p == "glb")
+            if (p == "all" || p == "sl" || p == "glb" || p == "blacklist")
             {
                 *area_search_filter_mode = p;
                 refresh_area_search_ui();
@@ -10931,7 +11044,7 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Action",
-        [](LLUICtrl*, const LLSD& param) {
+        [refresh_area_search_ui](LLUICtrl*, const LLSD& param) {
             LLFloater* fl = LLFloaterReg::findInstance("inrealm_area_search");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_area_search_results");
@@ -10939,10 +11052,24 @@ void initialize_menus()
             const std::string row_id = list->getFirstSelected()->getValue().asString();
             const std::string act = param.asString();
 
+            if (row_id.rfind("bl:", 0) == 0)
+            {
+                if (act == "derender")
+                {
+                    InRealmDerenderBlacklist::instance().remove(row_id.substr(3));
+                    refresh_area_search_ui();
+                }
+                return;
+            }
             if (row_id.rfind("glb:", 0) == 0)
             {
+                auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+                if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+                {
+                    return;
+                }
                 const int idx = std::atoi(row_id.substr(4).c_str());
-                auto& b = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+                auto& b = bridge->sceneBuilder();
                 const auto items = b.itemsSnapshot();
                 if (idx < 0 || idx >= static_cast<int>(items.size())) return;
                 const auto anchor = b.anchorPosition();
@@ -10992,6 +11119,262 @@ void initialize_menus()
                     LLSelectMgr::getInstance()->deselectAll();
                     LLSelectMgr::getInstance()->selectObjectAndFamily(obj);
                 }
+                else if (act == "derender")
+                {
+                    if (!obj->isAvatar())
+                    {
+                        LLViewerObject* root = obj->getRootEdit();
+                        LLViewerObject* target = root ? root : obj;
+                        const std::string label = std::string(target->isMesh() ? "Mesh " : "Prim ") + target->getID().asString().substr(0, 8);
+                        InRealmDerenderBlacklist::instance().add(target->getID(), label);
+                        gObjectList.killObject(target);
+                        refresh_area_search_ui();
+                    }
+                }
+            }
+        });
+
+    // ---------------- InRealm Private Scene: Poly Haven Plant Pack ----------------
+    LLFloaterReg::add("inrealm_plant_pack", "floater_inrealm_plant_pack.xml", &LLFloaterReg::build<LLFloater>);
+
+    // Automatically load any Private Plant Pack Scene on the parcel for ALL visitors (no limit / no paywall)
+    hybridworld::inrealm::setInRealmParcelPrivateSceneCallback([](const std::string& reg, int32_t pid) {
+        InRealmPrivatePlantPackManager::instance().syncParcelPrivateScenesForVisitor(reg, pid);
+    });
+
+    auto pp_filter_biome = std::make_shared<std::string>("all");
+    auto refresh_plant_pack_ui = [pp_filter_biome]() {
+        LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack");
+        if (!fl) return;
+        auto& mgr = InRealmPrivatePlantPackManager::instance();
+        const auto cat = mgr.catalog();
+        const std::string biome_filter = *pp_filter_biome;
+
+        if (auto* parcel_lbl = fl->findChild<LLTextBox>("txt_plant_pack_parcel"))
+        {
+            parcel_lbl->setText("Private Scene: " + mgr.boundParcelLabel());
+        }
+
+        auto* list = fl->findChild<LLScrollListCtrl>("list_plant_pack_items");
+        std::string prev_sel;
+        if (list && list->getFirstSelected())
+        {
+            prev_sel = list->getFirstSelected()->getValue().asString();
+        }
+        if (list)
+        {
+            list->deleteAllItems();
+            int total_species = 0;
+            int total_qty = 0;
+            for (const auto& p : cat)
+            {
+                const int q = mgr.getQty(p.id);
+                if (q > 0) { ++total_species; total_qty += q; }
+                if (biome_filter != "all" && p.biome != biome_filter) continue;
+
+                LLSD row;
+                row["id"] = p.id;
+                row["columns"][0]["column"] = "checked";
+                row["columns"][0]["type"] = "checkbox";
+                row["columns"][0]["value"] = (q > 0);
+                row["columns"][1]["column"] = "name";
+                row["columns"][1]["value"] = p.name;
+                row["columns"][2]["column"] = "layer";
+                row["columns"][2]["value"] = p.biome + "/" + p.layer;
+                row["columns"][3]["column"] = "tris";
+                row["columns"][3]["value"] = llformat("%d", p.triangles);
+                row["columns"][4]["column"] = "qty";
+                row["columns"][4]["value"] = (q > 0) ? llformat("%d", q) : "-";
+                list->addElement(row);
+            }
+            if (!prev_sel.empty())
+            {
+                list->selectByValue(LLSD(prev_sel));
+            }
+            if (auto* sum = fl->findChild<LLTextBox>("txt_pp_summary"))
+            {
+                sum->setText(llformat("已选 %d 种 · 目标 %d 棵", total_species, total_qty));
+            }
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPlantPack",
+        [refresh_plant_pack_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("inrealm_plant_pack");
+            auto& mgr = InRealmPrivatePlantPackManager::instance();
+            mgr.loadCatalog(false);
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+            {
+                if (auto* list = fl->findChild<LLScrollListCtrl>("list_plant_pack_items"))
+                {
+                    list->setCommitCallback([refresh_plant_pack_ui](LLUICtrl* ctrl, const LLSD&) {
+                        auto* l = dynamic_cast<LLScrollListCtrl*>(ctrl);
+                        if (!l) return;
+                        auto& m = InRealmPrivatePlantPackManager::instance();
+                        const auto cat = m.catalog();
+                        // Sync checkbox toggles from scroll list into quantities
+                        for (LLScrollListItem* row : l->getAllData())
+                        {
+                            if (!row) continue;
+                            const std::string pid = row->getValue().asString();
+                            const LLScrollListCell* chk = row->getColumn(0);
+                            const bool checked = chk && chk->getValue().asBoolean();
+                            const int cur_q = m.getQty(pid);
+                            if (checked && cur_q <= 0)
+                            {
+                                std::string layer = "tree";
+                                for (const auto& e : cat) if (e.id == pid) { layer = e.layer; break; }
+                                m.setQty(pid, InRealmPrivatePlantPackManager::defaultQtyForLayer(layer));
+                            }
+                            else if (!checked && cur_q > 0)
+                            {
+                                m.setQty(pid, 0);
+                            }
+                        }
+                        if (LLFloater* f = LLFloaterReg::findInstance("inrealm_plant_pack"))
+                        {
+                            if (auto* sel_txt = f->findChild<LLTextBox>("txt_pp_selected_info"))
+                            {
+                                if (auto* sel = l->getFirstSelected())
+                                {
+                                    const std::string pid = sel->getValue().asString();
+                                    sel_txt->setText(pid + " (数量: " + std::to_string(m.getQty(pid)) + ")");
+                                }
+                            }
+                        }
+                        refresh_plant_pack_ui();
+                    });
+                }
+            }
+            refresh_plant_pack_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Reload",
+        [refresh_plant_pack_ui](LLUICtrl*, const LLSD&) {
+            auto& mgr = InRealmPrivatePlantPackManager::instance();
+            const bool ok = mgr.loadCatalog(true);
+            refresh_plant_pack_ui();
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+            {
+                if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
+                {
+                    st->setText(std::string(ok ? "已刷新 18 种 Poly Haven 植物目录" : "目录刷新失败，使用本地缓存"));
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Preset",
+        [pp_filter_biome, refresh_plant_pack_ui](LLUICtrl*, const LLSD& param) {
+            const std::string biome = param.asString();
+            InRealmPrivatePlantPackManager::instance().applyPreset(biome);
+            *pp_filter_biome = biome;
+            refresh_plant_pack_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Filter",
+        [pp_filter_biome, refresh_plant_pack_ui](LLUICtrl*, const LLSD& param) {
+            *pp_filter_biome = param.asString();
+            refresh_plant_pack_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.AdjustQty",
+        [refresh_plant_pack_ui](LLUICtrl*, const LLSD& param) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_plant_pack_items");
+            if (!list || !list->getFirstSelected()) return;
+            const std::string pid = list->getFirstSelected()->getValue().asString();
+            const int delta = std::atoi(param.asString().c_str());
+            auto& mgr = InRealmPrivatePlantPackManager::instance();
+            mgr.setQty(pid, mgr.getQty(pid) + delta);
+            if (auto* sel_txt = fl->findChild<LLTextBox>("txt_pp_selected_info"))
+            {
+                sel_txt->setText(pid + " (数量: " + std::to_string(mgr.getQty(pid)) + ")");
+            }
+            refresh_plant_pack_ui();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.OpenPreview",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack");
+            if (!fl) return;
+            auto* list = fl->findChild<LLScrollListCtrl>("list_plant_pack_items");
+            auto& mgr = InRealmPrivatePlantPackManager::instance();
+            std::string url = mgr.baseUrl() + "../plant-pack-demo";
+            if (list && list->getFirstSelected())
+            {
+                const std::string pid = list->getFirstSelected()->getValue().asString();
+                for (const auto& p : mgr.catalog())
+                {
+                    if (p.id == pid && !p.thumb.empty())
+                    {
+                        url = mgr.baseUrl() + p.thumb;
+                        break;
+                    }
+                }
+            }
+            LLWeb::loadURLExternal(url);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Density",
+        [](LLUICtrl*, const LLSD& param) {
+            InRealmPrivatePlantPackManager::instance().setDensity(param.asString());
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+            {
+                if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
+                {
+                    st->setText("已切换繁茂度: " + param.asString());
+                }
+            }
+        });
+
+    auto run_plant_pack_rez = [refresh_plant_pack_ui](bool allow_change_parcel) {
+        auto& mgr = InRealmPrivatePlantPackManager::instance();
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+        {
+            if (auto* chk = fl->findChild<LLCheckBoxCtrl>("chk_pp_foundation"))
+            {
+                mgr.setFoundationPlanting(chk->getValue().asBoolean());
+            }
+        }
+        std::string msg;
+        mgr.rezPrivateSceneOnCurrentParcel(allow_change_parcel, msg);
+        refresh_plant_pack_ui();
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+        {
+            if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
+            {
+                st->setText(msg);
+            }
+        }
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Rez",
+        [run_plant_pack_rez](LLUICtrl*, const LLSD&) {
+            run_plant_pack_rez(false);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.ChangeParcel",
+        [run_plant_pack_rez](LLUICtrl*, const LLSD&) {
+            run_plant_pack_rez(true);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Reroll",
+        [run_plant_pack_rez](LLUICtrl*, const LLSD&) {
+            InRealmPrivatePlantPackManager::instance().nextSeed();
+            run_plant_pack_rez(false);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.Clear",
+        [refresh_plant_pack_ui](LLUICtrl*, const LLSD&) {
+            InRealmPrivatePlantPackManager::instance().clearPrivateScene(true);
+            refresh_plant_pack_ui();
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+            {
+                if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
+                {
+                    st->setText(std::string("已清空 Private Scene 植物（公共 Scene 保持不变）"));
+                }
             }
         });
 
@@ -11019,7 +11402,25 @@ void initialize_menus()
     auto refresh_builder_ui = [](const std::string& status_msg) {
         if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
         {
-            auto& builder = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder();
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
+            {
+                if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
+                {
+                    list->deleteAllItems();
+                }
+                if (auto* combo = fl->findChild<LLComboBox>("combo_same_item_instances"))
+                {
+                    combo->removeall();
+                    combo->setEnabled(false);
+                }
+                if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
+                {
+                    txt->setText(std::string("Only Creators can view or edit Public Scene items."));
+                }
+                return;
+            }
+            auto& builder = bridge->sceneBuilder();
             auto items = builder.itemsSnapshot();
             int sel = builder.selectedIndex();
             if (auto* list = fl->findChild<LLScrollListCtrl>("list_scene_items"))
@@ -11137,12 +11538,14 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.Toggle",
         [refresh_builder_ui](LLUICtrl*, const LLSD&) {
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
-            LLFloaterReg::toggleInstance("inrealm_scene_builder");
             if (!bridge->sceneBuilder().currentCloudSceneId().empty() && !bridge->canCurrentUserModifyScene())
             {
-                refresh_builder_ui("Read-only: only the scene owner can edit or move this scene.");
+                LLFloaterReg::hideInstance("inrealm_scene_builder");
+                LLNotificationsUtil::add("SystemMessageTip",
+                    LLSD().with("MESSAGE", "InRealm: Only Creators can view or edit Public Scene items. Use a Private Scene to view and edit items."));
                 return;
             }
+            LLFloaterReg::toggleInstance("inrealm_scene_builder");
             refresh_builder_ui("");
         });
 
@@ -12210,6 +12613,49 @@ void initialize_menus()
     commit.add("Object.Duplicate", boost::bind(&LLSelectMgr::duplicate, LLSelectMgr::getInstance()));
     view_listener_t::addMenu(new LLObjectReportAbuse(), "Object.ReportAbuse");
     view_listener_t::addMenu(new LLObjectMute(), "Object.Mute");
+    commit.add("Object.InRealmDerender", [](LLUICtrl*, const LLSD&) {
+        std::vector<LLViewerObject*> targets;
+        if (LLObjectSelectionHandle sel = LLSelectMgr::getInstance()->getSelection())
+        {
+            for (LLObjectSelection::root_object_iterator it = sel->root_object_begin();
+                 it != sel->root_object_end(); ++it)
+            {
+                LLSelectNode* node = *it;
+                LLViewerObject* obj = node ? node->getObject() : nullptr;
+                if (obj && !obj->isDead() && !obj->isAvatar())
+                {
+                    targets.push_back(obj);
+                }
+            }
+        }
+        LLSelectMgr::getInstance()->deselectAll();
+        for (LLViewerObject* obj : targets)
+        {
+            gObjectList.killObject(obj);
+        }
+    });
+    commit.add("Object.InRealmDerenderBlacklist", [](LLUICtrl*, const LLSD&) {
+        std::vector<std::pair<LLViewerObject*, std::string>> targets;
+        if (LLObjectSelectionHandle sel = LLSelectMgr::getInstance()->getSelection())
+        {
+            for (LLObjectSelection::root_object_iterator it = sel->root_object_begin();
+                 it != sel->root_object_end(); ++it)
+            {
+                LLSelectNode* node = *it;
+                LLViewerObject* obj = node ? node->getObject() : nullptr;
+                if (obj && !obj->isDead() && !obj->isAvatar())
+                {
+                    targets.emplace_back(obj, node->mName);
+                }
+            }
+        }
+        LLSelectMgr::getInstance()->deselectAll();
+        for (auto& kv : targets)
+        {
+            InRealmDerenderBlacklist::instance().add(kv.first->getID(), kv.second);
+            gObjectList.killObject(kv.first);
+        }
+    });
 
     enable.add("Object.VisibleTake", boost::bind(&visible_take_object));
     enable.add("Object.VisibleTakeMultiple", boost::bind(&is_multiple_selection));

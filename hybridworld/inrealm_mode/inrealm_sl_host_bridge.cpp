@@ -5,6 +5,7 @@
 #include "llagent.h"
 #include "llaudioengine.h"
 #include "llbutton.h"
+#include "llcheckboxctrl.h"
 #include "llcorehttputil.h"
 #include "llcoros.h"
 #include "lldir.h"
@@ -18,6 +19,7 @@
 #include "llparcel.h"
 #include "llrender.h"
 #include "llsurface.h"
+#include "lltextbox.h"
 #include "lluri.h"
 #include "llviewercontrol.h"
 #include "llviewerobject.h"
@@ -75,6 +77,7 @@ int getLiveWaterMode();
 void setLiveWaterLevelOffset(float offset_m);
 float getLiveWaterLevelOffset();
 void setInRealmPointLights(const float* pos_rad_xyzw, const float* col_fall_rgbw, int count);
+void setInRealmHaze(float density, const float rgb[3]);
 void renderInRealmSlFloorPuddles(
     const float* floor_obbs_8f,
     int floor_count,
@@ -268,6 +271,7 @@ struct LiveEnvState {
     float cloud_density = 0.72f;
     float star_density = 0.85f;
     float aurora_intensity = 0.0f; // 0.0 .. 1.5
+    float haze_density = 0.0f;     // 0.0 .. 1.0 (exponential distance haze)
     float moon_phase = 0.50f;
     float sun_elev = 0.62f;      // -0.30 (night) .. 0.98 (noon)
     float sun_azim_deg = 38.0f;  // 0 .. 360
@@ -277,6 +281,19 @@ struct LiveEnvState {
     int weather_mode = 0;        // 0=clear, 1=overcast, 2=rain, 3=snow, 4=storm
     int season_mode = 0;         // 0=Spring, 1=Summer, 2=Autumn, 3=Winter
     int world_filter_mode = -1;  // -1=none, 0=manga(pastel), 1=inkbw, 2=vangogh, 3=semi, 4=anime, 5=cyber, 6=dream, 7=dark
+    bool auto_day_night = false; // Auto sync sun/sky to location (or user local) clock
+    bool auto_weather = false;   // Auto sync real-time weather from Open-Meteo for location
+    bool auto_season = false;    // Auto sync hemisphere-aware season from location calendar
+    int auto_cycle_mode = 3;     // Always 3 (real-time location/local clock)
+    std::string location_name;
+    double location_lat = 0.0;
+    double location_lon = 0.0;
+    bool location_valid = false;
+    int location_utc_offset_sec = 0;
+    int location_wmo_code = -1;
+    float location_temp_c = 0.0f;
+    double location_next_refresh_sec = -1.0;
+    std::string location_status;
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
     float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
@@ -409,6 +426,7 @@ void applyWeatherMode(const std::string& name)
         env.season_mode = 3;
         setInRealmRainWetness(0.0f);
         env.cloud_density = 1.35f;
+        env.haze_density = 0.35f;
         env.horizon_rgb[0] = 0.68f; env.horizon_rgb[1] = 0.72f; env.horizon_rgb[2] = 0.78f;
         env.zenith_rgb[0]  = 0.40f; env.zenith_rgb[1]  = 0.48f; env.zenith_rgb[2]  = 0.58f;
     }
@@ -424,6 +442,7 @@ void applyWeatherMode(const std::string& name)
         {
             env.weather_mode = 1;
             env.cloud_density = 1.45f;
+            env.haze_density = 0.25f;
             env.horizon_rgb[0] = 0.46f; env.horizon_rgb[1] = 0.50f; env.horizon_rgb[2] = 0.56f;
             env.zenith_rgb[0]  = 0.26f; env.zenith_rgb[1]  = 0.30f; env.zenith_rgb[2]  = 0.36f;
         }
@@ -431,6 +450,7 @@ void applyWeatherMode(const std::string& name)
         {
             env.weather_mode = 2;
             env.cloud_density = 1.75f;
+            env.haze_density = 0.55f;
             env.horizon_rgb[0] = 0.32f; env.horizon_rgb[1] = 0.38f; env.horizon_rgb[2] = 0.46f;
             env.zenith_rgb[0]  = 0.14f; env.zenith_rgb[1]  = 0.18f; env.zenith_rgb[2]  = 0.26f;
         }
@@ -438,6 +458,7 @@ void applyWeatherMode(const std::string& name)
         {
             env.weather_mode = 4;
             env.cloud_density = 2.25f;
+            env.haze_density = 1.00f;
             env.horizon_rgb[0] = 0.20f; env.horizon_rgb[1] = 0.24f; env.horizon_rgb[2] = 0.32f;
             env.zenith_rgb[0]  = 0.06f; env.zenith_rgb[1]  = 0.09f; env.zenith_rgb[2]  = 0.16f;
             setInRealmGlbWindStrength(1.85f);
@@ -446,6 +467,7 @@ void applyWeatherMode(const std::string& name)
         {
             env.weather_mode = 0;
             env.cloud_density = 0.72f;
+            env.haze_density = 0.0f;
             env.zenith_rgb[0] = 0.08f; env.zenith_rgb[1] = 0.26f; env.zenith_rgb[2] = 0.58f;
             env.horizon_rgb[0] = 0.42f; env.horizon_rgb[1] = 0.62f; env.horizon_rgb[2] = 0.78f;
         }
@@ -619,9 +641,11 @@ private:
                 const float tgt_rain = target_rain_vol_.load(std::memory_order_relaxed);
                 const float tgt_wind = target_wind_vol_.load(std::memory_order_relaxed);
                 std::vector<ThunderEvent> local_th;
+                size_t snapshot_count = 0;
                 {
                     std::lock_guard<std::mutex> lk(thunder_mtx_);
                     local_th = thunders_;
+                    snapshot_count = thunders_.size();
                 }
 
                 const bool active_audio = (tgt_rain > 0.002f || cur_rain_vol > 0.002f ||
@@ -638,12 +662,12 @@ private:
                         b0L = 0.99765f * b0L + wL * 0.099046f;
                         b1L = 0.96300f * b1L + wL * 0.296516f;
                         b2L = 0.57000f * b2L + wL * 1.052691f;
-                        const float rainL = (b0L + b1L + b2L + wL * 0.1848f) * 0.10f;
+                        const float rainL = (b0L + b1L + b2L + wL * 0.1848f) * 0.34f;
 
                         b0R = 0.99765f * b0R + wR * 0.099046f;
                         b1R = 0.96300f * b1R + wR * 0.296516f;
                         b2R = 0.57000f * b2R + wR * 1.052691f;
-                        const float rainR = (b0R + b1R + b2R + wR * 0.1848f) * 0.10f;
+                        const float rainR = (b0R + b1R + b2R + wR * 0.1848f) * 0.34f;
 
                         // Soft breathing gust wind (band-passed ~180..420Hz)
                         const float gust = 0.45f + 0.35f * static_cast<float>(std::sin(wind_t * 0.42))
@@ -681,8 +705,8 @@ private:
                             lp_th2 += (lp_th1 - lp_th2) * 0.014f;
                             hp_crk = 0.88f * (hp_crk + crk_sig - prev_crk);
                             prev_crk = crk_sig;
-                            outL += lp_th2 * 0.19f;
-                            outR += lp_th2 * 0.19f;
+                            outL += lp_th2 * 0.52f + hp_crk * 0.22f;
+                            outR += lp_th2 * 0.52f + hp_crk * 0.22f;
                         }
 
                         outL = std::clamp(outL, -0.95f, 0.95f);
@@ -696,6 +720,11 @@ private:
                                 [](const ThunderEvent& e) { return e.elapsed >= e.delay + e.duration; }),
                             local_th.end());
                         std::lock_guard<std::mutex> lk(thunder_mtx_);
+                        if (thunders_.size() > snapshot_count) {
+                            for (size_t k = snapshot_count; k < thunders_.size(); ++k) {
+                                local_th.push_back(thunders_[k]);
+                            }
+                        }
                         thunders_ = std::move(local_th);
                     }
                 }
@@ -1115,6 +1144,21 @@ void InRealmSlHostBridge::shutdown()
     activeCloudTerrainSpecs().clear();
 }
 
+namespace {
+struct DeferredInitialFetch {
+    bool active = false;
+    std::chrono::steady_clock::time_point run_at{};
+    std::string region_name;
+    std::string region_corner;
+    std::string parcel_uuid;
+    int parcel_local_id = 0;
+};
+DeferredInitialFetch& deferredInitialFetch() {
+    static DeferredInitialFetch inst;
+    return inst;
+}
+} // namespace
+
 void InRealmSlHostBridge::onAgentParcelChanged()
 {
     LLViewerRegion* region = gAgent.getRegion();
@@ -1144,7 +1188,9 @@ void InRealmSlHostBridge::onAgentParcelChanged()
 
     // Keep the active scene/ocean visible while fetching the updated parcel state
     // so crossing parcel boundaries inside the same region never flickers or drops water.
-
+    // Launch immediately in an async coroutine during login/region init so network download
+    // and CPU GLB decoding finish in parallel without blocking login or stalling the main thread
+    // (GPU uploads are FPS-throttled and heightmap baking waits 2.5s after streaming completes).
     const std::string region_corner = corner_ss.str();
     LLCoros::instance().launch(
         "InRealmRegionScenesCoro",
@@ -1152,6 +1198,25 @@ void InRealmSlHostBridge::onAgentParcelChanged()
             this->fetchAndApplyParcelLayersAsync(region_name, region_corner, parcel_uuid, parcel_local_id);
         }
     );
+}
+
+namespace {
+std::mutex& parcelPrivateSceneHookMutex()
+{
+    static std::mutex m;
+    return m;
+}
+std::function<void(const std::string&, int32_t)>& parcelPrivateSceneHook()
+{
+    static std::function<void(const std::string&, int32_t)> cb;
+    return cb;
+}
+} // namespace
+
+void setInRealmParcelPrivateSceneCallback(std::function<void(const std::string&, int32_t)> cb)
+{
+    std::lock_guard<std::mutex> lk(parcelPrivateSceneHookMutex());
+    parcelPrivateSceneHook() = std::move(cb);
 }
 
 void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
@@ -1429,10 +1494,33 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("moon"))            env.moon_phase = std::clamp(json_get_float(o, "moon", 0.50f), 0.0f, 1.0f);
                     if (o.if_contains("stars"))           env.star_density = std::clamp(json_get_float(o, "stars", 0.85f), 0.0f, 2.0f);
                     if (o.if_contains("aurora"))          env.aurora_intensity = std::clamp(json_get_float(o, "aurora", 0.0f), 0.0f, 1.5f);
+                    if (o.if_contains("haze"))            env.haze_density = std::clamp(json_get_float(o, "haze", 0.0f), 0.0f, 1.0f);
+                    else                                  env.haze_density = 0.0f;
                     if (o.if_contains("filter_strength")) env.filter_strength = std::clamp(json_get_float(o, "filter_strength", 0.78f), 0.0f, 1.0f);
                     if (o.if_contains("weather_mode"))    env.weather_mode = json_get_int(o, "weather_mode", 0);
+                    else                                  env.weather_mode = 0;
                     if (o.if_contains("season_mode"))     env.season_mode = std::clamp(json_get_int(o, "season_mode", 0), 0, 3);
+                    else                                  env.season_mode = 0;
+                    if (o.if_contains("auto_day_night"))  env.auto_day_night = (json_get_int(o, "auto_day_night", 0) != 0);
+                    else                                  env.auto_day_night = false;
+                    if (o.if_contains("auto_weather"))    env.auto_weather = (json_get_int(o, "auto_weather", 0) != 0);
+                    else                                  env.auto_weather = false;
+                    if (o.if_contains("auto_season"))     env.auto_season = (json_get_int(o, "auto_season", 0) != 0);
+                    else                                  env.auto_season = false;
+                    env.auto_cycle_mode = 3; // Real-time location/local clock only
+                    if (o.if_contains("location_name"))   env.location_name = json_get_string(o, "location_name", "");
+                    else                                  env.location_name.clear();
+                    if (o.if_contains("location_lat"))    env.location_lat = static_cast<double>(json_get_float(o, "location_lat", 0.0f));
+                    else                                  env.location_lat = 0.0;
+                    if (o.if_contains("location_lon"))    env.location_lon = static_cast<double>(json_get_float(o, "location_lon", 0.0f));
+                    else                                  env.location_lon = 0.0;
+                    if (o.if_contains("location_valid"))  env.location_valid = (json_get_int(o, "location_valid", 0) != 0);
+                    else                                  env.location_valid = false;
+                    if (o.if_contains("location_utc_offset_sec")) env.location_utc_offset_sec = json_get_int(o, "location_utc_offset_sec", 0);
+                    else                                  env.location_utc_offset_sec = 0;
+                    env.location_next_refresh_sec = -1.0;
                     if (o.if_contains("season_strength")) setInRealmGlbSeasonStrength(json_get_float(o, "season_strength", 1.0f));
+                    else                                  setInRealmGlbSeasonStrength(env.season_mode == 0 ? 0.0f : 1.0f);
                     if (o.if_contains("season_color_seed")) setInRealmGlbSeasonColorSeed(json_get_int(o, "season_color_seed", 0));
                     if (o.if_contains("grass_density"))   setInRealmGrassDensity(json_get_float(o, "grass_density", 0.55f));
                     if (o.if_contains("grass_height"))    setInRealmGrassHeight(json_get_float(o, "grass_height", 0.45f));
@@ -1653,6 +1741,20 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
     catch (const std::exception& ex)
     {
         controller_.onSceneAssetLoadFailed(std::string("Invalid region-scenes JSON: ") + ex.what());
+    }
+
+    // Also load any owner-placed Private Plant Pack Scene on this parcel for ALL visitors (no paywall/limit)
+    if (!g_bridge_shutting_down.load() && req_gen == parcel_request_generation_)
+    {
+        std::function<void(const std::string&, int32_t)> cb;
+        {
+            std::lock_guard<std::mutex> lk(parcelPrivateSceneHookMutex());
+            cb = parcelPrivateSceneHook();
+        }
+        if (cb)
+        {
+            cb(region_name, parcel_local_id);
+        }
     }
 }
 
@@ -2184,6 +2286,7 @@ uniform vec3 u_horizon_color;
 uniform float u_cloud_density;
 uniform float u_star_density;
 uniform float u_aurora_intensity;
+uniform float u_haze_density;
 uniform float u_moon_phase;
 
 out vec4 frag_color;
@@ -2312,6 +2415,11 @@ void main()
     float sun_amt = max(dot(dir, sun_dir), 0.0);
     float horizon_band = pow(1.0 - clamp(abs(dir.z), 0.0, 1.0), 4.0);
     sky += u_sun_color * horizon_band * (0.05 + 0.16 * pow(sun_amt, 3.0)) * smoothstep(-0.20, 0.05, sun_dir.z);
+    if (u_haze_density > 0.001)
+    {
+        float haze_band = pow(1.0 - clamp(abs(dir.z), 0.0, 1.0), mix(3.2, 1.4, clamp(u_haze_density, 0.0, 1.0)));
+        sky = mix(sky, u_horizon_color, clamp(haze_band * u_haze_density * 0.95, 0.0, 0.92));
+    }
 
     // 2. Mutually exclusive Sun (day) vs Moon (night) — never both visible together!
     float sun_is_day = smoothstep(-0.04, 0.06, sun_dir.z);
@@ -2415,6 +2523,7 @@ struct SkyDomeGlState {
     GLint u_cloud_density = -1;
     GLint u_star_density = -1;
     GLint u_aurora_intensity = -1;
+    GLint u_haze_density = -1;
     GLint u_moon_phase = -1;
 };
 
@@ -2497,6 +2606,7 @@ bool ensureSkyDomeProgram()
     st.u_cloud_density = glGetUniformLocation(prog, "u_cloud_density");
     st.u_star_density  = glGetUniformLocation(prog, "u_star_density");
     st.u_aurora_intensity = glGetUniformLocation(prog, "u_aurora_intensity");
+    st.u_haze_density     = glGetUniformLocation(prog, "u_haze_density");
     st.u_moon_phase    = glGetUniformLocation(prog, "u_moon_phase");
 
     constexpr int kSlices = 48;
@@ -2617,6 +2727,468 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     {
         s_was_builder_visible = builder_visible;
     }
+    // Helper: compute tm and hemisphere-aware season for active location (or local computer clock)
+    auto getActiveLocationClock = [](const LiveEnvState& env, std::tm& out_tm, int& out_season) {
+        const std::time_t now_t = std::time(nullptr);
+        if (env.location_valid)
+        {
+            const std::time_t loc_t = now_t + static_cast<std::time_t>(env.location_utc_offset_sec);
+#ifdef _WIN32
+            gmtime_s(&out_tm, &loc_t);
+#else
+            gmtime_r(&loc_t, &out_tm);
+#endif
+        }
+        else
+        {
+#ifdef _WIN32
+            localtime_s(&out_tm, &now_t);
+#else
+            localtime_r(&now_t, &out_tm);
+#endif
+        }
+        const int m = out_tm.tm_mon + 1; // 1..12
+        int season = (m >= 3 && m <= 5) ? 0 :
+                     ((m >= 6 && m <= 8) ? 1 :
+                     ((m >= 9 && m <= 11) ? 2 : 3));
+        if (env.location_valid && env.location_lat < 0.0)
+        {
+            season = (season + 2) % 4; // Southern hemisphere
+        }
+        out_season = season;
+    };
+
+    auto updateLocationUi = [](const std::string& status_msg, bool sync_checkboxes) {
+        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+        {
+            if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+            {
+                st->setText(status_msg);
+            }
+            if (sync_checkboxes)
+            {
+                LiveEnvState& e = liveEnvState();
+                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(e.auto_day_night);
+                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(e.auto_weather);
+                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(e.auto_season);
+                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                {
+                    if (!e.location_name.empty()) ed->setText(e.location_name);
+                }
+            }
+        }
+    };
+
+    auto mapWmoToWeatherMode = [](int wmo, float precip_mm, float rain_mm, float snow_cm) -> int {
+        if (wmo == 0 || wmo == 1) return 0; // clear
+        if (wmo == 2 || wmo == 3 || wmo == 45 || wmo == 48) return 1; // overcast/fog
+        if (wmo >= 95) return 4; // thunderstorm
+        if ((wmo >= 71 && wmo <= 77) || wmo == 85 || wmo == 86 || snow_cm > 0.05f) return 3; // snow
+        // Light/moderate drizzle from Open-Meteo grid model (e.g. Chengdu wmo=51..55 with precip<0.5mm or rain==0) feels overcast/misty, NOT actual rain!
+        if (wmo >= 51 && wmo <= 55 && (precip_mm < 0.5f || rain_mm < 0.1f)) return 1;
+        if ((wmo >= 51 && wmo <= 67) || (wmo >= 80 && wmo <= 82)) return 2; // rain/showers
+        return 0;
+    };
+
+    auto weatherModeZh = [](int wm) -> const char* {
+        switch (wm)
+        {
+            case 1: return "阴/雾";
+            case 2: return "雨";
+            case 3: return "雪";
+            case 4: return "雷雨";
+            default: return "晴";
+        }
+    };
+
+    auto seasonZh = [](int s) -> const char* {
+        switch (s)
+        {
+            case 1: return "夏";
+            case 2: return "秋";
+            case 3: return "冬";
+            default: return "春";
+        }
+    };
+
+    auto applyHourStateHelper = [](LiveEnvState& env, double hour_24) {
+        while (hour_24 < 0.0) hour_24 += 24.0;
+        while (hour_24 >= 24.0) hour_24 -= 24.0;
+        const float ang = static_cast<float>((hour_24 - 6.0) / 24.0 * 6.28318530718);
+        const float s_raw = std::sin(ang); // -1 midnight .. 0 sunrise/sunset .. +1 noon
+        env.sun_elev = std::clamp(s_raw * 0.72f + (s_raw < 0.0f ? 0.0f : 0.04f), -0.30f, 0.85f);
+        env.sun_azim_deg = static_cast<float>(std::fmod(hour_24 * 15.0 + 180.0, 360.0));
+        env.moon_elev = std::clamp(-s_raw * 0.65f, 0.05f, 0.88f);
+        env.moon_azim_deg = static_cast<float>(std::fmod(env.sun_azim_deg + 180.0, 360.0));
+
+        auto lerp3 = [](float out[3], const float a[3], const float b[3], float t) {
+            t = std::clamp(t, 0.0f, 1.0f);
+            out[0] = a[0] + (b[0] - a[0]) * t;
+            out[1] = a[1] + (b[1] - a[1]) * t;
+            out[2] = a[2] + (b[2] - a[2]) * t;
+        };
+        const float kNightZ[3]   = {0.008f, 0.015f, 0.048f};
+        const float kNightH[3]   = {0.022f, 0.040f, 0.088f};
+        const float kNightS[3]   = {0.55f,  0.64f,  0.82f};
+        const float kMornZ[3]    = {0.14f,  0.30f,  0.62f};
+        const float kMornH[3]    = {0.86f,  0.64f,  0.50f};
+        const float kMornS[3]    = {1.00f,  0.82f,  0.62f};
+        const float kNoonZ[3]    = {0.08f,  0.26f,  0.58f};
+        const float kNoonH[3]    = {0.42f,  0.62f,  0.78f};
+        const float kNoonS[3]    = {1.00f,  0.95f,  0.86f};
+        const float kEvenZ[3]    = {0.12f,  0.18f,  0.42f};
+        const float kEvenH[3]    = {0.84f,  0.44f,  0.28f};
+        const float kEvenS[3]    = {1.00f,  0.62f,  0.34f};
+
+        if (hour_24 < 5.0 || hour_24 >= 20.0) {
+            lerp3(env.zenith_rgb, kNightZ, kNightZ, 0.0f);
+            lerp3(env.horizon_rgb, kNightH, kNightH, 0.0f);
+            lerp3(env.sun_rgb, kNightS, kNightS, 0.0f);
+            env.star_density = 1.35f;
+        } else if (hour_24 < 7.5) {
+            const float t = static_cast<float>((hour_24 - 5.0) / 2.5);
+            lerp3(env.zenith_rgb, kNightZ, kMornZ, t);
+            lerp3(env.horizon_rgb, kNightH, kMornH, t);
+            lerp3(env.sun_rgb, kNightS, kMornS, t);
+            env.star_density = 1.35f + (0.40f - 1.35f) * t;
+        } else if (hour_24 < 10.5) {
+            const float t = static_cast<float>((hour_24 - 7.5) / 3.0);
+            lerp3(env.zenith_rgb, kMornZ, kNoonZ, t);
+            lerp3(env.horizon_rgb, kMornH, kNoonH, t);
+            lerp3(env.sun_rgb, kMornS, kNoonS, t);
+            env.star_density = 0.40f + (0.30f - 0.40f) * t;
+        } else if (hour_24 < 16.5) {
+            lerp3(env.zenith_rgb, kNoonZ, kNoonZ, 0.0f);
+            lerp3(env.horizon_rgb, kNoonH, kNoonH, 0.0f);
+            lerp3(env.sun_rgb, kNoonS, kNoonS, 0.0f);
+            env.star_density = 0.30f;
+        } else if (hour_24 < 18.5) {
+            const float t = static_cast<float>((hour_24 - 16.5) / 2.0);
+            lerp3(env.zenith_rgb, kNoonZ, kEvenZ, t);
+            lerp3(env.horizon_rgb, kNoonH, kEvenH, t);
+            lerp3(env.sun_rgb, kNoonS, kEvenS, t);
+            env.star_density = 0.30f + (0.85f - 0.30f) * t;
+        } else {
+            const float t = static_cast<float>((hour_24 - 18.5) / 1.5);
+            lerp3(env.zenith_rgb, kEvenZ, kNightZ, t);
+            lerp3(env.horizon_rgb, kEvenH, kNightH, t);
+            lerp3(env.sun_rgb, kEvenS, kNightS, t);
+            env.star_density = 0.85f + (1.35f - 0.85f) * t;
+        }
+        syncEnvToOcean();
+    };
+
+    auto launchLocationSync = [this, getActiveLocationClock, updateLocationUi, mapWmoToWeatherMode, weatherModeZh, seasonZh, applyHourStateHelper](const std::string& raw_query, bool enable_all_auto) {
+        std::string query = raw_query;
+        LLStringUtil::trim(query);
+        const bool by_ip = query.empty();
+        liveEnvState().location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + query + "...");
+        updateLocationUi(liveEnvState().location_status, false);
+
+        auto urlEncode = [](const std::string& s) -> std::string {
+            std::string out;
+            out.reserve(s.size() * 3);
+            static const char* kHex = "0123456789ABCDEF";
+            for (unsigned char c : s)
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '_' || c == '.' || c == '~')
+                {
+                    out.push_back(static_cast<char>(c));
+                }
+                else
+                {
+                    out.push_back('%');
+                    out.push_back(kHex[(c >> 4) & 0xF]);
+                    out.push_back(kHex[c & 0xF]);
+                }
+            }
+            return out;
+        };
+
+        const std::string geo_url = by_ip
+            ? "https://ipapi.co/json/"
+            : ("https://geocoding-api.open-meteo.com/v1/search?name=" + urlEncode(query) + "&count=1&format=json");
+
+        LLCoros::instance().launch("InRealmSyncLocationCoro", [this, geo_url, query, by_ip, enable_all_auto, getActiveLocationClock, updateLocationUi, mapWmoToWeatherMode, weatherModeZh, seasonZh, applyHourStateHelper]() {
+            LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+            options->setFollowRedirects(true);
+            options->setRetries(1);
+            options->setTimeout(15);
+            LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+                std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSyncLocation", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+            LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+            headers->append("Accept", "application/json");
+            LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+            double lat = 0.0, lon = 0.0;
+            std::string display_name = query;
+            bool need_geocode = true;
+            if (!enable_all_auto && liveEnvState().location_valid && liveEnvState().location_name == query)
+            {
+                lat = liveEnvState().location_lat;
+                lon = liveEnvState().location_lon;
+                need_geocode = false;
+            }
+
+            if (need_geocode)
+            {
+                auto parseOpenMeteoGeo = [&](const LLSD& res, double& out_lat, double& out_lon, std::string& out_name) -> bool {
+                    LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                        res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                    if (!st) return false;
+                    try
+                    {
+                        const auto& bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                        auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                        if (!jv.is_object() || !jv.as_object().if_contains("results") ||
+                            !jv.as_object().at("results").is_array() || jv.as_object().at("results").as_array().empty())
+                            return false;
+                        const auto& r0 = jv.as_object().at("results").as_array()[0].as_object();
+                        out_lat = static_cast<double>(json_get_float(r0, "latitude", 0.0f));
+                        out_lon = static_cast<double>(json_get_float(r0, "longitude", 0.0f));
+                        const std::string nm = json_get_string(r0, "name", query);
+                        const std::string cc = json_get_string(r0, "country_code", "");
+                        out_name = cc.empty() ? nm : (nm + ", " + cc);
+                        return true;
+                    }
+                    catch (...) { return false; }
+                };
+
+                bool geo_ok = false;
+                LLSD geo_res = adapter->getRawAndSuspend(req, geo_url, options, headers);
+                if (by_ip)
+                {
+                    LLCore::HttpStatus geo_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                        geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                    if (geo_st)
+                    {
+                        try
+                        {
+                            const auto& bin = geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                            auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                            if (jv.is_object())
+                            {
+                                const auto& ro = jv.as_object();
+                                lat = static_cast<double>(json_get_float(ro, "latitude", 0.0f));
+                                lon = static_cast<double>(json_get_float(ro, "longitude", 0.0f));
+                                if (std::fabs(lat) >= 0.0001 || std::fabs(lon) >= 0.0001)
+                                {
+                                    const std::string nm = json_get_string(ro, "city", "");
+                                    const std::string cc = json_get_string(ro, "country_code", "");
+                                    display_name = !nm.empty() ? (cc.empty() ? nm : (nm + ", " + cc)) : (cc.empty() ? "IP Location" : cc);
+                                    geo_ok = true;
+                                }
+                            }
+                        }
+                        catch (...) {}
+                    }
+                }
+                else
+                {
+                    geo_ok = parseOpenMeteoGeo(geo_res, lat, lon, display_name);
+                    if (!geo_ok)
+                    {
+                        // Retry Open-Meteo with language=zh (handles Chinese city names like 成都 / 东京 / 巴黎)
+                        LLSD zh_res = adapter->getRawAndSuspend(req, geo_url + "&language=zh", options, headers);
+                        geo_ok = parseOpenMeteoGeo(zh_res, lat, lon, display_name);
+                    }
+                    if (!geo_ok)
+                    {
+                        // Final global fallback: OpenStreetMap Nominatim (supports ALL languages worldwide)
+                        const std::string nom_url =
+                            "https://nominatim.openstreetmap.org/search?q=" +
+                            geo_url.substr(geo_url.find("name=") + 5, geo_url.find("&count=") - (geo_url.find("name=") + 5)) +
+                            "&format=json&limit=1";
+                        LLCore::HttpHeaders::ptr_t nom_hdr = std::make_shared<LLCore::HttpHeaders>();
+                        nom_hdr->append("Accept", "application/json");
+                        nom_hdr->append("User-Agent", "InRealmViewer/1.0");
+                        LLSD nom_res = adapter->getRawAndSuspend(req, nom_url, options, nom_hdr);
+                        LLCore::HttpStatus nom_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                            nom_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                        if (nom_st)
+                        {
+                            try
+                            {
+                                const auto& bin = nom_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                                if (jv.is_array() && !jv.as_array().empty() && jv.as_array()[0].is_object())
+                                {
+                                    const auto& r0 = jv.as_array()[0].as_object();
+                                    const std::string s_lat = json_get_string(r0, "lat", "");
+                                    const std::string s_lon = json_get_string(r0, "lon", "");
+                                    if (!s_lat.empty() && !s_lon.empty())
+                                    {
+                                        lat = std::atof(s_lat.c_str());
+                                        lon = std::atof(s_lon.c_str());
+                                        const std::string nm = json_get_string(r0, "name", query);
+                                        display_name = nm.empty() ? query : nm;
+                                        geo_ok = true;
+                                    }
+                                }
+                            }
+                            catch (...) {}
+                        }
+                    }
+                }
+                if (!geo_ok)
+                {
+                    liveEnvState().location_status = by_ip ? "IP 定位失败，请手动填写城市名" : ("未找到城市: " + query);
+                    updateLocationUi(liveEnvState().location_status, false);
+                    return;
+                }
+            }
+
+            const std::string wx_url = llformat(
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=weather_code,temperature_2m,cloud_cover,precipitation,rain,showers,snowfall&timezone=auto",
+                lat, lon);
+            LLSD wx_res = adapter->getRawAndSuspend(req, wx_url, options, headers);
+            LLCore::HttpStatus wx_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                wx_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+            if (!wx_st)
+            {
+                liveEnvState().location_status = "获取天气失败（网络错误）";
+                updateLocationUi(liveEnvState().location_status, false);
+                return;
+            }
+            try
+            {
+                const auto& bin = wx_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                if (!jv.is_object())
+                {
+                    liveEnvState().location_status = "解析天气数据失败";
+                    updateLocationUi(liveEnvState().location_status, false);
+                    return;
+                }
+                const auto& o = jv.as_object();
+                const int utc_off = json_get_int(o, "utc_offset_seconds", 0);
+                int wmo = 0;
+                float temp_c = 20.0f;
+                float cloud_pct = 30.0f;
+                float precip_mm = 0.0f;
+                float rain_mm = 0.0f;
+                float snow_cm = 0.0f;
+                if (const auto* cur = o.if_contains("current"); cur && cur->is_object())
+                {
+                    const auto& co = cur->as_object();
+                    wmo = json_get_int(co, "weather_code", 0);
+                    temp_c = json_get_float(co, "temperature_2m", 20.0f);
+                    cloud_pct = json_get_float(co, "cloud_cover", 30.0f);
+                    precip_mm = json_get_float(co, "precipitation", 0.0f);
+                    rain_mm = json_get_float(co, "rain", 0.0f);
+                    snow_cm = json_get_float(co, "snowfall", 0.0f);
+                }
+
+                LiveEnvState& env = liveEnvState();
+                env.location_name = display_name;
+                env.location_lat = lat;
+                env.location_lon = lon;
+                env.location_valid = true;
+                env.location_utc_offset_sec = utc_off;
+                env.location_wmo_code = wmo;
+                env.location_temp_c = temp_c;
+                env.location_next_refresh_sec = static_cast<double>(std::time(nullptr)) + 600.0;
+
+                if (enable_all_auto)
+                {
+                    env.auto_day_night = true;
+                    env.auto_weather = true;
+                    env.auto_season = true;
+                }
+
+                const int wm = mapWmoToWeatherMode(wmo, precip_mm, rain_mm, snow_cm);
+                LL_INFOS("InRealm") << "Weather sync: " << display_name
+                                    << " wmo=" << wmo << " temp=" << temp_c
+                                    << " cloud=" << cloud_pct << " precip=" << precip_mm
+                                    << " rain=" << rain_mm << " snow=" << snow_cm
+                                    << " -> mode=" << wm << LL_ENDL;
+                if (env.auto_weather)
+                {
+                    env.weather_mode = wm;
+                    if (wm == 0)      { env.cloud_density = std::clamp(0.35f + cloud_pct * 0.0045f, 0.30f, 0.85f); env.haze_density = 0.0f; }
+                    else if (wm == 1) { env.cloud_density = std::clamp(1.15f + cloud_pct * 0.005f, 1.15f, 1.65f); env.haze_density = 0.25f; }
+                    else if (wm == 2) { env.cloud_density = 1.75f; env.haze_density = 0.55f; }
+                    else if (wm == 3) { env.cloud_density = 1.45f; env.haze_density = 0.35f; }
+                    else              { env.cloud_density = 2.20f; env.haze_density = 1.00f; }
+                }
+
+                std::tm loc_tm{};
+                int loc_season = 0;
+                getActiveLocationClock(env, loc_tm, loc_season);
+                if (env.auto_day_night)
+                {
+                    const double h = static_cast<double>(loc_tm.tm_hour) +
+                                     static_cast<double>(loc_tm.tm_min) / 60.0 +
+                                     static_cast<double>(loc_tm.tm_sec) / 3600.0;
+                    applyHourStateHelper(env, h);
+                }
+                if (env.auto_season)
+                {
+                    env.season_mode = loc_season;
+                    setInRealmGlbSeason(loc_season);
+                    setInRealmGlbSeasonStrength(1.0f);
+                }
+
+                env.location_status = llformat("%s · %02d:%02d · %s %.0f°C · %s",
+                    display_name.c_str(), loc_tm.tm_hour, loc_tm.tm_min,
+                    weatherModeZh(wm), temp_c, seasonZh(loc_season));
+                updateLocationUi(env.location_status, enable_all_auto);
+            }
+            catch (...)
+            {
+                liveEnvState().location_status = "解析天气数据异常";
+                updateLocationUi(liveEnvState().location_status, false);
+            }
+        });
+    };
+
+    // Auto-cycle: Real-time clock, weather & hemisphere-aware season synced to Location (or local computer clock)
+    {
+        LiveEnvState& env = liveEnvState();
+        if (controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
+            (env.auto_day_night || env.auto_weather || env.auto_season))
+        {
+            std::tm loc_tm{};
+            int loc_season = 0;
+            getActiveLocationClock(env, loc_tm, loc_season);
+
+            if (env.auto_day_night)
+            {
+                const double hour_24 = static_cast<double>(loc_tm.tm_hour) +
+                                       static_cast<double>(loc_tm.tm_min) / 60.0 +
+                                       static_cast<double>(loc_tm.tm_sec) / 3600.0;
+                applyHourStateHelper(env, hour_24);
+            }
+
+            if (env.auto_season && env.season_mode != loc_season)
+            {
+                env.season_mode = loc_season;
+                setInRealmGlbSeason(loc_season);
+                setInRealmGlbSeasonStrength(1.0f);
+            }
+
+            if (env.auto_weather)
+            {
+                static bool s_ip_auto_attempted = false;
+                if (env.location_valid && !env.location_name.empty())
+                {
+                    const double now_epoch = static_cast<double>(std::time(nullptr));
+                    if (env.location_next_refresh_sec < 0.0 || now_epoch >= env.location_next_refresh_sec)
+                    {
+                        env.location_next_refresh_sec = now_epoch + 600.0;
+                        launchLocationSync(env.location_name, false);
+                    }
+                }
+                else if (!s_ip_auto_attempted && env.location_name.empty())
+                {
+                    s_ip_auto_attempted = true;
+                    launchLocationSync("", false);
+                }
+            }
+        }
+    }
+
     // Smooth rain wetness ramp (1.0 during Rain/Storm, smoothly evaporates over ~25s when dry)
     static double s_last_wet_sec = -1.0;
     {
@@ -2632,6 +3204,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
             w = std::max(0.0f, w - static_cast<float>(dt) * 0.04f); // ~25s smooth evaporation
         }
         setInRealmRainWetness(w);
+        setInRealmWeatherSnow(wm == 3 ? 1.0f : 0.0f);
     }
 
     // Update procedural rain + soft gust wind audio volume (gentle & atmospheric)
@@ -2641,8 +3214,8 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
         if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
         {
             const int wm = liveEnvState().weather_mode;
-            if (wm == 2)      { target_rain_audio = 0.055f; target_wind_audio = 0.040f; }
-            else if (wm == 4) { target_rain_audio = 0.100f; target_wind_audio = 0.090f; }
+            if (wm == 2)      { target_rain_audio = 0.28f; target_wind_audio = 0.16f; }
+            else if (wm == 4) { target_rain_audio = 0.48f; target_wind_audio = 0.28f; }
         }
         weatherAudio().setTargetRainVolume(target_rain_audio, target_wind_audio);
     }
@@ -2651,7 +3224,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
     {
         const auto& env = liveEnvState();
-        const bool snowy = (env.weather_mode == 3 || env.season_mode == 3);
+        const bool snowy = (env.weather_mode == 3);
         if (snowy && !gAgent.getFlying())
         {
             static LLVector3 s_last_step_pos(0.0f, 0.0f, -1e5f);
@@ -2969,7 +3542,9 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     glUniform1f(st.u_cloud_density, env.cloud_density);
     glUniform1f(st.u_star_density, env.star_density);
     glUniform1f(st.u_aurora_intensity, env.aurora_intensity);
+    if (st.u_haze_density >= 0) glUniform1f(st.u_haze_density, env.haze_density);
     glUniform1f(st.u_moon_phase, env.moon_phase);
+    setInRealmHaze(env.haze_density, env.horizon_rgb);
 
     glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
 
@@ -2999,9 +3574,9 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
     const float t = static_cast<float>(elapsed_seconds);
     const float area = 36.0f;
     const float height = 18.0f;
-    const float fall_speed = is_snow ? 1.8f : (is_storm ? 16.0f : 12.0f);
+    const float fall_speed = is_snow ? 1.8f : (is_storm ? 10.5f : 7.5f);
     const float streak_len = is_snow ? 0.14f : (is_storm ? 0.95f : 0.65f);
-    const float slant_x = is_storm ? -0.35f : (is_snow ? 0.08f : -0.06f);
+    const float slant_x = is_storm ? -0.18f : (is_snow ? 0.06f : -0.05f);
     const LLColor4U col = is_snow
         ? LLColor4U(LLColor4(0.92f, 0.95f, 1.0f, 0.72f))
         : LLColor4U(LLColor4(0.72f, 0.88f, 0.92f, is_storm ? 0.42f : 0.34f));
@@ -3101,8 +3676,8 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
             }
 
             const float dist = std::sqrt(dist2);
-            const float r = (0.048f + fs * 0.056f) * (1.0f + dist * 0.018f);
-            const float alpha = (0.80f + 0.18f * fs) * std::clamp((dist - 0.9f) * 0.70f, 0.0f, 1.0f);
+            const float r = (0.018f + fs * 0.022f) * (1.0f + dist * 0.012f);
+            const float alpha = (0.76f + 0.20f * fs) * std::clamp((dist - 0.9f) * 0.70f, 0.0f, 1.0f);
             const LLColor4U center_c(LLColor4(0.98f, 0.99f, 1.0f, alpha));
             const LLColor4U edge_c(LLColor4(0.90f, 0.95f, 1.0f, alpha * 0.32f));
             const LLVector3 cpos(x, y, z);
@@ -3144,16 +3719,22 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
             const float fs = (seed4 - std::floor(seed4));
 
             const float spd = fall_speed * (0.78f + fs * 0.48f);
-            const float len = (is_storm ? 1.15f : 0.85f) * (0.75f + fs * 0.80f);
+            // Soft, slightly larger teardrops (clear without turning into harsh white lines)
+            const float len = (is_storm ? 0.56f : 0.42f) * (0.68f + fs * 0.55f);
             const float sx_tilt = slant_x * (0.80f + fs * 0.45f);
 
-            const float rx = fx * rain_area;
-            const float ry = fy * rain_area;
-            const float x = camera_pos_agent.mV[VX] + rx;
-            const float y = camera_pos_agent.mV[VY] + ry;
             const float z_norm = std::fmod(fz - t * (spd / rain_h), 1.0f);
             const float z_wrap = (z_norm < 0.0f) ? (z_norm + 1.0f) : z_norm;
             const float z = camera_pos_agent.mV[VZ] + (z_wrap - 0.35f) * rain_h;
+            // Align horizontal wind drift strictly with the raindrop streak angle (slope = dx / -dz)
+            const float wind_slope = slant_x;
+            float rx = std::fmod(fx * rain_area + (1.0f - z_wrap) * rain_h * wind_slope, rain_area);
+            if (rx >  rain_area * 0.5f) rx -= rain_area;
+            if (rx < -rain_area * 0.5f) rx += rain_area;
+            const float ry = fy * rain_area;
+            const float x = camera_pos_agent.mV[VX] + rx;
+            const float y = camera_pos_agent.mV[VY] + ry;
+            (void)sx_tilt;
 
             const float dist2 = rx * rx + ry * ry;
             if (dist2 < 0.85f * 0.85f) continue;
@@ -3172,14 +3753,15 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
             }
 
             const float dist = std::sqrt(dist2);
-            const float dist_fade = std::clamp(1.0f - dist / (rain_area * 0.58f), 0.24f, 1.0f);
-            const float head_a = (is_storm ? 0.88f : 0.74f) * (0.72f + 0.28f * fs) * dist_fade * (0.68f + 0.32f * day_bright);
-            const float half_w = (0.015f + fs * 0.010f) * (1.0f + dist * 0.055f);
-            const LLColor4U tail_c(LLColor4(0.78f * day_bright, 0.88f * day_bright, 0.98f * day_bright, head_a * 0.12f));
-            const LLColor4U head_c(LLColor4(0.88f * day_bright, 0.95f * day_bright, 1.00f * day_bright, head_a));
+            const float dist_fade = std::clamp(1.0f - dist / (rain_area * 0.58f), 0.18f, 1.0f);
+            const float head_a = (is_storm ? 0.44f : 0.32f) * (0.58f + 0.42f * fs) * dist_fade * (0.65f + 0.35f * day_bright);
+            const float half_w = (0.011f + fs * 0.007f) * (1.0f + dist * 0.035f);
+            const LLColor4U tail_c(LLColor4(0.72f * day_bright, 0.82f * day_bright, 0.92f * day_bright, head_a * 0.06f));
+            const LLColor4U head_c(LLColor4(0.80f * day_bright, 0.89f * day_bright, 0.97f * day_bright, head_a));
 
+            const float drop_dz = std::max(0.0f, z - z_bot);
             const LLVector3 p_top(x, y, z);
-            const LLVector3 p_bot(x + sx_tilt, y, z_bot);
+            const LLVector3 p_bot(x + drop_dz * wind_slope, y, z_bot);
             const LLVector3 hw = cam_right * half_w;
             const LLVector3 hw_t = cam_right * (half_w * 0.40f);
 
@@ -3200,23 +3782,31 @@ void renderWeatherParticles(double elapsed_seconds, const LLVector3& camera_pos_
         gGL.end();
 
         gGL.begin(LLRender::LINES);
-        const int splash_count = is_storm ? 110 : 72;
-        const float splash_area = 24.0f;
+        const int splash_count = is_storm ? 42 : 24;
+        const float splash_area = 26.0f;
         for (int s = 0; s < splash_count; ++s)
         {
-            const float ph_raw = std::fmod(t * 2.4f + static_cast<float>(s) * 0.1731f, 1.0f);
-            const int cycle = static_cast<int>(std::floor(t * 2.4f + static_cast<float>(s) * 0.1731f));
+            const float seed_s = std::sin(static_cast<float>(s) * 91.731f) * 43758.5453f;
+            const float fs = seed_s - std::floor(seed_s);
+            const float rate_s = 1.1f + fs * 1.4f;
+            const float ph_tot = t * rate_s + fs * 17.3f;
+            const float ph_raw = std::fmod(ph_tot, 1.0f);
+            const int cycle = static_cast<int>(std::floor(ph_tot));
+            const float gate_v = std::sin(static_cast<float>(s * 19 + cycle * 43) * 12.9898f) * 43758.5453f;
+            if ((gate_v - std::floor(gate_v)) < 0.32f) continue; // random gaps so ripples are not metronomic
             const float h1 = std::sin(static_cast<float>(s * 31 + cycle * 17) * 12.9898f) * 43758.5453f;
             const float h2 = std::sin(static_cast<float>(s * 47 + cycle * 23) * 78.233f) * 24634.6345f;
+            const float h3 = std::sin(static_cast<float>(s * 59 + cycle * 13) * 39.425f) * 19371.1234f;
+            const float fr3 = h3 - std::floor(h3);
             const float sx = camera_pos_agent.mV[VX] + ((h1 - std::floor(h1)) - 0.5f) * splash_area;
             const float sy = camera_pos_agent.mV[VY] + ((h2 - std::floor(h2)) - 0.5f) * splash_area;
             const float sz = sampleRoofTopZ(sx, sy);
             if (sz < -1e4f) continue;
 
-            const float alpha = (1.0f - ph_raw) * (is_storm ? 0.42f : 0.32f) * (0.45f + 0.55f * day_bright);
-            const LLColor4U scol(LLColor4(0.76f * day_bright, 0.86f * day_bright, 0.94f * day_bright, alpha));
-            const float r = 0.025f + ph_raw * 0.15f;
-            const float z0 = sz + 0.025f;
+            const float alpha = (1.0f - ph_raw) * (is_storm ? 0.26f : 0.18f) * (0.45f + 0.55f * day_bright);
+            const LLColor4U scol(LLColor4(0.74f * day_bright, 0.84f * day_bright, 0.92f * day_bright, alpha));
+            const float r = 0.02f + ph_raw * (0.09f + fr3 * 0.14f);
+            const float z0 = sz + 0.022f;
             constexpr int kRing = 8;
             for (int k = 0; k < kRing; ++k)
             {
@@ -3276,6 +3866,8 @@ void InRealmSlHostBridge::updateSurfaceWalk()
 void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
 {
     flushPendingSystemTips();
+    // Also let any deferred fetch remain cleared (immediate prefetch now handles login parallel load)
+    deferredInitialFetch().active = false;
     const bool active = (controller_.mode() == ViewerRenderMode::InRealmParcelMode);
     updateFloorStreamAudio(elapsed_seconds, active);
     std::array<float, 3> cam{camera_pos_agent.mV[VX], camera_pos_agent.mV[VY], camera_pos_agent.mV[VZ]};
@@ -3405,11 +3997,9 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
         controller_.waterRenderer().renderWaterLayers(elapsed_seconds, cam);
     }
 
-    // Outdoor SL floors: render reflective rain puddles OR soft winter/snow cover (automatically stays dry/clear under roofs!)
+    // Outdoor SL floors: render reflective rain puddles OR soft snow cover ONLY when weather is Snow (Winter != automatic snow!)
     const auto& cur_env = liveEnvState();
-    const float snow_amount = (cur_env.weather_mode == 3)
-        ? 1.0f
-        : ((cur_env.season_mode == 3) ? std::clamp(getInRealmGlbSeasonStrength(), 0.0f, 1.0f) : 0.0f);
+    const float snow_amount = (cur_env.weather_mode == 3) ? 1.0f : 0.0f;
     if (wetness > 0.02f || snow_amount > 0.02f)
     {
         std::vector<SlRoofOccluder> roofs;
@@ -3452,10 +4042,14 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
             floor_obbs.push_back(-rf.sin_ny);
             floor_obbs.push_back(0.0f);
 
+            // Prefer ground floors near avatar feet (never let a high house roof steal the global reflection plane!)
+            const float av_z_p = gAgent.getPositionAgent().mV[VZ];
+            const bool near_ground = (rf.top_z >= av_z_p - 2.0f && rf.top_z <= av_z_p + 1.5f);
             const float d2 = (rf.cx - cam[0]) * (rf.cx - cam[0]) + (rf.cy - cam[1]) * (rf.cy - cam[1]);
-            if (d2 < nearest_d2)
+            const float eff_d2 = near_ground ? d2 : (d2 + 100000.0f);
+            if (eff_d2 < nearest_d2)
             {
-                nearest_d2 = d2;
+                nearest_d2 = eff_d2;
                 nearest_floor_z = rf.top_z;
             }
         }
@@ -3467,8 +4061,8 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
             int f_vp_w = vp_w, f_vp_h = vp_h;
             if (snow_amount <= 0.02f && (!has_water || std::fabs(nearest_floor_z - water_z) > 1.2f))
             {
+                // Keep SL floor reflection local — do NOT overwrite the global lake/ocean planar reflection texture!
                 floor_refl_tex = scene_builder_.renderPlanarReflection(cam, nearest_floor_z, f_vp_w, f_vp_h);
-                setInRealmPlanarReflectionTex(floor_refl_tex, f_vp_w, f_vp_h);
             }
             renderInRealmSlFloorPuddles(
                 floor_obbs.data(), floor_count,
@@ -3619,8 +4213,10 @@ std::string extractErrorDetailFromLLSD(const LLSD& res, const LLCore::HttpStatus
 
 bool InRealmSlHostBridge::canCurrentUserModifyScene() const
 {
-    // Fail-closed: must have a bound Viewer Key, must be in an active Rezzed InRealm scene,
-    // and the current logged-in avatar must match the scene's owner_avatar_uuid.
+    // Fail-closed:
+    // - Must have a bound Viewer Key and be in an active Rezzed InRealm scene.
+    // - Public scenes: ONLY Creators can view/modify scene items.
+    // - Private scenes: the owning avatar (User or Creator) can view/modify scene items.
     const std::string secret = gSavedSettings.getString("InRealmViewerSecret");
     if (secret.empty())
     {
@@ -3630,6 +4226,10 @@ bool InRealmSlHostBridge::canCurrentUserModifyScene() const
         scene_builder_.currentCloudSceneId().empty())
     {
         return false;
+    }
+    if (current_scene_is_public_)
+    {
+        return current_user_is_creator_;
     }
     if (activeSceneOwnerUuid().empty())
     {
@@ -3682,21 +4282,35 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         LLStringUtil::toLower(lower_verb);
 
         // Allow personal viewer toggles, screen filters, and payment/parcel actions for everyone;
-        // FAIL-CLOSED: lock ALL Sky, Water, Land (Desert/Grass/Stream/etc.), Stream, Save, and Builder
-        // controls strictly to the authorized paid owner of the currently rezzed scene!
+        // FAIL-CLOSED:
+        // - "builder" (viewing/editing scene items) follows canCurrentUserModifyScene()
+        //   (Creators for public scenes; owning User/Creator for private scenes).
+        // - Environment commands (Sky/Water/Land/Stream/Save) require the parcel's active scene owner.
         const bool is_unrestricted_cmd =
             (lower_verb == "on" || lower_verb == "off" ||
              lower_verb == "filter" || lower_verb == "filter_strength" ||
              lower_verb == "direct_pay" || lower_verb == "change_parcel" || lower_verb == "pay_parcel");
-        if (!is_unrestricted_cmd && !canCurrentUserModifyScene())
-        {
-            showSystemTipSafe("InRealm: Unauthorized — only the paid owner of this rezzed scene can modify Sky, Water, Land, or Objects.");
-            return true;
-        }
-
+        const std::string self_id = gAgent.getID().asString();
+        const bool is_parcel_scene_owner =
+            !gSavedSettings.getString("InRealmViewerSecret").empty() &&
+            controller_.mode() == ViewerRenderMode::InRealmParcelMode &&
+            !scene_builder_.currentCloudSceneId().empty() &&
+            !activeSceneOwnerUuid().empty() &&
+            !self_id.empty() &&
+            LLStringUtil::compareInsensitive(activeSceneOwnerUuid(), self_id) == 0;
         if (lower_verb == "builder")
         {
+            if (!canCurrentUserModifyScene())
+            {
+                showSystemTipSafe("InRealm: Only Creators can view or edit Public Scene items. Use a Private Scene to view and edit items.");
+                return true;
+            }
             LLFloaterReg::toggleInstance("inrealm_scene_builder");
+            return true;
+        }
+        if (!is_unrestricted_cmd && !is_parcel_scene_owner && !canCurrentUserModifyScene())
+        {
+            showSystemTipSafe("InRealm: Unauthorized — only the paid owner of this rezzed scene can modify Sky, Water, Land, or Objects.");
             return true;
         }
         float val = 0.0f;
@@ -3979,6 +4593,15 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) liveEnvState().star_density = std::clamp(val, 0.0f, 2.0f);
             return true;
         }
+        if (lower_verb == "haze" || verb == "雾霾")
+        {
+            if (iss >> val)
+            {
+                liveEnvState().haze_density = std::clamp(val, 0.0f, 1.0f);
+                setInRealmHaze(liveEnvState().haze_density, liveEnvState().horizon_rgb);
+            }
+            return true;
+        }
         if (lower_verb == "save_env" || lower_verb == "save_private" || lower_verb == "save_public")
         {
             const bool is_private_save = (lower_verb == "save_private" || lower_verb == "save_public");
@@ -4066,8 +4689,18 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["stars"] = env.star_density;
             es["aurora"] = env.aurora_intensity;
             es["filter_strength"] = env.filter_strength;
+            es["haze"] = env.haze_density;
             es["weather_mode"] = env.weather_mode;
             es["season_mode"] = env.season_mode;
+            es["auto_day_night"] = env.auto_day_night ? 1 : 0;
+            es["auto_weather"] = env.auto_weather ? 1 : 0;
+            es["auto_season"] = env.auto_season ? 1 : 0;
+            es["auto_cycle_mode"] = 3;
+            es["location_name"] = env.location_name;
+            es["location_lat"] = env.location_lat;
+            es["location_lon"] = env.location_lon;
+            es["location_valid"] = env.location_valid ? 1 : 0;
+            es["location_utc_offset_sec"] = env.location_utc_offset_sec;
             es["season_strength"] = getInRealmGlbSeasonStrength();
             es["season_color_seed"] = getInRealmGlbSeasonColorSeed();
             es["grass_density"] = getInRealmGrassDensity();
@@ -4108,6 +4741,20 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             payload["rotation_yaw_deg"] = yaw_deg;
             payload["audio_stream_url"] = stream_url;
             payload["env_settings"] = std::move(es);
+            if (!is_private_save)
+            {
+                auto current_items = scene_builder_.itemsSnapshot();
+                if (!current_items.empty())
+                {
+                    boost::json::array keep_ids;
+                    for (const auto& it : current_items)
+                    {
+                        if (it.id.rfind("plantpack:", 0) == 0) continue; // exclude private plant pack items
+                        keep_ids.push_back(boost::json::value(it.id));
+                    }
+                    payload["keep_model_ids"] = std::move(keep_ids);
+                }
+            }
             auto builder_items = is_private_save ? scene_builder_.itemsSnapshot() : std::vector<SceneBuilderItem>{};
 
             std::string api_base = live_api;
@@ -4376,12 +5023,213 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             floorState().last_audio_check_sec = -1.0;
             return true;
         }
+        if (lower_verb == "auto" || verb == "自动")
+        {
+            std::string sub;
+            if (iss >> sub)
+            {
+                LLStringUtil::toLower(sub);
+                LiveEnvState& env = liveEnvState();
+                if (sub == "location" || sub == "city" || sub == "loc")
+                {
+                    std::string rest;
+                    std::getline(iss, rest);
+                    LLStringUtil::trim(rest);
+                    const bool by_ip = rest.empty();
+                    env.location_name = by_ip ? "" : rest;
+                    env.location_valid = false; // wait until geocode/IP succeeds before tick fetches weather
+                    env.location_next_refresh_sec = -1.0;
+                    env.auto_day_night = true;
+                    env.auto_weather = true;
+                    env.auto_season = true;
+                    env.location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + rest + "...");
+                    if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                    {
+                        if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+                            st->setText(env.location_status);
+                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(true);
+                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(true);
+                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(true);
+                    }
+                    // Force fresh geocode (or IP lookup when empty)
+                    auto urlEncode = [](const std::string& s) -> std::string {
+                        std::string out;
+                        out.reserve(s.size() * 3);
+                        static const char* kHex = "0123456789ABCDEF";
+                        for (unsigned char c : s)
+                        {
+                            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                c == '-' || c == '_' || c == '.' || c == '~')
+                                out.push_back(static_cast<char>(c));
+                            else
+                            {
+                                out.push_back('%');
+                                out.push_back(kHex[(c >> 4) & 0xF]);
+                                out.push_back(kHex[c & 0xF]);
+                            }
+                        }
+                        return out;
+                    };
+                    const std::string geo_url = by_ip
+                        ? "https://ipapi.co/json/"
+                        : ("https://geocoding-api.open-meteo.com/v1/search?name=" + urlEncode(rest) + "&count=1&format=json");
+                    LLCoros::instance().launch("InRealmSyncLocationCmdCoro", [geo_url, rest, by_ip]() {
+                        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+                        options->setFollowRedirects(true);
+                        options->setRetries(1);
+                        options->setTimeout(15);
+                        LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+                            std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSyncLocationCmd", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+                        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+                        headers->append("Accept", "application/json");
+                        LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+                        LLSD geo_res = adapter->getRawAndSuspend(req, geo_url, options, headers);
+                        LLCore::HttpStatus geo_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                            geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                        auto setStatus = [](const std::string& msg) {
+                            liveEnvState().location_status = msg;
+                            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                            {
+                                if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+                                    st->setText(msg);
+                            }
+                        };
+                        double lat = 0.0, lon = 0.0;
+                        std::string display_name = rest;
+                        bool geo_ok = false;
+                        auto parseOmGeo = [&](const LLSD& res) -> bool {
+                            LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                                res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                            if (!st) return false;
+                            try
+                            {
+                                const auto& bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                                if (!jv.is_object() || !jv.as_object().if_contains("results") ||
+                                    !jv.as_object().at("results").is_array() || jv.as_object().at("results").as_array().empty())
+                                    return false;
+                                const auto& r0 = jv.as_object().at("results").as_array()[0].as_object();
+                                lat = static_cast<double>(json_get_float(r0, "latitude", 0.0f));
+                                lon = static_cast<double>(json_get_float(r0, "longitude", 0.0f));
+                                const std::string nm = json_get_string(r0, "name", rest);
+                                const std::string cc = json_get_string(r0, "country_code", "");
+                                display_name = cc.empty() ? nm : (nm + ", " + cc);
+                                return true;
+                            }
+                            catch (...) { return false; }
+                        };
+                        if (by_ip)
+                        {
+                            LLCore::HttpStatus geo_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                                geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                            if (geo_st)
+                            {
+                                try
+                                {
+                                    const auto& bin = geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                    auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                                    if (jv.is_object())
+                                    {
+                                        const auto& ro = jv.as_object();
+                                        lat = static_cast<double>(json_get_float(ro, "latitude", 0.0f));
+                                        lon = static_cast<double>(json_get_float(ro, "longitude", 0.0f));
+                                        if (std::fabs(lat) >= 0.0001 || std::fabs(lon) >= 0.0001)
+                                        {
+                                            const std::string nm = json_get_string(ro, "city", "");
+                                            const std::string cc = json_get_string(ro, "country_code", "");
+                                            display_name = !nm.empty() ? (cc.empty() ? nm : (nm + ", " + cc)) : (cc.empty() ? "IP Location" : cc);
+                                            geo_ok = true;
+                                        }
+                                    }
+                                }
+                                catch (...) {}
+                            }
+                        }
+                        else
+                        {
+                            geo_ok = parseOmGeo(geo_res);
+                            if (!geo_ok)
+                            {
+                                LLSD zh_res = adapter->getRawAndSuspend(req, geo_url + "&language=zh", options, headers);
+                                geo_ok = parseOmGeo(zh_res);
+                            }
+                            if (!geo_ok)
+                            {
+                                const std::string nom_url =
+                                    "https://nominatim.openstreetmap.org/search?q=" +
+                                    geo_url.substr(geo_url.find("name=") + 5, geo_url.find("&count=") - (geo_url.find("name=") + 5)) +
+                                    "&format=json&limit=1";
+                                LLCore::HttpHeaders::ptr_t nom_hdr = std::make_shared<LLCore::HttpHeaders>();
+                                nom_hdr->append("Accept", "application/json");
+                                nom_hdr->append("User-Agent", "InRealmViewer/1.0");
+                                LLSD nom_res = adapter->getRawAndSuspend(req, nom_url, options, nom_hdr);
+                                LLCore::HttpStatus nom_st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+                                    nom_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+                                if (nom_st)
+                                {
+                                    try
+                                    {
+                                        const auto& bin = nom_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+                                        auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
+                                        if (jv.is_array() && !jv.as_array().empty() && jv.as_array()[0].is_object())
+                                        {
+                                            const auto& r0 = jv.as_array()[0].as_object();
+                                            const std::string s_lat = json_get_string(r0, "lat", "");
+                                            const std::string s_lon = json_get_string(r0, "lon", "");
+                                            if (!s_lat.empty() && !s_lon.empty())
+                                            {
+                                                lat = std::atof(s_lat.c_str());
+                                                lon = std::atof(s_lon.c_str());
+                                                const std::string nm = json_get_string(r0, "name", rest);
+                                                display_name = nm.empty() ? rest : nm;
+                                                geo_ok = true;
+                                            }
+                                        }
+                                    }
+                                    catch (...) {}
+                                }
+                            }
+                        }
+                        if (!geo_ok)
+                        {
+                            setStatus(by_ip ? "IP 定位失败，请手动填写城市名" : ("未找到城市: " + rest));
+                            return;
+                        }
+                        LiveEnvState& e = liveEnvState();
+                        e.location_name = display_name;
+                        e.location_lat = lat;
+                        e.location_lon = lon;
+                        e.location_valid = true;
+                        e.location_next_refresh_sec = -1.0; // triggers immediate weather fetch on next frame
+                        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                        {
+                            if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                                ed->setText(display_name);
+                        }
+                        setStatus("已定位 " + display_name + "，正在拉取天气...");
+                    });
+                    return true;
+                }
+                std::string arg;
+                if (iss >> arg)
+                {
+                    LLStringUtil::toLower(arg);
+                    const bool on = (arg == "1" || arg == "on" || arg == "true" || arg == "开");
+                    if (sub == "day" || sub == "day_night") env.auto_day_night = on;
+                    else if (sub == "weather") env.auto_weather = on;
+                    else if (sub == "season") env.auto_season = on;
+                    else if (sub == "mode") env.auto_cycle_mode = 3;
+                }
+            }
+            return true;
+        }
         if (lower_verb == "time" || verb == "时间")
         {
             std::string name;
             if (iss >> name)
             {
                 LLStringUtil::toLower(name);
+                liveEnvState().auto_day_night = false;
                 applyTimeOfDay(name);
             }
             return true;
@@ -4392,6 +5240,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> name)
             {
                 LLStringUtil::toLower(name);
+                liveEnvState().auto_weather = false;
                 applyWeatherMode(name);
             }
             return true;
@@ -4402,6 +5251,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> name)
             {
                 LLStringUtil::toLower(name);
+                liveEnvState().auto_season = false;
                 applySeasonMode(name);
             }
             return true;
@@ -4923,13 +5773,13 @@ void pollTrialStatusIfNeeded(InRealmSlHostBridge* bridge, double elapsed_seconds
                 if (json_get_bool(tr, "warn_1min", false) && !s_trial_warned_this_session)
                 {
                     s_trial_warned_this_session = true;
-                    showSystemTipSafe("InRealm: Free 5-min trial ends in under 1 minute and will auto-derez. Click 'Pay for This Parcel' to keep using scenes!");
+                    showSystemTipSafe("InRealm: Your 1-week free trial is ending soon and will auto-derez. Click 'Pay for InRealm Scene' to keep using public scenes!");
                 }
                 if (json_get_bool(tr, "in_cooldown", false))
                 {
                     s_trial_warned_this_session = false;
                     bridge->onAgentParcelChanged();
-                    showSystemTipSafe("InRealm: Free 5-min trial ended and scene auto-derezzed. Pay to continue now, or try again in 2 hours.");
+                    showSystemTipSafe("InRealm: Your 1-week free trial has ended and the scene auto-derezzed. Click 'Pay for InRealm Scene' to continue.");
                 }
             }
         }
@@ -4953,8 +5803,8 @@ void InRealmSlHostBridge::fetchScenesListAsync(
         LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
             std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmFetchScenes", LLCore::HttpRequest::DEFAULT_POLICY_ID);
 
-        // If no Viewer Key is saved locally, try auto-recovering it for already-paid avatars
-        // (backend strictly returns 403 for unpaid accounts).
+        // If no Viewer Key is saved locally, auto-sync it for paid avatars or issue a
+        // one-time 1-week free trial key for public scenes on first open.
         if (gSavedSettings.controlExists("InRealmViewerSecret") &&
             gSavedSettings.getString("InRealmViewerSecret").empty())
         {
@@ -4973,7 +5823,13 @@ void InRealmSlHostBridge::fetchScenesListAsync(
                     auto sv = boost::json::parse(std::string(sbin.begin(), sbin.end()));
                     if (sv.is_object())
                     {
-                        std::string vk = json_get_string(sv.as_object(), "viewer_key", "");
+                        const auto& so = sv.as_object();
+                        std::string vk = json_get_string(so, "viewer_key", "");
+                        const bool is_paid = json_get_bool(so, "paid", false);
+                        if (const auto* cr = so.if_contains("is_creator"); cr && cr->is_bool())
+                        {
+                            InRealmSlHostBridge::getInstance()->current_user_is_creator_ = cr->as_bool();
+                        }
                         if (!vk.empty())
                         {
                             gSavedSettings.setString("InRealmViewerSecret", vk);
@@ -4985,11 +5841,21 @@ void InRealmSlHostBridge::fetchScenesListAsync(
                                     key_input->setText(vk);
                                 }
                             }
-                            LL_INFOS("InRealm") << "Auto-synced Viewer Key for paid avatar." << LL_ENDL;
+                            if (!is_paid)
+                            {
+                                showSystemTipSafe("InRealm: 1-week free trial key activated for public scenes!");
+                            }
+                            LL_INFOS("InRealm") << "Auto-synced Viewer Key (paid=" << (is_paid ? "true" : "false") << ")." << LL_ENDL;
                         }
                     }
                 }
                 catch (...) {}
+            }
+            else if (sync_st.getType() == 403)
+            {
+                const std::string detail = extractErrorDetailFromLLSD(sync_res, sync_st);
+                if (callback) callback(false, {}, detail);
+                return;
             }
         }
 
@@ -5019,6 +5885,10 @@ void InRealmSlHostBridge::fetchScenesListAsync(
             if (v.is_object())
             {
                 const auto& root = v.as_object();
+                if (const auto* cr = root.if_contains("is_creator"); cr && cr->is_bool())
+                {
+                    InRealmSlHostBridge::getInstance()->current_user_is_creator_ = cr->as_bool();
+                }
                 if (const auto* auth_val = root.if_contains("authorized"); auth_val && auth_val->is_bool() && !auth_val->as_bool())
                 {
                     if (callback) callback(false, {}, "Avatar '" + sl_username + "' is not authorized for InRealm scenes.");

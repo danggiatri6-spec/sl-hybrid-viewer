@@ -98,10 +98,13 @@
             <button height="22" label="Save" layout="topleft" left="236" name="btn_save_inrealm_secret" top="165" width="58">
                 <button.commit_callback function="InRealm.SaveAccessKey" />
             </button>
-            <button height="26" image_color="0.06 0.68 0.72 1" label="Rez Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_rez_scene" top="194" width="284">
+            <button height="26" image_color="0.06 0.68 0.72 1" label="Rez Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_rez_scene" top="194" width="138">
                 <button.commit_callback function="InRealm.RezScene" />
             </button>
-            <button height="24" image_color="0.82 0.52 0.12 1" label="Pay for InRealm Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_pay_for_parcel" top="226" width="284">
+            <button height="26" image_color="0.14 0.60 0.34 1" label="私人植物布景" label_color="1 1 1 1" layout="topleft" left="154" name="btn_open_plant_pack" top="194" width="140">
+                <button.commit_callback function="InRealm.OpenPlantPack" />
+            </button>
+            <button height="24" image_color="0.82 0.52 0.12 1" label="Pay for InRealm Scene (Basic L$25 / Full L$65)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_pay_for_parcel" top="226" width="284">
                 <button.commit_callback function="InRealm.PayForParcel" />
             </button>
             <text follows="left|top" height="18" layout="topleft" left="10" name="txt_scene_tab_status" top="258" width="284">Click Refresh to load scenes</text>

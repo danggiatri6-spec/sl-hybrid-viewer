@@ -182,9 +182,11 @@ void randomizeInRealmGrassSeed();
 void setInRealmGrassSeed(int seed);
 int getInRealmGrassSeed();
 
-// Rain wetness (0..1) + planar reflection texture for wet ground puddles
+// Rain wetness (0..1) + weather snow cover (0..1, ONLY when weather is Snow!) + planar reflection texture
 void setInRealmRainWetness(float wetness);
 float getInRealmRainWetness();
+void setInRealmWeatherSnow(float snow);
+float getInRealmWeatherSnow();
 void setInRealmPlanarReflectionTex(unsigned int tex_id, int vp_w, int vp_h);
 
 // Snow footprints (fade out & expire after 600 seconds / 10 minutes)

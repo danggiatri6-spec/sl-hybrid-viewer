@@ -14289,13 +14289,13 @@
     <key>MaxFPS</key>
     <map>
       <key>Comment</key>
-      <string>OBSOLETE UNUSED setting.</string>
+      <string>Maximum foreground frame rate limit (0 or negative = unlimited).</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>-1.0</real>
+      <real>60.0</real>
     </map>
     <key>ZoomDirect</key>
     <map>

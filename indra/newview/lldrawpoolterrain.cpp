@@ -26,6 +26,9 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "inrealm_sl_host_bridge.h"
+#include "llagent.h"
+#include "llparcel.h"
+#include "llviewerparcelmgr.h"
 
 #include "lldrawpoolterrain.h"
 
@@ -136,10 +139,6 @@ void LLDrawPoolTerrain::endDeferredPass(S32 pass)
 void LLDrawPoolTerrain::renderDeferred(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL; //LL_RECORD_BLOCK_TIME(FTM_RENDER_TERRAIN);
-    if (!hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderSlNativeTerrain())
-    {
-        return;
-    }
     if (mDrawFace.empty())
     {
         return;
@@ -178,10 +177,6 @@ void LLDrawPoolTerrain::endShadowPass(S32 pass)
 void LLDrawPoolTerrain::renderShadow(S32 pass)
 {
     LL_PROFILE_ZONE_SCOPED_CATEGORY_DRAWPOOL; //LL_RECORD_BLOCK_TIME(FTM_SHADOW_TERRAIN);
-    if (!hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderSlNativeTerrain())
-    {
-        return;
-    }
     if (mDrawFace.empty())
     {
         return;
@@ -197,10 +192,37 @@ void LLDrawPoolTerrain::drawLoop()
 {
     if (!mDrawFace.empty())
     {
+        // InRealm rule:
+        // - If only Private Scene (no Public Scene) -> shouldRenderSlNativeTerrain() == true -> render ALL SL terrain.
+        // - If Public InRealm Scene is active -> hide SL terrain OUTSIDE current parcel, KEEP SL terrain INSIDE current parcel.
+        const bool clip_to_parcel = !hybridworld::inrealm::InRealmSlHostBridge::getInstance()->shouldRenderSlNativeTerrain();
+        LLViewerRegion* agent_region = clip_to_parcel ? gAgent.getRegion() : nullptr;
+        LLParcel* parcel = (clip_to_parcel && LLViewerParcelMgr::getInstance())
+            ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
+        const LLVector3 pmin = parcel ? parcel->getAABBMin() : LLVector3::zero;
+        const LLVector3 pmax = parcel ? parcel->getAABBMax() : LLVector3::zero;
+        const bool has_parcel_aabb = parcel && (pmax.mV[VX] > pmin.mV[VX] + 0.5f) && (pmax.mV[VY] > pmin.mV[VY] + 0.5f);
+
         for (std::vector<LLFace*>::iterator iter = mDrawFace.begin();
              iter != mDrawFace.end(); iter++)
         {
             LLFace *facep = *iter;
+            if (clip_to_parcel)
+            {
+                LLDrawable* drawablep = facep ? facep->getDrawable() : nullptr;
+                LLViewerRegion* face_region = drawablep ? drawablep->getRegion() : nullptr;
+                if (!agent_region || face_region != agent_region || !has_parcel_aabb)
+                {
+                    continue;
+                }
+                const F32* fmin = facep->mExtents[0].getF32ptr();
+                const F32* fmax = facep->mExtents[1].getF32ptr();
+                if (fmax[0] < pmin.mV[VX] || fmin[0] > pmax.mV[VX] ||
+                    fmax[1] < pmin.mV[VY] || fmin[1] > pmax.mV[VY])
+                {
+                    continue;
+                }
+            }
 
             llassert(gGL.getMatrixMode() == LLRender::MM_MODELVIEW);
             LLRenderPass::applyModelMatrix(&facep->getDrawable()->getRegion()->mRenderMatrix);

@@ -25,6 +25,13 @@
  */
 
 #include "llviewerprecompiledheaders.h"
+#include <chrono>
+#include <thread>
+#ifdef _WIN32
+// InRealm: Global UCRT heap override via mimalloc.dll + mimalloc-redirect.dll (reduces fragmentation & memory spikes)
+#pragma comment(lib, "J:/sl-hybrid-viewer/build-vc170-64/mimalloc-build/Release/mimalloc.lib")
+#pragma comment(linker, "/include:mi_version")
+#endif
 
 #include "llappviewer.h"
 
@@ -1684,6 +1691,39 @@ bool LLAppViewer::doFrame()
                     }
                     // also pause worker threads during this wait period
                     LLAppViewer::getTextureCache()->pause();
+                }
+            }
+
+            else if (!LLApp::isExiting())
+            {
+                // InRealm: Independent foreground FPS limiter (Firestorm-style smooth frame pacing, default 60 FPS)
+                static LLCachedControl<F32> s_max_fps(gSavedSettings, "MaxFPS", 60.0f);
+                const F32 limit_fps = s_max_fps;
+                if (limit_fps >= 15.0f && limit_fps <= 300.0f)
+                {
+                    using clock = std::chrono::steady_clock;
+                    static auto s_next_frame = clock::now();
+                    const auto frame_period = std::chrono::duration_cast<clock::duration>(
+                        std::chrono::duration<double>(1.0 / static_cast<double>(limit_fps)));
+                    const auto now = clock::now();
+                    if (now < s_next_frame)
+                    {
+                        const auto remain_ms = std::chrono::duration_cast<std::chrono::milliseconds>(s_next_frame - now).count();
+                        if (remain_ms >= 2)
+                        {
+                            ms_sleep(static_cast<U32>(remain_ms - 1));
+                        }
+                        while (clock::now() < s_next_frame)
+                        {
+                            std::this_thread::yield();
+                        }
+                        s_next_frame += frame_period;
+                    }
+                    else
+                    {
+                        // Avoid burst catch-up after a slow frame
+                        s_next_frame = now + frame_period;
+                    }
                 }
             }
 

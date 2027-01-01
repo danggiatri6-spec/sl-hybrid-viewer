@@ -93,6 +93,7 @@ public:
     );
     std::string currentSceneTitle() const { return current_scene_title_; }
     bool isCurrentScenePublic() const { return current_scene_is_public_; }
+    bool isCurrentUserCreator() const { return current_user_is_creator_; }
     void setSurfaceWalkEnabled(bool enabled) { surface_walk_enabled_ = enabled; }
     bool isSurfaceWalkEnabled() const { return surface_walk_enabled_; }
     void updateSurfaceWalk();
@@ -139,6 +140,7 @@ private:
     InRealmSceneBuilder scene_builder_;
     std::string current_scene_title_;
     bool current_scene_is_public_{false};
+    bool current_user_is_creator_{false};
     bool surface_walk_enabled_{true};
 };
 

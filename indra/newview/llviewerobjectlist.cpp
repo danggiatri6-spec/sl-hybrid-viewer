@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewerobjectlist.h"
+#include "inrealm/inrealm_derender_blacklist.h"
 
 #include "message.h"
 #include "llfasttimer.h"
@@ -1893,6 +1894,12 @@ LLViewerObject *LLViewerObjectList::createObject(const LLPCode pcode, LLViewerRe
     }
 
     LL_DEBUGS("ObjectUpdate") << "createObject creating " << fullid << LL_ENDL;
+
+    if (pcode != LL_PCODE_LEGACY_AVATAR &&
+        InRealmDerenderBlacklist::instance().isBlacklisted(fullid))
+    {
+        return NULL;
+    }
 
     LLViewerObject *objectp = LLViewerObject::createObject(fullid, pcode, regionp);
     if (!objectp)

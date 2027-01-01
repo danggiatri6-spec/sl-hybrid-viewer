@@ -93,6 +93,8 @@ struct GlbRenderState {
     GLint u_clip_water_z = -1;
     GLint u_cam_pos = -1;
     GLint u_rain_wetness = -1;
+    GLint u_haze_density = -1;
+    GLint u_haze_color = -1;
     GLint u_planar_refl = -1;
     GLint u_has_planar_refl = -1;
     GLint u_viewport_size = -1;
@@ -110,6 +112,9 @@ struct GlbRenderState {
     int refl_w = 0;
     int refl_h = 0;
     float rain_wetness = 0.0f;
+    float weather_snow = 0.0f;
+    float haze_density = 0.0f;
+    float haze_color[3] = {0.42f, 0.62f, 0.78f};
     GLuint ext_planar_refl_tex = 0;
     int ext_planar_vp_w = 0;
     int ext_planar_vp_h = 0;
@@ -213,6 +218,8 @@ uniform float u_water_z;
 uniform float u_clip_water_z;
 uniform vec3 u_cam_pos;
 uniform float u_rain_wetness;
+uniform float u_haze_density;
+uniform vec3 u_haze_color;
 uniform sampler2D u_planar_refl;
 uniform int u_has_planar_refl;
 uniform vec2 u_viewport_size;
@@ -309,10 +316,11 @@ void main() {
             chromaMatched = mix(chromaMatched, chromaMatched * vec3(0.76, 1.08, 0.78), 0.55);
         }
         albedo = mix(base_albedo, chromaMatched, s_str);
-        if (u_snow_dust > 0.01 && s_str > 0.005) {
-            float snowThreshLo = mix(0.92, 0.05, s_str);
-            float snowThreshHi = mix(1.00, 0.62, s_str);
-            float topSnow = smoothstep(snowThreshLo, snowThreshHi, abs(n.z) * 0.55 + leafLum * 0.55) * u_snow_dust * s_str;
+        if (u_snow_dust > 0.01) {
+            float sd = clamp(u_snow_dust, 0.0, 1.0);
+            float snowThreshLo = mix(0.92, 0.05, sd);
+            float snowThreshHi = mix(1.00, 0.62, sd);
+            float topSnow = smoothstep(snowThreshLo, snowThreshHi, abs(n.z) * 0.55 + leafLum * 0.55) * sd;
             vec3 snow_lin = vec3(0.21, 0.24, 0.28);
             albedo = mix(albedo, snow_lin, clamp(topSnow, 0.0, 0.86));
         }
@@ -350,16 +358,22 @@ void main() {
                 float tLum = max(dot(autumnGrass, vec3(0.2126, 0.7152, 0.0722)), 0.015);
                 albedo = mix(albedo, autumnGrass * (baseLum / tLum), grassMask * s_str * mix(0.70, 0.96, patchNoise));
             } else if (u_season_mode == 3 && s_str > 0.005) {
-                vec3 dormant = mix(albedo, vec3(dot(albedo, vec3(0.3, 0.55, 0.15))) * vec3(0.65, 0.64, 0.62), grassMask * s_str * 0.80);
+                // Winter != automatic snow: dormant muted olive-tan grass instead of white snow!
+                vec3 dormant = mix(albedo, vec3(dot(albedo, vec3(0.30, 0.55, 0.15))) * vec3(0.76, 0.70, 0.54), grassMask * s_str * 0.78);
+                albedo = dormant;
+            }
+            if (u_snow_dust > 0.01) {
+                float sd = clamp(u_snow_dust, 0.0, 1.0);
                 vec3 snowCol = vec3(0.19, 0.22, 0.26);
-                float upSlope = smoothstep(mix(0.92, 0.36, s_str), mix(0.99, 0.82, s_str), n.z);
-                float snowMask = clamp(upSlope * mix(0.65, 0.92, grassMask) * s_str, 0.0, 0.90);
-                albedo = mix(dormant, snowCol, snowMask);
+                float upSlope = smoothstep(mix(0.92, 0.36, sd), mix(0.99, 0.82, sd), n.z);
+                float snowMask = clamp(upSlope * mix(0.65, 0.92, grassMask) * sd, 0.0, 0.90);
+                albedo = mix(albedo, snowCol, snowMask);
             }
         } else if (u_foliage_kind == 5) {
-            // Rocks & boulders: NEVER change color in Spring/Summer/Autumn; only collect top snow in Winter
-            if (u_season_mode == 3 && s_str > 0.005) {
-                float topSnow = smoothstep(mix(0.95, 0.48, s_str), mix(1.00, 0.84, s_str), n.z) * s_str;
+            // Rocks & boulders stay natural rock unless weather is actively Snow!
+            if (u_snow_dust > 0.01) {
+                float sd = clamp(u_snow_dust, 0.0, 1.0);
+                float topSnow = smoothstep(mix(0.95, 0.48, sd), mix(1.00, 0.84, sd), n.z) * sd;
                 vec3 snowCol = vec3(0.19, 0.22, 0.26);
                 albedo = mix(albedo, snowCol, clamp(topSnow * 0.85, 0.0, 0.85));
             }
@@ -388,31 +402,44 @@ R"GLSL(
         if (u_rain_wetness > 0.01 && n.z > 0.65) {
             float up_mask = smoothstep(0.65, 0.88, n.z);
             float rw = clamp(u_rain_wetness, 0.0, 1.0) * up_mask;
-            // Wet darkened surface + crisp wet gloss
-            albedo *= mix(1.0, 0.66, rw * 0.85);
+            // Wet darkened surface + tight glossy highlight (never frosty white on rock tops)
+            albedo *= mix(1.0, 0.62, rw * 0.85);
             vec3 half_v = normalize(normalize(u_sun_dir) + view_dir);
-            wet_spec += pow(max(dot(n, half_v), 0.0), 64.0) * rw * 0.38;
+            wet_spec += pow(max(dot(n, half_v), 0.0), 160.0) * rw * 0.20;
 
-            // Natural rain puddles on flatter ground (n.z > 0.78) with animated raindrop ripples & mirror reflection
-            float pn = vnoise(v_world_pos.xy * 0.16) * 0.65 + vnoise(v_world_pos.xy * 0.48) * 0.35;
-            float puddle = smoothstep(0.34, 0.62, pn) * smoothstep(0.78, 0.92, n.z) * rw;
+            // Natural rain puddles on flatter ground (n.z > 0.84), visible across normal gameplay range
+            float dist_p = length(v_world_pos - u_cam_pos);
+            float puddle_dist_fade = 1.0 - smoothstep(55.0, 110.0, dist_p);
+            float pn = vnoise(v_world_pos.xy * 0.19) * 0.62 + vnoise(v_world_pos.xy * 0.48) * 0.38;
+            float puddle = smoothstep(0.42, 0.66, pn) * smoothstep(0.84, 0.95, n.z) * rw * puddle_dist_fade;
             if (puddle > 0.02) {
-                // Raindrop concentric ripple normal perturbation
-                vec2 rcell = floor(v_world_pos.xy * 1.45);
-                vec2 rlocal = fract(v_world_pos.xy * 1.45) - 0.5;
-                float rphase = fract(u_time_fs * 1.65 + hash21(rcell));
+                // Organic, randomly-jittered, clearly visible raindrop ripples
+                vec2 rgrid = v_world_pos.xy * 0.62;
+                vec2 rcell = floor(rgrid);
+                float cseed = hash21(rcell * 1.37 + vec2(4.1, 9.2));
+                float t_shift = u_time_fs * (0.62 + cseed * 0.68) + cseed * 23.0;
+                float t_cycle = floor(t_shift);
+                float r_active = step(0.78, hash21(rcell + vec2(t_cycle * 17.3, t_cycle * 11.7)));
+                vec2 rjitter = vec2(hash21(rcell + vec2(t_cycle * 2.1, 1.3)), hash21(rcell + vec2(3.7, t_cycle * 1.9))) - 0.5;
+                vec2 rlocal = fract(rgrid) - 0.5 - rjitter * 0.72;
+                float rphase = fract(t_shift);
+                float r_max = 0.18 + hash21(rcell + vec2(t_cycle, 5.9)) * 0.24;
                 float rdist = length(rlocal);
-                float ripple = sin((rdist - rphase * 0.45) * 42.0) * exp(-rdist * 6.0) * (1.0 - rphase) * puddle;
-                vec2 rn_xy = normalize(rlocal + vec2(1e-4)) * ripple * 0.026;
-                float fres = clamp(0.38 + 0.56 * pow(1.0 - max(dot(vec3(0.0, 0.0, 1.0), view_dir), 0.01), 2.2), 0.38, 0.94);
-                vec3 sky_puddle = mix(vec3(0.09, 0.14, 0.22), vec3(0.24, 0.34, 0.48), clamp(1.0 - abs(view_dir.z), 0.0, 1.0));
+                float ring = sin((rdist - rphase * r_max) * 34.0) * exp(-abs(rdist - rphase * r_max) * 14.0) * (1.0 - rphase);
+                float ripple = ring * r_active * smoothstep(r_max + 0.08, 0.03, rdist) * puddle * 1.15;
+                vec2 rn_xy = normalize(rlocal + vec2(1e-4)) * ripple * 0.022;
+                // Subtle sky tint when looking straight down (pr.a == 0) so close-up puddles still read as glossy wet water without looking snowy
+                float fres = clamp(0.36 + 0.52 * pow(1.0 - max(dot(vec3(0.0, 0.0, 1.0), view_dir), 0.01), 1.6), 0.36, 0.88);
+                vec3 sky_puddle = mix(vec3(0.024, 0.036, 0.056), vec3(0.062, 0.090, 0.132), clamp(1.0 - abs(view_dir.z), 0.0, 1.0));
+                float refl_hit = 0.0;
                 if (u_has_planar_refl > 0 && u_viewport_size.x > 1.0 && u_viewport_size.y > 1.0) {
-                    vec2 suv = clamp(gl_FragCoord.xy / u_viewport_size + rn_xy, vec2(0.002), vec2(0.998));
+                    vec2 suv = clamp(gl_FragCoord.xy / u_viewport_size + rn_xy * 0.45, vec2(0.002), vec2(0.998));
                     vec4 pr = texture(u_planar_refl, suv);
-                    sky_puddle = mix(sky_puddle, pr.rgb * 1.12, clamp(pr.a, 0.0, 1.0) * 0.95);
+                    refl_hit = clamp(pr.a, 0.0, 1.0);
+                    sky_puddle = mix(sky_puddle, pr.rgb * 1.18, refl_hit * 0.98);
                 }
-                puddle_refl = sky_puddle + vec3(0.18, 0.24, 0.32) * abs(ripple);
-                puddle_blend = clamp(puddle * fres * 0.92, 0.0, 0.86);
+                puddle_refl = sky_puddle + vec3(0.30, 0.36, 0.44) * abs(ripple);
+                puddle_blend = clamp(puddle * mix(fres * 0.62, max(fres, 0.82), refl_hit), 0.0, 0.90);
             }
         }
         // Vertical & steep surfaces (rocks, cliffs, walls, GLB glass): NO mirror reflection, only downward raindrop streaks!
@@ -484,8 +511,8 @@ R"GLSL(
         }
     }
 
-    // Disable wet/puddle specular glare completely in Winter/Snow
-    float snow_dampen = (u_season_mode == 3) ? (1.0 - clamp(u_season_strength, 0.0, 1.0)) : 1.0;
+    // Suppress wet/puddle specular glare only when snow is actually accumulating
+    float snow_dampen = 1.0 - clamp(u_snow_dust, 0.0, 1.0);
     wet_spec *= snow_dampen;
     puddle_blend *= snow_dampen;
 
@@ -496,6 +523,14 @@ R"GLSL(
              + pt_spec;
     puddle_refl = mix(puddle_refl * mix(0.22, 1.0, day_factor), puddle_refl, 0.35) + pt_spec * 1.25;
     lit = mix(lit, puddle_refl, puddle_blend);
+    if (u_haze_density > 0.001) {
+        // Keep near-field (within 30m) completely crisp; stronger atmospheric veil at high slider values (never white silhouettes)
+        float dist_h = max(length(v_world_pos - u_cam_pos) - 30.0, 0.0);
+        float haze_k = u_haze_density * 0.0085;
+        float fog = (1.0 - exp(-(dist_h * haze_k) * (dist_h * haze_k))) * 0.78;
+        vec3 haze_lin = pow(clamp(u_haze_color, 0.0, 1.0), vec3(2.2)) * 0.68;
+        lit = mix(lit, haze_lin, clamp(fog, 0.0, 0.78));
+    }
     lit = lit / (vec3(1.0) + 0.12 * lit);
     FragColor = vec4(lit, 1.0);
 }
@@ -561,6 +596,8 @@ bool ensureGlbShader() {
     st.u_clip_water_z = glGetUniformLocation(prog, "u_clip_water_z");
     st.u_cam_pos = glGetUniformLocation(prog, "u_cam_pos");
     st.u_rain_wetness = glGetUniformLocation(prog, "u_rain_wetness");
+    st.u_haze_density = glGetUniformLocation(prog, "u_haze_density");
+    st.u_haze_color = glGetUniformLocation(prog, "u_haze_color");
     st.u_planar_refl = glGetUniformLocation(prog, "u_planar_refl");
     st.u_has_planar_refl = glGetUniformLocation(prog, "u_has_planar_refl");
     st.u_viewport_size = glGetUniformLocation(prog, "u_viewport_size");
@@ -1134,21 +1171,21 @@ void getSeasonFoliageParams(int season_mode, int foliage_kind, SeasonFoliagePale
     if (foliage_kind == 1) { // Norway Spruce / Latschen Pine (warm olive-gold autumn tint so whole forest responds to Autumn)
         static const float kDark[4][3]  = {{0.055f,0.165f,0.086f},{0.047f,0.141f,0.078f},{0.245f,0.205f,0.055f},{0.043f,0.110f,0.094f}};
         static const float kLight[4][3] = {{0.231f,0.471f,0.220f},{0.184f,0.376f,0.204f},{0.620f,0.485f,0.140f},{0.153f,0.259f,0.235f}};
-        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.86f};
+        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.0f};
         std::memcpy(out.dark, kDark[s], sizeof(out.dark));
         std::memcpy(out.light, kLight[s], sizeof(out.light));
         out.snow_dust = kSnow[s];
     } else if (foliage_kind == 2) { // European Larch
         static const float kDark[4][3]  = {{0.188f,0.345f,0.094f},{0.137f,0.239f,0.078f},{0.541f,0.282f,0.031f},{0.259f,0.220f,0.188f}};
         static const float kLight[4][3] = {{0.608f,0.839f,0.251f},{0.420f,0.580f,0.196f},{0.961f,0.722f,0.133f},{0.549f,0.502f,0.455f}};
-        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.72f};
+        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.0f};
         std::memcpy(out.dark, kDark[s], sizeof(out.dark));
         std::memcpy(out.light, kLight[s], sizeof(out.light));
         out.snow_dust = kSnow[s];
     } else { // European Beech / Silver Birch / Broadleaf Shrub
         static const float kDark[4][3]  = {{0.157f,0.353f,0.110f},{0.102f,0.239f,0.078f},{0.490f,0.110f,0.047f},{0.290f,0.259f,0.235f}};
         static const float kLight[4][3] = {{0.557f,0.878f,0.298f},{0.345f,0.588f,0.204f},{0.941f,0.408f,0.102f},{0.580f,0.549f,0.525f}};
-        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.65f};
+        static const float kSnow[4]     = {0.0f, 0.0f, 0.0f, 0.0f};
         std::memcpy(out.dark, kDark[s], sizeof(out.dark));
         std::memcpy(out.light, kLight[s], sizeof(out.light));
         out.snow_dust = kSnow[s];
@@ -1270,7 +1307,11 @@ bool InRealmSceneBuilder::loadCloudModel(
     {
         auto& st = glbState();
         std::lock_guard<std::mutex> plk(st.pending_mtx);
-        key = "cloud:" + std::to_string(st.cloud_load_epoch) + ":" + cloud_asset_path;
+        if (cloud_asset_path.rfind("plantpack:", 0) == 0) {
+            key = cloud_asset_path;
+        } else {
+            key = "cloud:" + std::to_string(st.cloud_load_epoch) + ":" + cloud_asset_path;
+        }
         already_loaded = (st.pending_models.find(key) != st.pending_models.end()) ||
                          (st.gpu_models.find(key) != st.gpu_models.end());
     }
@@ -1322,8 +1363,10 @@ bool InRealmSceneBuilder::loadCloudModel(
 
 void InRealmSceneBuilder::clearCloudModels() {
     std::lock_guard<std::mutex> lk(mtx_);
+    // Preserve Private Plant Pack models ("plantpack:*") so Public Scene reloads & Private Scene coexist!
     items_.erase(
         std::remove_if(items_.begin(), items_.end(), [](const SceneBuilderItem& it) {
+            if (it.id.rfind("plantpack:", 0) == 0) return false;
             return !it.cloud_asset_path.empty() && it.local_glb_path.empty();
         }),
         items_.end()
@@ -1339,6 +1382,16 @@ void InRealmSceneBuilder::clearCloudModels() {
         std::lock_guard<std::mutex> plk(st.pending_mtx);
         ++st.cloud_load_epoch;
         st.prune_unused_gpu = true;
+    }
+}
+
+void clearInRealmPlantPackModels(InRealmSceneBuilder& builder) {
+    const auto snap = builder.itemsSnapshot();
+    for (int i = static_cast<int>(snap.size()) - 1; i >= 0; --i) {
+        if (snap[i].id.rfind("plantpack:", 0) == 0) {
+            builder.selectIndex(i);
+            builder.removeSelected();
+        }
     }
 }
 
@@ -1675,8 +1728,8 @@ std::vector<SceneBuilderItem> InRealmSceneBuilder::itemsSnapshot() const {
 }
 
 struct GlbHeightmapState {
-    static constexpr int kSize = 1024;
-    static constexpr float kHalfExtent = 256.0f; // 512m x 512m coverage (0.5m/texel)
+    static constexpr int kSize = 512;
+    static constexpr float kHalfExtent = 256.0f; // 512m x 512m coverage (1.0m/texel, 4x faster readback)
     GLuint fbo = 0;
     GLuint height_tex = 0;
     GLuint albedo_tex = 0; // GL_RGBA8 top-down terrain albedo for seamless grass root color blending
@@ -1895,16 +1948,21 @@ void bakeGlbHeightmapIfNeeded(
     }
     static uint64_t s_debounce_hash = 0;
     static std::chrono::steady_clock::time_point s_debounce_since = std::chrono::steady_clock::now();
-    if (hm.baked_hash != 0) {
+    // Always defer heightmap bake 2.5s after scene/models settle so initial entry never freezes
+    {
         const auto now_tp = std::chrono::steady_clock::now();
         if (scene_hash != s_debounce_hash) {
             s_debounce_hash = scene_hash;
             s_debounce_since = now_tp;
-            setGlbHeightmapForWater(hm.height_tex, anchor[0], anchor[1], GlbHeightmapState::kHalfExtent);
+            if (hm.height_tex) {
+                setGlbHeightmapForWater(hm.height_tex, anchor[0], anchor[1], GlbHeightmapState::kHalfExtent);
+            }
             return;
         }
-        if (std::chrono::duration<float>(now_tp - s_debounce_since).count() < 0.25f) {
-            setGlbHeightmapForWater(hm.height_tex, anchor[0], anchor[1], GlbHeightmapState::kHalfExtent);
+        if (std::chrono::duration<float>(now_tp - s_debounce_since).count() < 2.5f) {
+            if (hm.height_tex) {
+                setGlbHeightmapForWater(hm.height_tex, anchor[0], anchor[1], GlbHeightmapState::kHalfExtent);
+            }
             return;
         }
     }
@@ -2466,7 +2524,7 @@ void main() {
     // Fake Subsurface Scattering (SSS): warm translucent glow when looking toward the sun!
     float back_lit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
     float sss_mask = smoothstep(0.18, 1.0, v_t) * sun_elev;
-    vec3 sss_col = mix(tip_col * vec3(1.45, 1.35, 0.75), vec3(0.75, 0.80, 0.85), (u_season_mode == 3) ? s_str * 0.6 : 0.0);
+    vec3 sss_col = tip_col * vec3(1.45, 1.35, 0.75);
     vec3 sss = sss_col * back_lit * sss_mask * 0.72;
 
     // Subtle traveling wind-wave sunlit shimmer across upper meadow tips
@@ -3204,6 +3262,26 @@ void setInRealmRainWetness(float wetness) {
     st.rain_wetness = std::clamp(wetness, 0.0f, 1.0f);
 }
 
+void setInRealmHaze(float density, const float rgb[3]) {
+    auto& st = glbState();
+    std::lock_guard<std::mutex> lk(st.pending_mtx);
+    st.haze_density = std::clamp(density, 0.0f, 1.0f);
+    if (rgb) {
+        st.haze_color[0] = std::clamp(rgb[0], 0.0f, 2.0f);
+        st.haze_color[1] = std::clamp(rgb[1], 0.0f, 2.0f);
+        st.haze_color[2] = std::clamp(rgb[2], 0.0f, 2.0f);
+    }
+}
+
+void setInRealmWeatherSnow(float snow) {
+    auto& st = glbState();
+    st.weather_snow = std::clamp(snow, 0.0f, 1.0f);
+}
+
+float getInRealmWeatherSnow() {
+    return glbState().weather_snow;
+}
+
 float getInRealmRainWetness() {
     auto& st = glbState();
     std::lock_guard<std::mutex> lk(st.pending_mtx);
@@ -3318,20 +3396,27 @@ float vnoise_p(vec2 p) {
 }
 
 void main() {
-    // Per-pixel roof cutout: any pixel directly underneath a higher SL roof stays 100% dry & snow-free!
+    // Per-pixel roof cutout: any pixel directly underneath a higher SL roof stays dry & snow-free, with a soft edge so no hard ruler line cuts the yard!
+    float roof_mask = 1.0;
     for (int ri = 0; ri < u_roof_count && ri < 32; ++ri) {
         if (u_roof_half_z[ri].z > v_world_pos.z + 0.45) {
             vec4 rc = u_roof_xy_yaw[ri];
             vec2 d = v_world_pos.xy - rc.xy;
             vec2 ld = vec2(d.x * rc.z - d.y * rc.w, d.x * rc.w + d.y * rc.z);
-            if (abs(ld.x) <= u_roof_half_z[ri].x && abs(ld.y) <= u_roof_half_z[ri].y) {
+            float ox = abs(ld.x) - u_roof_half_z[ri].x;
+            float oy = abs(ld.y) - u_roof_half_z[ri].y;
+            float inside_dist = -max(ox, oy); // > 0 inside roof footprint
+            if (inside_dist > 0.25) {
                 discard;
+            }
+            if (inside_dist > -0.15) {
+                roof_mask = min(roof_mask, 1.0 - smoothstep(-0.15, 0.25, inside_dist));
             }
         }
     }
 
     float edge = min(1.0 - abs(v_local_uv.x), 1.0 - abs(v_local_uv.y));
-    float edge_fade = smoothstep(0.0, 0.06, edge);
+    float edge_fade = smoothstep(0.0, 0.008, edge) * roof_mask;
     vec3 V = normalize(u_cam_pos - v_world_pos);
     vec3 L = normalize(u_sun_dir);
     float day_factor = smoothstep(-0.14, 0.18, L.z);
@@ -3339,7 +3424,7 @@ void main() {
     // Snow / Winter mode: accumulate soft natural matte snow cover on exposed outdoor SL floors
     if (u_snow_amount > 0.02) {
         float sn = vnoise_p(v_world_pos.xy * 0.28) * 0.55 + vnoise_p(v_world_pos.xy * 1.15) * 0.30 + vnoise_p(v_world_pos.xy * 3.80) * 0.15;
-        float snow_cov = smoothstep(0.14, 0.52, sn + (u_snow_amount - 0.5) * 0.45) * clamp(u_snow_amount, 0.0, 1.0) * smoothstep(0.0, 0.04, edge);
+        float snow_cov = smoothstep(0.14, 0.52, sn + (u_snow_amount - 0.5) * 0.45) * clamp(u_snow_amount, 0.0, 1.0) * edge_fade;
         if (snow_cov < 0.02) {
             discard;
         }
@@ -3362,44 +3447,50 @@ void main() {
         return;
     }
 
-    // Clear organic deeper mirror puddles + wet dark sheen (visible even on white/bright SL floors!)
-    float pn = vnoise_p(v_world_pos.xy * 0.16) * 0.65 + vnoise_p(v_world_pos.xy * 0.45) * 0.35;
-    float pool = smoothstep(0.28, 0.72, pn);
-    float puddle = (0.28 + 0.72 * pool) * clamp(u_wetness, 0.0, 1.0) * edge_fade;
+    // Distinct organic mirror puddles (no full-floor matte gray veil at steep angles)
+    float pn = vnoise_p(v_world_pos.xy * 0.19) * 0.62 + vnoise_p(v_world_pos.xy * 0.48) * 0.38;
+    float pool = smoothstep(0.46, 0.68, pn);
+    float puddle = pool * clamp(u_wetness, 0.0, 1.0) * edge_fade;
     if (puddle < 0.02) {
         discard;
     }
 
-    // Sparse, randomly-jittered raindrop ripples
-    vec2 rgrid = v_world_pos.xy * 0.72;
+    // Organic, randomly-jittered, clearly visible raindrop ripples on SL floor puddles
+    vec2 rgrid = v_world_pos.xy * 0.62;
     vec2 rcell = floor(rgrid);
-    float t_cycle = floor(u_time * 0.95 + hash21p(rcell) * 19.0);
-    float r_active = step(0.76, hash21p(rcell + vec2(t_cycle * 13.7, t_cycle * 7.3)));
-    vec2 rjitter = vec2(hash21p(rcell + vec2(t_cycle, 1.3)), hash21p(rcell + vec2(3.7, t_cycle))) - 0.5;
-    vec2 rlocal = fract(rgrid) - 0.5 - rjitter * 0.52;
-    float rphase = fract(u_time * 0.95 + hash21p(rcell));
+    float cell_seed = hash21p(rcell * 1.37 + vec2(4.1, 9.2));
+    float r_rate = 0.62 + cell_seed * 0.68;
+    float t_shift = u_time * r_rate + cell_seed * 23.0;
+    float t_cycle = floor(t_shift);
+    float r_active = step(0.78, hash21p(rcell + vec2(t_cycle * 17.3, t_cycle * 11.7)));
+    vec2 rjitter = vec2(hash21p(rcell + vec2(t_cycle * 2.1, 1.3)), hash21p(rcell + vec2(3.7, t_cycle * 1.9))) - 0.5;
+    vec2 rlocal = fract(rgrid) - 0.5 - rjitter * 0.72;
+    float rphase = fract(t_shift);
+    float r_max = 0.18 + hash21p(rcell + vec2(t_cycle, 5.9)) * 0.24;
     float rdist = length(rlocal);
-    float ring = sin((rdist - rphase * 0.36) * 38.0) * exp(-abs(rdist - rphase * 0.36) * 15.0) * (1.0 - rphase);
-    float ripple = ring * r_active * smoothstep(0.35, 0.04, rdist) * puddle;
-    vec2 rn_xy = normalize(rlocal + vec2(1e-4)) * ripple * 0.024;
-    vec3 N = normalize(vec3(rn_xy.x * 5.0, rn_xy.y * 5.0, 1.0));
+    float ring = sin((rdist - rphase * r_max) * 34.0) * exp(-abs(rdist - rphase * r_max) * 14.0) * (1.0 - rphase);
+    float ripple = ring * r_active * smoothstep(r_max + 0.08, 0.03, rdist) * puddle * 1.15;
+    vec2 rn_xy = normalize(rlocal + vec2(1e-4)) * ripple * 0.022;
+    vec3 N = normalize(vec3(rn_xy.x * 4.0, rn_xy.y * 4.0, 1.0));
 
-    // Rich dark wet puddle reflection (horizon-to-zenith gradient + real planar mirror of GLB mountains/trees)
+    // Subtle linear sky reflection so close-up downward views still show glossy puddles (never white snow)
     float view_grazing = clamp(1.0 - max(dot(N, V), 0.01), 0.0, 1.0);
-    vec3 sky_zenith = mix(vec3(0.02, 0.03, 0.06), vec3(0.11, 0.17, 0.27), day_factor);
-    vec3 sky_horiz  = mix(vec3(0.05, 0.08, 0.14), vec3(0.30, 0.40, 0.54), day_factor);
-    vec3 refl = mix(sky_zenith, sky_horiz, pow(view_grazing, 1.4));
+    vec3 sky_zenith = mix(vec3(0.006, 0.010, 0.018), vec3(0.022, 0.034, 0.052), day_factor);
+    vec3 sky_horiz  = mix(vec3(0.014, 0.022, 0.038), vec3(0.060, 0.088, 0.130), day_factor);
+    vec3 refl = mix(sky_zenith, sky_horiz, pow(view_grazing, 1.6));
+    float refl_hit = 0.0;
     if (u_has_planar_refl > 0 && u_viewport_size.x > 1.0 && u_viewport_size.y > 1.0) {
-        vec2 suv = clamp(gl_FragCoord.xy / u_viewport_size + rn_xy, vec2(0.002), vec2(0.998));
+        vec2 suv = clamp(gl_FragCoord.xy / u_viewport_size + rn_xy * 0.55, vec2(0.002), vec2(0.998));
         vec4 pr = texture(u_planar_refl, suv);
-        refl = mix(refl, pr.rgb * 1.15, clamp(pr.a, 0.0, 1.0) * 0.96);
+        refl_hit = clamp(pr.a, 0.0, 1.0);
+        refl = mix(refl, pr.rgb * 1.15, refl_hit * 0.98);
     }
 
-    // Sun/Moon & 16 SL Point Light specular reflections on wet floor
+    // Tight crisp specular highlight on wet mirror puddles (no wide milky smear!)
     vec3 spec = vec3(0.0);
     if (day_factor > 0.02) {
         vec3 H = normalize(L + V);
-        spec += vec3(0.95, 0.92, 0.86) * pow(max(dot(N, H), 0.0), 48.0) * day_factor * 0.72;
+        spec += vec3(0.95, 0.92, 0.86) * pow(max(dot(N, H), 0.0), 220.0) * day_factor * 0.90;
     }
     for (int li = 0; li < u_light_count && li < 16; ++li) {
         vec3 to_l = u_light_pos_rad[li].xyz - v_world_pos;
@@ -3409,13 +3500,14 @@ void main() {
             vec3 ldir = to_l / max(dist, 1e-4);
             float att = pow(clamp(1.0 - dist / (rad * 1.35), 0.0, 1.0), clamp(u_light_col_fall[li].w, 0.5, 2.5));
             vec3 H = normalize(ldir + V);
-            spec += u_light_col_fall[li].rgb * pow(max(dot(N, H), 0.0), 32.0) * att * 1.45;
+            spec += u_light_col_fall[li].rgb * pow(max(dot(N, H), 0.0), 120.0) * att * 1.35;
         }
     }
 
-    float fres = clamp(0.46 + 0.48 * pow(view_grazing, 2.0), 0.46, 0.94);
-    vec3 col = refl + spec + vec3(0.22, 0.28, 0.36) * abs(ripple);
-    float alpha = clamp(puddle * fres * 0.92, 0.0, 0.86);
+    float fres = clamp(0.36 + 0.52 * pow(view_grazing, 1.6), 0.36, 0.88);
+    float spec_boost = clamp(length(spec) * 1.5, 0.0, 0.45);
+    vec3 col = refl + spec + vec3(0.30, 0.36, 0.44) * abs(ripple);
+    float alpha = clamp(puddle * (mix(fres * 0.60, max(fres, 0.82), refl_hit) + spec_boost), 0.0, 0.90);
     FragColor = vec4(col, alpha);
 }
 )GLSL";
@@ -4177,26 +4269,58 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& camera_pos) {
             }
         }
 
-        // Time-sliced GPU upload: upload at most 1 model (or <= 6ms budget) per frame
-        // so large scenes stream in smoothly without freezing the Viewer or spiking RAM.
+        // FPS-adaptive GPU upload throttle: never freeze the Viewer under heavy load.
+        // Smooth FPS (>=40): up to 2 models/frame (4ms budget).
+        // Medium FPS (22..40): 1 model every 2 frames.
+        // Low FPS (12..22): 1 model every 4 frames.
+        // Very low FPS (<12): 1 model every 8 frames.
+        static auto s_prev_frame_tp = std::chrono::steady_clock::now();
+        static float s_ema_frame_ms = 16.6f;
+        static int s_throttle_skip = 0;
         const auto upload_t0 = std::chrono::steady_clock::now();
-        int uploaded_this_frame = 0;
-        while (uploaded_this_frame < 1) {
-            std::string next_key;
-            tinygltf::Model next_mdl;
-            {
-                std::lock_guard<std::mutex> plk(st.pending_mtx);
-                if (st.pending_models.empty()) break;
-                auto it = st.pending_models.begin();
-                next_key = it->first;
-                next_mdl = std::move(it->second);
-                st.pending_models.erase(it);
+        const float dt_ms = std::clamp(
+            std::chrono::duration<float, std::milli>(upload_t0 - s_prev_frame_tp).count(),
+            4.0f, 250.0f);
+        s_prev_frame_tp = upload_t0;
+        s_ema_frame_ms = s_ema_frame_ms * 0.85f + dt_ms * 0.15f;
+
+        int max_per_frame = 1;
+        int skip_interval = 1;
+        int budget_ms = 4;
+        if (s_ema_frame_ms <= 25.0f) {          // >= 40 FPS
+            max_per_frame = 2; skip_interval = 1; budget_ms = 4;
+        } else if (s_ema_frame_ms <= 45.0f) {   // 22 .. 40 FPS
+            max_per_frame = 1; skip_interval = 2; budget_ms = 3;
+        } else if (s_ema_frame_ms <= 85.0f) {   // 12 .. 22 FPS
+            max_per_frame = 1; skip_interval = 4; budget_ms = 2;
+        } else {                                // < 12 FPS
+            max_per_frame = 1; skip_interval = 8; budget_ms = 2;
+        }
+
+        if (s_throttle_skip > 0) {
+            --s_throttle_skip;
+        } else {
+            int uploaded_this_frame = 0;
+            while (uploaded_this_frame < max_per_frame) {
+                std::string next_key;
+                tinygltf::Model next_mdl;
+                {
+                    std::lock_guard<std::mutex> plk(st.pending_mtx);
+                    if (st.pending_models.empty()) break;
+                    auto it = st.pending_models.begin();
+                    next_key = it->first;
+                    next_mdl = std::move(it->second);
+                    st.pending_models.erase(it);
+                }
+                uploadPendingModelToGpu(next_key, next_mdl);
+                ++uploaded_this_frame;
+                const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - upload_t0).count();
+                if (elapsed_ms >= budget_ms) break;
             }
-            uploadPendingModelToGpu(next_key, next_mdl);
-            ++uploaded_this_frame;
-            const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - upload_t0).count();
-            if (elapsed_ms >= 6) break;
+            if (uploaded_this_frame > 0) {
+                s_throttle_skip = skip_interval - 1;
+            }
         }
         std::vector<GlbRenderState::PendingTexOverride> tex_ops;
         {
@@ -4392,6 +4516,8 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& camera_pos) {
         glUniform1f(st.u_clip_water_z, -1e6f);
         glUniform3f(st.u_cam_pos, camera_pos[0], camera_pos[1], camera_pos[2]);
         float rain_wet = 0.0f;
+        float haze_den = 0.0f;
+        float haze_col[3] = {0.42f, 0.62f, 0.78f};
         GLuint ext_refl = 0;
         int ext_w = 0, ext_h = 0;
         int pt_count = 0;
@@ -4400,6 +4526,10 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& camera_pos) {
         {
             std::lock_guard<std::mutex> plk(st.pending_mtx);
             rain_wet = st.rain_wetness;
+            haze_den = st.haze_density;
+            haze_col[0] = st.haze_color[0];
+            haze_col[1] = st.haze_color[1];
+            haze_col[2] = st.haze_color[2];
             ext_refl = st.ext_planar_refl_tex;
             ext_w = st.ext_planar_vp_w;
             ext_h = st.ext_planar_vp_h;
@@ -4410,6 +4540,8 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& camera_pos) {
             }
         }
         glUniform1f(st.u_rain_wetness, rain_wet);
+        if (st.u_haze_density >= 0) glUniform1f(st.u_haze_density, haze_den);
+        if (st.u_haze_color >= 0) glUniform3f(st.u_haze_color, haze_col[0], haze_col[1], haze_col[2]);
         glUniform1f(st.u_time_fs, glb_time_sec);
         glUniform1i(st.u_light_count, pt_count);
         if (pt_count > 0) {
@@ -4456,12 +4588,12 @@ void InRealmSceneBuilder::renderAll(const std::array<float, 3>& camera_pos) {
                     getSeasonFoliageParams(season_mode, gp.foliage_kind, pal);
                     glUniform3fv(st.u_season_dark, 1, pal.dark);
                     glUniform3fv(st.u_season_light, 1, pal.light);
-                    glUniform1f(st.u_snow_dust, pal.snow_dust);
+                    glUniform1f(st.u_snow_dust, st.weather_snow);
                     if (gp.foliage_kind == 3 && cutoff > 0.0f) {
                         cutoff = gp.alpha_cutoff + (pal.bl_alpha_cutoff - gp.alpha_cutoff) * season_strength;
                     }
                 } else {
-                    glUniform1f(st.u_snow_dust, 0.0f);
+                    glUniform1f(st.u_snow_dust, st.weather_snow);
                 }
                 glUniform1f(st.u_alpha_cutoff, cutoff);
 
@@ -4949,6 +5081,7 @@ unsigned int InRealmSceneBuilder::renderPlanarReflection(
     glUniform1f(st.u_water_z, water_z);
     glUniform1f(st.u_clip_water_z, water_z - 0.15f);
     glUniform1f(st.u_rain_wetness, 0.0f);
+    if (st.u_haze_density >= 0) glUniform1f(st.u_haze_density, 0.0f);
     glUniform1i(st.u_has_planar_refl, 0);
     glUniform2f(st.u_viewport_size, 1.0f, 1.0f);
     glUniform1f(st.u_time_fs, glb_time_sec);
@@ -4982,12 +5115,12 @@ unsigned int InRealmSceneBuilder::renderPlanarReflection(
                 getSeasonFoliageParams(season_mode, gp.foliage_kind, pal);
                 glUniform3fv(st.u_season_dark, 1, pal.dark);
                 glUniform3fv(st.u_season_light, 1, pal.light);
-                glUniform1f(st.u_snow_dust, pal.snow_dust);
+                glUniform1f(st.u_snow_dust, st.weather_snow);
                 if (gp.foliage_kind == 3 && cutoff > 0.0f) {
                     cutoff = gp.alpha_cutoff + (pal.bl_alpha_cutoff - gp.alpha_cutoff) * season_strength;
                 }
             } else {
-                glUniform1f(st.u_snow_dust, 0.0f);
+                glUniform1f(st.u_snow_dust, st.weather_snow);
             }
             glUniform1f(st.u_alpha_cutoff, cutoff);
 

@@ -137,7 +137,8 @@ bool LLToolPie::handleAnyMouseClick(S32 x, S32 y, MASK mask, EMouseClickType cli
 
 bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 {
-    if (canEditInRealmScene())
+    const bool builder_open = LLFloaterReg::instanceVisible("inrealm_scene_builder");
+    if (canEditInRealmScene() && builder_open)
     {
         auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
         auto& b = bridge->sceneBuilder();
@@ -169,6 +170,28 @@ bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
             b.setGizmoVisible(true);
             mMouseButtonDown = true;
             return true;
+        }
+    }
+    else if (canEditInRealmScene())
+    {
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        auto& b = bridge->sceneBuilder();
+        std::array<float, 3> ro, rd;
+        makeInRealmRay(x, y, ro, rd);
+        // Only intercept gizmo drag if the user explicitly enabled a gizmo via right-click menu
+        if (b.isGizmoVisible())
+        {
+            const int axis = b.pickGizmoAxis(ro, rd, ro);
+            if (axis >= 0)
+            {
+                b.setActiveGizmoAxis(axis);
+                sInRealmPrevRayOrigin = ro;
+                sInRealmPrevRayDir = rd;
+                mMouseButtonDown = true;
+                setMouseCapture(true);
+                gViewerWindow->setCursor(UI_CURSOR_TOOLTRANSLATE);
+                return true;
+            }
         }
     }
 
@@ -249,7 +272,21 @@ bool LLToolPie::handleMouseDown(S32 x, S32 y, MASK mask)
 // an item.
 bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
 {
-    if (canEditInRealmScene() && gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK)
+    bool pick_reflection_probe = gSavedSettings.getBOOL("SelectReflectionProbes");
+
+    // Always pick SL objects first so InRealm AABBs never steal right-clicks from SL avatars/furniture/prims
+    mPick = gViewerWindow->pickImmediate(x, y,
+                                         /*bool pick_transparent*/ false,
+                                         /*bool pick_rigged*/ true,
+                                         /*bool pick_particle*/ true,
+                                         /*bool pick_unselectable*/ true,
+                                         pick_reflection_probe);
+    mPick.mKeyMask = mask;
+
+    const bool builder_open = LLFloaterReg::instanceVisible("inrealm_scene_builder");
+    const bool hit_sl_object = (mPick.getObject() != nullptr);
+    if (canEditInRealmScene() && gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK &&
+        (builder_open || !hit_sl_object))
     {
         auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
         auto& b = bridge->sceneBuilder();
@@ -268,17 +305,6 @@ bool LLToolPie::handleRightMouseDown(S32 x, S32 y, MASK mask)
             }
         }
     }
-
-    bool pick_reflection_probe = gSavedSettings.getBOOL("SelectReflectionProbes");
-
-    // don't pick transparent so users can't "pay" transparent objects
-    mPick = gViewerWindow->pickImmediate(x, y,
-                                         /*bool pick_transparent*/ false,
-                                         /*bool pick_rigged*/ true,
-                                         /*bool pick_particle*/ true,
-                                         /*bool pick_unselectable*/ true,
-                                         pick_reflection_probe);
-    mPick.mKeyMask = mask;
 
     // claim not handled so UI focus stays same
     if(gAgentCamera.getCameraMode() != CAMERA_MODE_MOUSELOOK)
