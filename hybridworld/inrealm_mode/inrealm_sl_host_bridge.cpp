@@ -2933,21 +2933,21 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     auto weatherModeZh = [](int wm) -> const char* {
         switch (wm)
         {
-            case 1: return "阴/雾";
-            case 2: return "雨";
-            case 3: return "雪";
-            case 4: return "雷雨";
-            default: return "晴";
+            case 1: return "Overcast/Fog";
+            case 2: return "Rain";
+            case 3: return "Snow";
+            case 4: return "Thunderstorm";
+            default: return "Clear";
         }
     };
 
     auto seasonZh = [](int s) -> const char* {
         switch (s)
         {
-            case 1: return "夏";
-            case 2: return "秋";
-            case 3: return "冬";
-            default: return "春";
+            case 1: return "Summer";
+            case 2: return "Autumn";
+            case 3: return "Winter";
+            default: return "Spring";
         }
     };
 
@@ -3022,7 +3022,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
         std::string query = raw_query;
         LLStringUtil::trim(query);
         const bool by_ip = query.empty();
-        liveEnvState().location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + query + "...");
+        liveEnvState().location_status = by_ip ? "Detecting local weather by IP..." : ("Syncing " + query + "...");
         updateLocationUi(liveEnvState().location_status, false);
 
         auto urlEncode = [](const std::string& s) -> std::string {
@@ -3129,7 +3129,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                     geo_ok = parseOpenMeteoGeo(geo_res, lat, lon, display_name);
                     if (!geo_ok)
                     {
-                        // Retry Open-Meteo with language=zh (handles Chinese city names like 成都 / 东京 / 巴黎)
+                        // Retry Open-Meteo with language=zh (handles native-language city names like Chengdu / Tokyo / Paris)
                         LLSD zh_res = adapter->getRawAndSuspend(req, geo_url + "&language=zh", options, headers);
                         geo_ok = parseOpenMeteoGeo(zh_res, lat, lon, display_name);
                     }
@@ -3173,7 +3173,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 }
                 if (!geo_ok)
                 {
-                    liveEnvState().location_status = by_ip ? "IP 定位失败，请手动填写城市名" : ("未找到城市: " + query);
+                    liveEnvState().location_status = by_ip ? "IP geolocation failed; please enter a city name" : ("City not found: " + query);
                     updateLocationUi(liveEnvState().location_status, false);
                     return;
                 }
@@ -3187,7 +3187,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 wx_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
             if (!wx_st)
             {
-                liveEnvState().location_status = "获取天气失败（网络错误）";
+                liveEnvState().location_status = "Failed to fetch weather (network error)";
                 updateLocationUi(liveEnvState().location_status, false);
                 return;
             }
@@ -3197,7 +3197,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 auto jv = boost::json::parse(std::string(bin.begin(), bin.end()));
                 if (!jv.is_object())
                 {
-                    liveEnvState().location_status = "解析天气数据失败";
+                    liveEnvState().location_status = "Failed to parse weather data";
                     updateLocationUi(liveEnvState().location_status, false);
                     return;
                 }
@@ -3290,7 +3290,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
             }
             catch (...)
             {
-                liveEnvState().location_status = "解析天气数据异常";
+                liveEnvState().location_status = "Weather data parse error";
                 updateLocationUi(liveEnvState().location_status, false);
             }
         });
@@ -4634,20 +4634,38 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             for (auto& ch : mode) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
 
             std::array<float, 3> anchor = scene_builder_.anchorPosition();
-            if (scene_builder_.currentCloudSceneId().empty())
+            const LLVector3 agent_pos = gAgent.getPositionAgent();
+            float feet_z = agent_pos.mV[VZ] - 0.85f;
+            if (LLViewerRegion* cur_region = gAgent.getRegion())
             {
-                const LLVector3 agent_pos = gAgent.getPositionAgent();
-                // Spawn Basic scene right under the avatar's feet (works both on ground AND in skyboxes like Z=804m).
-                float feet_z = agent_pos.mV[VZ] - 0.85f;
-                if (LLViewerRegion* cur_region = gAgent.getRegion())
+                const LLVector3 reg_pos = cur_region->getPosRegionFromAgent(agent_pos);
+                const float ground_z = std::max(cur_region->getLand().resolveHeightRegion(reg_pos.mV[VX], reg_pos.mV[VY]),
+                                                cur_region->getWaterHeight());
+                if (feet_z < ground_z) feet_z = ground_z;
+            }
+            const bool has_existing_anchor =
+                (std::fabs(anchor[0]) > 0.1f || std::fabs(anchor[1]) > 0.1f || std::fabs(anchor[2]) > 0.1f);
+            const bool same_altitude_band = has_existing_anchor && (std::fabs(anchor[2] - feet_z) <= 20.0f);
+            if (!same_altitude_band)
+            {
+                float px = agent_pos.mV[VX];
+                float py = agent_pos.mV[VY];
+                if (LLParcel* cur_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel())
                 {
-                    const LLVector3 reg_pos = cur_region->getPosRegionFromAgent(agent_pos);
-                    const float ground_z = std::max(cur_region->getLand().resolveHeightRegion(reg_pos.mV[VX], reg_pos.mV[VY]),
-                                                    cur_region->getWaterHeight());
-                    // Only clamp up to region ground/water when avatar is right near ground level.
-                    if (feet_z < ground_z) feet_z = ground_z;
+                    const LLVector3& pmin = cur_parcel->getAABBMin();
+                    const LLVector3& pmax = cur_parcel->getAABBMax();
+                    if (pmax.mV[VX] > pmin.mV[VX] + 0.5f && pmax.mV[VY] > pmin.mV[VY] + 0.5f)
+                    {
+                        LLVector3 pc(0.5f * (pmin.mV[VX] + pmax.mV[VX]), 0.5f * (pmin.mV[VY] + pmax.mV[VY]), feet_z);
+                        if (LLViewerRegion* cur_region = gAgent.getRegion())
+                        {
+                            LLVector3 pa = cur_region->getPosAgentFromRegion(pc);
+                            px = pa.mV[VX];
+                            py = pa.mV[VY];
+                        }
+                    }
                 }
-                anchor = {agent_pos.mV[VX], agent_pos.mV[VY], feet_z};
+                anchor = {px, py, feet_z};
                 scene_builder_.setAnchorPosition(anchor);
             }
             g_local_basic_active = true;
@@ -4905,7 +4923,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 {
                     private_title.erase(private_title.begin());
                 }
-                if (private_title.empty()) private_title = is_public_save ? "New Public Scene" : "我的预设";
+                if (private_title.empty()) private_title = is_public_save ? "New Public Scene" : "My Preset";
             }
             const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
             LLViewerRegion* region = gAgent.getRegion();
@@ -5180,7 +5198,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                                                 if (!apath.empty()) {
                                                                     uploaded_cache[local_src] = UploadedInfo{apath, sha, sz};
                                                                     dedup_hit = true;
-                                                                    showSystemTipSafe("InRealm: 秒传复用已有 GLB (" + fname + ")");
+                                                                    showSystemTipSafe("InRealm: Instant upload reused existing GLB (" + fname + ")");
                                                                     LL_INFOS("InRealm") << "Deduplicated GLB upload via SHA256: " << fname << " -> " << apath << LL_ENDL;
                                                                 }
                                                             }
@@ -5193,7 +5211,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                                 std::string up_url = api_base + "/api/v1/inrealm/assets/upload-raw?filename=" + urlEncodeSimple(fname) + "&name=" + urlEncodeSimple(item.name);
                                                 {
                                                     std::ostringstream tss;
-                                                    tss << std::fixed << std::setprecision(1) << "InRealm: 正在上传 GLB (" << fname << ", " << (bytes.size() / 1048576.0) << " MB)...";
+                                                    tss << std::fixed << std::setprecision(1) << "InRealm: Uploading GLB (" << fname << ", " << (bytes.size() / 1048576.0) << " MB)...";
                                                     showSystemTipSafe(tss.str());
                                                 }
                                                 LLCore::BufferArray::ptr_t up_body(new LLCore::BufferArray());
@@ -5283,7 +5301,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         std::ostringstream oss;
                         if (is_private_save)
                         {
-                            oss << (is_public_save ? "InRealm: 已发布公用场景 \"" : "InRealm: 已保存为我的预设 \"") << private_title << "\"";
+                            oss << (is_public_save ? "InRealm: Published public scene \"" : "InRealm: Saved as My Preset \"") << private_title << "\"";
                             onAgentParcelChanged();
                         }
                         else
@@ -5371,7 +5389,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     {
                         env.auto_season = false;
                     }
-                    env.location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + rest + "...");
+                    env.location_status = by_ip ? "Detecting local weather by IP..." : ("Syncing " + rest + "...");
                     for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
                     {
                         if (LLFloater* fl = LLFloaterReg::findInstance(name))
@@ -5531,7 +5549,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         }
                         if (!geo_ok)
                         {
-                            setStatus(by_ip ? "IP 定位失败，请手动填写城市名" : ("未找到城市: " + rest));
+                            setStatus(by_ip ? "IP geolocation failed; please enter a city name" : ("City not found: " + rest));
                             return;
                         }
                         LiveEnvState& e = liveEnvState();
@@ -5548,7 +5566,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                     ed->setText(display_name);
                             }
                         }
-                        setStatus("已定位 " + display_name + "，正在拉取天气...");
+                        setStatus("Located " + display_name + ", fetching weather...");
                     });
                     return true;
                 }
@@ -5559,7 +5577,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     env.auto_season = false;
                     env.location_valid = false;
                     env.location_next_refresh_sec = -1.0;
-                    env.location_status = "已取消同步（已重置为春天 · 晴天）";
+                    env.location_status = "Sync cancelled (reset to spring · clear)";
                     applyWeatherMode("clear");
                     applySeasonMode("spring");
                     setInRealmGlbSeason(0);
@@ -5575,7 +5593,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                             if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(false);
                         }
                     }
-                    showSystemTipSafe("InRealm: 已取消同步，并重置为春天 · 晴天");
+                    showSystemTipSafe("InRealm: Sync cancelled and reset to spring · clear");
                     return true;
                 }
                 std::string arg;
@@ -5597,7 +5615,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                     if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season")) c->setValue(false);
                                 }
                             }
-                            showSystemTipSafe("当前场景未启用四季能力，无法开启自动四季同步");
+                            showSystemTipSafe("The current scene does not support seasons; cannot enable auto season sync");
                         }
                         else
                         {
@@ -6368,18 +6386,43 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
     }
     const LLVector3 av_reg = region ? region->getPosRegionFromGlobal(gAgent.getPositionGlobal()) : LLVector3(128.0f, 128.0f, 20.0f);
     const float avatar_z = av_reg.mV[VZ];
-    const float target_z = override_anchor_z.has_value() ? std::clamp(*override_anchor_z, 0.0f, 4096.0f) : avatar_z;
-    // Enforce max 100m distance from avatar position on Rez Scene
+    float target_z = override_anchor_z.has_value() ? std::clamp(*override_anchor_z, 0.0f, 4096.0f) : avatar_z;
+
+    // Reuse the parcel's existing anchor when on the same parcel & similar altitude (within 20m in Z)
+    // so switching Official / Basic / Private scenes NEVER drifts or misaligns!
+    bool reused_parcel_anchor = false;
+    if (!override_anchor_z.has_value() && region)
+    {
+        const auto cur_anchor_agent = scene_builder_.anchorPosition();
+        if (std::fabs(cur_anchor_agent[0]) > 0.1f || std::fabs(cur_anchor_agent[1]) > 0.1f || std::fabs(cur_anchor_agent[2]) > 0.1f)
+        {
+            const LLVector3 cur_reg = region->getPosRegionFromAgent(
+                LLVector3(cur_anchor_agent[0], cur_anchor_agent[1], cur_anchor_agent[2]));
+            if (cur_reg.mV[VX] >= 0.0f && cur_reg.mV[VX] <= 256.0f &&
+                cur_reg.mV[VY] >= 0.0f && cur_reg.mV[VY] <= 256.0f &&
+                std::fabs(cur_reg.mV[VZ] - avatar_z) <= 20.0f)
+            {
+                parcel_cx = cur_reg.mV[VX];
+                parcel_cy = cur_reg.mV[VY];
+                target_z = cur_reg.mV[VZ];
+                reused_parcel_anchor = true;
+                LL_INFOS("InRealm") << "Reusing same-parcel anchor for Rez: ("
+                                    << parcel_cx << ", " << parcel_cy << ", " << target_z << ")" << LL_ENDL;
+            }
+        }
+    }
+
+    // Enforce max 100m distance from avatar position on Rez Scene (only when computing a fresh anchor)
     const float dx_rez = parcel_cx - av_reg.mV[VX];
     const float dy_rez = parcel_cy - av_reg.mV[VY];
     const float dz_rez = target_z - avatar_z;
     const float dist3d_rez = std::sqrt(dx_rez * dx_rez + dy_rez * dy_rez + dz_rez * dz_rez);
-    if (std::fabs(dz_rez) > 100.0f || dist3d_rez > 100.0f)
+    if (!reused_parcel_anchor && (std::fabs(dz_rez) > 100.0f || dist3d_rez > 100.0f))
     {
         if (std::fabs(dz_rez) > 100.0f)
         {
             char msg[180];
-            std::snprintf(msg, sizeof(msg), "Rez 高度不能偏离当前 Avatar 超过 100m（当前 Z=%.1f，允许 %.1f ~ %.1f）",
+            std::snprintf(msg, sizeof(msg), "Rez height cannot differ from the current avatar by more than 100m (current Z=%.1f, allowed %.1f ~ %.1f)",
                 avatar_z, std::max(0.0f, avatar_z - 100.0f), std::min(4096.0f, avatar_z + 100.0f));
             if (callback) callback(false, msg);
             return;
@@ -6543,7 +6586,7 @@ void InRealmSlHostBridge::switchParcelLicenseTierAsync(
             if (callback) callback(false, extractErrorDetailFromLLSD(res, st));
             return;
         }
-        std::string msg = "切换成功";
+        std::string msg = "Switched successfully";
         try {
             const LLSD::Binary& raw_bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
             auto v = boost::json::parse(std::string(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size()));
@@ -6588,7 +6631,7 @@ void InRealmSlHostBridge::revokeParcelLicenseAsync(
             if (callback) callback(false, extractErrorDetailFromLLSD(res, st));
             return;
         }
-        std::string msg = "已删除该 Parcel 权限";
+        std::string msg = "Parcel license removed";
         try {
             const LLSD::Binary& raw_bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
             auto v = boost::json::parse(std::string(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size()));
