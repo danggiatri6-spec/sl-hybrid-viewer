@@ -803,6 +803,9 @@ uniform int u_grid_dim;
 uniform int u_biome_mode;
 uniform float u_sand_tint;
 uniform float u_terrain_shade;
+uniform int u_cutout_count;
+uniform vec4 u_cutout_xy_yaw[64]; // (cx, cy, cos(-yaw), sin(-yaw))
+uniform vec2 u_cutout_half[64];   // (half_x, half_y)
 
 out float v_t;
 out float v_color_var;
@@ -862,6 +865,17 @@ void main()
     if ((u_biome_mode == 7 || u_biome_mode == 11) && ground_z < u_terrain_anchor.z + 0.05) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
+    }
+
+    // Never grow 3D grass blades through SL floors, platforms, or house footprints!
+    for (int ci = 0; ci < u_cutout_count && ci < 64; ++ci) {
+        vec4 co = u_cutout_xy_yaw[ci];
+        vec2 d = world_xy - co.xy;
+        vec2 loc = vec2(d.x * co.z - d.y * co.w, d.x * co.w + d.y * co.z);
+        if (abs(loc.x) <= u_cutout_half[ci].x && abs(loc.y) <= u_cutout_half[ci].y) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+        }
     }
 
     float dist = length(world_xy - u_camera_pos.xy);
@@ -1584,6 +1598,12 @@ struct TerrainGlState {
     GLint g_sun_color = -1;
     GLint g_zenith_color = -1;
     GLint g_horizon_color = -1;
+    GLint g_cutout_count = -1;
+    GLint g_cutout_xy_yaw = -1;
+    GLint g_cutout_half = -1;
+    int cutout_count = 0;
+    float cutout_xy_yaw[64 * 4] = {};
+    float cutout_half[64 * 2] = {};
 
     // 3D Instanced Treegen Woodland Forest resources (Spruce, Pine, Birch)
     GLuint tree_program = 0;
@@ -1771,6 +1791,9 @@ bool ensureGrassProgram() {
     st.g_sun_color       = glGetUniformLocation(prog, "u_sun_color");
     st.g_zenith_color    = glGetUniformLocation(prog, "u_zenith_color");
     st.g_horizon_color   = glGetUniformLocation(prog, "u_horizon_color");
+    st.g_cutout_count    = glGetUniformLocation(prog, "u_cutout_count");
+    st.g_cutout_xy_yaw   = glGetUniformLocation(prog, "u_cutout_xy_yaw");
+    st.g_cutout_half     = glGetUniformLocation(prog, "u_cutout_half");
 
     std::vector<GrassBladeVertex> verts;
     std::vector<uint16_t> idx;
@@ -2383,6 +2406,13 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         glUniform3f(st.g_zenith_color, st.zenith_rgb[0], st.zenith_rgb[1], st.zenith_rgb[2]);
         glUniform3f(st.g_horizon_color, st.horizon_rgb[0], st.horizon_rgb[1], st.horizon_rgb[2]);
         glUniform1i(st.g_terrain_map, 0);
+        if (st.g_cutout_count >= 0) {
+            glUniform1i(st.g_cutout_count, st.cutout_count);
+            if (st.cutout_count > 0) {
+                if (st.g_cutout_xy_yaw >= 0) glUniform4fv(st.g_cutout_xy_yaw, st.cutout_count, st.cutout_xy_yaw);
+                if (st.g_cutout_half >= 0)   glUniform2fv(st.g_cutout_half,   st.cutout_count, st.cutout_half);
+            }
+        }
 
         GLboolean prev_cull = glIsEnabled(GL_CULL_FACE);
         glDisable(GL_CULL_FACE);
@@ -2527,6 +2557,16 @@ void setLiveTerrainEnvironment(
 
 void setLiveGrassHeight(float h) {
     terrainGl().grass_height = std::clamp(h, 0.0f, 1.5f);
+}
+
+void setTerrainGrassCutoutsRaw(const float* xy_yaw_4f, const float* half_2f, int count) {
+    auto& st = terrainGl();
+    const int n = std::clamp(count, 0, 64);
+    st.cutout_count = n;
+    if (n > 0 && xy_yaw_4f && half_2f) {
+        std::memcpy(st.cutout_xy_yaw, xy_yaw_4f, static_cast<size_t>(n) * 4 * sizeof(float));
+        std::memcpy(st.cutout_half,   half_2f,   static_cast<size_t>(n) * 2 * sizeof(float));
+    }
 }
 
 float getLiveGrassHeight() {

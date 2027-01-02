@@ -66,6 +66,7 @@ static bool g_local_basic_active = false;
 void setLiveOceanWaveHeight(float h);
 void setLiveOceanWaveSpeed(float s);
 void setLiveOceanFoamScale(float f);
+void setTerrainGrassCutoutsRaw(const float* xy_yaw_4f, const float* half_2f, int count);
 void setLiveOceanShoreWidth(float w);
 void setLiveOceanOpacity(float o);
 void setLiveOceanReflectivity(float r);
@@ -3456,11 +3457,18 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
         std::vector<SlVerticalWall> walls;
         walls.reserve(96);
         const auto anchor = scene_builder_.anchorPosition();
-        float base_z = anchor[2];
-        controller_.waterRenderer().primaryWaterLevelZ(base_z);
+        const float av_z_scan = gAgent.getPositionAgent().mV[VZ];
+        // Use avatar's actual altitude band so skyboxes (e.g. Z=802m) are never skipped when water is at Z=20m!
+        float base_z = (std::fabs(anchor[2] - av_z_scan) <= 25.0f && anchor[2] > 0.1f)
+            ? anchor[2]
+            : std::max(av_z_scan - 0.85f, 0.0f);
         auto* parcel_mgr = LLViewerParcelMgr::getInstance();
         const S32 num_objs = gObjectList.getNumObjects();
-        for (S32 i = 0; i < num_objs && roofs.size() < 96; ++i)
+        std::vector<GrassCutoutObb> large_cutouts;
+        std::vector<GrassCutoutObb> small_cutouts;
+        large_cutouts.reserve(64);
+        small_cutouts.reserve(64);
+        for (S32 i = 0; i < num_objs; ++i)
         {
             LLViewerObject* obj = gObjectList.getObject(i);
             if (!obj || obj->isDead() || obj->isAvatar() || obj->isAttachment())
@@ -3513,7 +3521,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
             const bool is_horizontal_slab = (std::fabs(thin_ax.mV[VZ]) > 0.72f &&
                                              halfs[u_i] >= 0.40f && halfs[v_i] >= 0.40f);
 
-            if (is_horizontal_slab)
+            if (is_horizontal_slab && roofs.size() < 96)
             {
                 // True horizontal floor/roof: compute world-space horizontal orientation & exact top Z
                 const float world_top_z = pos.mV[VZ]
@@ -3560,7 +3568,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                     walls.push_back(vw);
                 }
             }
-            else if (scl.mV[VX] >= 1.5f && scl.mV[VY] >= 1.5f)
+            else if (scl.mV[VX] >= 1.5f && scl.mV[VY] >= 1.5f && roofs.size() < 96)
             {
                 // Chunky 3D building / mesh house bounding box -> still acts as rain roof occluder
                 SlRoofOccluder rf;
@@ -3574,18 +3582,57 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 roofs.push_back(rf);
             }
 
-            if (cutouts.size() < 64 && min_z <= base_z + 12.0f)
+            if (min_z <= base_z + 12.0f && max_z >= base_z - 3.0f)
             {
                 GrassCutoutObb obb;
                 obb.cx = pos.mV[VX];
                 obb.cy = pos.mV[VY];
-                obb.half_x = std::clamp(scl.mV[VX] * 0.5f + 0.25f, 0.4f, 64.0f);
-                obb.half_y = std::clamp(scl.mV[VY] * 0.5f + 0.25f, 0.4f, 64.0f);
-                obb.yaw_rad = yaw;
-                cutouts.push_back(obb);
+                if (is_horizontal_slab)
+                {
+                    const float u_yaw = std::atan2(axes[u_i].mV[VY], axes[u_i].mV[VX]);
+                    obb.half_x = std::clamp(halfs[u_i] + 0.28f, 0.4f, 64.0f);
+                    obb.half_y = std::clamp(halfs[v_i] + 0.28f, 0.4f, 64.0f);
+                    obb.yaw_rad = u_yaw;
+                }
+                else
+                {
+                    obb.half_x = std::clamp(scl.mV[VX] * 0.5f + 0.25f, 0.4f, 64.0f);
+                    obb.half_y = std::clamp(scl.mV[VY] * 0.5f + 0.25f, 0.4f, 64.0f);
+                    obb.yaw_rad = yaw;
+                }
+                if (std::max(obb.half_x, obb.half_y) >= 1.4f)
+                {
+                    if (large_cutouts.size() < 64) large_cutouts.push_back(obb);
+                }
+                else
+                {
+                    if (small_cutouts.size() < 64) small_cutouts.push_back(obb);
+                }
             }
         }
+        // Always prioritize large floors/houses first so small furniture never crowds out floor cutouts!
+        cutouts = std::move(large_cutouts);
+        for (const auto& sc : small_cutouts)
+        {
+            if (cutouts.size() >= 64) break;
+            cutouts.push_back(sc);
+        }
         setInRealmGrassCutouts(cutouts);
+        {
+            const int cn = std::min(static_cast<int>(cutouts.size()), 64);
+            float xy_yaw[64 * 4] = {};
+            float half2[64 * 2] = {};
+            for (int ci = 0; ci < cn; ++ci)
+            {
+                xy_yaw[ci * 4 + 0] = cutouts[ci].cx;
+                xy_yaw[ci * 4 + 1] = cutouts[ci].cy;
+                xy_yaw[ci * 4 + 2] = std::cos(-cutouts[ci].yaw_rad);
+                xy_yaw[ci * 4 + 3] = std::sin(-cutouts[ci].yaw_rad);
+                half2[ci * 2 + 0]  = cutouts[ci].half_x;
+                half2[ci * 2 + 1]  = cutouts[ci].half_y;
+            }
+            setTerrainGrassCutoutsRaw(xy_yaw, half2, cn);
+        }
         {
             auto& rs = slRoofStore();
             std::lock_guard<std::mutex> lk(rs.mtx);
