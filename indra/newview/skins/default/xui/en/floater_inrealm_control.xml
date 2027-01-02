@@ -3,18 +3,18 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="404"
+ height="456"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
- title="InRealm Controls"
+ title="InRealm"
  width="328">
-    <!-- Always-visible ON / OFF header -->
+    <!-- Always-visible ON / OFF header (Charcoal & Amber, high contrast) -->
     <button
      height="26"
-     image_color="0.06 0.68 0.72 1"
-     label="InRealm: ON"
-     label_color="1 1 1 1"
+     image_color="1.0 0.70 0.18 1"
+     label="开启 InRealm"
+     label_color="0.98 0.96 0.92 1"
      layout="topleft"
      left="10"
      name="btn_inrealm_on"
@@ -26,7 +26,8 @@
     </button>
     <button
      height="26"
-     label="InRealm: OFF"
+     label="关闭 InRealm"
+     label_color="0.94 0.90 0.84 1"
      layout="topleft"
      left="168"
      name="btn_inrealm_off"
@@ -37,11 +38,11 @@
          parameter="off" />
     </button>
 
-    <!-- Streamlined Tab Container (Sky/Water/Land/Season/Editor moved to per-scene Setting popup) -->
+    <!-- Native XUI Instant-Open Tab Container (0ms open, 0 CEF overhead) -->
     <tab_container
-     bg_opaque_color="0.16 0.16 0.18 1"
+     bg_opaque_color="0.10 0.095 0.09 1"
      follows="all"
-     height="316"
+     height="368"
      layout="topleft"
      left="10"
      name="inrealm_tabs"
@@ -49,72 +50,84 @@
      top="44"
      width="308">
 
-        <!-- Tab 0: Scene Selector with per-scene Setting & Delete -->
+        <!-- Tab 0: Public / Basic Biomes / Private Scenes -->
         <panel
          border="true"
-         height="292"
-         label="Scene"
+         height="344"
+         label="场景"
          layout="topleft"
          name="tab_inrealm_scene"
          width="304">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_scene_list" top="8" width="200">Select Cloud Scene</text>
-            <button height="22" label="Refresh" layout="topleft" left="214" name="btn_refresh_scenes" top="6" width="80">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_scene_list" text_color="0.95 0.92 0.86 1" top="8" width="200">场景列表（Basic / Full / 私人）</text>
+            <button height="22" label="刷新" label_color="0.94 0.90 0.84 1" layout="topleft" left="214" name="btn_refresh_scenes" top="6" width="80">
                 <button.commit_callback function="InRealm.RefreshScenes" />
             </button>
-            <button height="20" label="公用场景" layout="topleft" left="10" name="btn_scene_filter_public" top="30" width="66">
+            <button height="20" label="公用场景" label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_scene_filter_public" top="30" width="66">
                 <button.commit_callback function="InRealm.FilterScenes" parameter="public" />
             </button>
-            <button height="20" label="我的预设" layout="topleft" left="80" name="btn_scene_filter_private" top="30" width="76">
+            <button height="20" label="私人场景" label_color="0.94 0.90 0.84 1" layout="topleft" left="80" name="btn_scene_filter_private" top="30" width="76">
                 <button.commit_callback function="InRealm.FilterScenes" parameter="private" />
             </button>
-            <button height="20" image_color="0.14 0.52 0.72 1" label="Setting" label_color="1 1 1 1" layout="topleft" left="162" name="btn_scene_setting" top="30" width="64">
+            <button height="20" image_color="1.0 0.70 0.18 1" label="环境设置" label_color="0.98 0.96 0.92 1" layout="topleft" left="162" name="btn_scene_setting" top="30" width="64">
                 <button.commit_callback function="InRealm.OpenSceneSettings" />
             </button>
-            <button height="20" image_color="0.72 0.18 0.18 1" label="Delete" label_color="1 1 1 1" layout="topleft" left="230" name="btn_delete_private_scene" top="30" width="64">
+            <button height="20" image_color="0.82 0.36 0.28 1" label="删除" label_color="0.98 0.96 0.92 1" layout="topleft" left="230" name="btn_delete_private_scene" top="30" width="64">
                 <button.commit_callback function="InRealm.DeletePrivateScene" />
             </button>
             <scroll_list
              draw_heading="false"
              follows="left|top"
-             height="104"
+             height="100"
              layout="topleft"
              left="10"
              multi_select="false"
              name="list_inrealm_scenes"
              top="56"
              width="284" />
-            <text follows="left|top" height="18" layout="topleft" left="10" name="lbl_inrealm_key" top="168" width="30">Key:</text>
+
+            <!-- Basic 68x68m Biomes (moved here out of Environment Settings!) -->
+            <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="10" name="lbl_basic_biomes" text_color="0.85 0.78 0.66 1" top="162" width="284">Basic 基础场景（68×68m 地形生态）</text>
+            <button height="20" label="Ocean"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10"  name="btn_basic_ocean"  top="179" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="ocean" /></button>
+            <button height="20" label="Grass"  label_color="0.94 0.90 0.84 1" layout="topleft" left="82"  name="btn_basic_meadow" top="179" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
+            <button height="20" label="Slopes" label_color="0.94 0.90 0.84 1" layout="topleft" left="154" name="btn_basic_alpine" top="179" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="alpine" /></button>
+            <button height="20" label="Snow"   label_color="0.94 0.90 0.84 1" layout="topleft" left="226" name="btn_basic_snow"   top="179" width="68"><button.commit_callback function="InRealm.GroundMode" parameter="snow" /></button>
+            <button height="20" label="Stream" label_color="0.94 0.90 0.84 1" layout="topleft" left="10"  name="btn_basic_stream" top="202" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="stream" /></button>
+            <button height="20" label="Desert" label_color="0.94 0.90 0.84 1" layout="topleft" left="82"  name="btn_basic_desert" top="202" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="desert" /></button>
+            <button height="20" label="Autumn" label_color="0.94 0.90 0.84 1" layout="topleft" left="154" name="btn_basic_autumn" top="202" width="69"><button.commit_callback function="InRealm.GroundMode" parameter="autumn" /></button>
+            <button height="20" label="Forest" label_color="0.94 0.90 0.84 1" layout="topleft" left="226" name="btn_basic_forest" top="202" width="68"><button.commit_callback function="InRealm.GroundMode" parameter="forest" /></button>
+
+            <text follows="left|top" height="18" layout="topleft" left="10" name="lbl_inrealm_key" text_color="0.80 0.75 0.66 1" top="230" width="30">Key:</text>
             <line_editor
              follows="left|top"
              height="22"
              is_password="true"
-             label="Paste Access Key from SL vendor"
+             label="Access Key（自动同步，异常时粘贴）"
              layout="topleft"
              left="42"
              max_length_bytes="256"
              name="input_inrealm_viewer_secret"
-             top="165"
+             top="227"
              width="190" />
-            <button height="22" label="Save" layout="topleft" left="236" name="btn_save_inrealm_secret" top="165" width="58">
+            <button height="22" label="保存" label_color="0.94 0.90 0.84 1" layout="topleft" left="236" name="btn_save_inrealm_secret" top="227" width="58">
                 <button.commit_callback function="InRealm.SaveAccessKey" />
             </button>
-            <button height="26" image_color="0.06 0.68 0.72 1" label="Rez Scene" label_color="1 1 1 1" layout="topleft" left="10" name="btn_rez_scene" top="194" width="138">
+            <button height="26" image_color="1.0 0.70 0.18 1" label="应用 / Rez 场景" label_color="0.98 0.96 0.92 1" layout="topleft" left="10" name="btn_rez_scene" top="256" width="138">
                 <button.commit_callback function="InRealm.RezScene" />
             </button>
-            <button height="26" image_color="0.14 0.60 0.34 1" label="私人植物布景" label_color="1 1 1 1" layout="topleft" left="154" name="btn_open_plant_pack" top="194" width="140">
+            <button height="26" label="私人植物布景" label_color="0.94 0.90 0.84 1" layout="topleft" left="154" name="btn_open_plant_pack" top="256" width="140">
                 <button.commit_callback function="InRealm.OpenPlantPack" />
             </button>
-            <button height="24" image_color="0.82 0.52 0.12 1" label="Pay for InRealm Scene (Basic L$25 / Full L$65)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_pay_for_parcel" top="226" width="284">
+            <button height="24" image_color="0.90 0.62 0.16 1" label="Parcel License 续费 / 切换 (Basic L$25 / Full L$65)" label_color="0.98 0.96 0.92 1" layout="topleft" left="10" name="btn_pay_for_parcel" top="288" width="284">
                 <button.commit_callback function="InRealm.PayForParcel" />
             </button>
-            <text follows="left|top" height="18" layout="topleft" left="10" name="txt_scene_tab_status" top="258" width="284">Click Refresh to load scenes</text>
+            <text follows="left|top" height="18" layout="topleft" left="10" name="txt_scene_tab_status" text_color="0.80 0.75 0.66 1" top="318" width="284">点击刷新加载场景列表</text>
         </panel>
 
         <!-- Tab 1: World Filters -->
         <panel
          border="true"
-         height="292"
-         label="Filter"
+         height="344"
+         label="滤镜"
          layout="topleft"
          name="tab_inrealm_filter"
          width="304">
@@ -152,8 +165,8 @@
         <!-- Tab 2: Floor Radio Audio Stream -->
         <panel
          border="true"
-         height="292"
-         label="Stream"
+         height="344"
+         label="音乐"
          layout="topleft"
          name="tab_inrealm_scene_stream"
          width="304">
@@ -176,14 +189,14 @@
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.50" label="Stream Volume" label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0" name="slider_inrealm_stream_vol" show_text="true" top="120" width="284">
                 <slider.commit_callback function="InRealm.Slider" parameter="stream_vol" />
             </slider>
-            <text follows="left|top" height="36" layout="topleft" left="10" name="txt_stream_hint" top="156" width="284">Select any scene and click Setting for Sky, Water, Season &amp; Editor.</text>
+            <text follows="left|top" height="36" layout="topleft" left="10" name="txt_stream_hint" text_color="0.80 0.75 0.66 1" top="156" width="284">选中场景后点击「环境设置」可调节天空、海水、风力与季节。</text>
         </panel>
 
         <!-- Tab 3: Portrait Optics (50/85/135mm Anti-Distortion) & 3-Point Face Auto-Light -->
         <panel
          border="true"
-         height="292"
-         label="Portrait"
+         height="344"
+         label="人像"
          layout="topleft"
          name="tab_inrealm_portrait"
          width="304">
@@ -227,13 +240,13 @@
     <!-- Always-visible 保存环境设置 footer -->
     <button
      height="28"
-     image_color="0.06 0.68 0.72 1"
+     image_color="1.0 0.70 0.18 1"
      label="保存环境设置"
-     label_color="1 1 1 1"
+     label_color="0.98 0.96 0.92 1"
      layout="topleft"
      left="10"
      name="btn_save_scene_env"
-     top="366"
+     top="418"
      width="308">
         <button.commit_callback function="InRealm.SaveEnv" />
     </button>

@@ -17,6 +17,9 @@
 #include "llviewertexture.h"
 #include "llviewertexturelist.h"
 #include "llvoavatarself.h"
+#include "llparcel.h"
+#include "llviewerparcelmgr.h"
+#include "../../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
 #include "llweb.h"
 
 #include <boost/json.hpp>
@@ -69,6 +72,15 @@ public:
         LLWeb::loadURLExternal(url);
     }
 
+    std::string panelUrl()
+    {
+        if (!ensureStarted())
+        {
+            return "";
+        }
+        return "http://127.0.0.1:" + std::to_string(mPort) + "/panel?token=" + mToken;
+    }
+
     bool isRunning() const { return mRunning.load(); }
     int port() const { return mPort; }
 
@@ -99,6 +111,15 @@ public:
             {
                 fetchThumbnailPng(job->thumb_uuid, job->response_status, job->response_body);
             }
+            else if (job->kind == JobKind::GetPanelState)
+            {
+                job->response_status = 200;
+                job->response_body = buildPanelStateJson();
+            }
+            else if (job->kind == JobKind::PostPanelCmd)
+            {
+                executePanelCmdJson(job->request_body, job->response_status, job->response_body);
+            }
             {
                 std::lock_guard<std::mutex> lk(job->mtx);
                 job->done = true;
@@ -124,7 +145,7 @@ public:
     }
 
 private:
-    enum class JobKind { GetInventory, PostAction, GetThumb };
+    enum class JobKind { GetInventory, PostAction, GetThumb, GetPanelState, PostPanelCmd };
 
     struct PendingJob
     {
@@ -619,6 +640,83 @@ private:
         return "<html><body><h2>marketplace_inventory.html not found in app_settings.</h2></body></html>";
     }
 
+    std::string readPanelHtmlFile() const
+    {
+        std::vector<std::filesystem::path> candidates;
+        if (gDirUtilp)
+        {
+            candidates.emplace_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "inrealm_panel.html"));
+        }
+        candidates.emplace_back("J:/sl-hybrid-viewer-bin/app_settings/inrealm_panel.html");
+        candidates.emplace_back("J:/sl-hybrid-viewer/indra/newview/app_settings/inrealm_panel.html");
+        for (const auto& p : candidates)
+        {
+            std::ifstream in(p, std::ios::binary);
+            if (in.is_open())
+            {
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                std::string s = ss.str();
+                if (!s.empty()) return s;
+            }
+        }
+        return "<html><body style='background:#141312;color:#F4EEE1'><h2>inrealm_panel.html not found.</h2></body></html>";
+    }
+
+    std::string buildPanelStateJson() const
+    {
+        boost::json::object obj;
+        obj["ok"] = true;
+        std::string region_name = "unknown";
+        double av_z = 20.0;
+        if (LLViewerRegion* reg = gAgent.getRegion())
+        {
+            region_name = reg->getName();
+            av_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
+        }
+        S32 parcel_id = 0;
+        if (LLParcel* cur = LLViewerParcelMgr::getInstance()->getAgentParcel())
+        {
+            parcel_id = cur->getLocalID();
+        }
+        std::string av_name;
+        if (gAgent.getID().notNull())
+        {
+            LLAvatarName avn;
+            if (LLAvatarNameCache::get(gAgent.getID(), &avn)) av_name = avn.getDisplayName();
+        }
+        obj["region"] = region_name;
+        obj["parcel_id"] = static_cast<int64_t>(parcel_id);
+        obj["avatar_z"] = av_z;
+        obj["avatar_name"] = av_name;
+        obj["inrealm_active"] = (hybridworld::inrealm::InRealmSlHostBridge::getInstance()->controller().mode() ==
+                                 hybridworld::inrealm::ViewerRenderMode::InRealmParcelMode);
+        return boost::json::serialize(obj);
+    }
+
+    void executePanelCmdJson(const std::string& body, int& out_status, std::string& out_body)
+    {
+        try {
+            auto v = boost::json::parse(body);
+            if (!v.is_object() || !v.as_object().if_contains("cmd"))
+            {
+                out_status = 400;
+                out_body = R"({"ok":false,"error":"Missing cmd"})";
+                return;
+            }
+            const std::string cmd = boost::json::value_to<std::string>(v.as_object().at("cmd"));
+            const bool handled = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(cmd, 0);
+            boost::json::object resp;
+            resp["ok"] = handled;
+            resp["cmd"] = cmd;
+            out_status = 200;
+            out_body = boost::json::serialize(resp);
+        } catch (...) {
+            out_status = 400;
+            out_body = R"({"ok":false,"error":"Invalid JSON"})";
+        }
+    }
+
     std::shared_ptr<PendingJob> dispatchToMainThread(JobKind kind, const std::string& req_body)
     {
         auto job = std::make_shared<PendingJob>();
@@ -790,6 +888,11 @@ private:
             sendHttp(cs, 200, "text/html; charset=utf-8", readHtmlFile());
             return;
         }
+        if (method == "GET" && path == "/panel")
+        {
+            sendHttp(cs, 200, "text/html; charset=utf-8", readPanelHtmlFile());
+            return;
+        }
 
         // Check ?token=... query param as fallback so <img src="/api/thumb/{uuid}?token=..."> works directly
         const std::string query = (qpos == std::string::npos) ? "" : raw_path.substr(qpos + 1);
@@ -869,6 +972,28 @@ private:
         if (method == "POST" && path == "/api/action")
         {
             auto job = dispatchToMainThread(JobKind::PostAction, body);
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "GET" && path == "/api/state")
+        {
+            auto job = dispatchToMainThread(JobKind::GetPanelState, "");
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "POST" && path == "/api/cmd")
+        {
+            auto job = dispatchToMainThread(JobKind::PostPanelCmd, body);
             if (!job->done)
             {
                 sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");

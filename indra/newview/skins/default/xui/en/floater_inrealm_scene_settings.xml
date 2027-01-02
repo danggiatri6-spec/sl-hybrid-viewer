@@ -133,37 +133,40 @@
             <button follows="left|top" height="22" image_color="0.06 0.68 0.72 1" label="Glass Sea" layout="topleft" left="160" name="btn_water_style_glass" top="26" width="142">
                 <button.commit_callback function="InRealm.WaterStyle" parameter="glass" />
             </button>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"    label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"           show_text="true" top="52"  width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Glass Sea"      label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_glass_sea"      show_text="true" top="51"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="glass_sea" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="Wave Height"    label_width="96" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_inrealm_wave"           show_text="true" top="72"  width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="wave" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"     label_width="96" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"          show_text="true" top="76"  width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="Wave Speed"     label_width="96" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_inrealm_speed"          show_text="true" top="93"  width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="speed" />
             </slider>
-            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="20"   label="Wave Direction" label_width="96" layout="topleft" left="10" max_val="360" min_val="0"    name="slider_inrealm_wave_dir"       show_text="true" top="100" width="292">
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="20"   label="Wave Direction" label_width="96" layout="topleft" left="10" max_val="360" min_val="0"    name="slider_inrealm_wave_dir"       show_text="true" top="114" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="wave_dir" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"           show_text="true" top="124" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="Foam Scale"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_foam"           show_text="true" top="135" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="foam" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"          show_text="true" top="148" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Shore Foam"     label_width="96" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_inrealm_shore"          show_text="true" top="156" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="shore" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"        label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity"        show_text="true" top="172" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="Opacity"        label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_inrealm_opacity"        show_text="true" top="177" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity"   label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect"        show_text="true" top="196" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="Reflectivity"   label_width="96" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_inrealm_reflect"        show_text="true" top="198" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.25" label="Water Color"    label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_hue"      show_text="true" top="220" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.25" label="Water Color"    label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_hue"      show_text="true" top="219" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="Sky Color Sync" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_sky_sync" show_text="true" top="244" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="Sky Color Sync" label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_inrealm_water_sky_sync" show_text="true" top="240" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
             </slider>
-            <slider decimal_digits="0" follows="left|top" height="18" increment="1"    initial_value="25"   label="Seabed Range"   label_width="96" layout="topleft" left="10" max_val="80"  min_val="0"    name="slider_inrealm_seabed_range"   show_text="true" top="266" width="292">
+            <slider decimal_digits="0" follows="left|top" height="18" increment="1"    initial_value="25"   label="Seabed Range"   label_width="96" layout="topleft" left="10" max_val="80"  min_val="0"    name="slider_inrealm_seabed_range"   show_text="true" top="261" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="seabed_range" />
             </slider>
-            <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="海平面高度 (m)" label_width="96" layout="topleft" left="10" max_val="5.0" min_val="-5.0" name="slider_ocean_level"            show_text="true" top="288" width="292">
+            <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="海平面高度 (m)" label_width="96" layout="topleft" left="10" max_val="5.0" min_val="-5.0" name="slider_ocean_level"            show_text="true" top="282" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="water_level" />
             </slider>
         </panel>
@@ -345,82 +348,19 @@
             </button>
             <text follows="left|top" height="90" layout="topleft" left="10" name="txt_grass_hint" top="208" width="292">平地茂密并向高处逐渐稀疏至消失（水体下方和陡崖不长草）。&#x0A;自动识别 SL 房子与 GLB 建筑占地并实时挖空。&#x0A;摇摆跟随「风力」页，换季跟随「四季」页。</text>
         </panel>
-
-        <!-- Sub-Tab 8: Editor & Land Biomes (编辑器) -->
-        <panel
-         border="true"
-         height="316"
-         label="编辑器"
-         layout="topleft"
-         name="tab_cap_editor"
-         width="312">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_editor_tools" top="10" width="292">Scene Builder &amp; Ground Biomes</text>
-            <button follows="left|top" height="28" image_color="0.18 0.42 0.62 1" label="打开场景编辑器 (Scene Builder)" label_color="1 1 1 1" layout="topleft" left="10" name="btn_open_scene_builder" top="30" width="292">
-                <button.commit_callback function="InRealmBuilder.Toggle" />
-            </button>
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_land_mode" top="68" width="292">Ground Biomes (68x68m flat)</text>
-            <button follows="left|top" height="22" image_color="0.08 0.42 0.62 1" label="Ocean"  label_color="1 1 1 1" layout="topleft" left="10"  name="btn_ground_ocean"  top="86" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="ocean" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.16 0.56 0.24 1" label="Grass"  label_color="1 1 1 1" layout="topleft" left="84"  name="btn_ground_meadow" top="86" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="meadow" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.10 0.46 0.28 1" label="Slopes" label_color="1 1 1 1" layout="topleft" left="158" name="btn_ground_alpine" top="86" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="alpine" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.46 0.62 0.78 1" label="Snow"   label_color="1 1 1 1" layout="topleft" left="232" name="btn_ground_snow"   top="86" width="70">
-                <button.commit_callback function="InRealm.GroundMode" parameter="snow" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.10 0.52 0.54 1" label="Stream" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_ground_stream" top="112" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="stream" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.72 0.50 0.22 1" label="Desert" label_color="1 1 1 1" layout="topleft" left="84"  name="btn_ground_desert" top="112" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="desert" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.74 0.42 0.12 1" label="Autumn" label_color="1 1 1 1" layout="topleft" left="158" name="btn_ground_autumn" top="112" width="69">
-                <button.commit_callback function="InRealm.GroundMode" parameter="autumn" />
-            </button>
-            <button follows="left|top" height="22" image_color="0.08 0.34 0.16 1" label="Forest" label_color="1 1 1 1" layout="topleft" left="232" name="btn_ground_forest" top="112" width="70">
-                <button.commit_callback function="InRealm.GroundMode" parameter="forest" />
-            </button>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.44" label="Grass Height" label_width="96" layout="topleft" left="10" max_val="4.80" min_val="0.00" name="slider_inrealm_grass_height" show_text="true" top="144" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="grass_height" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Grass Wind" label_width="96" layout="topleft" left="10" max_val="3.00" min_val="0.00" name="slider_inrealm_grass_wind" show_text="true" top="170" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="grass_wind" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.40" label="Wildflowers" label_width="96" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_flowers" show_text="true" top="196" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="flowers" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="Hill Slope" label_width="96" layout="topleft" left="10" max_val="2.00" min_val="0.00" name="slider_inrealm_slope" show_text="true" top="222" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="slope" />
-            </slider>
-        </panel>
     </tab_container>
 
-    <!-- Always-visible footer: 保存环境设置 + 场景编辑器快捷入口 -->
+    <!-- Always-visible footer: 保存环境设置 -->
     <button
      height="28"
-     image_color="0.06 0.68 0.72 1"
+     image_color="1.0 0.70 0.18 1"
      label="保存环境设置"
-     label_color="1 1 1 1"
+     label_color="0.98 0.96 0.92 1"
      layout="topleft"
      left="10"
      name="btn_save_scene_env"
      top="454"
-     width="196">
+     width="400">
         <button.commit_callback function="InRealm.SaveEnv" />
-    </button>
-    <button
-     height="28"
-     image_color="0.18 0.42 0.62 1"
-     label="打开场景编辑器"
-     label_color="1 1 1 1"
-     layout="topleft"
-     left="214"
-     name="btn_footer_open_builder"
-     top="454"
-     width="196">
-        <button.commit_callback function="InRealmBuilder.Toggle" />
     </button>
 </floater>

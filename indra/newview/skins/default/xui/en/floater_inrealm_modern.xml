@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<floater
+ positioning="centered"
+ can_minimize="true"
+ can_close="true"
+ can_resize="true"
+ min_height="460"
+ min_width="360"
+ height="640"
+ layout="topleft"
+ name="inrealm_modern"
+ single_instance="true"
+ save_rect="true"
+ title="InRealm"
+ bg_opaque_color="0.078 0.075 0.071 1"
+ bg_alpha_color="0.078 0.075 0.071 0.98"
+ width="860">
+    <web_browser
+      top="20"
+      left="0"
+      height="618"
+      width="860"
+      follows="all"
+      name="inrealm_modern_browser"
+      trusted_content="true"
+      start_url="" />
+</floater>

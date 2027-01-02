@@ -4411,6 +4411,17 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (iss >> val) setLiveOceanSkySync(std::clamp(val, 0.0f, 1.0f));
             return true;
         }
+        if (lower_verb == "glass" || lower_verb == "glass_sea")
+        {
+            float val = 0.0f;
+            if (iss >> val)
+            {
+                val = std::clamp(val, 0.0f, 1.0f);
+                setLiveWaterMode(0);
+                setLiveOceanGlassSea(val);
+            }
+            return true;
+        }
         if (lower_verb == "water_style")
         {
             std::string style;

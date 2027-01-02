@@ -446,21 +446,27 @@ void main()
 
     float dist_norm = clamp(length(a_pos.xy), 0.0, 1.0);
     float amp_fade = 1.0 - smoothstep(0.28, 0.85, dist_norm);
-    float base_scale = clamp(u_wave_amp / 0.35, 0.0, 2.2);
+    float base_scale = clamp(u_wave_amp / 0.35, 0.0, 2.0);
     float amp_y = base_scale * amp_fade;
-    // Keep horizontal choppiness gentle and fade out high-freq cascades in coarse far cells -> zero triangle folding!
-    float near_detail = 1.0 - smoothstep(0.05, 0.22, dist_norm);
-    float mid_detail  = 1.0 - smoothstep(0.14, 0.48, dist_norm);
-    float amp_xz = min(base_scale, 0.42) * amp_fade * near_detail;
+    // Smoothly attenuate short-wavelength cascades in coarse/distant cells and cap choppiness -> zero spiky shards!
+    float near_detail = 1.0 - smoothstep(0.03, 0.18, dist_norm);
+    float mid_detail  = 1.0 - smoothstep(0.10, 0.42, dist_norm);
+    float amp_xz = min(base_scale, 0.22) * amp_fade * near_detail;
 
-    // Sample 3 displaced FFT cascades (L = 160, 36, 9.5); cascade 3 (2.1m) is capillary slope
-    vec3 d0 = textureLod(u_disp0, r_uv / 160.0, 0.5).xyz;
-    vec3 d1 = textureLod(u_disp1, r_uv / 36.0,  0.5).xyz * mid_detail;
-    vec3 d2 = textureLod(u_disp2, r_uv / 9.5,   0.5).xyz * near_detail;
+    // Scale broad swell (d0) freely; softly cap short choppy cascades (d1, d2) so high waves stay smooth & rolling
+    float d1_scale = mid_detail * min(1.0, 1.15 / max(base_scale, 0.01));
+    float d2_scale = near_detail * min(1.0, 0.85 / max(base_scale, 0.01));
+    vec3 d0 = textureLod(u_disp0, r_uv / 160.0, 0.8).xyz;
+    vec3 d1 = textureLod(u_disp1, r_uv / 36.0,  1.2).xyz * d1_scale;
+    vec3 d2 = textureLod(u_disp2, r_uv / 9.5,   1.8).xyz * d2_scale;
     vec3 d_sum = d0 + d1 + d2;
     vec2 d_rot = vec2(d_sum.x * amp_xz, d_sum.z * amp_xz);
     vec2 d_world_xy = vec2(c * d_rot.x - s * d_rot.y, s * d_rot.x + c * d_rot.y);
-    float d_y = clamp(d_sum.y * amp_y, -2.4, 2.8);
+    float dxy_len = length(d_world_xy);
+    if (dxy_len > 0.45) {
+        d_world_xy *= (0.45 / dxy_len);
+    }
+    float d_y = clamp(d_sum.y * amp_y, -1.8, 2.2);
 
     // Ultra-Water disp = (Dx, Dy(up), Dz) -> SL Z-up = (world_xy.x + Dx, world_xy.y + Dz, base_z + Dy)
     vec3 p = vec3(world_xy.x + d_world_xy.x, world_xy.y + d_world_xy.y, u_base_z + d_y);
@@ -1031,7 +1037,8 @@ const char* kOceanFragmentShaderPart3 = R"GLSL(
     alpha = mix(alpha, 1.0, horizon_fog);
 
     // 7. Underwater View (Snell's Window + Total Internal Reflection + Beer-Lambert Water Fog)
-    if (u_camera_pos.z < v_world_pos.z - 0.02) {
+    // Only trigger when camera is genuinely below mean sea level (u_base_z), never on tall wave crests above camera!
+    if (u_camera_pos.z < u_base_z - 0.15) {
         vec3 N_down = normalize(-N);
         float cos_theta = clamp(dot(N_down, V), 0.0, 1.0);
         // Critical angle for water->air is ~48.6 deg (cos ~= 0.661)

@@ -33,6 +33,7 @@
 #include "llviewermenu.h"
 #include "inrealm/inrealm_derender_blacklist.h"
 #include "inrealm/inrealm_marketplace_inventory_server.h"
+#include "llmediactrl.h"
 #include "inrealm/inrealm_plant_pack.h"
 
 // linden library includes
@@ -11111,6 +11112,34 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenMarketplaceInventory",
         [](LLUICtrl*, const LLSD&) {
             InRealmMarketplaceInventoryServer::instance().openInBrowser();
+        });
+
+    LLFloaterReg::add("inrealm_modern", "floater_inrealm_modern.xml", &LLFloaterReg::build<LLFloater>);
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenModernPanel",
+        [](LLUICtrl*, const LLSD&) {
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_modern"); fl && fl->getVisible())
+            {
+                if (LLMediaCtrl* wb = fl->findChild<LLMediaCtrl>("inrealm_modern_browser"))
+                {
+                    wb->unloadMediaSource();
+                }
+                fl->closeFloater();
+                return;
+            }
+            if (LLFloater* fl = LLFloaterReg::showInstance("inrealm_modern"))
+            {
+                if (LLMediaCtrl* wb = fl->findChild<LLMediaCtrl>("inrealm_modern_browser"))
+                {
+                    const std::string url = InRealmMarketplaceInventoryServer::instance().panelUrl();
+                    if (!url.empty()) wb->navigateTo(url);
+                }
+                fl->setCloseCallback([](LLUICtrl* self, const LLSD&) {
+                    if (LLMediaCtrl* wb = self->findChild<LLMediaCtrl>("inrealm_modern_browser"))
+                    {
+                        wb->unloadMediaSource();
+                    }
+                });
+            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmAreaSearch.Refresh",
