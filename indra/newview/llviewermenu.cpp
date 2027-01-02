@@ -10279,8 +10279,8 @@ void initialize_menus()
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (st) st->setText(std::string("Loading private scene..."));
-            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
+            if (st) st->setText(std::string("Loading private scene overlay..."));
+            hybridworld::inrealm::rezPrivateCloudSceneOverlayAsync(
                 scene_id,
                 [](bool ok, const std::string& msg) {
                     if (LLFloater* pf2 = LLFloaterReg::findInstance("inrealm_private"))

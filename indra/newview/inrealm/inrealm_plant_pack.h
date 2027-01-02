@@ -39,6 +39,7 @@
 namespace hybridworld::inrealm {
 void clearInRealmPlantPackModels(InRealmSceneBuilder& builder);
 void setInRealmParcelPrivateSceneCallback(std::function<void(const std::string&, int32_t)> cb);
+void rezPrivateCloudSceneOverlayAsync(const std::string& scene_id, std::function<void(bool, const std::string&)> callback);
 }
 
 struct InRealmPlantCatalogEntry

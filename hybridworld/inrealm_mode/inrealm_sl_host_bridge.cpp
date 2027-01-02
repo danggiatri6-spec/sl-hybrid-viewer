@@ -5302,7 +5302,10 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         if (is_private_save)
                         {
                             oss << (is_public_save ? "InRealm: Published public scene \"" : "InRealm: Saved as My Preset \"") << private_title << "\"";
-                            onAgentParcelChanged();
+                            if (is_public_save)
+                            {
+                                onAgentParcelChanged();
+                            }
                         }
                         else
                         {
@@ -6479,6 +6482,191 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
         enableInRealmModeManually();
         onAgentParcelChanged();
         if (callback) callback(true, "Activated scene: " + scene_id);
+    });
+}
+
+void clearInRealmPlantPackModels(InRealmSceneBuilder& builder);
+
+void rezPrivateCloudSceneOverlayAsync(
+    const std::string& scene_id,
+    std::function<void(bool, const std::string&)> callback)
+{
+    auto* bridge = InRealmSlHostBridge::getInstance();
+    if (!bridge || scene_id.empty())
+    {
+        if (callback) callback(false, "Invalid scene_id");
+        return;
+    }
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    std::string api_base = live_api.empty() ? "https://inrealm2-api.onrender.com" : live_api;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+
+    LLCoros::instance().launch("InRealmRezPrivateOverlayCoro", [bridge, api_base, scene_id, callback]() {
+        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        options->setRetries(0);
+        options->setTimeout(30);
+        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+        headers->append("Accept", "application/json");
+        appendInRealmSlIdentityHeaders(headers);
+
+        LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+            std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRezPrivateOverlay", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+        LLSD res = adapter->getRawAndSuspend(req, api_base + "/api/v1/inrealm/scenes/" + scene_id + "/private-load", options, headers);
+        LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+            res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+        if (!st || !res.has(LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW))
+        {
+            const std::string detail = extractErrorDetailFromLLSD(res, st);
+            LL_WARNS("InRealm") << "rezPrivateCloudSceneOverlayAsync failed: " << detail << " (" << st.toString() << ")" << LL_ENDL;
+            if (callback) callback(false, detail);
+            return;
+        }
+
+        const LLSD::Binary& raw = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        try
+        {
+            const auto jv = boost::json::parse(std::string(reinterpret_cast<const char*>(raw.data()), raw.size()));
+            if (!jv.is_object())
+            {
+                if (callback) callback(false, "Invalid private-load JSON");
+                return;
+            }
+            const auto& root = jv.as_object();
+            const std::string title = json_get_string(root, "title", scene_id);
+            const auto* manifest_val = root.if_contains("manifest");
+            if (!manifest_val || !manifest_val->is_object())
+            {
+                if (callback) callback(false, "Missing manifest in private scene");
+                return;
+            }
+            const auto& manifest = manifest_val->as_object();
+
+            std::unordered_map<std::string, SignedAssetGrant> grants_by_path;
+            if (const auto* assets_val = root.if_contains("assets"); assets_val && assets_val->is_array())
+            {
+                for (const auto& av : assets_val->as_array())
+                {
+                    if (!av.is_object()) continue;
+                    const auto& ao = av.as_object();
+                    SignedAssetGrant g;
+                    g.path = json_get_string(ao, "path");
+                    g.sha256 = json_get_string(ao, "sha256");
+                    g.url = json_get_string(ao, "url");
+                    g.media_type = json_get_string(ao, "media_type", "model/gltf-binary");
+                    if (!g.path.empty() && !g.url.empty())
+                    {
+                        grants_by_path[g.path] = std::move(g);
+                    }
+                }
+            }
+
+            auto& builder = bridge->sceneBuilder();
+            // Clear ONLY existing private plantpack:* overlay models — NEVER touch Official Scene / terrain / water!
+            clearInRealmPlantPackModels(builder);
+
+            // Reuse existing Official/Basic parcel anchor if active; otherwise initialize anchor at parcel center
+            auto anchor = builder.anchorPosition();
+            const bool anchor_empty =
+                (std::fabs(anchor[0]) < 0.1f && std::fabs(anchor[1]) < 0.1f && std::fabs(anchor[2]) < 0.1f);
+            if (anchor_empty)
+            {
+                const LLVector3 av = gAgent.getPositionAgent();
+                float ax = av.mV[VX], ay = av.mV[VY], az = std::max(av.mV[VZ] - 0.85f, 0.0f);
+                if (LLViewerRegion* reg = gAgent.getRegion())
+                {
+                    if (LLParcel* par = LLViewerParcelMgr::getInstance()->getAgentParcel())
+                    {
+                        const LLVector3 pmin = par->getAABBMin();
+                        const LLVector3 pmax = par->getAABBMax();
+                        if (pmax.mV[VX] > pmin.mV[VX] + 0.5f && pmax.mV[VY] > pmin.mV[VY] + 0.5f)
+                        {
+                            const LLVector3 pc_agent = reg->getPosAgentFromRegion(
+                                LLVector3(0.5f * (pmin.mV[VX] + pmax.mV[VX]), 0.5f * (pmin.mV[VY] + pmax.mV[VY]), az));
+                            ax = pc_agent.mV[VX];
+                            ay = pc_agent.mV[VY];
+                        }
+                    }
+                }
+                builder.setAnchorPosition({ax, ay, az});
+                g_active_scene_cap_season = true;
+            }
+
+            int loaded_count = 0;
+            if (const auto* content_val = manifest.if_contains("content"); content_val && content_val->is_object())
+            {
+                if (const auto* models_val = content_val->as_object().if_contains("models"); models_val && models_val->is_array())
+                {
+                    std::unordered_set<std::string> fetched_assets;
+                    int seq = 0;
+                    for (const auto& m_val : models_val->as_array())
+                    {
+                        if (!m_val.is_object()) continue;
+                        const auto& m = m_val.as_object();
+                        std::string m_id = json_get_string(m, "id", "priv_" + std::to_string(++seq));
+                        const std::string m_name = json_get_string(m, "name", m_id);
+                        const std::string m_asset = json_get_string(m, "asset");
+                        // Never let a legacy Private Scene inject Official terrain.glb on top of the active Official Scene
+                        if (m_asset.find("terrain.glb") != std::string::npos) continue;
+                        auto git = grants_by_path.find(m_asset);
+                        if (git == grants_by_path.end()) continue;
+
+                        if (m_id.rfind("plantpack:", 0) != 0)
+                        {
+                            m_id = "plantpack:" + m_id;
+                        }
+                        std::vector<uint8_t> glb_bytes;
+                        std::string dl_err;
+                        if (fetched_assets.find(m_asset) == fetched_assets.end())
+                        {
+                            if (!InRealmAssetLoader::downloadAndVerifyGrant(git->second, glb_bytes, dl_err))
+                            {
+                                LL_WARNS("InRealm") << "Private overlay GLB download failed: " << m_asset << " err=" << dl_err << LL_ENDL;
+                                continue;
+                            }
+                            fetched_assets.insert(m_asset);
+                        }
+                        std::array<float, 3> pos{0.0f, 0.0f, 0.0f};
+                        if (const auto* pa = m.if_contains("position"); pa && pa->is_array() && pa->as_array().size() == 3)
+                        {
+                            const auto& arr = pa->as_array();
+                            pos = {json_to_float(arr[0], 0.0f), json_to_float(arr[1], 0.0f), json_to_float(arr[2], 0.0f)};
+                        }
+                        std::array<float, 4> quat{0.0f, 0.0f, 0.0f, 1.0f};
+                        if (const auto* ra = m.if_contains("rotation"); ra && ra->is_array() && ra->as_array().size() == 4)
+                        {
+                            const auto& arr = ra->as_array();
+                            quat = {json_to_float(arr[0], 0.0f), json_to_float(arr[1], 0.0f), json_to_float(arr[2], 0.0f), json_to_float(arr[3], 1.0f)};
+                        }
+                        std::array<float, 3> scl{1.0f, 1.0f, 1.0f};
+                        if (const auto* sa = m.if_contains("scale"); sa && sa->is_array() && sa->as_array().size() == 3)
+                        {
+                            const auto& arr = sa->as_array();
+                            scl = {json_to_float(arr[0], 1.0f), json_to_float(arr[1], 1.0f), json_to_float(arr[2], 1.0f)};
+                        }
+                        std::string load_err;
+                        if (builder.loadCloudModel(m_id, m_name, m_asset, glb_bytes, pos, quat, scl, load_err))
+                        {
+                            ++loaded_count;
+                        }
+                    }
+                }
+            }
+
+            bridge->enableInRealmModeManually();
+            LL_INFOS("InRealm") << "Loaded Private Scene overlay '" << title << "' (" << scene_id
+                                << "): " << loaded_count << " models (Official Scene untouched)" << LL_ENDL;
+            if (callback)
+            {
+                callback(true, "Private Scene \"" + title + "\" (" + std::to_string(loaded_count) + " items, Official Scene kept)");
+            }
+        }
+        catch (const std::exception& ex)
+        {
+            if (callback) callback(false, ex.what());
+        }
     });
 }
 
