@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>InRealm Home Decor · 3D Dollhouse</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --card: #1a2335;
+    --border: rgba(148,163,184,0.18);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #f59e0b;
+    --accent2: #10b981;
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .app { display: flex; width: 100%; height: 100%; }
+
+  /* Left Sidebar: Inventory Furniture Library */
+  .sidebar {
+    width: 360px; min-width: 310px; max-width: 420px; height: 100%;
+    background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; z-index: 10;
+  }
+  .sb-head {
+    padding: 14px 14px 10px; border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(245,158,11,0.12), rgba(17,24,39,0));
+  }
+  .sb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sb-title { font-size: 16px; font-weight: 700; color: #fde68a; letter-spacing: 0.3px; }
+  .sb-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .search-row { display: flex; gap: 6px; margin-top: 10px; }
+  .search-row input {
+    flex: 1; background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); padding: 7px 10px; font-size: 12px; outline: none;
+  }
+  .search-row input:focus { border-color: var(--accent); }
+  .cats {
+    display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .cat-btn {
+    border: 1px solid var(--border); background: #1e293b; color: #cbd5e1;
+    border-radius: 999px; padding: 4px 9px; font-size: 11px; cursor: pointer; transition: 0.15s;
+  }
+  .cat-btn:hover { border-color: var(--accent); color: #fff; }
+  .cat-btn.active { background: var(--accent); color: #0b0f17; border-color: var(--accent); font-weight: 700; }
+  .cat-btn.allobj.active { background: var(--cyan); border-color: var(--cyan); }
+  .grid {
+    flex: 1; overflow-y: auto; padding: 10px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; align-content: start;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; cursor: grab; transition: transform 0.12s, border-color 0.12s;
+    display: flex; flex-direction: column; user-select: none;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .card:active { cursor: grabbing; }
+  .card.selected { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.35); }
+  .thumb {
+    width: 100%; height: 96px; background: #0f172a; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; position: relative;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb .placeholder { font-size: 28px; opacity: 0.55; }
+  .badge {
+    position: absolute; top: 5px; left: 5px; background: rgba(11,15,23,0.78);
+    color: #fde68a; font-size: 10px; padding: 2px 6px; border-radius: 999px;
+    border: 1px solid rgba(251,191,36,0.3);
+  }
+  .card-body { padding: 7px 8px; }
+  .card-name { font-size: 12px; font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-folder { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .sb-foot {
+    padding: 8px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  /* Right Main: 3D Dollhouse Viewport */
+  .stage { flex: 1; position: relative; height: 100%; overflow: hidden; background: radial-gradient(circle at 50% 35%, #172033 0%, #090d14 75%); }
+  #viewport { width: 100%; height: 100%; display: block; }
+
+  .toolbar {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none; z-index: 5;
+  }
+  .tb-group {
+    display: flex; align-items: center; gap: 6px; pointer-events: auto;
+    background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px;
+  }
+  .btn {
+    background: #1e293b; color: #e2e8f0; border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; transition: 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); color: #fff; }
+  .btn.active { background: var(--accent); color: #0b0f17; border-color: var(--accent); font-weight: 700; }
+  .btn.green { background: rgba(16,185,129,0.2); border-color: rgba(16,185,129,0.5); color: #6ee7b7; }
+  .btn.green:hover { background: rgba(16,185,129,0.35); color: #fff; }
+  .toggle-lbl { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #cbd5e1; cursor: pointer; user-select: none; }
+  .toggle-lbl input { accent-color: var(--accent2); width: 14px; height: 14px; }
+
+  .cut-panel {
+    position: absolute; right: 14px; top: 68px; width: 215px;
+    background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; z-index: 5;
+  }
+  .cut-panel h4 { font-size: 12px; color: #fde68a; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .cut-panel input[type=range] { width: 100%; accent-color: var(--accent); }
+  .cut-presets { display: flex; gap: 4px; margin-top: 6px; }
+  .cut-presets button { flex: 1; font-size: 11px; padding: 4px 0; }
+  .legend { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); display: grid; gap: 4px; }
+  .leg-row { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  .status-bar {
+    position: absolute; left: 14px; bottom: 14px;
+    background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+    font-size: 12px; color: #e2e8f0; max-width: 520px; z-index: 5;
+  }
+  .drop-hint {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.55);
+    color: #bae6fd; border-radius: 999px; padding: 6px 14px; font-size: 12px;
+    pointer-events: none; z-index: 5; display: none;
+  }
+  .drop-hint.show { display: block; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- LEFT: Inventory Furniture -->
+  <aside class="sidebar">
+    <div class="sb-head">
+      <div class="sb-title-row">
+        <div class="sb-title">🏠 Home Decor · 家具库存</div>
+        <button class="btn" id="btnReloadInv" title="刷新库存">↻</button>
+      </div>
+      <div class="sb-sub">自动从 SL Inventory 识别家具 · 拖进右侧 Dollhouse 即可精准 Rez</div>
+      <div class="search-row">
+        <input id="searchInput" type="text" placeholder="搜索家具名 / 文件夹 (如 sofa, bed, lamp)..." />
+      </div>
+    </div>
+    <div class="cats" id="catBar">
+      <button class="cat-btn active" data-cat="furniture">全部家具</button>
+      <button class="cat-btn" data-cat="living">客厅</button>
+      <button class="cat-btn" data-cat="bedroom">卧室</button>
+      <button class="cat-btn" data-cat="dining">餐厨</button>
+      <button class="cat-btn" data-cat="lighting">灯具</button>
+      <button class="cat-btn" data-cat="decor">软装</button>
+      <button class="cat-btn" data-cat="outdoor">庭院/其他</button>
+      <button class="cat-btn allobj" data-cat="all">全部 Object</button>
+    </div>
+    <div class="grid" id="furnGrid"></div>
+    <div class="sb-foot">
+      <span id="invCount">加载中...</span>
+      <span>拖拽或选中后点击房间摆放</span>
+    </div>
+  </aside>
+
+  <!-- RIGHT: 3D Dollhouse -->
+  <main class="stage" id="stage">
+    <canvas id="viewport"></canvas>
+
+    <div class="toolbar">
+      <div class="tb-group">
+        <button class="btn active" id="btnView3D">🏠 3D Dollhouse</button>
+        <button class="btn" id="btnViewTop">📐 纯平面户型图</button>
+        <button class="btn" id="btnRescan">🔄 刷新扫描</button>
+        <label class="toggle-lbl" title="联动显示/隐藏当前地块 Private Scene 植物">
+          <input type="checkbox" id="chkShowPrivate" checked />
+          🌿 显示 Private Scene
+        </label>
+        <label class="toggle-lbl" title="隐藏屋顶以便看清房间内部">
+          <input type="checkbox" id="chkCutRoof" checked />
+          ✂️ 切开屋顶
+        </label>
+      </div>
+      <div class="tb-group">
+        <button class="btn green" id="btnGoPlants">🌿 室外植物布置</button>
+      </div>
+    </div>
+
+    <div class="cut-panel">
+      <h4><span>楼层剖切高度</span><span id="cutVal">+1.3m</span></h4>
+      <input type="range" id="sliceSlider" min="0.4" max="8.0" step="0.1" value="1.3" />
+      <div class="cut-presets">
+        <button class="btn" data-slice="1.3">1F</button>
+        <button class="btn" data-slice="4.3">2F</button>
+        <button class="btn" data-slice="7.3">3F</button>
+      </div>
+      <div class="legend">
+        <div class="leg-row"><span class="dot" style="background:#f59e0b"></span> 真实剖切墙体 / 门洞</div>
+        <div class="leg-row"><span class="dot" style="background:#64748b"></span> 地板 / 建筑体块</div>
+        <div class="leg-row"><span class="dot" style="background:#38bdf8"></span> 已有家具 / 本次已摆</div>
+        <div class="leg-row"><span class="dot" style="background:#10b981"></span> Private Scene 植物</div>
+        <div class="leg-row"><span class="dot" style="background:#f43f5e"></span> 你的位置 (Avatar)</div>
+      </div>
+    </div>
+
+    <div class="drop-hint" id="dropHint">松开鼠标，立即将家具 Rez 到此处</div>
+    <div class="status-bar" id="statusBar">正在连接 SL Viewer 并扫描 Parcel 3D Dollhouse...</div>
+  </main>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const params = new URLSearchParams(location.search);
+const API_BASE = (params.get('api') || location.origin).replace(/\/$/, '');
+const TOKEN = params.get('token') || '';
+const HEADERS = { 'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json' };
+
+const CAT_LABELS = {
+  living: '客厅', bedroom: '卧室', dining: '餐厨',
+  lighting: '灯具', decor: '软装', outdoor: '庭院', other: 'Object'
+};
+const CAT_ICONS = {
+  living: '🛋️', bedroom: '🛏️', dining: '🍽️',
+  lighting: '💡', decor: '🖼️', outdoor: '🪑', other: '📦'
+};
+
+let allItems = [];
+let activeCat = 'furniture';
+let selectedItem = null;
+let draggingItem = null;
+let sceneData = null;
+let sliceOffset = 1.3;
+let placedHistory = [];
+
+const statusBar = document.getElementById('statusBar');
+const dropHint = document.getElementById('dropHint');
+const furnGrid = document.getElementById('furnGrid');
+const invCount = document.getElementById('invCount');
+const searchInput = document.getElementById('searchInput');
+const sliceSlider = document.getElementById('sliceSlider');
+const cutVal = document.getElementById('cutVal');
+const chkShowPrivate = document.getElementById('chkShowPrivate');
+const chkCutRoof = document.getElementById('chkCutRoof');
+
+function setStatus(msg) { statusBar.textContent = msg; }
+
+// === Three.js Dollhouse Setup ===
+// Coordinate mapping: SL (X, Y, Z-up) -> Three.js (x = SL_X - cx, y = SL_Z - floor_z, z = -(SL_Y - cy))
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 0.2, 600);
+camera.position.set(22, 26, 22);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.485;
+controls.minDistance = 4;
+controls.maxDistance = 160;
+
+// Warm studio Dollhouse lighting
+scene.add(new THREE.AmbientLight(0xdbeafe, 0.72));
+const hemi = new THREE.HemisphereLight(0xfef3c7, 0x1e293b, 0.55);
+scene.add(hemi);
+const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
+dirLight.position.set(28, 46, 24);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+scene.add(dirLight);
+
+const parcelGroup = new THREE.Group();
+const houseGroup = new THREE.Group();
+const privateGroup = new THREE.Group();
+const markerGroup = new THREE.Group();
+scene.add(parcelGroup, houseGroup, privateGroup, markerGroup);
+
+// Hover placement ghost ring
+const ghostGroup = new THREE.Group();
+const ghostRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.45, 0.72, 32),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+);
+ghostRing.rotation.x = -Math.PI / 2;
+ghostRing.position.y = 0.06;
+const ghostPillar = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.18, 0.35, 1.1, 16),
+  new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, emissive: 0x0284c7, emissiveIntensity: 0.4 })
+);
+ghostPillar.position.y = 0.55;
+ghostGroup.add(ghostRing, ghostPillar);
+ghostGroup.visible = false;
+scene.add(ghostGroup);
+
+let originX = 128, originY = 128, floorZ = 20;
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function slToThree(sx, sy, sz) {
+  return new THREE.Vector3(sx - originX, sz - floorZ, -(sy - originY));
+}
+function threeToSl(v) {
+  return { x: +(v.x + originX).toFixed(2), y: +(-v.z + originY).toFixed(2), z: +(v.y + floorZ).toFixed(2) };
+}
+
+function clearGroup(g) {
+  while (g.children.length) {
+    const ch = g.children[0];
+    g.remove(ch);
+    if (ch.geometry) ch.geometry.dispose();
+    if (ch.material) {
+      if (Array.isArray(ch.material)) ch.material.forEach(m => m.dispose());
+      else ch.material.dispose();
+    }
+  }
+}
+
+function buildDollhouse3D() {
+  if (!sceneData || !sceneData.available) return;
+  clearGroup(parcelGroup);
+  clearGroup(houseGroup);
+  clearGroup(privateGroup);
+  clearGroup(markerGroup);
+
+  const b = sceneData.bounds;
+  originX = (b.min_x + b.max_x) * 0.5;
+  originY = (b.min_y + b.max_y) * 0.5;
+  floorZ = b.floor_z;
+  const spanX = Math.max(4, b.max_x - b.min_x);
+  const spanY = Math.max(4, b.max_y - b.min_y);
+  const cutRelY = chkCutRoof.checked ? (sliceOffset + 1.35) : 999;
+
+  // 1. Parcel Ground Slab & 2m Architectural Grid
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x131c2e, roughness: 0.92, metalness: 0.05 });
+  const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(spanX, 0.16, spanY), groundMat);
+  groundMesh.position.set(0, -0.09, 0);
+  groundMesh.receiveShadow = true;
+  parcelGroup.add(groundMesh);
+
+  const borderPts = [
+    new THREE.Vector3(-spanX/2, 0.03, -spanY/2),
+    new THREE.Vector3( spanX/2, 0.03, -spanY/2),
+    new THREE.Vector3( spanX/2, 0.03,  spanY/2),
+    new THREE.Vector3(-spanX/2, 0.03,  spanY/2),
+    new THREE.Vector3(-spanX/2, 0.03, -spanY/2),
+  ];
+  parcelGroup.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(borderPts),
+    new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.65 })
+  ));
+
+  const gridSize = Math.max(spanX, spanY);
+  const gridHelper = new THREE.GridHelper(gridSize, Math.max(8, Math.round(gridSize / 2)), 0x334155, 0x1e293b);
+  gridHelper.position.y = 0.015;
+  parcelGroup.add(gridHelper);
+
+  // 2. Sliced 3D Dollhouse Walls (extruded from exact Mesh cross-section!)
+  const wallH = Math.max(1.2, Math.min(3.2, sliceOffset + 1.15));
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xf1e8d8, roughness: 0.78, metalness: 0.05, side: THREE.DoubleSide
+  });
+  const wallTopMat = new THREE.LineBasicMaterial({ color: 0xfbbf24 });
+  const segs = sceneData.wall_segments || [];
+  for (const s of segs) {
+    const p1 = slToThree(s[0], s[1], floorZ);
+    const p2 = slToThree(s[2], s[3], floorZ);
+    const dx = p2.x - p1.x, dz = p2.z - p1.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.08) continue;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(len, wallH, 0.14), wallMat);
+    wall.position.set((p1.x + p2.x) * 0.5, wallH * 0.5, (p1.z + p2.z) * 0.5);
+    wall.rotation.y = -Math.atan2(dz, dx);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    houseGroup.add(wall);
+
+    const topPts = [
+      new THREE.Vector3(p1.x, wallH + 0.02, p1.z),
+      new THREE.Vector3(p2.x, wallH + 0.02, p2.z)
+    ];
+    houseGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(topPts), wallTopMat));
+  }
+
+  // 3. Floor Slabs & Existing SL Furniture / Architecture Parts
+  const hasWallSlices = segs.length >= 12;
+  for (const p of (sceneData.parts || [])) {
+    const relY = p.pos[2] - floorZ;
+    const topY = relY + p.scl[2] * 0.5;
+    const botY = relY - p.scl[2] * 0.5;
+    // Cut off roof / upper ceiling parts when Dollhouse roof-cut is active!
+    if (chkCutRoof.checked && botY > cutRelY - 0.15) continue;
+    // If we already have crisp Mesh wall slices, skip giant opaque wall shells that would hide room interiors
+    if (hasWallSlices && p.kind === 'wall' && p.scl[0] > 4.0 && p.scl[1] > 4.0) continue;
+
+    let drawH = p.scl[2];
+    let drawCenterY = relY;
+    if (chkCutRoof.checked && topY > cutRelY) {
+      drawH = Math.max(0.15, cutRelY - botY);
+      drawCenterY = botY + drawH * 0.5;
+    }
+    const c = p.col || [0.75, 0.72, 0.66, 1];
+    let colHex = new THREE.Color(c[0], c[1], c[2]);
+    let opacity = 0.92;
+    if (p.kind === 'floor') {
+      colHex.lerp(new THREE.Color(0x475569), 0.35);
+      opacity = 0.85;
+    } else if (p.kind === 'furniture') {
+      colHex.lerp(new THREE.Color(0x38bdf8), 0.28);
+      opacity = 0.88;
+    } else {
+      colHex.lerp(new THREE.Color(0xe2d9c8), 0.4);
+      opacity = 0.62;
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      color: colHex, roughness: 0.75, metalness: 0.08,
+      transparent: opacity < 0.99, opacity
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.scl[0], drawH, p.scl[1]), mat);
+    const pos3 = slToThree(p.pos[0], p.pos[1], floorZ + drawCenterY);
+    mesh.position.copy(pos3);
+    // Convert SL Z-up quaternion (qx,qy,qz,qw) -> Three.js Y-up
+    const qSl = new THREE.Quaternion(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+    const euler = new THREE.Euler().setFromQuaternion(qSl, 'ZYX');
+    mesh.rotation.y = euler.z;
+    mesh.castShadow = (p.kind !== 'floor');
+    mesh.receiveShadow = true;
+    houseGroup.add(mesh);
+  }
+
+  // 4. Private Scene Plants (Outdoor/Indoor coordination toggle!)
+  privateGroup.visible = chkShowPrivate.checked;
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.72, transparent: true, opacity: 0.88 });
+  for (const pl of (sceneData.private_plants || [])) {
+    const pos = slToThree(pl.x, pl.y, pl.z);
+    const sc = Math.max(0.5, Math.min(2.5, pl.scale || 1.0));
+    const g = new THREE.Group();
+    g.position.set(pos.x, Math.max(0, pos.y), pos.z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12*sc, 0.18*sc, 1.4*sc, 8), trunkMat);
+    trunk.position.y = 0.7 * sc;
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(1.05*sc, 2.4*sc, 10), leafMat);
+    crown.position.y = 2.1 * sc;
+    g.add(trunk, crown);
+    privateGroup.add(g);
+  }
+
+  // 5. Avatar Position Pin
+  if (sceneData.avatar) {
+    const ap = slToThree(sceneData.avatar.x, sceneData.avatar.y, floorZ);
+    const avPin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 1.65, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xbe123c, emissiveIntensity: 0.45 })
+    );
+    avPin.position.set(ap.x, 0.85, ap.z);
+    markerGroup.add(avPin);
+  }
+
+  // 6. Newly placed furniture markers from this session
+  for (const pm of placedHistory) {
+    const mp = slToThree(pm.x, pm.y, floorZ);
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.75, 0.95),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35 })
+    );
+    box.position.set(mp.x, 0.38, mp.z);
+    markerGroup.add(box);
+  }
+
+  setStatus(`已扫描 ${sceneData.region} #${sceneData.parcel_id} · 墙体切片 ${segs.length} 段 · 建筑/家具块 ${(sceneData.parts||[]).length} 个 · Private 植物 ${(sceneData.private_plants||[]).length} 棵 · Z=${floorZ.toFixed(1)}m`);
+}
+
+function setCameraMode(mode) {
+  const b = sceneData?.bounds;
+  const span = b ? Math.max(b.max_x - b.min_x, b.max_y - b.min_y, 16) : 28;
+  controls.target.set(0, 0.8, 0);
+  if (mode === 'top') {
+    camera.position.set(0, span * 1.15, 0.01);
+    document.getElementById('btnViewTop').classList.add('active');
+    document.getElementById('btnView3D').classList.remove('active');
+  } else {
+    camera.position.set(span * 0.65, span * 0.72, span * 0.65);
+    document.getElementById('btnView3D').classList.add('active');
+    document.getElementById('btnViewTop').classList.remove('active');
+  }
+  controls.update();
+}
+
+function screenToFloorPoint(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const hit = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(floorPlane, hit)) {
+    return hit;
+  }
+  return null;
+}
+
+async function rezFurnitureAt(item, threePt) {
+  const sl = threeToSl(threePt);
+  setStatus(`正在将「${item.name}」Rez 到 (${sl.x}, ${sl.y}, Z=${floorZ.toFixed(1)})...`);
+  try {
+    const res = await fetch(`${API_BASE}/api/action`, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({
+        action: 'rez_at',
+        item_uuids: [item.item_uuid],
+        x: sl.x, y: sl.y, z: floorZ
+      })
+    });
+    const j = await res.json();
+    if (j.ok) {
+      placedHistory.push({ name: item.name, x: sl.x, y: sl.y });
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.75, 0.95),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45 })
+      );
+      box.position.set(threePt.x, 0.38, threePt.z);
+      markerGroup.add(box);
+      setStatus(`✅ 已将「${item.name}」摆放到 (${sl.x}, ${sl.y}, Z=${floorZ.toFixed(1)})！点「刷新扫描」可查看真实体块。`);
+    } else {
+      setStatus(`❌ 摆放失败: ${j.error || '未知错误'}`);
+    }
+  } catch (err) {
+    setStatus(`❌ 请求失败: ${err.message}`);
+  }
+}
+
+// Drag & Drop from Left Furniture Library into 3D Dollhouse!
+stage.addEventListener('dragover', (e) => {
+  if (!draggingItem) return;
+  e.preventDefault();
+  const pt = screenToFloorPoint(e.clientX, e.clientY);
+  if (pt) {
+    ghostGroup.position.set(pt.x, 0, pt.z);
+    ghostGroup.visible = true;
+    const sl = threeToSl(pt);
+    dropHint.textContent = `松开鼠标，将「${draggingItem.name}」Rez 到 (${sl.x}, ${sl.y}, Z=${floorZ.toFixed(1)})`;
+    dropHint.classList.add('show');
+  }
+});
+stage.addEventListener('dragleave', () => {
+  ghostGroup.visible = false;
+  dropHint.classList.remove('show');
+});
+stage.addEventListener('drop', (e) => {
+  e.preventDefault();
+  ghostGroup.visible = false;
+  dropHint.classList.remove('show');
+  if (!draggingItem) return;
+  const pt = screenToFloorPoint(e.clientX, e.clientY);
+  if (pt) rezFurnitureAt(draggingItem, pt);
+  draggingItem = null;
+});
+
+// Click-to-place when an item is selected in the left list (Shift+Click on floor)
+canvas.addEventListener('dblclick', (e) => {
+  if (!selectedItem) return;
+  const pt = screenToFloorPoint(e.clientX, e.clientY);
+  if (pt) rezFurnitureAt(selectedItem, pt);
+});
+
+// === Left Furniture Library Rendering ===
+function renderFurnitureList() {
+  const q = (searchInput.value || '').trim().toLowerCase();
+  const list = allItems.filter(it => {
+    if (activeCat === 'furniture' && !it.is_furniture) return false;
+    if (activeCat !== 'furniture' && activeCat !== 'all' && it.furniture_cat !== activeCat) return false;
+    if (q) {
+      const hay = (it.name + ' ' + (it.folder_path || '')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  invCount.textContent = `显示 ${list.length} 件（库存识别家具 ${allItems.filter(x => x.is_furniture).length} 件）`;
+  furnGrid.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const it of list.slice(0, 240)) {
+    const card = document.createElement('div');
+    card.className = 'card' + (selectedItem && selectedItem.item_uuid === it.item_uuid ? ' selected' : '');
+    card.draggable = true;
+    const catLbl = CAT_LABELS[it.furniture_cat] || 'Object';
+    const icon = CAT_ICONS[it.furniture_cat] || '📦';
+    card.innerHTML = `
+      <div class="thumb">
+        ${it.preview_url ? `<img src="${it.preview_url}" loading="lazy" />` : `<div class="placeholder">${icon}</div>`}
+        <span class="badge">${catLbl}</span>
+      </div>
+      <div class="card-body">
+        <div class="card-name" title="${it.name.replace(/"/g,'&quot;')}">${it.name}</div>
+        <div class="card-folder" title="${(it.folder_path||'').replace(/"/g,'&quot;')}">${it.folder_path || 'Objects'}</div>
+      </div>
+    `;
+    card.addEventListener('dragstart', () => { draggingItem = it; selectedItem = it; });
+    card.addEventListener('dragend', () => { draggingItem = null; ghostGroup.visible = false; dropHint.classList.remove('show'); });
+    card.addEventListener('click', () => {
+      selectedItem = it;
+      renderFurnitureList();
+      setStatus(`已选中「${it.name}」：直接拖进右侧 3D Dollhouse 或在房间地板双击即可摆放！`);
+    });
+    frag.appendChild(card);
+  }
+  furnGrid.appendChild(frag);
+}
+
+async function loadFurniture() {
+  invCount.textContent = '正在扫描 SL Inventory 家具...';
+  try {
+    const res = await fetch(`${API_BASE}/api/furniture`, { headers: HEADERS });
+    const j = await res.json();
+    allItems = j.items || [];
+    // Sort furniture with thumbnails first
+    allItems.sort((a, b) => (b.preview_url ? 1 : 0) - (a.preview_url ? 1 : 0));
+    renderFurnitureList();
+  } catch (err) {
+    invCount.textContent = '加载库存失败: ' + err.message;
+  }
+}
+
+async function loadDollhouse(recenter = false) {
+  setStatus('正在扫描当前 Parcel 建筑与户型剖面...');
+  try {
+    const res = await fetch(`${API_BASE}/api/dollhouse/scene?slice=${sliceOffset}`, { headers: HEADERS });
+    sceneData = await res.json();
+    buildDollhouse3D();
+    if (recenter) setCameraMode('3d');
+  } catch (err) {
+    setStatus('扫描失败: ' + err.message);
+  }
+}
+
+// UI Events
+document.getElementById('catBar').addEventListener('click', (e) => {
+  const btn = e.target.closest('.cat-btn');
+  if (!btn) return;
+  document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeCat = btn.dataset.cat;
+  renderFurnitureList();
+});
+searchInput.addEventListener('input', renderFurnitureList);
+document.getElementById('btnReloadInv').addEventListener('click', loadFurniture);
+document.getElementById('btnRescan').addEventListener('click', () => loadDollhouse(false));
+document.getElementById('btnView3D').addEventListener('click', () => setCameraMode('3d'));
+document.getElementById('btnViewTop').addEventListener('click', () => setCameraMode('top'));
+chkShowPrivate.addEventListener('change', () => { privateGroup.visible = chkShowPrivate.checked; });
+chkCutRoof.addEventListener('change', buildDollhouse3D);
+document.getElementById('btnGoPlants').addEventListener('click', () => {
+  location.href = `${API_BASE}/plant-pack?api=${encodeURIComponent(API_BASE)}&token=${encodeURIComponent(TOKEN)}`;
+});
+
+let sliceTimer = null;
+sliceSlider.addEventListener('input', () => {
+  sliceOffset = parseFloat(sliceSlider.value);
+  cutVal.textContent = `+${sliceOffset.toFixed(1)}m`;
+  clearTimeout(sliceTimer);
+  sliceTimer = setTimeout(() => loadDollhouse(false), 260);
+});
+document.querySelectorAll('.cut-presets button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    sliceOffset = parseFloat(btn.dataset.slice);
+    sliceSlider.value = sliceOffset;
+    cutVal.textContent = `+${sliceOffset.toFixed(1)}m`;
+    loadDollhouse(false);
+  });
+});
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+loadFurniture();
+loadDollhouse(true);
+</script>
+</body>
+</html>

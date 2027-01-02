@@ -10114,7 +10114,7 @@ void initialize_menus()
                         LLSD row;
                         row["id"] = s.id;
                         const bool is_basic = (s.id.rfind("basic_", 0) == 0 || s.title.rfind("Basic -", 0) == 0 || s.title.rfind("Basic:", 0) == 0);
-                        std::string tier_tag = is_private ? "环境预设" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
+                        std::string tier_tag = is_private ? "Environment Preset" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
                         std::string label = s.title + " [" + tier_tag + "]";
                         if (s.id == cur_id)
                         {
@@ -10215,7 +10215,7 @@ void initialize_menus()
             {
                 if (auto* st = fl->findChild<LLTextBox>("txt_private_status"))
                 {
-                    st->setText(std::string("正在加载我的私人场景..."));
+                    st->setText(std::string("Loading my private scenes..."));
                 }
             }
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
@@ -10226,7 +10226,7 @@ void initialize_menus()
                     auto* st = pf->findChild<LLTextBox>("txt_private_status");
                     if (!ok)
                     {
-                        if (st) st->setText("加载失败: " + err);
+                        if (st) st->setText("Load failed: " + err);
                         return;
                     }
                     for (const auto& sc : scenes)
@@ -10245,7 +10245,7 @@ void initialize_menus()
                             if (!is_private) continue;
                             LLSD row;
                             row["id"] = s.id;
-                            std::string label = s.title + " [私人]";
+                            std::string label = s.title + " [Private]";
                             if (s.id == cur_id)
                             {
                                 label = "* " + label;
@@ -10260,8 +10260,8 @@ void initialize_menus()
                         if (st)
                         {
                             st->setText(shown > 0
-                                ? ("已加载 " + std::to_string(shown) + " 个私人场景（选中后点 Rez Scene 加载）")
-                                : "暂无私人场景：点 Create Scene 打开网页植物库布置并保存。");
+                                ? ("Loaded " + std::to_string(shown) + " private scenes (select one and click Rez Scene to load)")
+                                : "No private scenes yet: click Create Scene to open the web plant library, arrange and save one.");
                         }
                     }
                 });
@@ -10275,11 +10275,11 @@ void initialize_menus()
             auto* st = pf->findChild<LLTextBox>("txt_private_status");
             if (!list || !list->getFirstSelected())
             {
-                if (st) st->setText(std::string("请先在上方列表选中一个私人场景。"));
+                if (st) st->setText(std::string("Select a private scene from the list above first."));
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (st) st->setText(std::string("正在加载私人场景..."));
+            if (st) st->setText(std::string("Loading private scene..."));
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
                 scene_id,
                 [](bool ok, const std::string& msg) {
@@ -10287,7 +10287,7 @@ void initialize_menus()
                     {
                         if (auto* st2 = pf2->findChild<LLTextBox>("txt_private_status"))
                         {
-                            st2->setText(ok ? ("已加载: " + msg) : ("加载失败: " + msg));
+                            st2->setText(ok ? ("Loaded: " + msg) : ("Load failed: " + msg));
                         }
                     }
                 });
@@ -10335,7 +10335,7 @@ void initialize_menus()
                             LLSD row;
                             row["id"] = s.id;
                             const bool is_basic = (s.id.rfind("basic_", 0) == 0 || s.title.rfind("Basic -", 0) == 0 || s.title.rfind("Basic:", 0) == 0);
-                        std::string tier_tag = is_private ? "环境预设" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
+                        std::string tier_tag = is_private ? "Environment Preset" : (is_basic ? "Basic L$25/wk" : "Full L$65/wk");
                         std::string label = s.title + " [" + tier_tag + "]";
                             if (s.id == cur_id)
                             {
@@ -10432,19 +10432,19 @@ void initialize_menus()
             {
                 const int b = hybridworld::inrealm::getInRealmGroundBiome();
                 const bool is_land_basic = (b >= 4 && b != 8 && b != 2);
-                summary.cap_sky = true; // 天空 / 天气 / 时间
+                summary.cap_sky = true; // sky / weather / time
                 summary.cap_ocean = false;
                 summary.cap_lake = false;
                 summary.cap_river = false;
                 summary.cap_river_lake = false;
-                summary.cap_season = is_land_basic; // Land 陆地额外包含季节页签
+                summary.cap_season = is_land_basic; // Land basic also includes the Seasons tab
                 summary.cap_wind = false;
                 summary.cap_foliage_scale = false;
             }
 
             LLFloater* sf = LLFloaterReg::showInstance("inrealm_scene_settings");
             if (!sf) return;
-            sf->setTitle("Scene 环境设置 - " + summary.title);
+            sf->setTitle("Scene Environment Settings - " + summary.title);
             if (auto* header = sf->findChild<LLTextBox>("txt_settings_scene_title"))
             {
                 header->setText(summary.title);
@@ -10675,11 +10675,11 @@ void initialize_menus()
             auto* txt = pf->findChild<LLTextBox>("txt_private_status");
             if (!list || !list->getFirstSelected())
             {
-                if (txt) txt->setText(std::string("请先选中一个要删除的私人场景。"));
+                if (txt) txt->setText(std::string("Select a private scene to delete first."));
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (txt) txt->setText(std::string("正在删除私人场景..."));
+            if (txt) txt->setText(std::string("Deleting private scene..."));
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->deletePrivateSceneAsync(
                 scene_id,
                 [scene_id](bool ok, const std::string& msg) {
@@ -10853,7 +10853,7 @@ void initialize_menus()
             {
                 if (auto* lbl = dock->findChild<LLTextBox>("txt_camera_aspect_label"))
                 {
-                    lbl->setText("画幅: " + label);
+                    lbl->setText("Aspect: " + label);
                 }
                 // Auto-enable Natural auto-metering face light on entering Camera mode if currently Off
                 if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
@@ -10930,7 +10930,7 @@ void initialize_menus()
             {
                 if (auto* ed = fl->findChild<LLTextEditor>("ai_chat_history"))
                 {
-                    ed->setText(std::string("InRealm AI: 你好！有什么可以帮你的？"));
+                    ed->setText(std::string("InRealm AI: Hello! How can I help you?"));
                     ed->setCursorAndScrollToEnd();
                 }
             }
@@ -10965,7 +10965,7 @@ void initialize_menus()
             inp->setText(std::string());
             std::string cur = ed->getText();
             if (!cur.empty()) cur += "\n\n";
-            cur += "你: " + msg + "\n\nInRealm AI: 思考中...";
+            cur += "You: " + msg + "\n\nInRealm AI: Thinking...";
             ed->setText(cur);
             ed->setCursorAndScrollToEnd();
 
@@ -11039,12 +11039,12 @@ void initialize_menus()
                         }
                         else
                         {
-                            reply_text = "网络请求失败，请稍后重试。";
+                            reply_text = "Network request failed. Please try again later.";
                         }
                     }
                     catch (...)
                     {
-                        reply_text = "网络请求异常，请稍后重试。";
+                        reply_text = "Network request error. Please try again later.";
                     }
 
                     *ai_sending = false;
@@ -11053,7 +11053,7 @@ void initialize_menus()
                     std::string display_reply = reply_text;
                     if (!parsed_steps.empty())
                     {
-                        display_reply += "\n（已生成 " + std::to_string(parsed_steps.size()) + " 步操作引导，可点击下方「指给我看」或「演示一遍」）";
+                        display_reply += "\n(Generated " + std::to_string(parsed_steps.size()) + " step guidance; click \"Show Me\" or \"Walk Me Through\" below)";
                     }
 
                     if (!reply_text.empty())
@@ -11071,7 +11071,7 @@ void initialize_menus()
                         if (auto* ed2 = fl2->findChild<LLTextEditor>("ai_chat_history"))
                         {
                             std::string txt = ed2->getText();
-                            const std::string thinking = "InRealm AI: 思考中...";
+                            const std::string thinking = "InRealm AI: Thinking...";
                             size_t pos = txt.rfind(thinking);
                             if (pos != std::string::npos)
                             {
@@ -11101,24 +11101,24 @@ void initialize_menus()
             auto* list = fl->findChild<LLScrollListCtrl>("list_account_parcels");
             if (!ok)
             {
-                if (st_txt) st_txt->setText("读取失败: " + err);
+                if (st_txt) st_txt->setText("Read failed: " + err);
                 return;
             }
-            if (bal_txt) bal_txt->setText(llformat("账户余额: L$%d", balance));
+            if (bal_txt) bal_txt->setText(llformat("Balance: L$%d", balance));
             if (list)
             {
                 list->deleteAllItems();
                 for (const auto& l : lics)
                 {
-                    const std::string z_str = l.has_base_z ? llformat("Z≈%.0fm", l.base_anchor_z) : "待首次确认高度";
-                    const std::string tier_str = (l.plan_tier == "basic") ? "Basic L$25/周" : "Full L$65/周";
+                    const std::string z_str = l.has_base_z ? llformat("Z≈%.0fm", l.base_anchor_z) : "Awaiting first height confirmation";
+                    const std::string tier_str = (l.plan_tier == "basic") ? "Basic L$25/week" : "Full L$65/week";
                     LLSD row;
                     row["value"] = l.id;
                     row["columns"][0]["value"] = llformat("%s #%s · %s · [%s]", l.region_name.c_str(), l.parcel_id.c_str(), z_str.c_str(), tier_str.c_str());
                     list->addElement(row);
                 }
             }
-            if (st_txt) st_txt->setText(llformat("已绑定 %d 个 Parcel License", static_cast<int>(lics.size())));
+            if (st_txt) st_txt->setText(llformat("%d Parcel Licenses bound", static_cast<int>(lics.size())));
         });
     };
 
@@ -11138,7 +11138,7 @@ void initialize_menus()
             auto* st_txt = fl ? fl->findChild<LLTextBox>("txt_account_status") : nullptr;
             if (!list || !list->getFirstSelected())
             {
-                if (st_txt) st_txt->setText(std::string("请先选中一个已绑定的 Parcel License"));
+                if (st_txt) st_txt->setText(std::string("Select a bound Parcel License first"));
                 return;
             }
             const std::string lic_id = list->getFirstSelected()->getValue().asString();
@@ -11159,7 +11159,7 @@ void initialize_menus()
             auto* st_txt = fl ? fl->findChild<LLTextBox>("txt_account_status") : nullptr;
             if (!list || !list->getFirstSelected())
             {
-                if (st_txt) st_txt->setText(std::string("请先选中一个要删除的 Parcel License"));
+                if (st_txt) st_txt->setText(std::string("Select a Parcel License to remove first"));
                 return;
             }
             const std::string lic_id = list->getFirstSelected()->getValue().asString();
@@ -11362,7 +11362,7 @@ void initialize_menus()
                     {
                         if (auto* txt = ctrl->findChild<LLTextBox>("txt_scene_tab_status"))
                         {
-                            txt->setText(llformat("禁止在当前高度 ±30m 以外 Rez（允许 %.1f ~ %.1f）",
+                            txt->setText(llformat("Rezzing more than ±30m from current height is not allowed (allowed %.1f ~ %.1f)",
                                 std::max(0.0f, av_z - 30.0f), std::min(4096.0f, av_z + 30.0f)));
                         }
                     }
@@ -11704,12 +11704,12 @@ void initialize_menus()
                     }
                 }
                 LLNotificationsUtil::add("SystemMessageTip",
-                    LLSD().with("MESSAGE", "InRealm: 已屏蔽 Region / 地块自带音乐，仅播放你自己设置的音乐。"));
+                    LLSD().with("MESSAGE", "InRealm: Region / parcel music muted; only your own stream will play."));
             }
             else
             {
                 LLNotificationsUtil::add("SystemMessageTip",
-                    LLSD().with("MESSAGE", "InRealm: 已恢复 Region / 地块自带音乐。"));
+                    LLSD().with("MESSAGE", "InRealm: Region / parcel music restored."));
             }
         });
 
@@ -11910,7 +11910,7 @@ void initialize_menus()
             {
                 LLNotificationsUtil::add(
                     "SystemMessage",
-                    LLSD().with("MESSAGE", "未找到 InRealmStream.exe（请将 sidecar 目录放在 Viewer 目录下，或检查 J:\\inrealm-stream-sidecar\\）。"));
+                    LLSD().with("MESSAGE", "InRealmStream.exe not found (place the sidecar folder next to the Viewer, or check J:\\inrealm-stream-sidecar\\)."));
                 return;
             }
 
@@ -11921,12 +11921,12 @@ void initialize_menus()
             {
                 LLNotificationsUtil::add(
                     "SystemMessage",
-                    LLSD().with("MESSAGE", "启动 InRealmStream.exe 失败。"));
+                    LLSD().with("MESSAGE", "Failed to launch InRealmStream.exe."));
             }
 #else
             LLNotificationsUtil::add(
                 "SystemMessage",
-                LLSD().with("MESSAGE", "手机串流启动器目前仅支持 Windows。"));
+                LLSD().with("MESSAGE", "The mobile stream launcher currently supports Windows only."));
 #endif
         });
 
@@ -12123,7 +12123,7 @@ void initialize_menus()
             }
             if (auto* sum = fl->findChild<LLTextBox>("txt_pp_summary"))
             {
-                sum->setText(llformat("已选 %d 种 · 目标 %d 棵", total_species, total_qty));
+                sum->setText(llformat("Selected %d species · Target %d trees", total_species, total_qty));
             }
         }
     };
@@ -12131,6 +12131,11 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPlantPack",
         [](LLUICtrl*, const LLSD&) {
             InRealmMarketplaceInventoryServer::instance().openPlantPackInBrowser();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenDollhouse",
+        [](LLUICtrl*, const LLSD&) {
+            InRealmMarketplaceInventoryServer::instance().openDollhouseInBrowser();
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPlantPackNative",
@@ -12173,7 +12178,7 @@ void initialize_menus()
                                 if (auto* sel = l->getFirstSelected())
                                 {
                                     const std::string pid = sel->getValue().asString();
-                                    sel_txt->setText(pid + " (数量: " + std::to_string(m.getQty(pid)) + ")");
+                                    sel_txt->setText(pid + " (Qty: " + std::to_string(m.getQty(pid)) + ")");
                                 }
                             }
                         }
@@ -12193,7 +12198,7 @@ void initialize_menus()
             {
                 if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
                 {
-                    st->setText(std::string(ok ? "已刷新 18 种 Poly Haven 植物目录" : "目录刷新失败，使用本地缓存"));
+                    st->setText(std::string(ok ? "Refreshed Poly Haven plant catalog (18 species)" : "Catalog refresh failed; using local cache"));
                 }
             }
         });
@@ -12224,7 +12229,7 @@ void initialize_menus()
             mgr.setQty(pid, mgr.getQty(pid) + delta);
             if (auto* sel_txt = fl->findChild<LLTextBox>("txt_pp_selected_info"))
             {
-                sel_txt->setText(pid + " (数量: " + std::to_string(mgr.getQty(pid)) + ")");
+                sel_txt->setText(pid + " (Qty: " + std::to_string(mgr.getQty(pid)) + ")");
             }
             refresh_plant_pack_ui();
         });
@@ -12258,7 +12263,7 @@ void initialize_menus()
             {
                 if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
                 {
-                    st->setText("已切换繁茂度: " + param.asString());
+                    st->setText("Density switched: " + param.asString());
                 }
             }
         });
@@ -12308,7 +12313,7 @@ void initialize_menus()
             {
                 if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
                 {
-                    st->setText(std::string("已清空 Private Scene 植物（公共 Scene 保持不变）"));
+                    st->setText(std::string("Cleared Private Scene plants (public scene unchanged)"));
                 }
             }
         });
@@ -12437,7 +12442,7 @@ void initialize_menus()
                 const auto mats = builder.selectedMaterialNames();
                 if (!mats.empty())
                 {
-                    mcombo->add("All Materials (全部材质)", LLSD(-1));
+                    mcombo->add("All Materials", LLSD(-1));
                     for (int mi = 0; mi < static_cast<int>(mats.size()); ++mi)
                     {
                         mcombo->add(llformat("#%d %s", mi, mats[mi].c_str()), LLSD(mi));
@@ -12447,7 +12452,7 @@ void initialize_menus()
                 }
                 else
                 {
-                    mcombo->add("(请先选中 GLB 物体)", LLSD(-1));
+                    mcombo->add("(Select a GLB object first)", LLSD(-1));
                     mcombo->setEnabled(false);
                 }
             }
@@ -12455,7 +12460,7 @@ void initialize_menus()
             {
                 const std::string cur_txt = ed->getText();
                 const std::string cur_scene = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->currentSceneTitle();
-                if (!cur_scene.empty() && (cur_txt.empty() || cur_txt == "我的预设"))
+                if (!cur_scene.empty() && (cur_txt.empty() || cur_txt == "My Preset"))
                 {
                     ed->setText(cur_scene);
                 }
@@ -12529,7 +12534,7 @@ void initialize_menus()
                 }
                 if (auto* txt = fl->findChild<LLTextBox>("txt_builder_status"))
                 {
-                    txt->setText(check ? std::string("已全选列表物体") : std::string("已清空勾选"));
+                    txt->setText(check ? std::string("All listed objects selected") : std::string("Selection cleared"));
                 }
             }
         });
@@ -12555,7 +12560,7 @@ void initialize_menus()
                         ++copied;
                     }
                 }
-                refresh_builder_ui(copied > 0 ? llformat("已批量复制 %d 个物体 (0 LI)", copied) : ("Copy failed: " + err));
+                refresh_builder_ui(copied > 0 ? llformat("Copied %d objects (0 LI)", copied) : ("Copy failed: " + err));
                 return;
             }
             std::string err;
@@ -12586,7 +12591,7 @@ void initialize_menus()
                 const std::string path = picker.getFirstFile();
                 std::string err;
                 bool ok = bridge->sceneBuilder().replaceSelectedMaterialTexture(mat_idx, path, err);
-                refresh_builder_ui(ok ? "已更换选中材质贴图！" : ("换贴图失败: " + err));
+                refresh_builder_ui(ok ? "Replaced the selected material texture!" : ("Texture replace failed: " + err));
             }
         });
 
@@ -12602,7 +12607,7 @@ void initialize_menus()
                 }
             }
             bool ok = bridge->sceneBuilder().resetSelectedMaterialTexture(mat_idx);
-            refresh_builder_ui(ok ? "已恢复原贴图。" : "请先选中一个 GLB 物体。");
+            refresh_builder_ui(ok ? "Original texture restored." : "Select a GLB object first.");
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmBuilder.LoadGlb",
@@ -12689,7 +12694,7 @@ void initialize_menus()
                         }
                     }
                 }
-                refresh_builder_ui(removed > 0 ? llformat("已批量删除 %d 个物体", removed) : "Nothing removed");
+                refresh_builder_ui(removed > 0 ? llformat("Deleted %d objects", removed) : "Nothing removed");
                 return;
             }
             bool ok = bridge->sceneBuilder().removeSelected();
@@ -12759,7 +12764,7 @@ void initialize_menus()
                     else if (axis == "scale") b.scaleSelected(val);
                 }
                 if (prev_sel >= 0) b.selectIndex(prev_sel);
-                refresh_builder_ui(llformat("已批量调整 %d 个物体", static_cast<int>(checked.size())));
+                refresh_builder_ui(llformat("Adjusted %d objects", static_cast<int>(checked.size())));
                 return;
             }
             if (axis == "x") b.moveSelected(val, 0.0f, 0.0f);
@@ -12812,19 +12817,19 @@ void initialize_menus()
                 float fx = 0.0f, fy = 0.0f, fz = sea_z;
                 if (!b.findLargestFlatClearing(fx, fy, fz, sea_z))
                 {
-                    refresh_builder_ui("未检测到合适平地（请确认地形已加载完毕，或使用「设当前人物为锚点」手动纠错）。");
+                    refresh_builder_ui("No suitable flat ground found (make sure the terrain has loaded, or use \"Set Avatar as Anchor\" to correct it manually).");
                     return;
                 }
                 b.setRootPointXYZ(fx, fy, fz);
                 const auto a = b.anchorPosition();
-                refresh_builder_ui(llformat("已将 Root 锚点对齐至最大平地表面: (%.1f, %.1f, %.1f)，场景与地形保持原位不动。", a[0], a[1], a[2]));
+                refresh_builder_ui(llformat("Root anchor aligned to the largest flat surface: (%.1f, %.1f, %.1f); scene and terrain stay in place.", a[0], a[1], a[2]));
                 return;
             }
             else if (mode == "selected")
             {
                 if (b.selectedIndex() < 0)
                 {
-                    refresh_builder_ui("请先选中一个 GLB 模型，或点击 Set Root (Avatar XY)。");
+                    refresh_builder_ui("Select a GLB model first, or click Set Root (Avatar XY).");
                     return;
                 }
                 const auto c = b.selectedWorldCenter();
@@ -12863,7 +12868,7 @@ void initialize_menus()
                 reg_v = reg->getPosRegionFromAgent(reg_v);
             }
             char status[180];
-            std::snprintf(status, sizeof(status), "Root Point 已贴合地形表面 (%.1f, %.1f, %.1f)，请保存/发布", reg_v.mV[VX], reg_v.mV[VY], reg_v.mV[VZ]);
+            std::snprintf(status, sizeof(status), "Root Point snapped to terrain surface (%.1f, %.1f, %.1f); save / publish now", reg_v.mV[VX], reg_v.mV[VY], reg_v.mV[VZ]);
             refresh_builder_ui(status);
         });
 
@@ -12928,7 +12933,7 @@ void initialize_menus()
             const bool is_public = (mode == "public") || (mode == "current" && bridge->isCurrentScenePublic());
             std::string title = !bridge->currentSceneTitle().empty()
                 ? bridge->currentSceneTitle()
-                : (is_public ? "New Public Scene" : "我的预设");
+                : (is_public ? "New Public Scene" : "My Preset");
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_builder"))
             {
                 if (auto* ed = fl->findChild<LLLineEditor>("input_scene_title"))
@@ -12936,14 +12941,14 @@ void initialize_menus()
                     if (!ed->getText().empty()) title = ed->getText();
                 }
             }
-            refresh_builder_ui(is_public ? "正在保存/更新公用场景..." : "正在保存为我的预设...");
+            refresh_builder_ui(is_public ? "Saving / updating public scene..." : "Saving as My Preset...");
             bridge->handleChatCommand(std::string(is_public ? "/inrealm save_public " : "/inrealm save_private ") + title, 0);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.SaveAsPrivate",
         [](LLUICtrl*, const LLSD&) {
             auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
-            std::string title = "我的私人场景";
+            std::string title = "My Private Scene";
             if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
             {
                 if (auto* ed = fl->findChild<LLLineEditor>("input_pp_scene_title"))
@@ -12954,7 +12959,7 @@ void initialize_menus()
                 }
                 if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
                 {
-                    st->setText(std::string("正在保存私人场景: ") + title + " ...");
+                    st->setText(std::string("Saving private scene: ") + title + " ...");
                 }
             }
             bridge->handleChatCommand("/inrealm save_private " + title, 0);

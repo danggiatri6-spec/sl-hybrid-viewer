@@ -5,6 +5,7 @@
 #include "llappearancemgr.h"
 #include "llavatarnamecache.h"
 #include "lldir.h"
+#include "llui.h"
 #include "llimagepng.h"
 #include "llinventorymodel.h"
 #include "llinventorypanel.h"
@@ -38,6 +39,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 #include <vector>
 
 #ifdef _WIN32
@@ -81,6 +83,17 @@ public:
         }
         const std::string base = "http://127.0.0.1:" + std::to_string(mPort);
         const std::string url = base + "/plant-pack?api=" + base + "&token=" + mToken;
+        LLWeb::loadURLExternal(url);
+    }
+
+    void openDollhouseInBrowser()
+    {
+        if (!ensureStarted())
+        {
+            return;
+        }
+        const std::string base = "http://127.0.0.1:" + std::to_string(mPort);
+        const std::string url = base + "/dollhouse?api=" + base + "&token=" + mToken;
         LLWeb::loadURLExternal(url);
     }
 
@@ -141,6 +154,22 @@ public:
             {
                 executePlantPackActionJson(job->request_body, job->response_status, job->response_body);
             }
+            else if (job->kind == JobKind::GetFurniture)
+            {
+                job->response_status = 200;
+                job->response_body = buildFurnitureJson();
+            }
+            else if (job->kind == JobKind::GetDollhouseScene)
+            {
+                float slice_off = 1.3f;
+                if (!job->request_body.empty())
+                {
+                    try { slice_off = std::stof(job->request_body); } catch (...) {}
+                }
+                job->response_status = 200;
+                job->response_body = boost::json::serialize(
+                    InRealmPrivatePlantPackManager::instance().buildDollhouseJson(slice_off));
+            }
             {
                 std::lock_guard<std::mutex> lk(job->mtx);
                 job->done = true;
@@ -166,7 +195,7 @@ public:
     }
 
 private:
-    enum class JobKind { GetInventory, PostAction, GetThumb, GetPanelState, PostPanelCmd, GetPlantPackState, PostPlantPackAction };
+    enum class JobKind { GetInventory, PostAction, GetThumb, GetPanelState, PostPanelCmd, GetPlantPackState, PostPlantPackAction, GetFurniture, GetDollhouseScene };
 
     struct PendingJob
     {
@@ -467,6 +496,104 @@ private:
         return boost::json::serialize(resp);
     }
 
+    static std::string buildFurnitureJson()
+    {
+        LLInventoryModel::cat_array_t all_cats;
+        LLInventoryModel::item_array_t all_items;
+        const LLUUID root_id = gInventory.getRootFolderID();
+        const LLUUID trash_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_TRASH);
+        const LLUUID outfit_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_MY_OUTFITS);
+        if (root_id.notNull())
+        {
+            gInventory.collectDescendents(root_id, all_cats, all_items, LLInventoryModel::EXCLUDE_TRASH);
+        }
+
+        auto toLower = [](std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        };
+        auto hasAny = [](const std::string& hay, std::initializer_list<const char*> kws) -> bool {
+            for (const char* k : kws) { if (hay.find(k) != std::string::npos) return true; }
+            return false;
+        };
+
+        const LLUUID self_id = gAgent.getID();
+        boost::json::array arr;
+        constexpr size_t kMaxFurn = 4000;
+
+        for (const auto& item : all_items)
+        {
+            if (!item || item->getIsLinkType()) continue;
+            if (item->getType() != LLAssetType::AT_OBJECT) continue;
+            const LLUUID item_id = item->getUUID();
+            if (!trash_id.isNull() && gInventory.isObjectDescendentOf(item_id, trash_id)) continue;
+            if (!outfit_id.isNull() && gInventory.isObjectDescendentOf(item_id, outfit_id)) continue;
+            if (arr.size() >= kMaxFurn) break;
+
+            std::string folder_type;
+            std::string folder_path = buildFolderPath(item->getParentUUID(), folder_type);
+            const std::string combined = toLower(item->getName() + " " + folder_path);
+
+            // Exclude wearables, HUDs, body parts, unpackers, demos
+            const bool is_excluded = hasAny(combined, {
+                "hud", "unpack", "unbox", "demo", "hair", "wig", "dress", "shirt", "pants", "jeans",
+                "skirt", "bikini", "lingerie", "bra ", "panties", "shoes", "heels", "boots", "sneaker",
+                "glasses", "eyelash", "makeup", "lipstick", "nails", "tattoo", "skin", "shape", "eyes",
+                "earring", "necklace", "bracelet", "ring ", "ring)", "choker", "collar", "wings", "tail",
+                "mesh head", "mesh body", "lelutka", "maitreya", "legacy", "reborn", "kupra", "ao ",
+                "animation overrider", "gesture", "landmark", "wear me", "add me", "attach"
+            });
+            if (is_excluded) continue;
+
+            std::string cat = "other";
+            bool is_furniture = false;
+            if (hasAny(combined, {"sofa", "couch", "loveseat", "armchair", "recliner", "ottoman", "coffee table", "side table", "end table", "tv ", "television", "fireplace", "bookcase", "bookshelf", "console", "lounge", "living", "沙发", "茶几", "客厅", "书架", "壁炉"}))
+            {
+                cat = "living"; is_furniture = true;
+            }
+            else if (hasAny(combined, {"bed", "mattress", "nightstand", "dresser", "wardrobe", "closet", "vanity", "pillow", "blanket", "bedroom", "crib", "床", "衣柜", "床头柜", "卧室", "梳妆台"}))
+            {
+                cat = "bedroom"; is_furniture = true;
+            }
+            else if (hasAny(combined, {"dining", "kitchen", "counter", "fridge", "refrigerator", "stove", "oven", "sink", "barstool", "stool", "cupboard", "pantry", "teapot", "coffee maker", "餐桌", "餐椅", "厨房", "橱柜", "吧台"}))
+            {
+                cat = "dining"; is_furniture = true;
+            }
+            else if (hasAny(combined, {"lamp", "chandelier", "lantern", "sconce", "pendant", "candle", "light", "lighting", "灯", "吊灯", "台灯", "落地灯", "烛台"}))
+            {
+                cat = "lighting"; is_furniture = true;
+            }
+            else if (hasAny(combined, {"rug", "carpet", "curtain", "drape", "painting", "frame", "poster", "mirror", "vase", "potted", "planter", "clock", "shelf", "statue", "sculpture", "cushion", "decor", "art ", "地毯", "窗帘", "镜子", "花瓶", "盆栽", "摆件", "挂画"}))
+            {
+                cat = "decor"; is_furniture = true;
+            }
+            else if (hasAny(combined, {"chair", "table", "desk", "cabinet", "bench", "patio", "gazebo", "pergola", "hammock", "swing", "fountain", "bath", "tub", "shower", "toilet", "furniture", "home", "house", "room", "interior", "桌", "椅", "柜", "家具", "浴缸", "庭院"}))
+            {
+                cat = "outdoor"; is_furniture = true;
+            }
+
+            const LLUUID preview_uuid = item->getThumbnailUUID();
+            const LLPermissions& perms = item->getPermissions();
+            boost::json::object row;
+            row["item_uuid"] = item_id.asString();
+            row["name"] = item->getName();
+            row["folder_path"] = folder_path;
+            row["furniture_cat"] = cat;
+            row["is_furniture"] = is_furniture;
+            row["can_copy"] = perms.allowCopyBy(self_id) ? true : false;
+            if (!preview_uuid.isNull())
+            {
+                row["preview_url"] = "http://127.0.0.1:" + std::to_string(instance().mPort) +
+                                     "/api/thumb/" + preview_uuid.asString() + "?token=" + instance().mToken;
+            }
+            arr.push_back(std::move(row));
+        }
+
+        boost::json::object resp;
+        resp["items"] = std::move(arr);
+        return boost::json::serialize(resp);
+    }
+
     static void bringViewerToFront()
     {
 #ifdef _WIN32
@@ -548,7 +675,7 @@ private:
                         ++ok_count;
                     }
                 }
-                else if (action == "rez")
+                else if (action == "rez" || action == "rez_at")
                 {
                     if (item->getIsLinkType())
                     {
@@ -568,17 +695,31 @@ private:
                     {
                         const bool is_copyable = item->getPermissions().allowCopyBy(gAgent.getID());
                         const bool remove_item = !is_copyable;
-                        const bool av_ok = isAgentAvatarValid();
-                        const LLVector3 av_pos = av_ok ? gAgentAvatarp->getPositionAgent() : gAgent.getPositionAgent();
-                        const LLVector3 av_fwd = av_ok ? (LLVector3::x_axis * gAgentAvatarp->getRotation()) : gAgent.getAtAxis();
-                        LLVector3 flat_fwd(av_fwd.mV[VX], av_fwd.mV[VY], 0.0f);
-                        if (flat_fwd.magVecSquared() > 1e-4f) flat_fwd.normVec();
-                        else flat_fwd.set(1.0f, 0.0f, 0.0f);
-                        // Cast a vertical sim ray (BypassRaycast=0, matching SL dad3dRezObjectOnObject) straight down
-                        // through the skybox/platform floor OR terrain so the simulator always computes a valid surface rez spot!
-                        const LLVector3 col_agent = av_pos + flat_fwd * 2.2f;
-                        const LLVector3 ray_start_reg = reg->getPosRegionFromAgent(col_agent + LLVector3(0.f, 0.f, 2.5f));
-                        const LLVector3 ray_end_reg = reg->getPosRegionFromAgent(col_agent + LLVector3(0.f, 0.f, -6.0f));
+                        LLVector3 ray_start_reg;
+                        LLVector3 ray_end_reg;
+                        if (action == "rez_at" && o.if_contains("x") && o.if_contains("y"))
+                        {
+                            const float tx = static_cast<float>(o.at("x").to_number<double>());
+                            const float ty = static_cast<float>(o.at("y").to_number<double>());
+                            const LLVector3 av_reg = reg->getPosRegionFromAgent(gAgent.getPositionAgent());
+                            const float tz = o.if_contains("z")
+                                ? static_cast<float>(o.at("z").to_number<double>())
+                                : std::max(av_reg.mV[VZ] - 0.85f, 0.0f);
+                            ray_start_reg.set(tx, ty, tz + 2.2f);
+                            ray_end_reg.set(tx, ty, tz - 4.0f);
+                        }
+                        else
+                        {
+                            const bool av_ok = isAgentAvatarValid();
+                            const LLVector3 av_pos = av_ok ? gAgentAvatarp->getPositionAgent() : gAgent.getPositionAgent();
+                            const LLVector3 av_fwd = av_ok ? (LLVector3::x_axis * gAgentAvatarp->getRotation()) : gAgent.getAtAxis();
+                            LLVector3 flat_fwd(av_fwd.mV[VX], av_fwd.mV[VY], 0.0f);
+                            if (flat_fwd.magVecSquared() > 1e-4f) flat_fwd.normVec();
+                            else flat_fwd.set(1.0f, 0.0f, 0.0f);
+                            const LLVector3 col_agent = av_pos + flat_fwd * 2.2f;
+                            ray_start_reg = reg->getPosRegionFromAgent(col_agent + LLVector3(0.f, 0.f, 2.5f));
+                            ray_end_reg = reg->getPosRegionFromAgent(col_agent + LLVector3(0.f, 0.f, -6.0f));
+                        }
                         const bool is_in_trash = gInventory.isObjectDescendentOf(
                             item->getUUID(), gInventory.findCategoryUUIDForType(LLFolderType::FT_TRASH));
                         LL_INFOS("InRealm") << "Inventory Rez: item=" << item->getName()
@@ -618,7 +759,7 @@ private:
                         msg->sendReliable(reg->getHost());
                         item->setParent(orig_folder);
                         LLSelectMgr::getInstance()->deselectAll();
-                        bringViewerToFront();
+                        if (action != "rez_at") bringViewerToFront();
                         ++ok_count;
                     }
                 }
@@ -638,15 +779,50 @@ private:
         }
     }
 
+    // Returns the current UI language code (e.g. "en", "zh", "ja") and, if it carries a
+    // region suffix ("zh-CN", "pt_BR"), also its short form. Falls back to "en".
+    static std::vector<std::string> htmlLanguageCodes()
+    {
+        std::vector<std::string> codes;
+        std::string lang = LLUI::getLanguage();
+        if (lang.empty()) lang = "en";
+        const size_t sep = lang.find_first_of("-_");
+        const std::string short_lang = (sep == std::string::npos) ? lang : lang.substr(0, sep);
+        if (lang != "en") codes.push_back(lang);
+        if (short_lang != "en" && short_lang != lang) codes.push_back(short_lang);
+        codes.push_back("en");
+        return codes;
+    }
+
+    // Builds candidate paths for "<base>[_<lang>].html": localized file first, English fallback last.
+    static void appendLocalizedHtmlCandidates(std::vector<std::filesystem::path>& candidates,
+                                              const std::string& base_name)
+    {
+        const std::vector<std::string> codes = htmlLanguageCodes();
+        if (gDirUtilp)
+        {
+            for (const auto& code : codes)
+            {
+                const std::string name = (code == "en") ? (base_name + ".html") : (base_name + "_" + code + ".html");
+                candidates.emplace_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, name));
+            }
+        }
+        for (const auto& code : codes)
+        {
+            const std::string name = (code == "en") ? (base_name + ".html") : (base_name + "_" + code + ".html");
+            candidates.emplace_back("J:/sl-hybrid-viewer-bin/app_settings/" + name);
+        }
+        for (const auto& code : codes)
+        {
+            const std::string name = (code == "en") ? (base_name + ".html") : (base_name + "_" + code + ".html");
+            candidates.emplace_back("J:/sl-hybrid-viewer/indra/newview/app_settings/" + name);
+        }
+    }
+
     static std::string readPlantPackHtmlFile()
     {
         std::vector<std::filesystem::path> candidates;
-        if (gDirUtilp)
-        {
-            candidates.emplace_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "inrealm_plant_pack.html"));
-        }
-        candidates.emplace_back("J:/sl-hybrid-viewer-bin/app_settings/inrealm_plant_pack.html");
-        candidates.emplace_back("J:/sl-hybrid-viewer/indra/newview/app_settings/inrealm_plant_pack.html");
+        appendLocalizedHtmlCandidates(candidates, "inrealm_plant_pack");
         for (const auto& p : candidates)
         {
             std::ifstream ifs(p, std::ios::binary);
@@ -658,6 +834,23 @@ private:
             }
         }
         return "<html><body><h3>inrealm_plant_pack.html not found</h3></body></html>";
+    }
+
+    static std::string readDollhouseHtmlFile()
+    {
+        std::vector<std::filesystem::path> candidates;
+        appendLocalizedHtmlCandidates(candidates, "inrealm_dollhouse");
+        for (const auto& p : candidates)
+        {
+            std::ifstream ifs(p, std::ios::binary);
+            if (ifs)
+            {
+                std::ostringstream ss;
+                ss << ifs.rdbuf();
+                return ss.str();
+            }
+        }
+        return "<html><body><h3>inrealm_dollhouse.html not found</h3></body></html>";
     }
 
     static std::string buildPlantPackStateJson(const std::string& message, bool force_refresh = false)
@@ -710,28 +903,28 @@ private:
                 const int qty = obj.if_contains("qty") && obj.at("qty").is_int64()
                     ? static_cast<int>(obj.at("qty").as_int64()) : 0;
                 mgr.setQty(pid, qty);
-                msg = "已更新数量";
+                msg = "Quantity updated";
             }
             else if (action == "preset")
             {
                 const std::string biome = obj.if_contains("biome") && obj.at("biome").is_string()
                     ? std::string(obj.at("biome").as_string().c_str()) : "alpine";
                 mgr.applyPreset(biome);
-                msg = "已应用一键生态预设: " + biome;
+                msg = "Applied eco preset: " + biome;
             }
             else if (action == "density")
             {
                 const std::string d = obj.if_contains("density") && obj.at("density").is_string()
                     ? std::string(obj.at("density").as_string().c_str()) : "medium";
                 mgr.setDensity(d);
-                msg = "已切换繁茂度: " + d;
+                msg = "Density switched: " + d;
             }
             else if (action == "foundation")
             {
                 const bool en = obj.if_contains("enabled") && obj.at("enabled").is_bool()
                     ? obj.at("enabled").as_bool() : true;
                 mgr.setFoundationPlanting(en);
-                msg = en ? "已开启房屋贴墙花境" : "已关闭房屋贴墙花境";
+                msg = en ? "Foundation planting enabled" : "Foundation planting disabled";
             }
             else if (action == "rez" || action == "change_parcel")
             {
@@ -745,7 +938,7 @@ private:
             else if (action == "clear")
             {
                 mgr.clearPrivateScene(false);
-                msg = "已清空当前地块的植物布置";
+                msg = "Cleared plant placements on this parcel";
             }
             else if (action == "apply_manual")
             {
@@ -776,18 +969,18 @@ private:
                     if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
                     {
                         bridge->handleChatCommand("/inrealm save_private " + title, 0);
-                        msg = "正在保存私人场景「" + title + "」...";
+                        msg = "Saving private scene \"" + title + "\"...";
                     }
                 }
                 else
                 {
-                    msg = "请输入场景名称";
+                    msg = "Please enter a scene name";
                 }
             }
         }
         catch (...)
         {
-            msg = "请求解析失败";
+            msg = "Failed to parse the request";
         }
         out_body = buildPlantPackStateJson(msg);
     }
@@ -818,12 +1011,7 @@ private:
     std::string readPanelHtmlFile() const
     {
         std::vector<std::filesystem::path> candidates;
-        if (gDirUtilp)
-        {
-            candidates.emplace_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "inrealm_panel.html"));
-        }
-        candidates.emplace_back("J:/sl-hybrid-viewer-bin/app_settings/inrealm_panel.html");
-        candidates.emplace_back("J:/sl-hybrid-viewer/indra/newview/app_settings/inrealm_panel.html");
+        appendLocalizedHtmlCandidates(candidates, "inrealm_panel");
         for (const auto& p : candidates)
         {
             std::ifstream in(p, std::ios::binary);
@@ -1073,6 +1261,11 @@ private:
             sendHttp(cs, 200, "text/html; charset=utf-8", readPlantPackHtmlFile());
             return;
         }
+        if (method == "GET" && path == "/dollhouse")
+        {
+            sendHttp(cs, 200, "text/html; charset=utf-8", readDollhouseHtmlFile());
+            return;
+        }
 
         // Check ?token=... query param as fallback so <img src="/api/thumb/{uuid}?token=..."> works directly
         const std::string query = (qpos == std::string::npos) ? "" : raw_path.substr(qpos + 1);
@@ -1196,6 +1389,35 @@ private:
         if (method == "POST" && path == "/api/plant-pack/action")
         {
             auto job = dispatchToMainThread(JobKind::PostPlantPackAction, body);
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "GET" && path == "/api/furniture")
+        {
+            auto job = dispatchToMainThread(JobKind::GetFurniture, "");
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "GET" && path == "/api/dollhouse/scene")
+        {
+            std::string slice_arg;
+            const size_t sp = query.find("slice=");
+            if (sp != std::string::npos)
+            {
+                size_t ep = query.find('&', sp + 6);
+                slice_arg = query.substr(sp + 6, ep == std::string::npos ? std::string::npos : ep - (sp + 6));
+            }
+            auto job = dispatchToMainThread(JobKind::GetDollhouseScene, slice_arg);
             if (!job->done)
             {
                 sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");

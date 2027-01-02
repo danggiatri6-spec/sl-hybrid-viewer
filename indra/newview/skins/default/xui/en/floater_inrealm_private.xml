@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="428"
+ height="464"
  layout="topleft"
  name="inrealm_private"
  save_rect="true"
@@ -36,13 +36,16 @@
     <button height="30" image_color="0.18 0.56 0.42 1" label="Create Scene (Plant Library)" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_open_plant_pack" top="266" width="316">
         <button.commit_callback function="InRealm.OpenPlantPack" />
     </button>
+    <button height="30" image_color="0.22 0.48 0.72 1" label="Home Decor (3D Dollhouse)" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_open_dollhouse" top="302" width="316">
+        <button.commit_callback function="InRealm.OpenDollhouse" />
+    </button>
 
-    <button height="28" label="Scene Environment Settings" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_priv_env" top="304" width="154">
+    <button height="28" label="Scene Environment Settings" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_priv_env" top="340" width="154">
         <button.commit_callback function="InRealm.OpenSceneSettings" />
     </button>
-    <button height="28" image_color="0.72 0.28 0.24 1" label="Delete Selected Private Scene" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_delete_private_scene" top="304" width="154">
+    <button height="28" image_color="0.72 0.28 0.24 1" label="Delete Selected Private Scene" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_delete_private_scene" top="340" width="154">
         <button.commit_callback function="InRealm.DeletePrivateScene" />
     </button>
 
-    <text follows="left|top|right" height="44" layout="topleft" left="12" name="txt_private_status" text_color="0.80 0.75 0.66 1" top="342" width="316">Loading private scenes...</text>
+    <text follows="left|top|right" height="44" layout="topleft" left="12" name="txt_private_status" text_color="0.80 0.75 0.66 1" top="378" width="316">Loading private scenes...</text>
 </floater>

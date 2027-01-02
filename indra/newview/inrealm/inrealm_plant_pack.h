@@ -12,6 +12,7 @@
 #include "llviewerobjectlist.h"
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
+#include "llvolume.h"
 #include "llweb.h"
 
 #include <boost/json.hpp>
@@ -332,7 +333,7 @@ public:
 
         std::vector<InRealmPlantCatalogEntry> parsed;
 
-        // 1. Fetch custom Private Scene assets uploaded in Admin Console (7. Private 资产库)
+        // 1. Fetch custom Private Scene assets uploaded in Admin Console (7. Private Asset Library)
         {
             std::vector<uint8_t> cloud_raw;
             const std::string cloud_api = "https://inrealm2-api.onrender.com";
@@ -557,9 +558,9 @@ public:
         loadAvatarBindingLocked();
         if (mBoundRegion.empty() || mBoundParcelId <= 0)
         {
-            return "未绑定地块（每名 Avatar 免费拥有 1 个地块）";
+            return "No parcel bound (each avatar gets one parcel free)";
         }
-        return "已绑定: " + mBoundRegion + " #" + std::to_string(mBoundParcelId);
+        return "Bound: " + mBoundRegion + " #" + std::to_string(mBoundParcelId);
     }
 
     bool isBoundToOtherParcel(std::string& out_bound_label)
@@ -636,14 +637,14 @@ public:
     {
         if (!loadCatalog(false))
         {
-            out_msg = "植物目录加载失败，请点「刷新目录」重试";
+            out_msg = "Failed to load the plant catalog. Click \"Reload Catalog\" to retry.";
             return false;
         }
         LLViewerRegion* reg = gAgent.getRegion();
         LLParcel* par = LLViewerParcelMgr::getInstance() ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
         if (!reg || !par)
         {
-            out_msg = "当前不在有效 SL 地块内";
+            out_msg = "Not currently inside a valid SL parcel";
             return false;
         }
         const std::string cur_reg = reg->getName();
@@ -652,7 +653,7 @@ public:
         std::string bound_other;
         if (!allow_change_parcel && isBoundToOtherParcel(bound_other))
         {
-            out_msg = "你的 Private Scene 已绑定在 " + bound_other + "；请点右上角「Change Parcel」迁移到当前地块";
+            out_msg = "Your Private Scene is bound to " + bound_other + "; click \"Change Parcel\" at the top right to move it to this parcel";
             return false;
         }
 
@@ -676,7 +677,7 @@ public:
         }
         if (chosen.empty())
         {
-            out_msg = "请先勾选至少一种植物（或点击上方生态预设）";
+            out_msg = "Check at least one plant first (or click an eco preset above)";
             return false;
         }
 
@@ -871,7 +872,7 @@ public:
                     InRealmPlantInstanceSpec inst;
                     inst.id = "plantpack:" + std::to_string(++inst_seq) + ":" + plant.id;
                     inst.plant_id = plant.id;
-                    inst.name = "[植物] " + plant.name;
+                    inst.name = "[Plant] " + plant.name;
                     inst.glb = plant.glb;
                     inst.rel_pos = {rel_x, rel_y, rel_z};
                     inst.quat_xyzw = quat;
@@ -885,7 +886,7 @@ public:
 
         if (instances.empty())
         {
-            out_msg = "当前地块没有合适空地（可能全在水下或被建筑占满）";
+            out_msg = "No suitable open ground on this parcel (it may be underwater or fully occupied by buildings)";
             return false;
         }
 
@@ -927,7 +928,7 @@ public:
             {
                 if (http_status == 409)
                 {
-                    out_msg = "你的 Private Scene 已绑定在其他地块；请点右上角「Change Parcel」迁移到当前地块";
+                    out_msg = "Your Private Scene is bound to another parcel; click \"Change Parcel\" at the top right to move it to this parcel";
                     try
                     {
                         auto v = boost::json::parse(http_body);
@@ -943,7 +944,7 @@ public:
                                     mBoundRegion = br;
                                     mBoundParcelId = static_cast<int32_t>(bp);
                                 }
-                                out_msg = "你的 Private Scene 已绑定在 " + br + " #" + std::to_string(bp) + "；请点右上角「Change Parcel」迁移";
+                                out_msg = "Your Private Scene is bound to " + br + " #" + std::to_string(bp) + "; click \"Change Parcel\" at the top right to move it";
                             }
                         }
                     }
@@ -995,7 +996,7 @@ public:
             saveAvatarBindingLocked(instances);
         }
 
-        out_msg = "已布置 " + std::to_string(loaded_ok) + " 棵植物到 " + cur_reg + " #" + std::to_string(cur_pid) + " (Seed #" + std::to_string(cur_seed) + ")";
+        out_msg = "Placed " + std::to_string(loaded_ok) + " plants at " + cur_reg + " #" + std::to_string(cur_pid) + " (Seed #" + std::to_string(cur_seed) + ")";
         return loaded_ok > 0;
     }
 
@@ -1155,6 +1156,241 @@ public:
         return out;
     }
 
+    // Build 3D Dollhouse geometry (floors, oriented parts, and horizontal Mesh cross-section wall slices)
+    boost::json::object buildDollhouseJson(float slice_offset_m = 1.3f)
+    {
+        boost::json::object out;
+        LLViewerRegion* reg = gAgent.getRegion();
+        LLParcel* par = LLViewerParcelMgr::getInstance() ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
+        if (!reg || !par)
+        {
+            out["available"] = false;
+            return out;
+        }
+        out["available"] = true;
+        out["region"] = reg->getName();
+        out["parcel_id"] = static_cast<int64_t>(par->getLocalID());
+
+        const LLVector3 pmin = par->getAABBMin();
+        const LLVector3 pmax = par->getAABBMax();
+        const LLVector3 av_reg = reg->getPosRegionFromAgent(gAgent.getPositionAgent());
+        const float floor_z = std::max(av_reg.mV[VZ] - 0.85f, 0.0f);
+        const float clamped_offset = std::clamp(slice_offset_m, 0.25f, 12.0f);
+        const float slice_z = floor_z + clamped_offset;
+
+        boost::json::object bounds;
+        bounds["min_x"] = pmin.mV[VX];
+        bounds["max_x"] = pmax.mV[VX];
+        bounds["min_y"] = pmin.mV[VY];
+        bounds["max_y"] = pmax.mV[VY];
+        bounds["floor_z"] = std::round(floor_z * 100.0) / 100.0;
+        bounds["slice_z"] = std::round(slice_z * 100.0) / 100.0;
+        bounds["slice_offset"] = std::round(clamped_offset * 100.0) / 100.0;
+        out["bounds"] = std::move(bounds);
+
+        boost::json::object avatar;
+        avatar["x"] = std::round(av_reg.mV[VX] * 100.0) / 100.0;
+        avatar["y"] = std::round(av_reg.mV[VY] * 100.0) / 100.0;
+        avatar["z"] = std::round(av_reg.mV[VZ] * 100.0) / 100.0;
+        out["avatar"] = std::move(avatar);
+
+        boost::json::array parts;
+        boost::json::array wall_segments;
+        std::unordered_set<uint64_t> seen_seg;
+        constexpr size_t kMaxParts = 420;
+        constexpr size_t kMaxWallSegs = 2400;
+
+        auto quantKey = [](float x1, float y1, float x2, float y2) -> uint64_t {
+            int ix1 = static_cast<int>(std::round(x1 * 10.0f));
+            int iy1 = static_cast<int>(std::round(y1 * 10.0f));
+            int ix2 = static_cast<int>(std::round(x2 * 10.0f));
+            int iy2 = static_cast<int>(std::round(y2 * 10.0f));
+            if (ix1 > ix2 || (ix1 == ix2 && iy1 > iy2)) { std::swap(ix1, ix2); std::swap(iy1, iy2); }
+            uint64_t h = 1469598103934665603ULL;
+            auto mix = [&](int v) { h ^= static_cast<uint64_t>(static_cast<uint32_t>(v)); h *= 1099511628211ULL; };
+            mix(ix1); mix(iy1); mix(ix2); mix(iy2);
+            return h;
+        };
+
+        auto sliceVolumeAtZ = [&](const LLViewerObject* part, const LLVector3& p_reg, const LLVector3& scl, const LLQuaternion& q_reg) {
+            if (wall_segments.size() >= kMaxWallSegs) return;
+            const LLVolume* vol = part->getVolume();
+            if (!vol) return;
+            const S32 num_faces = vol->getNumVolumeFaces();
+            for (S32 f = 0; f < num_faces && wall_segments.size() < kMaxWallSegs; ++f)
+            {
+                const LLVolumeFace& face = vol->getVolumeFace(f);
+                if (!face.mPositions || !face.mIndices || face.mNumVertices <= 0 || face.mNumIndices < 3) continue;
+                const S32 num_tris = face.mNumIndices / 3;
+                const S32 step = (num_tris > 1200) ? (num_tris / 1200) : 1;
+                for (S32 t = 0; t < num_tris && wall_segments.size() < kMaxWallSegs; t += step)
+                {
+                    const U16 i0 = face.mIndices[t * 3 + 0];
+                    const U16 i1 = face.mIndices[t * 3 + 1];
+                    const U16 i2 = face.mIndices[t * 3 + 2];
+                    if (i0 >= face.mNumVertices || i1 >= face.mNumVertices || i2 >= face.mNumVertices) continue;
+                    const F32* p0 = face.mPositions[i0].getF32ptr();
+                    const F32* p1 = face.mPositions[i1].getF32ptr();
+                    const F32* p2 = face.mPositions[i2].getF32ptr();
+                    const LLVector3 v0 = (LLVector3(p0[0] * scl.mV[VX], p0[1] * scl.mV[VY], p0[2] * scl.mV[VZ]) * q_reg) + p_reg;
+                    const LLVector3 v1 = (LLVector3(p1[0] * scl.mV[VX], p1[1] * scl.mV[VY], p1[2] * scl.mV[VZ]) * q_reg) + p_reg;
+                    const LLVector3 v2 = (LLVector3(p2[0] * scl.mV[VX], p2[1] * scl.mV[VY], p2[2] * scl.mV[VZ]) * q_reg) + p_reg;
+
+                    const float zmin = std::min({v0.mV[VZ], v1.mV[VZ], v2.mV[VZ]});
+                    const float zmax = std::max({v0.mV[VZ], v1.mV[VZ], v2.mV[VZ]});
+                    if (slice_z < zmin || slice_z > zmax || (zmax - zmin) < 0.06f) continue;
+
+                    // Skip nearly-horizontal floor/ceiling triangles; keep vertical/angled walls
+                    const LLVector3 e1 = v1 - v0;
+                    const LLVector3 e2 = v2 - v0;
+                    LLVector3 n = e1 % e2;
+                    const float nlen = n.magVec();
+                    if (nlen < 1e-5f) continue;
+                    if (std::fabs(n.mV[VZ] / nlen) > 0.78f) continue;
+
+                    LLVector3 pts[3] = {v0, v1, v2};
+                    float ix[2], iy[2];
+                    int found = 0;
+                    for (int e = 0; e < 3 && found < 2; ++e)
+                    {
+                        const LLVector3& a = pts[e];
+                        const LLVector3& b = pts[(e + 1) % 3];
+                        const float da = a.mV[VZ] - slice_z;
+                        const float db = b.mV[VZ] - slice_z;
+                        if ((da <= 0.0f && db > 0.0f) || (db <= 0.0f && da > 0.0f))
+                        {
+                            const float alpha = da / (da - db);
+                            ix[found] = a.mV[VX] + (b.mV[VX] - a.mV[VX]) * alpha;
+                            iy[found] = a.mV[VY] + (b.mV[VY] - a.mV[VY]) * alpha;
+                            ++found;
+                        }
+                    }
+                    if (found == 2)
+                    {
+                        const float seg_len2 = (ix[1] - ix[0]) * (ix[1] - ix[0]) + (iy[1] - iy[0]) * (iy[1] - iy[0]);
+                        if (seg_len2 < 0.015f) continue;
+                        const uint64_t key = quantKey(ix[0], iy[0], ix[1], iy[1]);
+                        if (seen_seg.insert(key).second)
+                        {
+                            boost::json::array seg;
+                            seg.push_back(std::round(ix[0] * 100.0) / 100.0);
+                            seg.push_back(std::round(iy[0] * 100.0) / 100.0);
+                            seg.push_back(std::round(ix[1] * 100.0) / 100.0);
+                            seg.push_back(std::round(iy[1] * 100.0) / 100.0);
+                            wall_segments.push_back(std::move(seg));
+                        }
+                    }
+                }
+            }
+        };
+
+        const S32 num_objs = gObjectList.getNumObjects();
+        for (S32 i = 0; i < num_objs && parts.size() < kMaxParts; ++i)
+        {
+            LLViewerObject* obj = gObjectList.getObject(i);
+            if (!obj || obj->isDead() || obj->isAvatar() || obj->isAttachment()) continue;
+            if (!obj->isRootEdit() || obj->getRegion() != reg) continue;
+
+            auto processPart = [&](const LLViewerObject* part) {
+                if (!part || part->isDead() || part->isAvatar() || part->isAttachment()) return;
+                const LLVector3 p = reg->getPosRegionFromAgent(part->getPositionAgent());
+                const LLVector3 s = part->getScale();
+                if (std::fabs(p.mV[VZ] - av_reg.mV[VZ]) > 22.0f) return;
+                if (s.mV[VX] > 120.0f || s.mV[VY] > 120.0f) return;
+                if (p.mV[VX] + s.mV[VX] * 0.6f < pmin.mV[VX] || p.mV[VX] - s.mV[VX] * 0.6f > pmax.mV[VX] ||
+                    p.mV[VY] + s.mV[VY] * 0.6f < pmin.mV[VY] || p.mV[VY] - s.mV[VY] * 0.6f > pmax.mV[VY]) return;
+
+                const LLQuaternion q = part->getRotationRegion();
+                const float max_xy = std::max(s.mV[VX], s.mV[VY]);
+                // Slice architectural parts & large meshes to get crisp Dollhouse walls & doorways
+                if (s.mV[VZ] >= 1.2f && max_xy >= 1.2f)
+                {
+                    sliceVolumeAtZ(part, p, s, q);
+                }
+
+                if (parts.size() >= kMaxParts) return;
+                // Skip tiny micro-prims (<0.25m) to keep Dollhouse clean
+                if (max_xy < 0.28f && s.mV[VZ] < 0.28f) return;
+
+                std::string kind = "furniture";
+                if (s.mV[VZ] <= 0.75f && max_xy >= 2.6f) kind = "floor";
+                else if (s.mV[VZ] >= 1.6f && max_xy >= 2.2f) kind = "wall";
+
+                float cr = 0.78f, cg = 0.74f, cb = 0.68f, ca = 1.0f;
+                if (const LLTextureEntry* te = part->getTE(0))
+                {
+                    const LLColor4 c = te->getColor();
+                    cr = c.mV[0]; cg = c.mV[1]; cb = c.mV[2]; ca = c.mV[3];
+                }
+
+                boost::json::object po;
+                po["id"] = part->getID().asString();
+                po["kind"] = kind;
+                po["pos"] = boost::json::array{
+                    std::round(p.mV[VX] * 100.0) / 100.0,
+                    std::round(p.mV[VY] * 100.0) / 100.0,
+                    std::round(p.mV[VZ] * 100.0) / 100.0
+                };
+                po["scl"] = boost::json::array{
+                    std::round(s.mV[VX] * 100.0) / 100.0,
+                    std::round(s.mV[VY] * 100.0) / 100.0,
+                    std::round(s.mV[VZ] * 100.0) / 100.0
+                };
+                po["quat"] = boost::json::array{
+                    std::round(q.mQ[0] * 1000.0) / 1000.0,
+                    std::round(q.mQ[1] * 1000.0) / 1000.0,
+                    std::round(q.mQ[2] * 1000.0) / 1000.0,
+                    std::round(q.mQ[3] * 1000.0) / 1000.0
+                };
+                po["col"] = boost::json::array{
+                    std::round(cr * 100.0) / 100.0,
+                    std::round(cg * 100.0) / 100.0,
+                    std::round(cb * 100.0) / 100.0,
+                    std::round(ca * 100.0) / 100.0
+                };
+                parts.push_back(std::move(po));
+            };
+
+            processPart(obj);
+            for (const auto& child_ptr : obj->getChildren())
+            {
+                processPart(child_ptr.get());
+            }
+        }
+
+        out["parts"] = std::move(parts);
+        out["wall_segments"] = std::move(wall_segments);
+
+        // Include currently placed Private Scene plants so Home Decor can coordinate indoor & outdoor design!
+        boost::json::array priv_plants;
+        if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+        {
+            const auto& bld = bridge->sceneBuilder();
+            const auto anchor = bld.anchorPosition();
+            const float wy = bld.worldYawRad();
+            const float cw = std::cos(wy);
+            const float sw = std::sin(wy);
+            for (const auto& it : bld.itemsSnapshot())
+            {
+                if (it.id.rfind("plantpack:", 0) != 0) continue;
+                const float ax = anchor[0] + it.position[0] * cw - it.position[1] * sw;
+                const float ay = anchor[1] + it.position[0] * sw + it.position[1] * cw;
+                const float az = anchor[2] + it.position[2];
+                const LLVector3 preg = reg->getPosRegionFromAgent(LLVector3(ax, ay, az));
+                boost::json::object po;
+                po["id"] = it.id;
+                po["name"] = it.name;
+                po["x"] = std::round(preg.mV[VX] * 100.0) / 100.0;
+                po["y"] = std::round(preg.mV[VY] * 100.0) / 100.0;
+                po["z"] = std::round(preg.mV[VZ] * 100.0) / 100.0;
+                po["scale"] = std::round(it.scale[0] * 100.0) / 100.0;
+                priv_plants.push_back(std::move(po));
+            }
+        }
+        out["private_plants"] = std::move(priv_plants);
+        return out;
+    }
+
     // Apply exact drag-and-drop manual placements from Web Parcel Map directly into SL 3D scene!
     bool applyManualPlacements(const std::vector<InRealmManualPlacement>& items, bool allow_change_parcel, std::string& out_msg)
     {
@@ -1163,7 +1399,7 @@ public:
         LLParcel* par = LLViewerParcelMgr::getInstance() ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
         if (!reg || !par)
         {
-            out_msg = "当前不在有效 SL 地块内";
+            out_msg = "Not currently inside a valid SL parcel";
             return false;
         }
         const std::string cur_reg = reg->getName();
@@ -1179,7 +1415,7 @@ public:
                 mLastManualPlacements.clear();
             }
             clearPrivateScene(false);
-            out_msg = "已清空地图上的所有布置";
+            out_msg = "Cleared all placements on the map";
             return true;
         }
 
@@ -1245,7 +1481,7 @@ public:
             InRealmPlantInstanceSpec inst;
             inst.id = "plantpack:" + std::to_string(++seq) + ":" + plant.id;
             inst.plant_id = plant.id;
-            inst.name = "[植物] " + plant.name;
+            inst.name = "[Plant] " + plant.name;
             inst.glb = plant.glb;
             inst.rel_pos = {rel_x, rel_y, rel_z};
             inst.quat_xyzw = quat;
@@ -1288,7 +1524,7 @@ public:
             saveAvatarBindingLocked(instances);
         }
 
-        out_msg = "已按地形图位置实时同步 " + std::to_string(loaded_ok) + " 件资产到 SL 3D 场景";
+        out_msg = "Synced " + std::to_string(loaded_ok) + " assets to the SL 3D scene in real time at map positions";
         return loaded_ok > 0;
     }
 
