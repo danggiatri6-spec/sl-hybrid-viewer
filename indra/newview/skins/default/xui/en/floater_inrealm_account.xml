@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="366"
+ layout="topleft"
+ name="inrealm_account"
+ save_rect="true"
+ title="账户 / Account"
+ width="420">
+    <!-- Top Balance & Pay Bar (all billing in one place) -->
+    <text follows="left|top" font="SansSerifBold" height="18" layout="topleft" left="12" name="txt_account_balance" text_color="0.95 0.82 0.48 1" top="12" width="196">账户余额: L$ —</text>
+    <button height="24" image_color="1.0 0.70 0.18 1" label="付费 / 充值 (L$)" label_color="0.98 0.96 0.92 1" layout="topleft" left="214" name="btn_account_pay" top="8" width="122">
+        <button.commit_callback function="InRealm.PayForParcel" />
+    </button>
+    <button height="24" label="刷新" label_color="0.94 0.90 0.84 1" layout="topleft" left="342" name="btn_account_refresh" top="8" width="66">
+        <button.commit_callback function="InRealm.AccountRefresh" />
+    </button>
+
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_account_parcels" text_color="0.95 0.92 0.86 1" top="42" width="396">已绑定的 Parcel License（选中后可改档或删除）</text>
+    <scroll_list
+     draw_heading="false"
+     follows="left|top"
+     height="168"
+     layout="topleft"
+     left="12"
+     multi_select="false"
+     name="list_account_parcels"
+     top="62"
+     width="396" />
+
+    <!-- Per-Parcel Actions -->
+    <button height="28" label="改为 Basic (L$25/周)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_account_set_basic" top="240" width="192">
+        <button.commit_callback function="InRealm.AccountSetTier" parameter="basic" />
+    </button>
+    <button height="28" image_color="1.0 0.70 0.18 1" label="改为 Full (L$65/周)" label_color="0.98 0.96 0.92 1" layout="topleft" left="216" name="btn_account_set_full" top="240" width="192">
+        <button.commit_callback function="InRealm.AccountSetTier" parameter="full" />
+    </button>
+    <button height="26" image_color="0.82 0.36 0.28 1" label="删除 / 解绑该 Parcel 权限" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_account_revoke" top="274" width="396">
+        <button.commit_callback function="InRealm.AccountRevoke" />
+    </button>
+    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_account_status" text_color="0.80 0.75 0.66 1" top="304" width="396">点击刷新读取余额与已绑地块</text>
+</floater>

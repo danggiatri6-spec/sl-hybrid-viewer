@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="330"
+ height="366"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
@@ -56,5 +56,9 @@
         <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_tools" />
     </button>
 
-    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_scene_tab_status" text_color="0.80 0.75 0.66 1" top="280" width="256">InRealm 就绪</text>
+    <button height="30" label="账户 / Account（余额 · 地块 · 付费）" label_color="0.95 0.82 0.48 1" layout="topleft" left="12" name="btn_hub_account" top="270" width="256">
+        <button.commit_callback function="InRealm.OpenAccount" />
+    </button>
+
+    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_scene_tab_status" text_color="0.80 0.75 0.66 1" top="314" width="256">InRealm 就绪</text>
 </floater>

@@ -10490,6 +10490,90 @@ void initialize_menus()
     LLFloaterReg::add("inrealm_visual", "floater_inrealm_visual.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_ai", "floater_inrealm_ai.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_tools", "floater_inrealm_tools.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_account", "floater_inrealm_account.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto refresh_account_ui = []() {
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        if (!bridge) return;
+        bridge->fetchAccountSummaryAsync([](bool ok, int balance, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::AccountLicenseSummary>& lics, const std::string& err) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_account");
+            if (!fl) return;
+            auto* bal_txt = fl->findChild<LLTextBox>("txt_account_balance");
+            auto* st_txt = fl->findChild<LLTextBox>("txt_account_status");
+            auto* list = fl->findChild<LLScrollListCtrl>("list_account_parcels");
+            if (!ok)
+            {
+                if (st_txt) st_txt->setText("读取失败: " + err);
+                return;
+            }
+            if (bal_txt) bal_txt->setText(llformat("账户余额: L$%d", balance));
+            if (list)
+            {
+                list->deleteAllItems();
+                for (const auto& l : lics)
+                {
+                    const std::string z_str = l.has_base_z ? llformat("Z≈%.0fm", l.base_anchor_z) : "待首次确认高度";
+                    const std::string tier_str = (l.plan_tier == "basic") ? "Basic L$25/周" : "Full L$65/周";
+                    LLSD row;
+                    row["value"] = l.id;
+                    row["columns"][0]["value"] = llformat("%s #%s · %s · [%s]", l.region_name.c_str(), l.parcel_id.c_str(), z_str.c_str(), tier_str.c_str());
+                    list->addElement(row);
+                }
+            }
+            if (st_txt) st_txt->setText(llformat("已绑定 %d 个 Parcel License", static_cast<int>(lics.size())));
+        });
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenAccount",
+        [refresh_account_ui](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("inrealm_account");
+            refresh_account_ui();
+        });
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AccountRefresh",
+        [refresh_account_ui](LLUICtrl*, const LLSD&) {
+            refresh_account_ui();
+        });
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AccountSetTier",
+        [refresh_account_ui](LLUICtrl*, const LLSD& param) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_account");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_account_parcels") : nullptr;
+            auto* st_txt = fl ? fl->findChild<LLTextBox>("txt_account_status") : nullptr;
+            if (!list || !list->getFirstSelected())
+            {
+                if (st_txt) st_txt->setText(std::string("请先选中一个已绑定的 Parcel License"));
+                return;
+            }
+            const std::string lic_id = list->getFirstSelected()->getValue().asString();
+            const std::string tier = (param.asString() == "basic") ? "basic" : "full";
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->switchParcelLicenseTierAsync(
+                lic_id, tier, [refresh_account_ui](bool ok, const std::string& msg) {
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_account"))
+                    {
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_account_status")) t2->setText(msg);
+                    }
+                    if (ok) refresh_account_ui();
+                });
+        });
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AccountRevoke",
+        [refresh_account_ui](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_account");
+            auto* list = fl ? fl->findChild<LLScrollListCtrl>("list_account_parcels") : nullptr;
+            auto* st_txt = fl ? fl->findChild<LLTextBox>("txt_account_status") : nullptr;
+            if (!list || !list->getFirstSelected())
+            {
+                if (st_txt) st_txt->setText(std::string("请先选中一个要删除的 Parcel License"));
+                return;
+            }
+            const std::string lic_id = list->getFirstSelected()->getValue().asString();
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->revokeParcelLicenseAsync(
+                lic_id, [refresh_account_ui](bool ok, const std::string& msg) {
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_account"))
+                    {
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_account_status")) t2->setText(msg);
+                    }
+                    if (ok) refresh_account_ui();
+                });
+        });
     LLFloaterReg::add("inrealm_rez_altitude", "floater_inrealm_rez_altitude.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_extra_parcel", "floater_inrealm_extra_parcel.xml", &LLFloaterReg::build<LLFloater>);
     auto pending_rez_scene_id = std::make_shared<std::string>();

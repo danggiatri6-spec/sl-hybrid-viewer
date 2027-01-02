@@ -100,6 +100,26 @@ public:
         const std::string& scene_id,
         std::function<void(bool, const std::string&)> callback
     );
+    struct AccountLicenseSummary {
+        std::string id;
+        std::string region_name;
+        std::string parcel_id;
+        float base_anchor_z = 0.0f;
+        bool has_base_z = false;
+        std::string plan_tier;
+    };
+    void fetchAccountSummaryAsync(
+        std::function<void(bool, int, const std::vector<AccountLicenseSummary>&, const std::string&)> callback
+    );
+    void switchParcelLicenseTierAsync(
+        const std::string& license_id,
+        const std::string& plan_tier,
+        std::function<void(bool, const std::string&)> callback
+    );
+    void revokeParcelLicenseAsync(
+        const std::string& license_id,
+        std::function<void(bool, const std::string&)> callback
+    );
     std::string currentSceneTitle() const { return current_scene_title_; }
     bool isCurrentScenePublic() const { return current_scene_is_public_; }
     bool isCurrentUserCreator() const { return current_user_is_creator_; }

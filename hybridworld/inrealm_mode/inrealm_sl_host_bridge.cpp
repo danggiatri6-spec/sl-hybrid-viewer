@@ -4480,8 +4480,10 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
 
             if (mode == "ocean" || mode == "water" || mode == "海" || mode == "海洋")
             {
+                scene_builder_.clearCloudModels();
+                controller_.terrainRenderer().clearAll();
+                activeCloudTerrainSpecs().clear();
                 setInRealmGroundBiome(0);
-                controller_.terrainRenderer().removeLayer("__ground_biome_surround__");
                 WaterLayerSpec water;
                 water.scene_id = scene_builder_.currentCloudSceneId().empty() ? "__live_ocean__" : scene_builder_.currentCloudSceneId();
                 water.anchor_position = anchor;
@@ -4510,6 +4512,9 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     biome_id = 10; label = "Alpine Pine Forest Glade (68x68m clearing + 3D pine forest)";
                 }
 
+                scene_builder_.clearCloudModels();
+                controller_.terrainRenderer().clearAll();
+                activeCloudTerrainSpecs().clear();
                 setInRealmGroundBiome(biome_id);
                 controller_.waterRenderer().clearAll();
                 controller_.terrainRenderer().removeLayer("__sl_land_overlay__");
@@ -6112,6 +6117,165 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
         }
         onAgentParcelChanged();
         if (callback) callback(true, "Activated scene: " + scene_id);
+    });
+}
+
+void InRealmSlHostBridge::fetchAccountSummaryAsync(
+    std::function<void(bool, int, const std::vector<AccountLicenseSummary>&, const std::string&)> callback)
+{
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    std::string api_base = live_api.empty() ? "https://inrealm2-api.onrender.com" : live_api;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+
+    LLCoros::instance().launch("InRealmFetchAccountSummaryCoro", [api_base, callback]() {
+        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        options->setRetries(0);
+        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+        headers->append("Accept", "application/json");
+        appendInRealmSlIdentityHeaders(headers);
+
+        LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+            std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmFetchAccountSummary", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+        LLSD res = adapter->getRawAndSuspend(req, api_base + "/api/v1/inrealm/account/summary", options, headers);
+        LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+            res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+        if (!st)
+        {
+            const std::string detail = extractErrorDetailFromLLSD(res, st);
+            if (callback) callback(false, 0, {}, detail);
+            return;
+        }
+        const LLSD::Binary& raw_bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+        const std::string body(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size());
+        std::vector<AccountLicenseSummary> out_lics;
+        int balance = 0;
+        try {
+            auto v = boost::json::parse(body);
+            if (v.is_object())
+            {
+                const auto& o = v.as_object();
+                if (const auto* b = o.if_contains("paid_balance_linden"); b && b->is_number())
+                    balance = static_cast<int>(b->is_int64() ? b->as_int64() : b->as_double());
+                if (const auto* arr = o.if_contains("licenses"); arr && arr->is_array())
+                {
+                    for (const auto& lv : arr->as_array())
+                    {
+                        if (!lv.is_object()) continue;
+                        const auto& lo = lv.as_object();
+                        AccountLicenseSummary s;
+                        s.id = json_get_string(lo, "id");
+                        s.region_name = json_get_string(lo, "region_name");
+                        s.parcel_id = json_get_string(lo, "parcel_id");
+                        s.plan_tier = json_get_string(lo, "plan_tier", "full");
+                        if (const auto* zv = lo.if_contains("base_anchor_z"); zv && zv->is_number())
+                        {
+                            s.has_base_z = true;
+                            s.base_anchor_z = static_cast<float>(zv->is_double() ? zv->as_double() : static_cast<double>(zv->as_int64()));
+                        }
+                        if (!s.id.empty()) out_lics.push_back(std::move(s));
+                    }
+                }
+            }
+        } catch (...) {
+            if (callback) callback(false, 0, {}, "JSON parse error");
+            return;
+        }
+        if (callback) callback(true, balance, out_lics, "");
+    });
+}
+
+void InRealmSlHostBridge::switchParcelLicenseTierAsync(
+    const std::string& license_id,
+    const std::string& plan_tier,
+    std::function<void(bool, const std::string&)> callback)
+{
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    std::string api_base = live_api.empty() ? "https://inrealm2-api.onrender.com" : live_api;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+
+    LLCoros::instance().launch("InRealmSwitchParcelTierCoro", [api_base, license_id, plan_tier, callback]() {
+        boost::json::object payload;
+        payload["license_id"] = license_id;
+        payload["plan_tier"] = plan_tier;
+        const std::string body_str = boost::json::serialize(payload);
+        LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
+        raw_body->append(body_str.data(), body_str.size());
+
+        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        options->setRetries(0);
+        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+        headers->append("Content-Type", "application/json");
+        headers->append("Accept", "application/json");
+        appendInRealmSlIdentityHeaders(headers);
+
+        LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+            std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmSwitchParcelTier", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+        LLSD res = adapter->postRawAndSuspend(req, api_base + "/api/v1/inrealm/parcel-license/plan-tier", raw_body, options, headers);
+        LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+            res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+        if (!st)
+        {
+            if (callback) callback(false, extractErrorDetailFromLLSD(res, st));
+            return;
+        }
+        std::string msg = "切换成功";
+        try {
+            const LLSD::Binary& raw_bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            auto v = boost::json::parse(std::string(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size()));
+            if (v.is_object()) msg = json_get_string(v.as_object(), "message", msg);
+        } catch (...) {}
+        if (callback) callback(true, msg);
+    });
+}
+
+void InRealmSlHostBridge::revokeParcelLicenseAsync(
+    const std::string& license_id,
+    std::function<void(bool, const std::string&)> callback)
+{
+    const std::string live_api = gSavedSettings.getString("InRealmCloudApiBase");
+    std::string api_base = live_api.empty() ? "https://inrealm2-api.onrender.com" : live_api;
+    while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
+
+    LLCoros::instance().launch("InRealmRevokeParcelLicenseCoro", [api_base, license_id, callback]() {
+        boost::json::object payload;
+        payload["license_id"] = license_id;
+        const std::string body_str = boost::json::serialize(payload);
+        LLCore::BufferArray::ptr_t raw_body(new LLCore::BufferArray());
+        raw_body->append(body_str.data(), body_str.size());
+
+        LLCore::HttpOptions::ptr_t options = std::make_shared<LLCore::HttpOptions>();
+        options->setFollowRedirects(false);
+        options->setRetries(0);
+        LLCore::HttpHeaders::ptr_t headers = std::make_shared<LLCore::HttpHeaders>();
+        headers->append("Content-Type", "application/json");
+        headers->append("Accept", "application/json");
+        appendInRealmSlIdentityHeaders(headers);
+
+        LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t adapter =
+            std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>("InRealmRevokeParcelLicense", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+        LLCore::HttpRequest::ptr_t req = std::make_shared<LLCore::HttpRequest>();
+
+        LLSD res = adapter->postRawAndSuspend(req, api_base + "/api/v1/inrealm/parcel-license/revoke", raw_body, options, headers);
+        LLCore::HttpStatus st = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(
+            res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
+        if (!st)
+        {
+            if (callback) callback(false, extractErrorDetailFromLLSD(res, st));
+            return;
+        }
+        std::string msg = "已删除该 Parcel 权限";
+        try {
+            const LLSD::Binary& raw_bin = res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
+            auto v = boost::json::parse(std::string(reinterpret_cast<const char*>(raw_bin.data()), raw_bin.size()));
+            if (v.is_object()) msg = json_get_string(v.as_object(), "message", msg);
+        } catch (...) {}
+        if (callback) callback(true, msg);
     });
 }
 
