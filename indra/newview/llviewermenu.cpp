@@ -10074,7 +10074,8 @@ void initialize_menus()
         }
         hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
             [cached_scenes_by_id](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
-                LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+                LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+                if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
                 if (!fl) return;
                 auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
                 auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
@@ -10168,6 +10169,12 @@ void initialize_menus()
             refresh_scenes_list();
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPublicScenes",
+        [refresh_scenes_list](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("inrealm_public");
+            refresh_scenes_list();
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FilterScenes",
         [refresh_scenes_list, cached_scenes_by_id](LLUICtrl*, const LLSD& param) {
             const std::string filter = (param.asString() == "private") ? "private" : "public";
@@ -10180,7 +10187,8 @@ void initialize_menus()
             }
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
                 [filter, cached_scenes_by_id](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
-                    LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+                    LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+                    if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
                     if (!fl) return;
                     auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
                     auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
@@ -10229,7 +10237,9 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenSceneSettings",
         [cached_scenes_by_id](LLUICtrl*, const LLSD&) {
             std::string scene_id;
-            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_control"))
+            LLFloater* fl_pub = LLFloaterReg::findInstance("inrealm_public");
+            if (!fl_pub) fl_pub = LLFloaterReg::findInstance("inrealm_control");
+            if (LLFloater* fl = fl_pub)
             {
                 if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
                 {

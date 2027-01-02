@@ -35,7 +35,7 @@
     </button>
 
     <button height="30" label="官方场景  (Basic / Full)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_public" top="54" width="256">
-        <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_public" />
+        <button.commit_callback function="InRealm.OpenPublicScenes" />
     </button>
     <button height="30" label="私人场景  (免费预设)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_private" top="90" width="256">
         <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_private" />
