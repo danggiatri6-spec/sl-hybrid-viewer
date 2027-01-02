@@ -7,7 +7,7 @@
  layout="topleft"
  name="inrealm_scene_builder"
  save_rect="true"
- title="编辑器 (Ctrl+Shift+B)"
+ title="编辑器 (Ctrl+Alt+B)"
  width="340">
 
     <tab_container
@@ -72,8 +72,11 @@
             <button height="26" image_color="0.62 0.46 0.14 1" label="设选中物体为锚点" label_color="1 1 1 1" layout="topleft" left="160" name="btn_set_root_selected" top="206" width="142">
                 <button.commit_callback function="InRealmBuilder.SetRootPoint" parameter="selected" />
             </button>
+            <button height="26" image_color="0.14 0.56 0.42 1" label="自动找最大平地设为锚点" label_color="1 1 1 1" layout="topleft" left="10" name="btn_set_root_auto_flat" top="238" width="292">
+                <button.commit_callback function="InRealmBuilder.SetRootPoint" parameter="auto_flat" />
+            </button>
 
-            <text follows="left|top" height="60" layout="topleft" left="10" name="txt_scene_edit_hint" top="246" width="296">本页仅对整个场景（地形 + 水面 + 全部模型）做整体平移与旋转，不会误改单个物品位置。&#x0A;如需编辑单个 GLB 物品，请切换到「物体编辑」标签页。</text>
+            <text follows="left|top" height="60" layout="topleft" left="10" name="txt_scene_edit_hint" top="274" width="296">本页仅对整个场景（地形 + 水面 + 全部模型）做整体平移与旋转，不会误改单个物品位置。&#x0A;如需编辑单个 GLB 物品，请切换到「物体编辑」标签页。</text>
         </panel>
 
         <!-- Tab 1: Individual Object Editing (物体编辑) -->

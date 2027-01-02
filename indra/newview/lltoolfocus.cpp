@@ -229,6 +229,23 @@ void LLToolCamera::pickCallback(const LLPickInfo& pick_info)
         LLViewerObject* hit_obj = pick_info.getObject();
         if (hit_obj)
         {
+            // Switch InRealm Portrait head-tracking target when Alt+clicking an avatar (or attachment)
+            if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+            {
+                LLVOAvatar* hit_av = hit_obj->asAvatar();
+                if (!hit_av && hit_obj->isAttachment())
+                {
+                    hit_av = LLVOAvatar::findAvatarFromAttachment(hit_obj);
+                }
+                if (hit_av)
+                {
+                    bridge->setPortraitTargetUUID(hit_av->getID().asString());
+                }
+                else
+                {
+                    bridge->resetPortraitTargetToSelf();
+                }
+            }
             // Always prioritize SL avatars, faces, attachments, furniture & prims for Alt-Click focus!
             if (!hit_obj->isHUDAttachment())
             {
@@ -238,6 +255,10 @@ void LLToolCamera::pickCallback(const LLPickInfo& pick_info)
         }
         else
         {
+            if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+            {
+                bridge->resetPortraitTargetToSelf();
+            }
             // Only when no SL object was hit, allow Alt-Click / Camera Focus onto client-side InRealm GLB meshes
             bool hit_inrealm = false;
             if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();

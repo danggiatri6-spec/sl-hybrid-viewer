@@ -19,6 +19,8 @@ add_library(hybridworld_inrealm_mode STATIC
     inrealm_imago_decor_client.cpp
     inrealm_sl_host_bridge.h
     inrealm_sl_host_bridge.cpp
+    inrealm_portrait_controller.h
+    inrealm_portrait_controller.cpp
 )
 
 target_include_directories(hybridworld_inrealm_mode

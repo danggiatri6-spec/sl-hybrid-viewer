@@ -178,6 +178,50 @@
             </slider>
             <text follows="left|top" height="36" layout="topleft" left="10" name="txt_stream_hint" top="156" width="284">Select any scene and click Setting for Sky, Water, Season &amp; Editor.</text>
         </panel>
+
+        <!-- Tab 3: Portrait Optics (50/85/135mm Anti-Distortion) & 3-Point Face Auto-Light -->
+        <panel
+         border="true"
+         height="292"
+         label="Portrait"
+         layout="topleft"
+         name="tab_inrealm_portrait"
+         width="304">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="portrait_header" top="12" width="284">Portrait / 人像光学与自动补光</text>
+
+            <combo_box follows="left|top" height="22" layout="topleft" left="10" name="inrealm_portrait_lens" top="36" width="140">
+                <combo_box.item label="默认广角 (24mm)" value="0" />
+                <combo_box.item label="50mm 自然人像" value="1" />
+                <combo_box.item label="85mm 黄金焦段" value="2" />
+                <combo_box.item label="135mm 电影压缩" value="3" />
+                <combo_box.commit_callback function="InRealm.PortraitLens" />
+            </combo_box>
+            <check_box follows="left|top" height="18" initial_value="true" label="近景自动防畸变" layout="topleft" left="160" name="inrealm_auto_closeup" top="38" width="134">
+                <check_box.commit_callback function="InRealm.PortraitAutoCloseup" />
+            </check_box>
+
+            <combo_box follows="left|top" height="22" layout="topleft" left="10" name="inrealm_face_light_mode" top="68" width="140">
+                <combo_box.item label="脸部补光: 关" value="0" />
+                <combo_box.item label="脸部补光: 自然" value="1" />
+                <combo_box.item label="脸部补光: 影棚" value="2" />
+                <combo_box.item label="脸部补光: 电影" value="3" />
+                <combo_box.commit_callback function="InRealm.FaceLightMode" />
+            </combo_box>
+            <button follows="left|top" height="22" label="锁定自己" layout="topleft" left="160" name="inrealm_portrait_reset_target" top="68" width="134">
+                <button.commit_callback function="InRealm.PortraitResetTarget" />
+            </button>
+
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.65" label="补光强度" label_width="82" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="inrealm_face_light_intensity" show_text="true" top="106" width="284">
+                <slider.commit_callback function="InRealm.FaceLightIntensity" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="色温冷暖" label_width="82" layout="topleft" left="10" max_val="1.0" min_val="-1.0" name="inrealm_face_light_temp" show_text="true" top="134" width="284">
+                <slider.commit_callback function="InRealm.FaceLightTemp" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.55" label="轮廓光" label_width="82" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="inrealm_face_light_rim" show_text="true" top="162" width="284">
+                <slider.commit_callback function="InRealm.FaceLightRim" />
+            </slider>
+            <text follows="left|top" height="44" layout="topleft" left="10" name="txt_portrait_hint" text_color="0.72 0.84 0.88 1" top="196" width="284">Alt+左键点击其他角色可自动锁定对方头部补光；点击空地或点「锁定自己」切回。</text>
+        </panel>
     </tab_container>
 
     <!-- Always-visible 保存环境设置 footer -->

@@ -36,6 +36,7 @@ public:
     float worldYawRad() const;
     void moveSceneAnchor(float dx, float dy, float dz);
     void setRootPointXY(float world_x, float world_y);
+    void setRootPointXYZ(float world_x, float world_y, float world_z);
     void setRootMarkerVisible(bool visible);
     void rotateSceneYaw(float delta_deg);
 
@@ -115,6 +116,15 @@ public:
     // Sample top-down baked GLB surface height (world/agent Z) at (world_x, world_y).
     // Returns true if a GLB surface exists underneath (world_x, world_y).
     bool sampleGlbSurfaceHeight(float world_x, float world_y, float& out_surface_z) const;
+
+    // Auto-detect the largest flat, dry open clearing above min_water_z using the baked GLB heightmap.
+    // Returns true and outputs world-space (x, y, z) center if a suitable build pad is found.
+    bool findLargestFlatClearing(
+        float& out_world_x,
+        float& out_world_y,
+        float& out_world_z,
+        float min_water_z
+    ) const;
 
     // Build inrealm-scene-pack v1 manifest JSON
     std::string buildManifestJson(const std::string& scene_id, const std::string& title) const;

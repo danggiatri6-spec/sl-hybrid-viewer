@@ -669,14 +669,6 @@
             <menu_item_call.on_click
              function="InRealm.OpenControls" />
         </menu_item_call>
-        <menu_item_call
-         label="InRealm Scene Builder..."
-         layout="topleft"
-         name="InRealm Scene Builder"
-         shortcut="control|alt|B">
-            <menu_item_call.on_click
-             function="InRealmBuilder.Toggle" />
-        </menu_item_call>
         <menu_item_check
          label="World map"
          name="World Map"
@@ -1959,6 +1951,17 @@ function="World.EnvPreset"
           <menu_item_call.on_click
            function="Floater.Show"
            parameter="window_size" />
+        </menu_item_call>
+
+        <menu_item_separator/>
+
+        <menu_item_call
+         label="InRealm Scene Builder (Creator)..."
+         layout="topleft"
+         name="InRealm Scene Builder"
+         shortcut="control|alt|B">
+            <menu_item_call.on_click
+             function="InRealmBuilder.Toggle" />
         </menu_item_call>
 
         <menu_item_separator/>

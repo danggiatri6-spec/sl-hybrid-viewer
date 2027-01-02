@@ -31,6 +31,11 @@ uniform sampler2D diffuseMap;
 
 uniform float minimum_alpha;
 
+uniform vec4 u_inrealm_key_light;  // xyz: view-space dir, w: intensity
+uniform vec4 u_inrealm_fill_light; // xyz: view-space dir, w: intensity
+uniform vec4 u_inrealm_rim_light;  // xyz: view-space dir, w: intensity
+uniform vec4 u_inrealm_light_tint; // rgb: color temp tint, a: master_enable (0..1)
+
 in vec3 vary_normal;
 in vec2 vary_texcoord0;
 in vec3 vary_position;
@@ -49,7 +54,23 @@ void main()
         discard;
     }
 
-    frag_data[0] = vec4(diff.rgb, 0.0);
+    vec3 albedo_out = diff.rgb;
+    if (u_inrealm_light_tint.a > 0.01)
+    {
+        vec3 inrealm_N = normalize(vary_normal);
+        vec3 inrealm_V = normalize(-vary_position.xyz);
+        float key_ndl  = dot(inrealm_N, normalize(u_inrealm_key_light.xyz))  * 0.5 + 0.5;
+        float fill_ndl = dot(inrealm_N, normalize(u_inrealm_fill_light.xyz)) * 0.5 + 0.5;
+        float fresnel  = pow(1.0 - max(dot(inrealm_N, inrealm_V), 0.0), 3.0);
+        float rim_ndl  = max(dot(inrealm_N, normalize(u_inrealm_rim_light.xyz)), 0.0);
+        float light_sum = key_ndl  * u_inrealm_key_light.w
+                        + fill_ndl * u_inrealm_fill_light.w
+                        + fresnel  * (0.35 + 0.65 * rim_ndl) * u_inrealm_rim_light.w;
+        albedo_out += albedo_out * u_inrealm_light_tint.rgb * light_sum * u_inrealm_light_tint.a * 0.55;
+        albedo_out = clamp(albedo_out, vec3(0.0), vec3(1.0));
+    }
+
+    frag_data[0] = vec4(albedo_out, 0.0);
     frag_data[1] = vec4(0,0,0,0);
     vec3 nvn = normalize(vary_normal);
     frag_data[2] = encodeNormal(nvn.xyz, 0, GBUFFER_FLAG_HAS_ATMOS);

@@ -1712,6 +1712,25 @@ void InRealmSceneBuilder::setRootPointXY(float world_x, float world_y) {
     }
 }
 
+void InRealmSceneBuilder::setRootPointXYZ(float world_x, float world_y, float world_z) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    const float dwx = world_x - anchor_pos_[0];
+    const float dwy = world_y - anchor_pos_[1];
+    const float dwz = world_z - anchor_pos_[2];
+    const float c = std::cos(-world_yaw_rad_);
+    const float s = std::sin(-world_yaw_rad_);
+    const float dlx = dwx * c - dwy * s;
+    const float dly = dwx * s + dwy * c;
+    anchor_pos_[0] = world_x;
+    anchor_pos_[1] = world_y;
+    anchor_pos_[2] = world_z;
+    for (auto& item : items_) {
+        item.position[0] -= dlx;
+        item.position[1] -= dly;
+        item.position[2] -= dwz;
+    }
+}
+
 void InRealmSceneBuilder::setRootMarkerVisible(bool visible) {
     std::lock_guard<std::mutex> lk(mtx_);
     root_marker_visible_ = visible;
@@ -4100,6 +4119,79 @@ bool InRealmSceneBuilder::hasPendingCloudModels() const {
     auto& st = glbState();
     std::lock_guard<std::mutex> lk(st.pending_mtx);
     return !st.pending_models.empty();
+}
+
+bool InRealmSceneBuilder::findLargestFlatClearing(
+    float& out_world_x,
+    float& out_world_y,
+    float& out_world_z,
+    float min_water_z) const
+{
+    const auto& hm = glbHeightmapState();
+    std::lock_guard<std::mutex> lk(hm.cpu_mtx);
+    if (!hm.cpu_valid || hm.cpu_heights.size() != static_cast<size_t>(GlbHeightmapState::kSize * GlbHeightmapState::kSize)) {
+        return false;
+    }
+    constexpr int kS = GlbHeightmapState::kSize; // 512
+    constexpr int kCell = 8;                     // 8m x 8m cell
+    constexpr int kG = kS / kCell;               // 64 x 64 grid
+    std::vector<uint8_t> ok(kG * kG, 0);
+    std::vector<float> avg_z(kG * kG, 0.0f);
+
+    for (int gy = 0; gy < kG; ++gy) {
+        for (int gx = 0; gx < kG; ++gx) {
+            int valid = 0;
+            float z_min = 1e9f, z_max = -1e9f, z_sum = 0.0f;
+            for (int dy = 0; dy < kCell; ++dy) {
+                const int py = gy * kCell + dy;
+                for (int dx = 0; dx < kCell; ++dx) {
+                    const int px = gx * kCell + dx;
+                    const float h = hm.cpu_heights[static_cast<size_t>(py * kS + px)];
+                    if (h > -1e4f) {
+                        ++valid;
+                        if (h < z_min) z_min = h;
+                        if (h > z_max) z_max = h;
+                        z_sum += h;
+                    }
+                }
+            }
+            if (valid >= (kCell * kCell * 85) / 100 && z_min > min_water_z + 0.35f && (z_max - z_min) <= 1.25f) {
+                ok[gy * kG + gx] = 1;
+                avg_z[gy * kG + gx] = z_sum / static_cast<float>(valid);
+            }
+        }
+    }
+
+    // Largest square DP for maximum flat walkable build pad
+    std::vector<int> dp(kG * kG, 0);
+    int best_sz = 0, best_gx = kG / 2, best_gy = kG / 2;
+    float best_dist2 = 1e18f;
+    for (int gy = 0; gy < kG; ++gy) {
+        for (int gx = 0; gx < kG; ++gx) {
+            if (!ok[gy * kG + gx]) continue;
+            int v = 1;
+            if (gx > 0 && gy > 0) {
+                v = 1 + std::min({dp[(gy - 1) * kG + gx], dp[gy * kG + (gx - 1)], dp[(gy - 1) * kG + (gx - 1)]});
+            }
+            dp[gy * kG + gx] = v;
+            const float cx = static_cast<float>(gx) - (v - 1) * 0.5f;
+            const float cy = static_cast<float>(gy) - (v - 1) * 0.5f;
+            const float d2 = (cx - kG * 0.5f) * (cx - kG * 0.5f) + (cy - kG * 0.5f) * (cy - kG * 0.5f);
+            if (v > best_sz || (v == best_sz && d2 < best_dist2)) {
+                best_sz = v;
+                best_gx = static_cast<int>(std::round(cx));
+                best_gy = static_cast<int>(std::round(cy));
+                best_dist2 = d2;
+            }
+        }
+    }
+    if (best_sz <= 0) return false;
+    const float u = (static_cast<float>(best_gx) + 0.5f) / static_cast<float>(kG);
+    const float v = (static_cast<float>(best_gy) + 0.5f) / static_cast<float>(kG);
+    out_world_x = hm.cpu_center_x + (u - 0.5f) * (2.0f * GlbHeightmapState::kHalfExtent);
+    out_world_y = hm.cpu_center_y + (v - 0.5f) * (2.0f * GlbHeightmapState::kHalfExtent);
+    out_world_z = avg_z[std::clamp(best_gy, 0, kG - 1) * kG + std::clamp(best_gx, 0, kG - 1)];
+    return true;
 }
 
 bool InRealmSceneBuilder::sampleGlbSurfaceHeight(float world_x, float world_y, float& out_surface_z) const {

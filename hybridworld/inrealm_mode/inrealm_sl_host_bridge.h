@@ -2,6 +2,7 @@
 
 #include "inrealm_asset_loader.h"
 #include "inrealm_mode_controller.h"
+#include "inrealm_portrait_controller.h"
 #include "inrealm_scene_builder.h"
 #include "llsingleton.h"
 #include "lluuid.h"
@@ -57,6 +58,14 @@ public:
 
     InRealmSceneBuilder& sceneBuilder() { return scene_builder_; }
     const InRealmSceneBuilder& sceneBuilder() const { return scene_builder_; }
+
+    // Portrait optics (50/85/135mm anti-distortion + Dolly Zoom) & 3-point face auto-lighting
+    InRealmPortraitConfig& portraitConfig() { return portrait_controller_.config(); }
+    const InRealmPortraitConfig& portraitConfig() const { return portrait_controller_.config(); }
+    InRealmPortraitController& portraitController() { return portrait_controller_; }
+    const InRealmPortraitOutput& getPortraitOutput() const { return portrait_controller_.output(); }
+    void setPortraitTargetUUID(const std::string& uuid) { portrait_controller_.setTargetAvatarUUID(uuid); }
+    void resetPortraitTargetToSelf() { portrait_controller_.resetTargetToSelf(); }
     void syncWaterAnchorFromBuilder();
     bool canCurrentUserModifyScene() const;
     const std::string& cloudApiBase() const { return cloud_api_base_; }
@@ -138,6 +147,7 @@ private:
 
     InRealmModeController controller_;
     InRealmSceneBuilder scene_builder_;
+    InRealmPortraitController portrait_controller_;
     std::string current_scene_title_;
     bool current_scene_is_public_{false};
     bool current_user_is_creator_{false};

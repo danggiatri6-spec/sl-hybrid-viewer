@@ -10339,6 +10339,53 @@ void initialize_menus()
                 std::string("/inrealm auto ") + which + (on ? " on" : " off"), 0);
         });
 
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PortraitLens",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().lens_mode =
+                static_cast<InRealmLensMode>(ctrl->getValue().asInteger());
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PortraitAutoCloseup",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().auto_closeup_lens =
+                ctrl->getValue().asBoolean();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FaceLightMode",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().light_mode =
+                static_cast<InRealmFaceLightMode>(ctrl->getValue().asInteger());
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PortraitResetTarget",
+        [](LLUICtrl*, const LLSD&) {
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->resetPortraitTargetToSelf();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FaceLightIntensity",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().light_intensity =
+                static_cast<float>(ctrl->getValue().asReal());
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FaceLightTemp",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().color_temp =
+                static_cast<float>(ctrl->getValue().asReal());
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FaceLightRim",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            if (!ctrl) return;
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->portraitConfig().rim_intensity =
+                static_cast<float>(ctrl->getValue().asReal());
+        });
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AutoCycleMode",
         [](LLUICtrl*, const LLSD&) {
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
@@ -10572,8 +10619,26 @@ void initialize_menus()
         *confirmed_rez_loaded = true;
     };
 
+    auto make_current_slot_key = []() -> std::string {
+        std::string reg_name = "unknown";
+        float av_z = 20.0f;
+        if (LLViewerRegion* reg = gAgent.getRegion())
+        {
+            reg_name = reg->getName();
+            LLStringUtil::toLower(reg_name);
+            av_z = reg->getPosRegionFromGlobal(gAgent.getPositionGlobal()).mV[VZ];
+        }
+        S32 parcel_id = 0;
+        if (LLParcel* cur_parcel = LLViewerParcelMgr::getInstance()->getAgentParcel())
+        {
+            parcel_id = cur_parcel->getLocalID();
+        }
+        const int alt_band = static_cast<int>(std::llround(av_z / 200.0f));
+        return llformat("%s|%d|%d", reg_name.c_str(), static_cast<int>(parcel_id), alt_band);
+    };
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ConfirmRezAltitude",
-        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, mark_confirmed_rez_scene, run_rez_scene](LLUICtrl*, const LLSD&) {
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, mark_confirmed_rez_scene, make_current_slot_key, run_rez_scene](LLUICtrl*, const LLSD&) {
             ensure_confirmed_rez_loaded();
             float av_z = 20.0f;
             if (LLViewerRegion* reg = gAgent.getRegion())
@@ -10608,16 +10673,17 @@ void initialize_menus()
             *has_confirmed_initial_rez_alt = true;
             if (!pending_rez_scene_id->empty())
             {
-                if (confirmed_rez_scenes->insert(*pending_rez_scene_id).second)
+                const std::string slot_key = make_current_slot_key();
+                if (confirmed_rez_scenes->insert(slot_key).second)
                 {
-                    mark_confirmed_rez_scene(*pending_rez_scene_id);
+                    mark_confirmed_rez_scene(slot_key);
                 }
                 run_rez_scene(*pending_rez_scene_id, alt_z);
             }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
-        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, run_rez_scene](LLUICtrl*, const LLSD&) {
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, make_current_slot_key, run_rez_scene](LLUICtrl*, const LLSD&) {
             ensure_confirmed_rez_loaded();
             LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
@@ -10629,8 +10695,10 @@ void initialize_menus()
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            // Only prompt for altitude on a scene's very first rez when no altitude has been confirmed yet
-            if (confirmed_rez_scenes->find(scene_id) == confirmed_rez_scenes->end())
+            const std::string slot_key = make_current_slot_key();
+            // Prompt for altitude ONLY on the very first rez in this (region, parcel, alt_band) slot.
+            // Any 2nd/3rd scene rezzed in the same slot automatically reuses the locked altitude with no dialog!
+            if (confirmed_rez_scenes->find(slot_key) == confirmed_rez_scenes->end())
             {
                 *pending_rez_scene_id = scene_id;
                 float av_z = 20.0f;
@@ -11871,7 +11939,22 @@ void initialize_menus()
             auto& b = bridge->sceneBuilder();
             const std::string mode = param.asString();
             float wx = 0.0f, wy = 0.0f;
-            if (mode == "selected")
+            if (mode == "auto_flat")
+            {
+                const float sea_z = b.anchorPosition()[2];
+                float fx = 0.0f, fy = 0.0f, fz = sea_z;
+                if (!b.findLargestFlatClearing(fx, fy, fz, sea_z))
+                {
+                    refresh_builder_ui("未检测到合适平地（请确认地形已加载完毕，或使用「设当前人物为锚点」手动纠错）。");
+                    return;
+                }
+                b.setRootPointXYZ(fx, fy, fz);
+                bridge->syncWaterAnchorFromBuilder();
+                const auto a = b.anchorPosition();
+                refresh_builder_ui(llformat("已自动对齐最大平地表面: (%.1f, %.1f, %.1f)，如偏差请手动纠错。", a[0], a[1], a[2]));
+                return;
+            }
+            else if (mode == "selected")
             {
                 if (b.selectedIndex() < 0)
                 {
@@ -11881,14 +11964,32 @@ void initialize_menus()
                 const auto c = b.selectedWorldCenter();
                 wx = c[0];
                 wy = c[1];
+                float surf_z = c[2];
+                if (b.sampleGlbSurfaceHeight(wx, wy, surf_z))
+                {
+                    b.setRootPointXYZ(wx, wy, surf_z);
+                }
+                else
+                {
+                    b.setRootPointXY(wx, wy);
+                }
             }
             else
             {
                 const LLVector3 av = gAgent.getPositionAgent();
                 wx = av.mV[VX];
                 wy = av.mV[VY];
+                float surf_z = av.mV[VZ];
+                if (b.sampleGlbSurfaceHeight(wx, wy, surf_z))
+                {
+                    // Use avatar's (X, Y), but snap anchor Z directly onto the terrain surface underneath!
+                    b.setRootPointXYZ(wx, wy, surf_z);
+                }
+                else
+                {
+                    b.setRootPointXY(wx, wy);
+                }
             }
-            b.setRootPointXY(wx, wy);
             bridge->syncWaterAnchorFromBuilder();
             const auto a = b.anchorPosition();
             LLVector3 reg_v(a[0], a[1], a[2]);
@@ -11897,7 +11998,7 @@ void initialize_menus()
                 reg_v = reg->getPosRegionFromAgent(reg_v);
             }
             char status[180];
-            std::snprintf(status, sizeof(status), "Root Point XY 已设为 (%.1f, %.1f) [Z=%.1f 保持不变]，请保存/发布", reg_v.mV[VX], reg_v.mV[VY], reg_v.mV[VZ]);
+            std::snprintf(status, sizeof(status), "Root Point 已贴合地形表面 (%.1f, %.1f, %.1f)，请保存/发布", reg_v.mV[VX], reg_v.mV[VY], reg_v.mV[VZ]);
             refresh_builder_ui(status);
         });
 

@@ -31,6 +31,8 @@
 
 #include "llagent.h"
 #include "llanimationstates.h"
+#include "llenvironment.h"
+#include "inrealm_sl_host_bridge.h"
 #include "llfloatercamera.h"
 #include "llfloaterreg.h"
 #include "llhudmanager.h"
@@ -1549,6 +1551,79 @@ void LLAgentCamera::updateCamera()
 
     // Change FOV
     LLViewerCamera::getInstance()->setView(LLViewerCamera::getInstance()->getDefaultFOV() / (1.f + mCameraCurrentFOVZoomFactor));
+
+    // InRealm Portrait Optics (50/85/135mm + Dolly Zoom anti-distortion) & 3-point face auto-lighting
+    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+    {
+        const std::string& target_id_str = bridge->portraitConfig().target_avatar_uuid;
+        LLVOAvatar* target_av = nullptr;
+        if (!target_id_str.empty())
+        {
+            if (LLViewerObject* obj = gObjectList.findObject(LLUUID(target_id_str)))
+            {
+                target_av = obj->asAvatar();
+            }
+        }
+        if (!target_av && isAgentAvatarValid())
+        {
+            target_av = gAgentAvatarp;
+        }
+        if (target_av && target_av->mHeadp)
+        {
+            const LLVector3 head_pos = target_av->mHeadp->getWorldPosition();
+            const LLQuaternion head_rot = target_av->mHeadp->getWorldRotation();
+            const LLVector3 fwd  = LLVector3::x_axis * head_rot;
+            const LLVector3 left = LLVector3::y_axis * head_rot;
+            const LLVector3 up   = LLVector3::z_axis * head_rot;
+            const LLVector3 cam_pos = LLViewerCamera::getInstance()->getOrigin();
+            const LLVector4 sun_dir = LLEnvironment::instance().getClampedSunNorm();
+
+            F32 mv_mat[16];
+            for (int i = 0; i < 16; ++i) mv_mat[i] = static_cast<F32>(gGLModelView[i]);
+
+            F32 base_vfov = LLViewerCamera::getInstance()->getDefaultFOV();
+            if (base_vfov <= 0.05f) base_vfov = 1.0472f;
+
+            bridge->portraitController().update(
+                gFrameIntervalSeconds,
+                {head_pos.mV[0], head_pos.mV[1], head_pos.mV[2]},
+                {fwd.mV[0],      fwd.mV[1],      fwd.mV[2]},
+                {left.mV[0],     left.mV[1],     left.mV[2]},
+                {up.mV[0],       up.mV[1],       up.mV[2]},
+                {cam_pos.mV[0],  cam_pos.mV[1],  cam_pos.mV[2]},
+                {sun_dir.mV[0],  sun_dir.mV[1],  sun_dir.mV[2]},
+                mv_mat,
+                base_vfov,
+                cameraMouselook()
+            );
+
+            const auto& portrait = bridge->getPortraitOutput();
+            if (portrait.override_fov && !cameraMouselook())
+            {
+                // Runtime-only FOV override (never mutates user RenderFOV)
+                LLViewerCamera::getInstance()->setView(portrait.current_vfov_rad);
+
+                // Dolly Zoom distance compensation with anti-wall-clipping raycast
+                if (portrait.dolly_distance_scale > 1.001f)
+                {
+                    const LLVector3 offset = cam_pos - focus_agent;
+                    LLVector3 target_pos = focus_agent + offset * portrait.dolly_distance_scale;
+
+                    LLVector4a start_a, end_a, hit_a;
+                    start_a.load3(focus_agent.mV);
+                    end_a.load3(target_pos.mV);
+                    if (gPipeline.lineSegmentIntersectInWorld(start_a, end_a, false, false, false, false, nullptr, nullptr, nullptr, &hit_a))
+                    {
+                        LLVector3 hit_pos(hit_a.getF32ptr());
+                        LLVector3 dir = offset;
+                        if (dir.magVecSquared() > 1e-6f) dir.normVec();
+                        target_pos = hit_pos - dir * 0.20f;
+                    }
+                    LLViewerCamera::getInstance()->updateCameraLocation(target_pos, mCameraUpVector, focus_agent);
+                }
+            }
+        }
+    }
 
     // follow camera when in customize mode
     if (cameraCustomizeAvatar())

@@ -132,6 +132,9 @@ struct FloorState {
     std::string active_stream_url;
     std::string local_override_url;
     double last_audio_check_sec = -1.0;
+    // Single-layer visibility state with 2m hysteresis (-30m hide / -28m show)
+    bool has_active_visible_layer = false;
+    float active_visible_layer_z = 0.0f;
 };
 
 FloorState& floorState()
@@ -140,11 +143,49 @@ FloorState& floorState()
     return st;
 }
 
+// Select ONLY the single highest scene layer satisfying avatar_z >= root_point_z - 30m
+// (with 2m hysteresis: stay visible down to -30m, re-show once >= -28m).
+bool selectActiveSingleLayer(float avatar_z, float& out_layer_z)
+{
+    std::lock_guard<std::mutex> lock(floorState().mtx);
+    FloorState& fs = floorState();
+    if (fs.layers.empty())
+    {
+        fs.has_active_visible_layer = false;
+        return false;
+    }
+
+    bool found = false;
+    float best_z = -1e9f;
+    for (const FloorLayerInfo& l : fs.layers)
+    {
+        const bool was_this_layer = fs.has_active_visible_layer &&
+                                    (std::fabs(l.anchor_z_region - fs.active_visible_layer_z) < 1.0f);
+        const float below_margin = was_this_layer ? 30.0f : 28.0f;
+        if (avatar_z >= (l.anchor_z_region - below_margin))
+        {
+            if (!found || l.anchor_z_region > best_z)
+            {
+                found = true;
+                best_z = l.anchor_z_region;
+            }
+        }
+    }
+
+    fs.has_active_visible_layer = found;
+    if (found)
+    {
+        fs.active_visible_layer_z = best_z;
+        out_layer_z = best_z;
+    }
+    return found;
+}
+
 bool isRegionZWithinVerticalBand(float z_region)
 {
     // Always keep objects near the user's own avatar altitude visible
     const float av_z = gAgent.getPositionAgent().mV[VZ];
-    if (z_region >= (av_z - 60.0f) && z_region <= (av_z + 80.0f))
+    if (z_region >= (av_z - 30.0f) && z_region <= (av_z + 80.0f))
     {
         return true;
     }
@@ -153,13 +194,10 @@ bool isRegionZWithinVerticalBand(float z_region)
     {
         return true;
     }
-    // Visible if within [anchor_z - 50m, anchor_z + 80m] of any active InRealm scene layer
-    for (const FloorLayerInfo& l : floorState().layers)
+    if (floorState().has_active_visible_layer)
     {
-        if (z_region >= (l.anchor_z_region - 50.0f) && z_region <= (l.anchor_z_region + 80.0f))
-        {
-            return true;
-        }
+        const float az = floorState().active_visible_layer_z;
+        return (z_region >= (az - 30.0f) && z_region <= (az + 80.0f));
     }
     return false;
 }
@@ -167,7 +205,7 @@ bool isRegionZWithinVerticalBand(float z_region)
 bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
 {
     const float av_z = gAgent.getPositionAgent().mV[VZ];
-    if (max_z_region >= (av_z - 60.0f) && min_z_region <= (av_z + 80.0f))
+    if (max_z_region >= (av_z - 30.0f) && min_z_region <= (av_z + 80.0f))
     {
         return true;
     }
@@ -176,14 +214,10 @@ bool isRegionZRangeWithinVerticalBand(float min_z_region, float max_z_region)
     {
         return true;
     }
-    for (const FloorLayerInfo& l : floorState().layers)
+    if (floorState().has_active_visible_layer)
     {
-        const float band_min = l.anchor_z_region - 50.0f;
-        const float band_max = l.anchor_z_region + 80.0f;
-        if (max_z_region >= band_min && min_z_region <= band_max)
-        {
-            return true;
-        }
+        const float az = floorState().active_visible_layer_z;
+        return (max_z_region >= (az - 30.0f) && min_z_region <= (az + 80.0f));
     }
     return false;
 }
@@ -3932,6 +3966,17 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
         setInRealmPointLights(pos_rad, col_fall, n);
     }
 
+    // Single-layer bidirectional visibility:
+    // If avatar is >30m below a scene's root_point_z (2m hysteresis), hide it;
+    // when above multiple layers, render ONLY the single highest qualifying layer underfoot.
+    const float avatar_z = gAgent.getPositionAgent().mV[VZ];
+    float active_layer_z = 0.0f;
+    const bool has_visible_layer = selectActiveSingleLayer(avatar_z, active_layer_z);
+    if (!has_visible_layer)
+    {
+        return;
+    }
+
     renderSkyPass(elapsed_seconds, camera_pos_agent);
     controller_.terrainRenderer().renderAllLayers(cam, elapsed_seconds);
     scene_builder_.renderAll(cam);
@@ -3943,6 +3988,13 @@ void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVe
     {
         releaseInRealmPlanarReflectionFbo();
         return;
+    }
+    {
+        float active_layer_z = 0.0f;
+        if (!selectActiveSingleLayer(gAgent.getPositionAgent().mV[VZ], active_layer_z))
+        {
+            return;
+        }
     }
     if (isViewerWindowMinimized())
     {

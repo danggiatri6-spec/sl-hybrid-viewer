@@ -52,6 +52,25 @@
 #include "llviewerpartsim.h"
 #include "llviewercontrol.h" // for gSavedSettings
 #include "llviewertexturelist.h"
+#include "inrealm_sl_host_bridge.h"
+
+namespace {
+inline void bindInRealmPortraitUniforms(LLGLSLShader* shader)
+{
+    if (!shader) return;
+    auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+    if (!bridge) return;
+    const auto& out = bridge->getPortraitOutput();
+    static LLStaticHashedString sKeyLight("u_inrealm_key_light");
+    static LLStaticHashedString sFillLight("u_inrealm_fill_light");
+    static LLStaticHashedString sRimLight("u_inrealm_rim_light");
+    static LLStaticHashedString sLightTint("u_inrealm_light_tint");
+    shader->uniform4fv(sKeyLight,  1, &out.key_light_view.x);
+    shader->uniform4fv(sFillLight, 1, &out.fill_light_view.x);
+    shader->uniform4fv(sRimLight,  1, &out.rim_light_view.x);
+    shader->uniform4fv(sLightTint, 1, &out.light_tint.x);
+}
+}
 
 static U32 sShaderLevel = 0;
 
@@ -235,6 +254,7 @@ void LLDrawPoolAvatar::beginPostDeferredPass(S32 pass)
     sRenderingSkinned = true;
 
     gPipeline.bindDeferredShader(*sVertexProgram);
+    bindInRealmPortraitUniforms(sVertexProgram);
 
     sVertexProgram->setMinimumAlpha(LLDrawPoolAvatar::sMinimumAlpha);
 
@@ -643,6 +663,7 @@ void LLDrawPoolAvatar::beginDeferredSkinned()
     sRenderingSkinned = true;
 
     sVertexProgram->bind();
+    bindInRealmPortraitUniforms(sVertexProgram);
     sVertexProgram->setMinimumAlpha(LLDrawPoolAvatar::sMinimumAlpha);
     sDiffuseChannel = sVertexProgram->enableTexture(LLViewerShaderMgr::DIFFUSE_MAP);
     gGL.getTexUnit(0)->activate();
