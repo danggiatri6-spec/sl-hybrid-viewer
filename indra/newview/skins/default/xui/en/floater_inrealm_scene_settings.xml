@@ -7,7 +7,7 @@
  layout="topleft"
  name="inrealm_scene_settings"
  save_rect="true"
- title="Scene Settings"
+ title="Scene 环境设置"
  width="420">
     <text
      follows="left|top"
@@ -17,7 +17,7 @@
      left="10"
      name="txt_settings_scene_title"
      top="10"
-     width="400">Scene Settings</text>
+     width="400">Scene 环境设置</text>
 
     <tab_container
      bg_opaque_color="0.16 0.16 0.18 1"
@@ -31,7 +31,7 @@
      top="32"
      width="400">
 
-        <!-- Capability Tab 1: Sky (天空) -->
+        <!-- Capability Tab 1: Sky (天空 — 时间 / 太阳 / 月亮 / 星空 / 极光) -->
         <panel
          border="true"
          height="416"
@@ -39,83 +39,110 @@
          layout="topleft"
          name="tab_cap_sky"
          width="312">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_time_of_day" top="10" width="292">Time of Day</text>
-            <button follows="left|top" height="24" label="Morning" layout="topleft" left="10"  name="btn_time_morning" top="28" width="69">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_time_of_day" top="10" width="292">Time of Day（昼夜时间）</text>
+            <button follows="left|top" height="24" label="Morning" layout="topleft" left="10"  name="btn_time_morning" top="30" width="69">
                 <button.commit_callback function="InRealm.Time" parameter="morning" />
             </button>
-            <button follows="left|top" height="24" label="Noon"    layout="topleft" left="84"  name="btn_time_noon"    top="28" width="69">
+            <button follows="left|top" height="24" label="Noon"    layout="topleft" left="84"  name="btn_time_noon"    top="30" width="69">
                 <button.commit_callback function="InRealm.Time" parameter="noon" />
             </button>
-            <button follows="left|top" height="24" label="Evening" layout="topleft" left="158" name="btn_time_evening" top="28" width="69">
+            <button follows="left|top" height="24" label="Evening" layout="topleft" left="158" name="btn_time_evening" top="30" width="69">
                 <button.commit_callback function="InRealm.Time" parameter="evening" />
             </button>
-            <button follows="left|top" height="24" label="Night"   layout="topleft" left="232" name="btn_time_night"   top="28" width="70">
+            <button follows="left|top" height="24" label="Night"   layout="topleft" left="232" name="btn_time_night"   top="30" width="70">
                 <button.commit_callback function="InRealm.Time" parameter="night" />
             </button>
 
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_weather" top="58" width="292">Weather System</text>
-            <button follows="left|top" height="22" label="Clear"  layout="topleft" left="10"  name="btn_weather_clear"    top="76" width="55">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.62" label="Sun Angle"     label_width="96" layout="topleft" left="10" max_val="0.98"  min_val="-0.30" name="slider_inrealm_sun"       show_text="true" top="68"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="sun" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="38"   label="Sun Azimuth"   label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_sun_azim"  show_text="true" top="94"  width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="sun_azim" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.42" label="Moon Angle"    label_width="96" layout="topleft" left="10" max_val="0.92"  min_val="0.05"  name="slider_inrealm_moon_elev" show_text="true" top="120" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon_elev" />
+            </slider>
+            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="48"   label="Moon Azimuth"  label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_moon_azim" show_text="true" top="146" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon_azim" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Moon Phase"    label_width="96" layout="topleft" left="10" max_val="1.0"   min_val="0.0"   name="slider_inrealm_moon"      show_text="true" top="172" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="moon" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.85" label="Star Density"  label_width="96" layout="topleft" left="10" max_val="2.0"   min_val="0.0"   name="slider_inrealm_stars"     show_text="true" top="198" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="stars" />
+            </slider>
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="Aurora"        label_width="96" layout="topleft" left="10" max_val="1.5"   min_val="0.0"   name="slider_inrealm_aurora"    show_text="true" top="224" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="aurora" />
+            </slider>
+
+            <text follows="left|top" height="18" layout="topleft" left="10" name="lbl_sync_moved_hint" text_color="0.68 0.76 0.80 1" top="262" width="292">所在地时间 / 天气 / 季节同步已移至 InRealm 首页</text>
+        </panel>
+
+        <!-- Standalone Tab: Weather (天气 — 独立分页) -->
+        <panel
+         border="true"
+         height="416"
+         label="天气"
+         layout="topleft"
+         name="tab_cap_weather"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_weather" top="10" width="292">Weather System（天气系统）</text>
+            <button follows="left|top" height="24" label="Clear 晴"  layout="topleft" left="10"  name="btn_weather_clear"    top="32" width="94">
                 <button.commit_callback function="InRealm.Weather" parameter="clear" />
             </button>
-            <button follows="left|top" height="22" label="Cloudy" layout="topleft" left="69"  name="btn_weather_overcast" top="76" width="55">
+            <button follows="left|top" height="24" label="Cloudy 阴" layout="topleft" left="109" name="btn_weather_overcast" top="32" width="94">
                 <button.commit_callback function="InRealm.Weather" parameter="overcast" />
             </button>
-            <button follows="left|top" height="22" label="Rain"   layout="topleft" left="128" name="btn_weather_rain"     top="76" width="55">
+            <button follows="left|top" height="24" label="Rain 雨"   layout="topleft" left="208" name="btn_weather_rain"     top="32" width="94">
                 <button.commit_callback function="InRealm.Weather" parameter="rain" />
             </button>
-            <button follows="left|top" height="22" label="Snow"   layout="topleft" left="187" name="btn_weather_snow"     top="76" width="55">
+            <button follows="left|top" height="24" label="Snow 雪"   layout="topleft" left="10"  name="btn_weather_snow"     top="62" width="143">
                 <button.commit_callback function="InRealm.Weather" parameter="snow" />
             </button>
-            <button follows="left|top" height="22" label="雷雨"  layout="topleft" left="246" name="btn_weather_storm"    top="76" width="56">
+            <button follows="left|top" height="24" label="Thunder 雷雨" layout="topleft" left="159" name="btn_weather_storm" top="62" width="143">
                 <button.commit_callback function="InRealm.Weather" parameter="storm" />
             </button>
 
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.62" label="Sun Angle"     label_width="96" layout="topleft" left="10" max_val="0.98"  min_val="-0.30" name="slider_inrealm_sun"       show_text="true" top="106" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="sun" />
-            </slider>
-            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="38"   label="Sun Azimuth"   label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_sun_azim"  show_text="true" top="128" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="sun_azim" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.42" label="Moon Angle"    label_width="96" layout="topleft" left="10" max_val="0.92"  min_val="0.05"  name="slider_inrealm_moon_elev" show_text="true" top="150" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="moon_elev" />
-            </slider>
-            <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="48"   label="Moon Azimuth"  label_width="96" layout="topleft" left="10" max_val="360"   min_val="0"     name="slider_inrealm_moon_azim" show_text="true" top="172" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="moon_azim" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Moon Phase"    label_width="96" layout="topleft" left="10" max_val="1.0"   min_val="0.0"   name="slider_inrealm_moon"      show_text="true" top="194" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="moon" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.85" label="Star Density"  label_width="96" layout="topleft" left="10" max_val="2.0"   min_val="0.0"   name="slider_inrealm_stars"     show_text="true" top="216" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="stars" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="10" max_val="2.5"   min_val="0.0"   name="slider_inrealm_cloud"     show_text="true" top="238" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.72" label="Cloud Density" label_width="96" layout="topleft" left="10" max_val="2.5" min_val="0.0" name="slider_inrealm_cloud" show_text="true" top="104" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="cloud" />
             </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="Aurora"        label_width="96" layout="topleft" left="10" max_val="1.5"   min_val="0.0"   name="slider_inrealm_aurora"    show_text="true" top="260" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="aurora" />
-            </slider>
-            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.00" label="Haze (雾霾)"   label_width="96" layout="topleft" left="10" max_val="1.0"   min_val="0.0"   name="slider_inrealm_haze"      show_text="true" top="282" width="292">
+            <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.00" label="Haze (雾霾)"   label_width="96" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_inrealm_haze"  show_text="true" top="132" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="haze" />
             </slider>
+            <text follows="left|top" height="18" layout="topleft" left="10" name="lbl_weather_sync_hint" text_color="0.68 0.76 0.80 1" top="168" width="292">可在 InRealm 首页同步所在地实时天气</text>
+        </panel>
 
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_auto_cycle" top="310" width="292">Auto Cycle (同步所在地天气 / 时间 / 季节)</text>
-            <check_box follows="left|top" height="18" initial_value="false" label="自动昼夜" layout="topleft" left="10"  name="chk_auto_day_night" top="330" width="90">
-                <check_box.commit_callback function="InRealm.AutoCycle" parameter="day" />
-            </check_box>
-            <check_box follows="left|top" height="18" initial_value="false" label="自动天气" layout="topleft" left="108" name="chk_auto_weather"   top="330" width="90">
-                <check_box.commit_callback function="InRealm.AutoCycle" parameter="weather" />
-            </check_box>
-            <check_box follows="left|top" height="18" initial_value="false" label="自动四季" layout="topleft" left="206" name="chk_auto_season"    top="330" width="90">
-                <check_box.commit_callback function="InRealm.AutoCycle" parameter="season" />
-            </check_box>
-            <text follows="left|top" height="16" layout="topleft" left="10" name="lbl_inrealm_location" top="356" width="56">Location</text>
-            <line_editor bevel_style="in" follows="left|top" height="22" layout="topleft" left="64" max_length_bytes="128" name="input_inrealm_location" tool_tip="留空自动按 IP 定位当地天气；也可输入城市名（如 Tokyo / Shanghai / London）" top="353" width="174">
-                <line_editor.commit_callback function="InRealm.SyncLocation" />
-            </line_editor>
-            <button follows="left|top" height="22" image_color="0.14 0.56 0.42 1" label="同步" label_color="1 1 1 1" layout="topleft" left="244" name="btn_inrealm_sync_location" top="353" width="58">
-                <button.commit_callback function="InRealm.SyncLocation" />
+        <!-- Capability Tab: Seasons (四季 — 与天空、天气并列) -->
+        <panel
+         border="true"
+         height="316"
+         label="四季"
+         layout="topleft"
+         name="tab_cap_season"
+         width="312">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_season_title" top="12" width="292">4-Season Foliage &amp; Snow Control</text>
+            <button follows="left|top" height="32" image_color="0.22 0.62 0.24 1" label="春 · Spring" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_spring" top="36" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="spring" />
             </button>
-            <text follows="left|top" height="20" layout="topleft" left="10" name="txt_inrealm_location_status" text_color="0.72 0.84 0.88 1" top="382" width="292">留空同步将自动按 IP 定位所在地天气</text>
+            <button follows="left|top" height="32" image_color="0.10 0.46 0.20 1" label="夏 · Summer" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_summer" top="36" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="summer" />
+            </button>
+            <button follows="left|top" height="32" image_color="0.78 0.42 0.10 1" label="秋 · Autumn" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_autumn" top="76" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="autumn" />
+            </button>
+            <button follows="left|top" height="32" image_color="0.46 0.64 0.80 1" label="冬 · Winter" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_winter" top="76" width="142">
+                <button.commit_callback function="InRealm.Season" parameter="winter" />
+            </button>
+            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="1.00" label="季节强度" label_width="80" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_season_strength" show_text="true" top="122" width="292">
+                <slider.commit_callback function="InRealm.Slider" parameter="season_strength" />
+            </slider>
+            <button follows="left|top" height="30" image_color="0.62 0.34 0.78 1" label="随机生成树色" label_color="1 1 1 1" layout="topleft" left="10" name="btn_season_random" top="156" width="186">
+                <button.commit_callback function="InRealm.Season" parameter="random" />
+            </button>
+            <button follows="left|top" height="30" label="重置默认" layout="topleft" left="204" name="btn_season_reset_tint" top="156" width="98">
+                <button.commit_callback function="InRealm.Season" parameter="reset" />
+            </button>
+            <text follows="left|top" height="64" layout="topleft" left="10" name="txt_season_hint" top="198" width="292">Private Scene 单独使用时支持四季；与官方场景同时 Rez 时自动服从官方场景季节。&#x0A;拖动「季节强度」(0.00-1.00) 实时调节变色深浅。</text>
         </panel>
 
         <!-- Capability Tab 2: Ocean (海水) -->
@@ -233,39 +260,6 @@
             <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.46" label="溪水色调"       label_width="96" layout="topleft" left="10" max_val="1.0"  min_val="0.0"  name="slider_river_hue"      show_text="true" top="196" width="292">
                 <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
             </slider>
-        </panel>
-
-        <!-- Capability Tab 4: Seasons (四季) -->
-        <panel
-         border="true"
-         height="316"
-         label="四季"
-         layout="topleft"
-         name="tab_cap_season"
-         width="312">
-            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_season_title" top="12" width="292">4-Season Foliage &amp; Snow Control</text>
-            <button follows="left|top" height="32" image_color="0.22 0.62 0.24 1" label="春 · Spring" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_spring" top="36" width="142">
-                <button.commit_callback function="InRealm.Season" parameter="spring" />
-            </button>
-            <button follows="left|top" height="32" image_color="0.10 0.46 0.20 1" label="夏 · Summer" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_summer" top="36" width="142">
-                <button.commit_callback function="InRealm.Season" parameter="summer" />
-            </button>
-            <button follows="left|top" height="32" image_color="0.78 0.42 0.10 1" label="秋 · Autumn" label_color="1 1 1 1" layout="topleft" left="10"  name="btn_season_autumn" top="76" width="142">
-                <button.commit_callback function="InRealm.Season" parameter="autumn" />
-            </button>
-            <button follows="left|top" height="32" image_color="0.46 0.64 0.80 1" label="冬 · Winter" label_color="1 1 1 1" layout="topleft" left="160" name="btn_season_winter" top="76" width="142">
-                <button.commit_callback function="InRealm.Season" parameter="winter" />
-            </button>
-            <slider decimal_digits="2" follows="left|top" height="20" increment="0.05" initial_value="1.00" label="季节强度" label_width="80" layout="topleft" left="10" max_val="1.00" min_val="0.00" name="slider_inrealm_season_strength" show_text="true" top="122" width="292">
-                <slider.commit_callback function="InRealm.Slider" parameter="season_strength" />
-            </slider>
-            <button follows="left|top" height="30" image_color="0.62 0.34 0.78 1" label="随机生成树色" label_color="1 1 1 1" layout="topleft" left="10" name="btn_season_random" top="156" width="186">
-                <button.commit_callback function="InRealm.Season" parameter="random" />
-            </button>
-            <button follows="left|top" height="30" label="重置默认" layout="topleft" left="204" name="btn_season_reset_tint" top="156" width="98">
-                <button.commit_callback function="InRealm.Season" parameter="reset" />
-            </button>
-            <text follows="left|top" height="64" layout="topleft" left="10" name="txt_season_hint" top="198" width="292">点击「随机生成树色」可随机整片树林的色彩层次。&#x0A;拖动「季节强度」(0.00-1.00) 实时调节变色深浅。</text>
         </panel>
 
         <!-- Capability Tab 5: Wind Sway (风力) -->

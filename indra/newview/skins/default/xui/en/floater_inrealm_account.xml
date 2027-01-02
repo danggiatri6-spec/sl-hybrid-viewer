@@ -37,8 +37,14 @@
     <button height="28" image_color="1.0 0.70 0.18 1" label="改为 Full (L$65/周)" label_color="0.98 0.96 0.92 1" layout="topleft" left="216" name="btn_account_set_full" top="240" width="192">
         <button.commit_callback function="InRealm.AccountSetTier" parameter="full" />
     </button>
-    <button height="26" image_color="0.82 0.36 0.28 1" label="删除 / 解绑该 Parcel 权限" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_account_revoke" top="274" width="396">
+    <button height="26" image_color="1.0 0.70 0.18 1" label="改绑到当前 Parcel" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_account_rebind" top="274" width="192">
+        <button.commit_callback function="InRealm.ChangeParcel" />
+    </button>
+    <button height="26" label="增加当前 Parcel" label_color="0.94 0.90 0.84 1" layout="topleft" left="216" name="btn_account_add_parcel" top="274" width="192">
+        <button.commit_callback function="InRealm.PayForParcel" />
+    </button>
+    <button height="24" image_color="0.82 0.36 0.28 1" label="删除 / 解绑该 Parcel 权限" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_account_revoke" top="306" width="396">
         <button.commit_callback function="InRealm.AccountRevoke" />
     </button>
-    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_account_status" text_color="0.80 0.75 0.66 1" top="304" width="396">点击刷新读取余额与已绑地块</text>
+    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_account_status" text_color="0.80 0.75 0.66 1" top="336" width="396">点击刷新读取余额与已绑地块</text>
 </floater>

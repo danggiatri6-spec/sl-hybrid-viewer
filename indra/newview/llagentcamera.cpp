@@ -1607,19 +1607,28 @@ void LLAgentCamera::updateCamera()
                 if (portrait.dolly_distance_scale > 1.001f)
                 {
                     const LLVector3 offset = cam_pos - focus_agent;
-                    LLVector3 target_pos = focus_agent + offset * portrait.dolly_distance_scale;
-
-                    LLVector4a start_a, end_a, hit_a;
-                    start_a.load3(focus_agent.mV);
-                    end_a.load3(target_pos.mV);
-                    if (gPipeline.lineSegmentIntersectInWorld(start_a, end_a, false, false, false, false, nullptr, nullptr, nullptr, &hit_a))
+                    const F32 base_dist = offset.length();
+                    if (base_dist > 1e-4f)
                     {
-                        LLVector3 hit_pos(hit_a.getF32ptr());
-                        LLVector3 dir = offset;
-                        if (dir.magVecSquared() > 1e-6f) dir.normVec();
-                        target_pos = hit_pos - dir * 0.20f;
+                        const LLVector3 dir = offset / base_dist;
+                        LLVector3 target_pos = focus_agent + dir * (base_dist * portrait.dolly_distance_scale);
+
+                        // Raycast ONLY from current cam_pos outward to target_pos so we NEVER hit the focused avatar's own head/hair
+                        LLVector4a start_a, end_a, hit_a;
+                        start_a.load3(cam_pos.mV);
+                        end_a.load3(target_pos.mV);
+                        if (gPipeline.lineSegmentIntersectInWorld(start_a, end_a, false, false, false, false, nullptr, nullptr, nullptr, &hit_a))
+                        {
+                            LLVector3 hit_pos(hit_a.getF32ptr());
+                            F32 hit_dist = (hit_pos - focus_agent) * dir - 0.20f;
+                            if (hit_dist < base_dist)
+                            {
+                                hit_dist = base_dist;
+                            }
+                            target_pos = focus_agent + dir * hit_dist;
+                        }
+                        LLViewerCamera::getInstance()->updateCameraLocation(target_pos, mCameraUpVector, focus_agent);
                     }
-                    LLViewerCamera::getInstance()->updateCameraLocation(target_pos, mCameraUpVector, focus_agent);
                 }
             }
         }

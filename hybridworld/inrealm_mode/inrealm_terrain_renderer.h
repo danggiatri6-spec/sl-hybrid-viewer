@@ -84,6 +84,10 @@ float getLiveFlowerDensity();
 
 void setLiveSlopeIntensity(float s);
 float getLiveSlopeIntensity();
+void setLiveSandTint(float t);
+float getLiveSandTint();
+void setLiveTerrainShade(float s);
+float getLiveTerrainShade();
 
 // Generates a 1024x1024m base biome terrain with a guaranteed >= 64x64m (68x68m) flat walkable center.
 TerrainLayerSpec buildBaseBiomeTerrainSpec(

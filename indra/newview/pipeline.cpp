@@ -8673,6 +8673,57 @@ void LLPipeline::renderDeferredLighting()
 
             soften_shader.uniform4fv(LLShaderMgr::WATER_WATERPLANE, 1, LLDrawPoolAlpha::sWaterPlane.mV);
 
+            // InRealm 3-point portrait face lighting (works on mesh heads, PBR bodies, hair & system avatars)
+            {
+                static LLStaticHashedString sIrKey("u_inrealm_key_light");
+                static LLStaticHashedString sIrFill("u_inrealm_fill_light");
+                static LLStaticHashedString sIrRim("u_inrealm_rim_light");
+                static LLStaticHashedString sIrTint("u_inrealm_light_tint");
+                static LLStaticHashedString sIrHeadPos("u_inrealm_head_pos_view");
+
+                F32 zero4[4] = { 0.f, 0.f, 0.f, 0.f };
+                if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+                {
+                    const auto& out = bridge->getPortraitOutput();
+                    soften_shader.uniform4fv(sIrKey,  1, &out.key_light_view.x);
+                    soften_shader.uniform4fv(sIrFill, 1, &out.fill_light_view.x);
+                    soften_shader.uniform4fv(sIrRim,  1, &out.rim_light_view.x);
+                    soften_shader.uniform4fv(sIrTint, 1, &out.light_tint.x);
+
+                    LLVOAvatar* target_av = nullptr;
+                    const std::string& target_id_str = bridge->portraitConfig().target_avatar_uuid;
+                    if (!target_id_str.empty())
+                    {
+                        if (LLViewerObject* obj = gObjectList.findObject(LLUUID(target_id_str)))
+                        {
+                            target_av = obj->asAvatar();
+                        }
+                    }
+                    if (!target_av && isAgentAvatarValid())
+                    {
+                        target_av = gAgentAvatarp;
+                    }
+                    if (target_av && target_av->mHeadp && out.light_tint.w > 0.01f)
+                    {
+                        const LLVector3 hp = target_av->mHeadp->getWorldPosition();
+                        const F32 vx = static_cast<F32>(gGLModelView[0] * hp.mV[0] + gGLModelView[4] * hp.mV[1] + gGLModelView[8]  * hp.mV[2] + gGLModelView[12]);
+                        const F32 vy = static_cast<F32>(gGLModelView[1] * hp.mV[0] + gGLModelView[5] * hp.mV[1] + gGLModelView[9]  * hp.mV[2] + gGLModelView[13]);
+                        const F32 vz = static_cast<F32>(gGLModelView[2] * hp.mV[0] + gGLModelView[6] * hp.mV[1] + gGLModelView[10] * hp.mV[2] + gGLModelView[14]);
+                        F32 head_view[4] = { vx, vy, vz, 2.4f };
+                        soften_shader.uniform4fv(sIrHeadPos, 1, head_view);
+                    }
+                    else
+                    {
+                        soften_shader.uniform4fv(sIrHeadPos, 1, zero4);
+                    }
+                }
+                else
+                {
+                    soften_shader.uniform4fv(sIrTint, 1, zero4);
+                    soften_shader.uniform4fv(sIrHeadPos, 1, zero4);
+                }
+            }
+
             {
                 LLGLDepthTest depth(GL_FALSE);
                 LLGLDisable   blend(GL_BLEND);

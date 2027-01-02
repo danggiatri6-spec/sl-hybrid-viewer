@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>InRealm · Parcel 地形拖放布置（Private Scene）</title>
+<style>
+  :root {
+    --bg: #101216;
+    --panel: #191c22;
+    --card: #21252d;
+    --border: #2e3440;
+    --text: #ece7de;
+    --muted: #98948c;
+    --gold: #e6a83c;
+    --green: #249e5c;
+    --blue: #2d7bc4;
+    --red: #c24242;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: #14171c;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; color: var(--gold); }
+  .badge {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: #262b35; color: #d4cfc4; border: 1px solid var(--border);
+  }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: #272c36;
+    color: var(--text); border-radius: 7px; padding: 6px 11px; font-size: 12.5px; font-weight: 500;
+  }
+  button:hover { background: #323846; }
+  button.primary { background: var(--green); border-color: #2fb86d; color: #fff; font-weight: 600; }
+  button.gold { background: #b87c1e; border-color: var(--gold); color: #fff; font-weight: 600; }
+  button.blue { background: var(--blue); border-color: #4491d8; color: #fff; }
+  button.danger { background: #7f2929; border-color: var(--red); color: #fff; }
+  button.active { background: var(--gold); border-color: var(--gold); color: #141414; font-weight: 700; }
+  input[type="text"] {
+    background: #13161b; color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 10px; font-size: 13px; outline: none;
+  }
+  input[type="text"]:focus { border-color: var(--gold); }
+
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(380px, 1fr) minmax(440px, 1.12fr);
+    min-height: 0;
+  }
+  .map-pane {
+    display: flex;
+    flex-direction: column;
+    background: #0d1014;
+    min-height: 0;
+  }
+  .map-bar {
+    padding: 8px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #parcelCanvas {
+    max-width: 100%;
+    max-height: 100%;
+    border: 1px solid #3a4252;
+    border-radius: 10px;
+    background: #111922;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+    cursor: crosshair;
+  }
+  .map-legend {
+    padding: 7px 12px;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+  .catalog-pane {
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    min-height: 0;
+  }
+  .cat-bar {
+    padding: 8px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .catalog-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 10px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    cursor: grab;
+    user-select: none;
+    transition: border-color .15s, transform .1s;
+  }
+  .card:hover { border-color: #5b667d; transform: translateY(-1px); }
+  .card.brush {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 2px rgba(230, 168, 60, 0.35);
+  }
+  .thumb-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #15181f;
+    overflow: hidden;
+  }
+  .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .pill {
+    position: absolute; top: 6px; left: 6px; font-size: 10.5px; padding: 2px 6px;
+    border-radius: 999px; background: rgba(14, 15, 18, 0.8); color: #e2dcd0;
+  }
+  .qty-badge {
+    position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 700;
+    padding: 2px 7px; border-radius: 999px; background: var(--gold); color: #141414;
+  }
+  .card-body { padding: 7px 9px 9px; }
+  .card-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-hint { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+  footer {
+    background: #14171c;
+    border-top: 1px solid var(--border);
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #status { font-size: 12.5px; color: #c8d6dc; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>InRealm · Parcel 地形拖放布置</h1>
+    <span class="badge" id="parcelBadge">加载地块中...</span>
+    <span class="badge" id="summaryBadge">乔木 0/12 · 灌木/草/石 0/36</span>
+  </div>
+  <div class="toolbar">
+    <label style="font-size:12px;color:#d6d2c8;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+      <input type="checkbox" id="chkAutoSync" checked /> 拖放实时同步到 SL
+    </label>
+    <button class="primary" onclick="syncToSL()">同步到 SL (3D)</button>
+    <button onclick="undoPlace()">撤销</button>
+    <button class="danger" onclick="clearMap()">清空地图</button>
+    <button onclick="loadState()">刷新地形</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- LEFT: Draggable Plant & Rock Catalog (matches Inventory left-pane layout) -->
+  <section class="catalog-pane">
+    <div class="cat-bar">
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <button class="active" data-biome="all" onclick="setBiome('all', this)">全部</button>
+        <button data-biome="temperate" onclick="setBiome('temperate', this)">温带</button>
+        <button data-biome="tropical" onclick="setBiome('tropical', this)">热带</button>
+        <button data-biome="shrub_grass" onclick="setBiome('shrub_grass', this)">灌木和草</button>
+        <button data-biome="rock" onclick="setBiome('rock', this)">石头</button>
+      </div>
+      <span style="font-size:11.5px;color:var(--muted);">拖到右侧地图，或点选后在右侧点放</span>
+    </div>
+    <div class="catalog-scroll">
+      <div class="grid" id="grid"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Interactive Parcel Topographic Map -->
+  <section class="map-pane">
+    <div class="map-bar">
+      <span id="brushHint">从左侧拖放植物/石头到地形图上，或点击左侧卡片后在图上点放；拖动圆点移动、滚轮缩放、右键删除</span>
+      <span id="coordReadout" style="font-family:monospace;color:#e6a83c;"></span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="parcelCanvas" width="640" height="640"></canvas>
+    </div>
+    <div class="map-legend">
+      <span><i class="dot" style="background:#38d36c;"></i>乔木</span>
+      <span><i class="dot" style="background:#26c6da;"></i>灌木</span>
+      <span><i class="dot" style="background:#cddc39;"></i>草本</span>
+      <span><i class="dot" style="background:#b0bec5;"></i>石头</span>
+      <span><i class="dot" style="background:#ffb300;"></i>你的位置</span>
+      <span><i class="dot" style="background:#64748b;border-radius:2px;"></i>SL 房屋/建筑</span>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div id="status">正在连接 Viewer 读取当前 Parcel 地形...</div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input type="text" id="sceneTitle" placeholder="输入私人场景名称..." style="width:210px;" />
+    <button class="gold" onclick="saveMyScene()">Save as My Scene</button>
+  </div>
+</footer>
+
+<script>
+const params = new URLSearchParams(location.search);
+const API = params.get('api') || location.origin;
+const TOKEN = params.get('token') || '';
+
+let state = { baseUrl: 'https://inrealm.cc/plant-pack/', catalog: [], parcel_map: null };
+let activeBiome = 'all';
+let selectedBrushId = '';
+let placed = []; // [{ plant_id, x, y, scale, yaw_deg }]
+let dragIdx = -1;
+let hoverIdx = -1;
+let syncTimer = null;
+const thumbImgCache = new Map();
+
+const canvas = document.getElementById('parcelCanvas');
+const ctx = canvas.getContext('2d');
+const PAD = 28;
+
+function setStatus(msg) {
+  document.getElementById('status').textContent = msg;
+}
+
+async function apiGet(path) {
+  const r = await fetch(`${API}${path}`, { headers: { 'Authorization': `Bearer ${TOKEN}` } });
+  return r.json();
+}
+
+async function apiPost(path, body) {
+  const r = await fetch(`${API}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${TOKEN}` },
+    body: JSON.stringify(body || {})
+  });
+  return r.json();
+}
+
+function catalogById(id) {
+  return (state.catalog || []).find(p => p.id === id);
+}
+
+function matchesCategory(p, cat) {
+  if (cat === 'all') return true;
+  if (cat === 'rock') return p.layer === 'rock' || p.biome === 'rock';
+  if (cat === 'shrub_grass') return p.layer === 'shrub' || p.layer === 'grass';
+  if (cat === 'temperate') return p.layer === 'tree' && (p.biome === 'alpine' || p.biome === 'woodland' || p.biome === 'temperate');
+  if (cat === 'tropical') return (p.biome === 'coastal' || p.biome === 'tropical') && p.layer !== 'rock';
+  return p.biome === cat;
+}
+
+function setBiome(biome, btn) {
+  activeBiome = biome;
+  document.querySelectorAll('[data-biome]').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderCatalog();
+}
+
+function selectBrush(id) {
+  selectedBrushId = (selectedBrushId === id) ? '' : id;
+  const p = catalogById(selectedBrushId);
+  document.getElementById('brushHint').textContent = p
+    ? `当前画笔：【${p.name}】— 点击右侧地形图任意位置放置（再点卡片取消画笔）`
+    : '从左侧拖放植物/石头到地形图上，或点击左侧卡片后在图上点放；拖动圆点移动、滚轮缩放、右键删除';
+  renderCatalog();
+}
+
+const MAX_TREES = 12;
+const MAX_OTHER = 36; // shrub + grass + rock
+
+function placedQuotaStats() {
+  let trees = 0, other = 0;
+  for (const m of placed) {
+    const p = catalogById(m.plant_id);
+    if (p && p.layer === 'tree') trees++;
+    else other++;
+  }
+  return { trees, other };
+}
+
+function canAddAsset(plantId) {
+  const p = catalogById(plantId);
+  const q = placedQuotaStats();
+  if (p && p.layer === 'tree') {
+    if (q.trees >= MAX_TREES) {
+      setStatus(`乔木已达上限（最多 ${MAX_TREES} 棵），请先右键删除部分乔木再放置`);
+      return false;
+    }
+  } else {
+    if (q.other >= MAX_OTHER) {
+      setStatus(`灌木/草/石头合计已达上限（最多 ${MAX_OTHER} 件），请先右键删除部分再放置`);
+      return false;
+    }
+  }
+  return true;
+}
+
+function renderCatalog() {
+  const grid = document.getElementById('grid');
+  const items = (state.catalog || []).filter(p => matchesCategory(p, activeBiome));
+  const counts = {};
+  for (const m of placed) counts[m.plant_id] = (counts[m.plant_id] || 0) + 1;
+  const q = placedQuotaStats();
+  document.getElementById('summaryBadge').textContent = `乔木 ${q.trees}/${MAX_TREES} · 灌木/草/石 ${q.other}/${MAX_OTHER}`;
+
+  const base = state.baseUrl || 'https://inrealm.cc/plant-pack/';
+  const layerMap = { tree: '乔木', shrub: '灌木', grass: '草本', rock: '石头' };
+  const biomeMap = { alpine: '温带', coastal: '热带', tropical: '热带', woodland: '温带', temperate: '温带', rock: '石头', shrub_grass: '灌木/草' };
+
+  if (!items.length) {
+    grid.innerHTML = '<div style="grid-column:1/-1;padding:28px;text-align:center;color:#98948c;">当前分类暂无资产，可在管理后台「7. Private 资产库」上传</div>';
+    return;
+  }
+
+  grid.innerHTML = items.map(p => {
+    const thumb = p.thumb ? (p.thumb.startsWith('http') ? p.thumb : base + p.thumb) : '';
+    if (thumb && !thumbImgCache.has(p.id)) {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => drawMap();
+      im.src = thumb;
+      thumbImgCache.set(p.id, im);
+    }
+    const cnt = counts[p.id] || 0;
+    const isBrush = selectedBrushId === p.id;
+    return `
+      <div class="card ${isBrush ? 'brush' : ''}" draggable="true"
+           ondragstart="event.dataTransfer.setData('text/plain','${p.id}')"
+           onclick="selectBrush('${p.id}')">
+        <div class="thumb-wrap">
+          ${thumb ? `<img src="${thumb}" alt="${p.name}" loading="lazy" />` : ''}
+          <span class="pill">${biomeMap[p.biome] || p.biome} · ${layerMap[p.layer] || p.layer}</span>
+          ${cnt > 0 ? `<span class="qty-badge">×${cnt}</span>` : ''}
+        </div>
+        <div class="card-body">
+          <div class="card-title">${p.name}</div>
+          <div class="card-hint">${isBrush ? '已选中 · 点右侧地图放置' : '拖到右侧地图 / 点选'}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// Coordinate conversion between Parcel world meters (x, y) and Canvas pixels (px, py)
+function mapTransform() {
+  const pm = state.parcel_map;
+  if (!pm || !pm.available) return null;
+  const b = pm.bounds;
+  const spanX = Math.max(1, b.max_x - b.min_x);
+  const spanY = Math.max(1, b.max_y - b.min_y);
+  const drawW = canvas.width - PAD * 2;
+  const drawH = canvas.height - PAD * 2;
+  const scale = Math.min(drawW / spanX, drawH / spanY);
+  const ox = PAD + (drawW - spanX * scale) * 0.5;
+  const oy = PAD + (drawH - spanY * scale) * 0.5;
+  return {
+    b, spanX, spanY, scale, ox, oy,
+    toPx: (wx, wy) => [ox + (wx - b.min_x) * scale, oy + (b.max_y - wy) * scale],
+    toWorld: (px, py) => [b.min_x + (px - ox) / scale, b.max_y - (py - oy) / scale]
+  };
+}
+
+function layerColor(layer) {
+  if (layer === 'tree') return '#38d36c';
+  if (layer === 'shrub') return '#26c6da';
+  if (layer === 'grass') return '#cddc39';
+  if (layer === 'rock') return '#b0bec5';
+  return '#e6a83c';
+}
+
+function drawMap() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const tf = mapTransform();
+  if (!tf) {
+    ctx.fillStyle = '#8b95a5';
+    ctx.font = '15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('请先登录 SL Viewer 并站在目标 Parcel 内，再点「刷新地形」', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+  const pm = state.parcel_map;
+  const { b, spanX, spanY, scale, ox, oy, toPx } = tf;
+
+  // 1. Terrain elevation heatmap
+  const ter = pm.terrain;
+  if (ter && ter.heights && ter.heights.length === ter.cols * ter.rows) {
+    const cw = (spanX * scale) / ter.cols;
+    const ch = (spanY * scale) / ter.rows;
+    const zRange = Math.max(0.5, ter.max_z - ter.min_z);
+    for (let r = 0; r < ter.rows; r++) {
+      for (let c = 0; c < ter.cols; c++) {
+        const z = ter.heights[r * ter.cols + c];
+        const px = ox + c * cw;
+        const py = oy + (ter.rows - 1 - r) * ch;
+        if (z <= b.water_z + 0.05) {
+          ctx.fillStyle = '#153a54';
+        } else {
+          const t = Math.max(0, Math.min(1, (z - ter.min_z) / zRange));
+          const R = Math.round(32 + t * 52);
+          const G = Math.round(64 + t * 56);
+          const B = Math.round(44 + t * 24);
+          ctx.fillStyle = `rgb(${R},${G},${B})`;
+        }
+        ctx.fillRect(px, py, cw + 0.6, ch + 0.6);
+      }
+    }
+  } else {
+    ctx.fillStyle = '#20382a';
+    ctx.fillRect(ox, oy, spanX * scale, spanY * scale);
+  }
+
+  // 2. 4m grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth = 1;
+  const step = spanX > 96 ? 8 : 4;
+  for (let x = Math.ceil(b.min_x / step) * step; x <= b.max_x; x += step) {
+    const [px] = toPx(x, b.min_y);
+    ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(px, oy + spanY * scale); ctx.stroke();
+  }
+  for (let y = Math.ceil(b.min_y / step) * step; y <= b.max_y; y += step) {
+    const [, py] = toPx(b.min_x, y);
+    ctx.beginPath(); ctx.moveTo(ox, py); ctx.lineTo(ox + spanX * scale, py); ctx.stroke();
+  }
+
+  // Parcel border
+  ctx.strokeStyle = 'rgba(230, 168, 60, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(ox, oy, spanX * scale, spanY * scale);
+
+  // Dimensions label
+  ctx.fillStyle = '#d4cfc4';
+  ctx.font = '11px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${Math.round(spanX)}m × ${Math.round(spanY)}m`, ox + 4, oy - 8);
+  ctx.textAlign = 'right';
+  ctx.fillText('N ↑', ox + spanX * scale - 4, oy - 8);
+
+  // 3. SL House / Building & Platform footprints
+  const sortedHouses = [...(pm.houses || [])].sort((a, b) => ((a.kind === 'house') ? 1 : 0) - ((b.kind === 'house') ? 1 : 0));
+  for (const hb of sortedHouses) {
+    const [x1, y1] = toPx(hb.min_x, hb.max_y);
+    const [x2, y2] = toPx(hb.max_x, hb.min_y);
+    const rw = Math.max(2, x2 - x1);
+    const rh = Math.max(2, y2 - y1);
+    const isHouse = hb.kind !== 'platform';
+    ctx.save();
+    if (isHouse) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
+      ctx.lineWidth = 1.8;
+    } else {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.20)';
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.2;
+    }
+    ctx.fillRect(x1, y1, rw, rh);
+    ctx.strokeRect(x1, y1, rw, rh);
+    if (isHouse && rw >= 26 && rh >= 18) {
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.95)';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🏠 建筑', x1 + rw * 0.5, y1 + rh * 0.5);
+    }
+    ctx.restore();
+  }
+
+  // 4. Avatar position
+  if (pm.avatar) {
+    const [ax, ay] = toPx(pm.avatar.x, pm.avatar.y);
+    ctx.beginPath();
+    ctx.arc(ax, ay, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffb300';
+    ctx.fill();
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#fff3c4';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('你', ax, ay - 11);
+  }
+
+  // 5. Placed plants & rocks
+  placed.forEach((m, idx) => {
+    const p = catalogById(m.plant_id);
+    const [px, py] = toPx(m.x, m.y);
+    const col = layerColor(p ? p.layer : 'tree');
+    const radius = Math.max(9, Math.min(26, (p && p.layer === 'tree' ? 15 : 11) * (m.scale || 1)));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    const im = thumbImgCache.get(m.plant_id);
+    if (im && im.complete && im.naturalWidth > 0) {
+      ctx.clip();
+      ctx.drawImage(im, px - radius, py - radius, radius * 2, radius * 2);
+    } else {
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = (idx === hoverIdx || idx === dragIdx) ? '#ffffff' : col;
+    ctx.lineWidth = (idx === hoverIdx || idx === dragIdx) ? 2.6 : 1.8;
+    ctx.stroke();
+
+    if (idx === hoverIdx || idx === dragIdx) {
+      ctx.fillStyle = 'rgba(16,18,22,0.88)';
+      const label = `${p ? p.name : m.plant_id} (${(m.scale || 1).toFixed(1)}x)`;
+      ctx.font = '11px sans-serif';
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillRect(px - tw / 2, py - radius - 22, tw, 18);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, px, py - radius - 9);
+    }
+  });
+}
+
+function canvasPosFromEvent(ev) {
+  const rect = canvas.getBoundingClientRect();
+  return [
+    (ev.clientX - rect.left) * (canvas.width / rect.width),
+    (ev.clientY - rect.top) * (canvas.height / rect.height)
+  ];
+}
+
+function hitTestPlaced(px, py) {
+  const tf = mapTransform();
+  if (!tf) return -1;
+  for (let i = placed.length - 1; i >= 0; i--) {
+    const [mx, my] = tf.toPx(placed[i].x, placed[i].y);
+    const d = Math.hypot(px - mx, py - my);
+    if (d <= 18) return i;
+  }
+  return -1;
+}
+
+function scheduleAutoSync() {
+  if (!document.getElementById('chkAutoSync').checked) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncToSL(), 280);
+}
+
+// Drag & Drop from Catalog Cards directly onto Parcel Map!
+canvas.addEventListener('dragover', ev => { ev.preventDefault(); });
+canvas.addEventListener('drop', ev => {
+  ev.preventDefault();
+  const plantId = ev.dataTransfer.getData('text/plain');
+  if (!plantId) return;
+  const tf = mapTransform();
+  if (!tf) return;
+  if (!canAddAsset(plantId)) return;
+  const [px, py] = canvasPosFromEvent(ev);
+  const [wx, wy] = tf.toWorld(px, py);
+  if (wx < tf.b.min_x || wx > tf.b.max_x || wy < tf.b.min_y || wy > tf.b.max_y) return;
+  placed.push({
+    plant_id: plantId,
+    x: Math.round(wx * 100) / 100,
+    y: Math.round(wy * 100) / 100,
+    scale: 1.0,
+    yaw_deg: Math.round(Math.random() * 360)
+  });
+  drawMap();
+  renderCatalog();
+  scheduleAutoSync();
+});
+
+canvas.addEventListener('mousedown', ev => {
+  if (ev.button === 2) return;
+  const [px, py] = canvasPosFromEvent(ev);
+  const hit = hitTestPlaced(px, py);
+  if (hit >= 0) {
+    dragIdx = hit;
+    drawMap();
+    return;
+  }
+  if (selectedBrushId) {
+    const tf = mapTransform();
+    if (!tf) return;
+    if (!canAddAsset(selectedBrushId)) return;
+    const [wx, wy] = tf.toWorld(px, py);
+    if (wx < tf.b.min_x || wx > tf.b.max_x || wy < tf.b.min_y || wy > tf.b.max_y) return;
+    placed.push({
+      plant_id: selectedBrushId,
+      x: Math.round(wx * 100) / 100,
+      y: Math.round(wy * 100) / 100,
+      scale: 1.0,
+      yaw_deg: Math.round(Math.random() * 360)
+    });
+    drawMap();
+    renderCatalog();
+    scheduleAutoSync();
+  }
+});
+
+canvas.addEventListener('mousemove', ev => {
+  const tf = mapTransform();
+  if (!tf) return;
+  const [px, py] = canvasPosFromEvent(ev);
+  const [wx, wy] = tf.toWorld(px, py);
+  document.getElementById('coordReadout').textContent = `X=${wx.toFixed(1)}m, Y=${wy.toFixed(1)}m`;
+  if (dragIdx >= 0) {
+    placed[dragIdx].x = Math.round(Math.max(tf.b.min_x, Math.min(tf.b.max_x, wx)) * 100) / 100;
+    placed[dragIdx].y = Math.round(Math.max(tf.b.min_y, Math.min(tf.b.max_y, wy)) * 100) / 100;
+    drawMap();
+    return;
+  }
+  const h = hitTestPlaced(px, py);
+  if (h !== hoverIdx) {
+    hoverIdx = h;
+    canvas.style.cursor = h >= 0 ? 'move' : (selectedBrushId ? 'crosshair' : 'default');
+    drawMap();
+  }
+});
+
+window.addEventListener('mouseup', () => {
+  if (dragIdx >= 0) {
+    dragIdx = -1;
+    drawMap();
+    scheduleAutoSync();
+  }
+});
+
+canvas.addEventListener('contextmenu', ev => {
+  ev.preventDefault();
+  const [px, py] = canvasPosFromEvent(ev);
+  const hit = hitTestPlaced(px, py);
+  if (hit >= 0) {
+    placed.splice(hit, 1);
+    hoverIdx = -1;
+    drawMap();
+    renderCatalog();
+    scheduleAutoSync();
+  }
+});
+
+canvas.addEventListener('wheel', ev => {
+  const [px, py] = canvasPosFromEvent(ev);
+  const hit = hitTestPlaced(px, py);
+  if (hit >= 0) {
+    ev.preventDefault();
+    const delta = ev.deltaY < 0 ? 0.1 : -0.1;
+    placed[hit].scale = Math.round(Math.max(0.4, Math.min(2.8, (placed[hit].scale || 1.0) + delta)) * 100) / 100;
+    drawMap();
+    scheduleAutoSync();
+  }
+}, { passive: false });
+
+function undoPlace() {
+  if (!placed.length) return;
+  placed.pop();
+  drawMap();
+  renderCatalog();
+  scheduleAutoSync();
+}
+
+async function clearMap() {
+  placed = [];
+  drawMap();
+  renderCatalog();
+  await syncToSL();
+}
+
+async function syncToSL() {
+  setStatus(`正在同步 ${placed.length} 件资产到 SL 3D 场景...`);
+  try {
+    const res = await apiPost('/api/plant-pack/action', { action: 'apply_manual', items: placed });
+    if (res && res.message) setStatus(res.message);
+  } catch (e) {
+    setStatus('同步失败: ' + e.message);
+  }
+}
+
+async function saveMyScene() {
+  const title = (document.getElementById('sceneTitle').value || '').trim();
+  if (!title) {
+    setStatus('请先输入场景名称，再点 Save as My Scene');
+    document.getElementById('sceneTitle').focus();
+    return;
+  }
+  await syncToSL();
+  setStatus(`正在保存私人场景「${title}」...`);
+  const res = await apiPost('/api/plant-pack/action', { action: 'save_private', title });
+  setStatus((res && res.message) || '已保存');
+}
+
+async function loadState() {
+  try {
+    state = await apiGet('/api/plant-pack/state');
+    const pm = state.parcel_map;
+    if (pm && pm.available) {
+      document.getElementById('parcelBadge').textContent = `${pm.region} #${pm.parcel_id}`;
+      if (!placed.length && Array.isArray(pm.placed) && pm.placed.length) {
+        placed = pm.placed.map(x => Object.assign({}, x));
+      }
+    } else {
+      document.getElementById('parcelBadge').textContent = '未检测到 Parcel';
+    }
+    renderCatalog();
+    drawMap();
+    setStatus(state.message || `已加载 ${(state.catalog || []).length} 个云端资产，可直接拖放到左侧 Parcel 地形图`);
+  } catch (e) {
+    setStatus('连接 Viewer 失败: ' + e.message);
+  }
+}
+
+loadState();
+</script>
+</body>
+</html>

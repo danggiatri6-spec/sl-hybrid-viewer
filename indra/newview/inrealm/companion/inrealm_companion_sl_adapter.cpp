@@ -206,6 +206,11 @@ void InRealmCompanionSlAdapter::beginMobileStream()
         gSavedSettings.setF32("CameraAngle", 1.22f);
         gSavedSettings.setF32("RenderVolumeLODFactor", 1.0f);
         gSavedSettings.setF32("RenderAvatarLODFactor", 0.75f);
+        // Close Camera Controls and Walk/Run/Fly floaters BEFORE shrinking to 480x854 so SL
+        // never clamps and persists their rects into the center of the desktop screen (Web Sidecar
+        // controls movement/camera directly via API, not via these desktop floaters).
+        LLFloaterReg::hideInstance("camera");
+        LLFloaterReg::hideInstance("moveview");
         gViewerWindow->setUIVisibility(false);
         gSavedSettings.setBOOL("HideUIControls", true);
         if (s_saved_mobile_window_size)

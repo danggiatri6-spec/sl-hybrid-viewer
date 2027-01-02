@@ -713,24 +713,82 @@
   }
 
   let previewLoopToken = 0;
+  function extractParentFolderName(item) {
+    const fp = (item.folder_path || "").trim();
+    if (!fp) return "";
+    const parts = fp.split("/").map(s => s.trim()).filter(Boolean);
+    if (parts.length < 2) return "";
+    const leaf = parts[parts.length - 1];
+    const skip = new Set(["Objects", "Clothing", "Body Parts", "Outfits", "My Outfits", "Received Items", "Current Outfit", "Trash", "Lost And Found"]);
+    return skip.has(leaf) ? "" : leaf;
+  }
+
   async function enrichCloudPreviews(items) {
     if (!CDN_BASE || !items.length) return;
     const myToken = ++previewLoopToken;
     const badge = document.getElementById("connBadge");
-    // Prioritize items missing preview_url (unique normalized names, up to 240/session)
     const missing = items.filter(i => !i.preview_url);
     if (!missing.length) return;
 
-    const batchSize = 16;
-    const maxRounds = 12;
     let totalHits = 0;
+
+    // Pass 1: Instant DB-cache-only hydration across ALL missing items (up to 4000 in 1 fast call)
+    try {
+      const cacheBatch = missing.slice(0, 4000);
+      const res = await fetch(`${CDN_BASE}/api/previews/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cache_only: true,
+          items: cacheBatch.map(i => ({
+            item_uuid: i.item_uuid,
+            asset_uuid: i.asset_uuid || "",
+            creator_uuid: i.creator_uuid || "",
+            creator_name: i.creator_name || "",
+            name: i.name || "",
+            folder_name: extractParentFolderName(i)
+          }))
+        })
+      });
+      if (res.ok && myToken === previewLoopToken) {
+        const map = await res.json();
+        let cacheHits = 0;
+        for (const item of cacheBatch) {
+          const hit = map[item.item_uuid];
+          if (hit && hit.preview_url) {
+            item.preview_url = hit.preview_url;
+            if (hit.product_url) item.product_url = hit.product_url;
+            if (hit.product_title) item.product_title = hit.product_title;
+            cacheHits++;
+          }
+        }
+        if (cacheHits > 0) {
+          totalHits += cacheHits;
+          renderGrid();
+        }
+      }
+    } catch (_) {}
+
+    // Pass 2: Deduplicate still-missing items by name+folder and live-search in batches of 12 (up to 360 unique items)
+    const stillMissing = items.filter(i => !i.preview_url);
+    const seenKeys = new Set();
+    const uniqueQueue = [];
+    for (const it of stillMissing) {
+      const k = ((it.name || "").trim().toLowerCase() + "|" + extractParentFolderName(it).toLowerCase());
+      if (seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      uniqueQueue.push(it);
+    }
+
+    const batchSize = 12;
+    const maxRounds = 30;
     let cursor = 0;
 
-    for (let round = 0; round < maxRounds && cursor < missing.length; round++) {
+    for (let round = 0; round < maxRounds && cursor < uniqueQueue.length; round++) {
       if (myToken !== previewLoopToken) return;
-      const chunk = missing.slice(cursor, cursor + batchSize);
+      const chunk = uniqueQueue.slice(cursor, cursor + batchSize);
       cursor += batchSize;
-      badge.textContent = `匹配预览图 ${Math.min(cursor, missing.length)}/${missing.length} (命中 ${totalHits})`;
+      badge.textContent = `匹配预览图 ${Math.min(cursor, uniqueQueue.length)}/${uniqueQueue.length} (命中 ${totalHits})`;
       try {
         const res = await fetch(`${CDN_BASE}/api/previews/resolve`, {
           method: "POST",
@@ -740,40 +798,47 @@
               item_uuid: i.item_uuid,
               asset_uuid: i.asset_uuid || "",
               creator_uuid: i.creator_uuid || "",
-              creator_name: "",
-              name: i.name || ""
+              creator_name: i.creator_name || "",
+              name: i.name || "",
+              folder_name: extractParentFolderName(i)
             }))
           })
         });
         if (!res.ok) continue;
         const map = await res.json();
         let roundHits = 0;
+        const nameMap = new Map();
+        const folderMap = new Map();
         for (const item of chunk) {
           const hit = map[item.item_uuid];
           if (hit && hit.preview_url) {
             item.preview_url = hit.preview_url;
             if (hit.product_url) item.product_url = hit.product_url;
             if (hit.product_title) item.product_title = hit.product_title;
+            nameMap.set((item.name || "").trim().toLowerCase(), hit);
+            const fn = extractParentFolderName(item).toLowerCase();
+            if (fn) folderMap.set(fn, hit);
             roundHits++;
           }
         }
         if (roundHits > 0) {
           totalHits += roundHits;
-          // Propagate hit to any duplicate items with the exact same name in memory
-          const nameMap = new Map();
-          for (const it of chunk) {
-            if (it.preview_url) nameMap.set((it.name || "").trim().toLowerCase(), it.preview_url);
-          }
+          // Propagate hit to duplicate names AND sibling items inside the same product folder
           for (const it of allItems) {
             if (!it.preview_url) {
-              const hitUrl = nameMap.get((it.name || "").trim().toLowerCase());
-              if (hitUrl) it.preview_url = hitUrl;
+              const hit = nameMap.get((it.name || "").trim().toLowerCase())
+                       || folderMap.get(extractParentFolderName(it).toLowerCase());
+              if (hit) {
+                it.preview_url = hit.preview_url;
+                if (hit.product_url) it.product_url = hit.product_url;
+                if (hit.product_title) it.product_title = hit.product_title;
+              }
             }
           }
           renderGrid();
         }
       } catch (_) {}
-      await new Promise(r => setTimeout(r, 350));
+      await new Promise(r => setTimeout(r, 300));
     }
     badge.textContent = totalHits > 0 ? `已连接 · 命中 ${totalHits} 图` : "已连接 Viewer";
   }

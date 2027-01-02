@@ -30,11 +30,16 @@
 #include "vld.h"
 #endif
 
+#ifdef LL_WINDOWS
+#include <shellapi.h>
+#endif
+
 #include "llviewermenu.h"
 #include "inrealm/inrealm_derender_blacklist.h"
 #include "inrealm/inrealm_marketplace_inventory_server.h"
 #include "llmediactrl.h"
 #include "inrealm/inrealm_plant_pack.h"
+#include "inrealm/inrealm_ai_guide_overlay.h"
 
 // linden library includes
 #include "indra_constants.h"
@@ -62,6 +67,10 @@
 #include "lllineeditor.h"
 #include "llscrolllistctrl.h"
 #include "lltabcontainer.h"
+#include "lltexteditor.h"
+#include "llcorehttputil.h"
+#include "llrender2dutils.h"
+#include "llaudioengine.h"
 #include "llavataractions.h"
 #include "llcompilequeue.h"
 #include "llconsole.h"
@@ -10169,10 +10178,119 @@ void initialize_menus()
             refresh_scenes_list();
         });
 
+    auto sync_basic_scene_panels = [](const std::string& raw_mode) {
+        LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+        if (!fl) return;
+        std::string mode = raw_mode;
+        for (auto& ch : mode) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        const bool is_desert = (mode == "desert" || mode == "desert_dunes" || mode == "dunes");
+        const bool is_land = !is_desert && (mode == "meadow" || mode == "land" || mode == "alpine" ||
+                                            mode == "slope" || mode == "slopes" || mode == "autumn" ||
+                                            mode == "snow" || mode == "forest" || mode == "stream");
+        const bool is_ocean = !is_desert && !is_land;
+
+        if (LLView* p_ocean = fl->findChildView("panel_basic_ocean"))  p_ocean->setVisible(is_ocean);
+        if (LLView* p_land = fl->findChildView("panel_basic_land"))    p_land->setVisible(is_land);
+        if (LLView* p_desert = fl->findChildView("panel_basic_desert")) p_desert->setVisible(is_desert);
+
+        const LLColor4 col_active(1.0f, 0.70f, 0.18f, 1.0f);
+        const LLColor4 col_idle(0.36f, 0.36f, 0.38f, 1.0f);
+        if (auto* b = fl->findChild<LLButton>("btn_basic_ocean"))  b->setImageColor(is_ocean ? col_active : col_idle);
+        if (auto* b = fl->findChild<LLButton>("btn_basic_meadow")) b->setImageColor(is_land ? col_active : col_idle);
+        if (auto* b = fl->findChild<LLButton>("btn_basic_desert")) b->setImageColor(is_desert ? col_active : col_idle);
+    };
+
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPublicScenes",
-        [refresh_scenes_list](LLUICtrl*, const LLSD&) {
+        [refresh_scenes_list, sync_basic_scene_panels](LLUICtrl*, const LLSD&) {
             LLFloaterReg::showInstance("inrealm_public");
+            const int biome = hybridworld::inrealm::getInRealmGroundBiome();
+            sync_basic_scene_panels(biome == 8 || biome == 2 ? "desert" : (biome >= 4 ? "meadow" : "ocean"));
             refresh_scenes_list();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPrivateScenes",
+        [cached_scenes_by_id](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::showInstance("inrealm_private");
+            if (fl)
+            {
+                if (auto* st = fl->findChild<LLTextBox>("txt_private_status"))
+                {
+                    st->setText(std::string("正在加载我的私人场景..."));
+                }
+            }
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->fetchScenesListAsync(
+                [cached_scenes_by_id](bool ok, const std::vector<hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary>& scenes, const std::string& err) {
+                    LLFloater* pf = LLFloaterReg::findInstance("inrealm_private");
+                    if (!pf) return;
+                    auto* list = pf->findChild<LLScrollListCtrl>("list_private_scenes");
+                    auto* st = pf->findChild<LLTextBox>("txt_private_status");
+                    if (!ok)
+                    {
+                        if (st) st->setText("加载失败: " + err);
+                        return;
+                    }
+                    for (const auto& sc : scenes)
+                    {
+                        (*cached_scenes_by_id)[sc.id] = sc;
+                    }
+                    if (list)
+                    {
+                        list->deleteAllItems();
+                        const std::string cur_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
+                        int sel_idx = -1;
+                        int shown = 0;
+                        for (const auto& s : scenes)
+                        {
+                            const bool is_private = (s.visibility == "private" || s.visibility == "unlisted");
+                            if (!is_private) continue;
+                            LLSD row;
+                            row["id"] = s.id;
+                            std::string label = s.title + " [私人]";
+                            if (s.id == cur_id)
+                            {
+                                label = "* " + label;
+                                sel_idx = shown;
+                            }
+                            row["columns"][0]["value"] = label;
+                            list->addElement(row);
+                            ++shown;
+                        }
+                        if (sel_idx >= 0) list->selectNthItem(sel_idx);
+                        else if (shown > 0) list->selectFirstItem();
+                        if (st)
+                        {
+                            st->setText(shown > 0
+                                ? ("已加载 " + std::to_string(shown) + " 个私人场景（选中后点 Rez Scene 加载）")
+                                : "暂无私人场景：点 Create Scene 打开网页植物库布置并保存。");
+                        }
+                    }
+                });
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezPrivateScene",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloater* pf = LLFloaterReg::findInstance("inrealm_private");
+            if (!pf) return;
+            auto* list = pf->findChild<LLScrollListCtrl>("list_private_scenes");
+            auto* st = pf->findChild<LLTextBox>("txt_private_status");
+            if (!list || !list->getFirstSelected())
+            {
+                if (st) st->setText(std::string("请先在上方列表选中一个私人场景。"));
+                return;
+            }
+            const std::string scene_id = list->getFirstSelected()->getValue().asString();
+            if (st) st->setText(std::string("正在加载私人场景..."));
+            hybridworld::inrealm::InRealmSlHostBridge::getInstance()->activateCloudSceneAsync(
+                scene_id,
+                [](bool ok, const std::string& msg) {
+                    if (LLFloater* pf2 = LLFloaterReg::findInstance("inrealm_private"))
+                    {
+                        if (auto* st2 = pf2->findChild<LLTextBox>("txt_private_status"))
+                        {
+                            st2->setText(ok ? ("已加载: " + msg) : ("加载失败: " + msg));
+                        }
+                    }
+                });
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FilterScenes",
@@ -10235,17 +10353,34 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenSceneSettings",
-        [cached_scenes_by_id](LLUICtrl*, const LLSD&) {
+        [cached_scenes_by_id](LLUICtrl*, const LLSD& param) {
+            const bool sky_only_param = (param.asString() == "sky_only");
             std::string scene_id;
-            LLFloater* fl_pub = LLFloaterReg::findInstance("inrealm_public");
-            if (!fl_pub) fl_pub = LLFloaterReg::findInstance("inrealm_control");
-            if (LLFloater* fl = fl_pub)
+            if (!sky_only_param)
             {
-                if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
+                if (LLFloater* fl_priv = LLFloaterReg::findInstance("inrealm_private"); fl_priv && fl_priv->getVisible())
                 {
-                    if (auto* sel = list->getFirstSelected())
+                    if (auto* plist = fl_priv->findChild<LLScrollListCtrl>("list_private_scenes"))
                     {
-                        scene_id = sel->getValue().asString();
+                        if (auto* sel = plist->getFirstSelected())
+                        {
+                            scene_id = sel->getValue().asString();
+                        }
+                    }
+                }
+                if (scene_id.empty())
+                {
+                    LLFloater* fl_pub = LLFloaterReg::findInstance("inrealm_public");
+                    if (!fl_pub) fl_pub = LLFloaterReg::findInstance("inrealm_control");
+                    if (LLFloater* fl = fl_pub)
+                    {
+                        if (auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
+                        {
+                            if (auto* sel = list->getFirstSelected())
+                            {
+                                scene_id = sel->getValue().asString();
+                            }
+                        }
                     }
                 }
             }
@@ -10254,22 +10389,62 @@ void initialize_menus()
                 scene_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
             }
 
+            const bool is_basic_env =
+                sky_only_param ||
+                (scene_id.empty());
+
             hybridworld::inrealm::InRealmSlHostBridge::CloudSceneSummary summary;
             summary.id = scene_id;
             summary.title = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->currentSceneTitle();
-            if (summary.title.empty()) summary.title = "Active Scene";
-            if (!scene_id.empty())
+            if (summary.title.empty() || sky_only_param)
+            {
+                const int b = hybridworld::inrealm::getInRealmGroundBiome();
+                summary.title = (b == 8 || b == 2) ? "Desert" : ((b >= 4) ? "Land" : "Ocean");
+            }
+            if (!scene_id.empty() && !sky_only_param)
             {
                 auto it = cached_scenes_by_id->find(scene_id);
                 if (it != cached_scenes_by_id->end())
                 {
                     summary = it->second;
                 }
+                // Private Scene supports 4 seasons standalone; when an Official Scene is also active, Private obeys Official's season capability.
+                if (summary.visibility == "private")
+                {
+                    const std::string active_id = hybridworld::inrealm::InRealmSlHostBridge::getInstance()->sceneBuilder().currentCloudSceneId();
+                    bool obeyed_official = false;
+                    if (!active_id.empty() && active_id != scene_id)
+                    {
+                        auto oit = cached_scenes_by_id->find(active_id);
+                        if (oit != cached_scenes_by_id->end() && oit->second.visibility == "public")
+                        {
+                            summary.cap_season = oit->second.cap_season;
+                            obeyed_official = true;
+                        }
+                    }
+                    if (!obeyed_official)
+                    {
+                        summary.cap_season = true;
+                    }
+                }
+            }
+            if (is_basic_env)
+            {
+                const int b = hybridworld::inrealm::getInRealmGroundBiome();
+                const bool is_land_basic = (b >= 4 && b != 8 && b != 2);
+                summary.cap_sky = true; // 天空 / 天气 / 时间
+                summary.cap_ocean = false;
+                summary.cap_lake = false;
+                summary.cap_river = false;
+                summary.cap_river_lake = false;
+                summary.cap_season = is_land_basic; // Land 陆地额外包含季节页签
+                summary.cap_wind = false;
+                summary.cap_foliage_scale = false;
             }
 
             LLFloater* sf = LLFloaterReg::showInstance("inrealm_scene_settings");
             if (!sf) return;
-            sf->setTitle("Setting - " + summary.title);
+            sf->setTitle("Scene 环境设置 - " + summary.title);
             if (auto* header = sf->findChild<LLTextBox>("txt_settings_scene_title"))
             {
                 header->setText(summary.title);
@@ -10296,9 +10471,31 @@ void initialize_menus()
                 if (p_season) tabs->setTabVisibility(p_season, summary.cap_season);
                 if (p_wind)   tabs->setTabVisibility(p_wind,   show_wind);
                 if (p_fscale) tabs->setTabVisibility(p_fscale, show_fscale);
+                if (auto* chk_season = sf->findChild<LLCheckBoxCtrl>("chk_auto_season"))
+                {
+                    chk_season->setVisible(summary.cap_season);
+                    chk_season->setEnabled(summary.cap_season);
+                    if (!summary.cap_season) chk_season->setValue(false);
+                }
+                if (LLFloater* hub = LLFloaterReg::findInstance("inrealm_control"))
+                {
+                    if (auto* chk_s = hub->findChild<LLCheckBoxCtrl>("chk_auto_season"))
+                    {
+                        chk_s->setVisible(summary.cap_season);
+                        chk_s->setEnabled(summary.cap_season);
+                        if (!summary.cap_season) chk_s->setValue(false);
+                    }
+                }
+                // Basic Desert: never allow Snow!
+                const bool is_desert_scene = is_basic_env && (hybridworld::inrealm::getInRealmGroundBiome() == 8 || hybridworld::inrealm::getInRealmGroundBiome() == 2);
+                if (LLView* btn_snow = sf->findChildView("btn_weather_snow"))
+                {
+                    btn_snow->setVisible(!is_desert_scene);
+                }
                 const bool show_editor =
-                    (summary.visibility != "public") ||
-                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->isCurrentUserCreator();
+                    !is_basic_env &&
+                    ((summary.visibility != "public") ||
+                     hybridworld::inrealm::InRealmSlHostBridge::getInstance()->isCurrentUserCreator());
                 if (p_editor) tabs->setTabVisibility(p_editor, show_editor);
 
                 if (p_sky && summary.cap_sky)                    tabs->selectTabPanel(p_sky);
@@ -10374,6 +10571,28 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.PortraitResetTarget",
         [](LLUICtrl*, const LLSD&) {
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->resetPortraitTargetToSelf();
+            if (isAgentAvatarValid())
+            {
+                LLVector3 head_pos = gAgentAvatarp->mHeadp
+                    ? gAgentAvatarp->mHeadp->getWorldPosition()
+                    : (gAgent.getPositionAgent() + LLVector3(0.f, 0.f, 0.65f));
+                LLVector3 fwd = LLVector3::x_axis * gAgentAvatarp->getWorldRotation();
+                fwd.mV[VZ] = 0.f;
+                if (fwd.magVecSquared() < 1e-4f)
+                {
+                    fwd = LLVector3::x_axis;
+                }
+                else
+                {
+                    fwd.normalize();
+                }
+                const LLVector3 cam_pos = head_pos + fwd * 1.35f + LLVector3(0.f, 0.f, 0.04f);
+                const LLVector3d focus_global = gAgent.getPosGlobalFromAgent(head_pos);
+                const LLVector3d cam_global = gAgent.getPosGlobalFromAgent(cam_pos);
+                gAgentCamera.setFocusOnAvatar(false, false);
+                gAgentCamera.setCameraPosAndFocusGlobal(cam_global, focus_global, gAgentID);
+                gAgentCamera.setCameraAnimating(true);
+            }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.FaceLightIntensity",
@@ -10406,11 +10625,15 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.SyncLocation",
         [](LLUICtrl*, const LLSD&) {
             std::string loc;
-            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+            for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
             {
-                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                if (LLFloater* fl = LLFloaterReg::findInstance(name))
                 {
-                    loc = ed->getText();
+                    if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                    {
+                        loc = ed->getText();
+                        break;
+                    }
                 }
             }
             LLStringUtil::trim(loc);
@@ -10446,36 +10669,29 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.DeletePrivateScene",
         [](LLUICtrl*, const LLSD&) {
-            LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
-            if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
-            if (!fl) return;
-            auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
-            auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
+            LLFloater* pf = LLFloaterReg::findInstance("inrealm_private");
+            if (!pf) return;
+            auto* list = pf->findChild<LLScrollListCtrl>("list_private_scenes");
+            auto* txt = pf->findChild<LLTextBox>("txt_private_status");
             if (!list || !list->getFirstSelected())
             {
-                if (txt) txt->setText(std::string("Select a private scene to delete first."));
-                return;
-            }
-            const std::string label = list->getFirstSelected()->getColumn(0)->getValue().asString();
-            if (label.find("[private]") == std::string::npos)
-            {
-                if (txt) txt->setText(std::string("Only private scenes can be deleted here."));
+                if (txt) txt->setText(std::string("请先选中一个要删除的私人场景。"));
                 return;
             }
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
-            if (txt) txt->setText(std::string("Deleting private scene..."));
+            if (txt) txt->setText(std::string("正在删除私人场景..."));
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->deletePrivateSceneAsync(
                 scene_id,
                 [scene_id](bool ok, const std::string& msg) {
-                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_control"))
+                    if (LLFloater* f2 = LLFloaterReg::findInstance("inrealm_private"))
                     {
-                        if (auto* t2 = f2->findChild<LLTextBox>("txt_scene_tab_status"))
+                        if (auto* t2 = f2->findChild<LLTextBox>("txt_private_status"))
                         {
                             t2->setText(msg);
                         }
                         if (ok)
                         {
-                            if (auto* l2 = f2->findChild<LLScrollListCtrl>("list_inrealm_scenes"))
+                            if (auto* l2 = f2->findChild<LLScrollListCtrl>("list_private_scenes"))
                             {
                                 l2->deleteSelectedItems();
                             }
@@ -10488,7 +10704,389 @@ void initialize_menus()
     LLFloaterReg::add("inrealm_private", "floater_inrealm_private.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_stream", "floater_inrealm_stream.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_visual", "floater_inrealm_visual.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_camera_dock", "floater_inrealm_camera_dock.xml", &LLFloaterReg::build<LLFloater>);
+
+    class InRealmCameraOverlayView : public LLView
+    {
+    public:
+        InRealmCameraOverlayView()
+            : LLView(LLView::Params().name("inrealm_camera_overlay").visible(false))
+        {
+            setMouseOpaque(false);
+            setFollowsAll();
+        }
+        void setAspect(F32 aspect, const std::string& label)
+        {
+            mAspect = aspect;
+            mLabel = label;
+        }
+        bool handleHover(S32, S32, MASK) override { return false; }
+        bool handleMouseDown(S32, S32, MASK) override { return false; }
+        bool handleMouseUp(S32, S32, MASK) override { return false; }
+        bool handleRightMouseDown(S32, S32, MASK) override { return false; }
+        bool handleDoubleClick(S32, S32, MASK) override { return false; }
+        bool handleScrollWheel(S32, S32, S32) override { return false; }
+
+        void draw() override
+        {
+            if (!getVisible() || !gViewerWindow) return;
+            LLFloater* dock = LLFloaterReg::findInstance("inrealm_camera_dock");
+            if (!dock || !dock->getVisible())
+            {
+                setVisible(false);
+                if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+                {
+                    bridge->portraitConfig().lens_mode = InRealmLensMode::Default;
+                    bridge->portraitConfig().auto_closeup_lens = false;
+                }
+                return;
+            }
+
+            const LLRect win = gViewerWindow->getWindowRectScaled();
+            if (getRect() != win)
+            {
+                setRect(win);
+            }
+
+            const S32 win_w = win.getWidth();
+            const S32 win_h = win.getHeight();
+            if (win_w < 320 || win_h < 240) return;
+
+            const S32 dock_w = dock->getRect().getWidth();
+            const S32 avail_left = 10;
+            const S32 avail_right = llmax(avail_left + 120, win_w - dock_w - 14);
+            const S32 avail_bottom = 44;
+            const S32 avail_top = llmax(avail_bottom + 120, win_h - 26);
+
+            const S32 avail_w = avail_right - avail_left;
+            const S32 avail_h = avail_top - avail_bottom;
+
+            F32 frame_w = static_cast<F32>(avail_w);
+            F32 frame_h = frame_w / mAspect;
+            if (frame_h > static_cast<F32>(avail_h))
+            {
+                frame_h = static_cast<F32>(avail_h);
+                frame_w = frame_h * mAspect;
+            }
+
+            const S32 fw = static_cast<S32>(llround(frame_w));
+            const S32 fh = static_cast<S32>(llround(frame_h));
+            const S32 fl = avail_left + (avail_w - fw) / 2;
+            const S32 fr = fl + fw;
+            const S32 fb = avail_bottom + (avail_h - fh) / 2;
+            const S32 ft = fb + fh;
+
+            const LLColor4 mask_col(0.0f, 0.0f, 0.0f, 0.58f);
+            // Top / Bottom / Left / Right dark cinematic letterbox mask
+            if (ft < win_h) gl_rect_2d(0, win_h, win_w, ft, mask_col, true);
+            if (fb > 0)     gl_rect_2d(0, fb, win_w, 0, mask_col, true);
+            if (fl > 0)     gl_rect_2d(0, ft, fl, fb, mask_col, true);
+            if (fr < win_w) gl_rect_2d(fr, ft, win_w, fb, mask_col, true);
+
+            // Subtle rule-of-thirds grid
+            const LLColor4 grid_col(1.0f, 1.0f, 1.0f, 0.20f);
+            const S32 x1 = fl + fw / 3;
+            const S32 x2 = fl + (fw * 2) / 3;
+            const S32 y1 = fb + fh / 3;
+            const S32 y2 = fb + (fh * 2) / 3;
+            gl_line_2d(x1, fb, x1, ft, grid_col);
+            gl_line_2d(x2, fb, x2, ft, grid_col);
+            gl_line_2d(fl, y1, fr, y1, grid_col);
+            gl_line_2d(fl, y2, fr, y2, grid_col);
+
+            // Crisp outer viewfinder border
+            const LLColor4 border_col(1.0f, 0.96f, 0.88f, 0.90f);
+            gl_rect_2d(fl, ft, fr, fb, border_col, false);
+
+            // Corner L-brackets (warm gold)
+            const LLColor4 corner_col(1.0f, 0.78f, 0.28f, 0.96f);
+            const S32 arm = 18;
+            const S32 th = 2;
+            // Top-left
+            gl_rect_2d(fl, ft, fl + arm, ft - th, corner_col, true);
+            gl_rect_2d(fl, ft, fl + th, ft - arm, corner_col, true);
+            // Top-right
+            gl_rect_2d(fr - arm, ft, fr, ft - th, corner_col, true);
+            gl_rect_2d(fr - th, ft, fr, ft - arm, corner_col, true);
+            // Bottom-left
+            gl_rect_2d(fl, fb + th, fl + arm, fb, corner_col, true);
+            gl_rect_2d(fl, fb + arm, fl + th, fb, corner_col, true);
+            // Bottom-right
+            gl_rect_2d(fr - arm, fb + th, fr, fb, corner_col, true);
+            gl_rect_2d(fr - th, fb + arm, fr, fb, corner_col, true);
+        }
+
+    private:
+        F32 mAspect = 16.0f / 9.0f;
+        std::string mLabel = "16:9";
+    };
+
+    auto get_or_create_camera_overlay = []() -> InRealmCameraOverlayView* {
+        if (!gViewerWindow || !gViewerWindow->getRootView()) return nullptr;
+        LLView* root = gViewerWindow->getRootView();
+        if (auto* existing = dynamic_cast<InRealmCameraOverlayView*>(root->findChildView("inrealm_camera_overlay", false)))
+        {
+            return existing;
+        }
+        auto* overlay = new InRealmCameraOverlayView();
+        overlay->setRect(gViewerWindow->getWindowRectScaled());
+        root->addChild(overlay);
+        root->sendChildToBack(overlay);
+        return overlay;
+    };
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.CameraAspect",
+        [get_or_create_camera_overlay](LLUICtrl*, const LLSD& param) {
+            const std::string label = param.asString();
+            F32 aspect = 16.0f / 9.0f;
+            if (label == "16:9")        aspect = 16.0f / 9.0f;
+            else if (label == "3:2")    aspect = 3.0f / 2.0f;
+            else if (label == "4:3")    aspect = 4.0f / 3.0f;
+            else if (label == "1:1")    aspect = 1.0f;
+            else if (label == "4:5")    aspect = 4.0f / 5.0f;
+            else if (label == "9:16")   aspect = 9.0f / 16.0f;
+            else if (label == "2.39:1") aspect = 2.39f;
+
+            LLFloaterReg::hideInstance("inrealm_visual");
+
+            if (LLFloater* dock = LLFloaterReg::showInstance("inrealm_camera_dock"))
+            {
+                if (auto* lbl = dock->findChild<LLTextBox>("txt_camera_aspect_label"))
+                {
+                    lbl->setText("画幅: " + label);
+                }
+                // Auto-enable Natural auto-metering face light on entering Camera mode if currently Off
+                if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+                {
+                    if (bridge->portraitConfig().light_mode == InRealmFaceLightMode::Off)
+                    {
+                        bridge->portraitConfig().light_mode = InRealmFaceLightMode::Natural;
+                    }
+                    if (auto* cmb = dock->findChild<LLComboBox>("inrealm_face_light_mode"))
+                    {
+                        cmb->setValue(static_cast<S32>(bridge->portraitConfig().light_mode));
+                    }
+                    if (auto* lcmb = dock->findChild<LLComboBox>("inrealm_portrait_lens"))
+                    {
+                        lcmb->setValue(static_cast<S32>(bridge->portraitConfig().lens_mode));
+                    }
+                }
+                if (gViewerWindow)
+                {
+                    const LLRect win = gViewerWindow->getWindowRectScaled();
+                    const S32 dw = dock->getRect().getWidth();
+                    const S32 dh = dock->getRect().getHeight();
+                    const S32 left = llmax(10, win.getWidth() - dw - 6);
+                    const S32 bottom = llmax(48, (win.getHeight() - dh) / 2);
+                    dock->setRect(LLRect(left, bottom + dh, left + dw, bottom));
+                }
+            }
+
+            if (auto* overlay = get_or_create_camera_overlay())
+            {
+                overlay->setAspect(aspect, label);
+                overlay->setVisible(true);
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.CameraClose",
+        [get_or_create_camera_overlay](LLUICtrl*, const LLSD&) {
+            if (auto* overlay = get_or_create_camera_overlay())
+            {
+                overlay->setVisible(false);
+            }
+            if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+            {
+                bridge->portraitConfig().lens_mode = InRealmLensMode::Default;
+                bridge->portraitConfig().auto_closeup_lens = false;
+            }
+            if (LLFloater* dock = LLFloaterReg::findInstance("inrealm_camera_dock"))
+            {
+                if (auto* lcmb = dock->findChild<LLComboBox>("inrealm_portrait_lens"))
+                {
+                    lcmb->setValue(0);
+                }
+            }
+            gAgentCamera.setFocusOnAvatar(true, true);
+            LLFloaterReg::hideInstance("inrealm_camera_dock");
+            LLFloaterReg::hideInstance("inrealm_visual");
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.CameraSnapshot",
+        [](LLUICtrl*, const LLSD&) {
+            LLFloaterReg::showInstance("snapshot");
+        });
     LLFloaterReg::add("inrealm_ai", "floater_inrealm_ai.xml", &LLFloaterReg::build<LLFloater>);
+
+    auto ai_history = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+    auto ai_sending = std::make_shared<bool>(false);
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AIClear",
+        [ai_history](LLUICtrl*, const LLSD&) {
+            ai_history->clear();
+            inrealm::InRealmAiGuideOverlay::getInstance()->stop();
+            inrealm::InRealmAiGuideOverlay::getInstance()->setPendingSteps({});
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_ai"))
+            {
+                if (auto* ed = fl->findChild<LLTextEditor>("ai_chat_history"))
+                {
+                    ed->setText(std::string("InRealm AI: 你好！有什么可以帮你的？"));
+                    ed->setCursorAndScrollToEnd();
+                }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AIGuideShow",
+        [](LLUICtrl*, const LLSD&) {
+            inrealm::InRealmAiGuideOverlay::getInstance()->startGuide(false);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AIGuideDemo",
+        [](LLUICtrl*, const LLSD&) {
+            inrealm::InRealmAiGuideOverlay::getInstance()->startGuide(true);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AIGuideStop",
+        [](LLUICtrl*, const LLSD&) {
+            inrealm::InRealmAiGuideOverlay::getInstance()->stop();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.AISend",
+        [ai_history, ai_sending](LLUICtrl*, const LLSD&) {
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_ai");
+            if (!fl) return;
+            auto* inp = fl->findChild<LLLineEditor>("ai_chat_input");
+            auto* ed = fl->findChild<LLTextEditor>("ai_chat_history");
+            if (!inp || !ed) return;
+            std::string msg = inp->getText();
+            LLStringUtil::trim(msg);
+            if (msg.empty() || *ai_sending) return;
+
+            inp->setText(std::string());
+            std::string cur = ed->getText();
+            if (!cur.empty()) cur += "\n\n";
+            cur += "你: " + msg + "\n\nInRealm AI: 思考中...";
+            ed->setText(cur);
+            ed->setCursorAndScrollToEnd();
+
+            LLSD post_data = LLSD::emptyMap();
+            post_data["message"] = msg;
+            LLSD hist = LLSD::emptyArray();
+            for (const auto& kv : *ai_history)
+            {
+                LLSD turn = LLSD::emptyMap();
+                turn["role"] = kv.first;
+                turn["content"] = kv.second;
+                hist.append(turn);
+            }
+            post_data["history"] = hist;
+
+            std::string avatar_name;
+            LLAgentUI::buildFullname(avatar_name);
+            post_data["avatar_name"] = avatar_name;
+            if (LLViewerRegion* reg = gAgent.getRegion())
+            {
+                post_data["region_name"] = reg->getName();
+            }
+            if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+            {
+                post_data["scene_name"] = bridge->currentSceneTitle();
+            }
+
+            *ai_sending = true;
+            LLCoros::instance().launch("InRealmAiChatCoro",
+                [ai_history, ai_sending, msg, post_data]() {
+                    std::string reply_text;
+                    std::vector<inrealm::InRealmAiGuideOverlay::GuideStep> parsed_steps;
+                    try
+                    {
+                        auto httpAdapter = std::make_shared<LLCoreHttpUtil::HttpCoroutineAdapter>(
+                            "InRealmAiChatCoro", LLCore::HttpRequest::DEFAULT_POLICY_ID);
+                        auto httpRequest = std::make_shared<LLCore::HttpRequest>();
+                        auto httpHeaders = std::make_shared<LLCore::HttpHeaders>();
+                        httpHeaders->append("Accept", "application/json");
+                        httpHeaders->append("Content-Type", "application/json");
+
+                        LLSD result = httpAdapter->postJsonAndSuspend(
+                            httpRequest,
+                            "https://inrealm2-api.onrender.com/api/v1/inrealm/ai/chat",
+                            post_data,
+                            httpHeaders);
+
+                        LLSD httpResults = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS];
+                        LLCore::HttpStatus status = LLCoreHttpUtil::HttpCoroutineAdapter::getStatusFromLLSD(httpResults);
+                        if (status && result.has("reply"))
+                        {
+                            reply_text = result["reply"].asString();
+                            if (result.has("guide_steps") && result["guide_steps"].isArray())
+                            {
+                                const LLSD& steps_arr = result["guide_steps"];
+                                for (S32 i = 0; i < steps_arr.size(); ++i)
+                                {
+                                    const LLSD& st = steps_arr[i];
+                                    if (!st.isMap()) continue;
+                                    inrealm::InRealmAiGuideOverlay::GuideStep gs;
+                                    gs.floater = st["floater"].asString();
+                                    gs.control = st["control"].asString();
+                                    gs.action = st.has("action") ? st["action"].asString() : "highlight_only";
+                                    gs.tip = st.has("tip") ? st["tip"].asString() : "";
+                                    if (!gs.floater.empty() && !gs.control.empty())
+                                    {
+                                        parsed_steps.push_back(std::move(gs));
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            reply_text = "网络请求失败，请稍后重试。";
+                        }
+                    }
+                    catch (...)
+                    {
+                        reply_text = "网络请求异常，请稍后重试。";
+                    }
+
+                    *ai_sending = false;
+                    inrealm::InRealmAiGuideOverlay::getInstance()->setPendingSteps(parsed_steps);
+
+                    std::string display_reply = reply_text;
+                    if (!parsed_steps.empty())
+                    {
+                        display_reply += "\n（已生成 " + std::to_string(parsed_steps.size()) + " 步操作引导，可点击下方「指给我看」或「演示一遍」）";
+                    }
+
+                    if (!reply_text.empty())
+                    {
+                        ai_history->emplace_back("user", msg);
+                        ai_history->emplace_back("assistant", reply_text);
+                        while (ai_history->size() > 20)
+                        {
+                            ai_history->erase(ai_history->begin());
+                        }
+                    }
+
+                    if (LLFloater* fl2 = LLFloaterReg::findInstance("inrealm_ai"))
+                    {
+                        if (auto* ed2 = fl2->findChild<LLTextEditor>("ai_chat_history"))
+                        {
+                            std::string txt = ed2->getText();
+                            const std::string thinking = "InRealm AI: 思考中...";
+                            size_t pos = txt.rfind(thinking);
+                            if (pos != std::string::npos)
+                            {
+                                txt.replace(pos, thinking.size(), "InRealm AI: " + display_reply);
+                            }
+                            else
+                            {
+                                txt += "\n\nInRealm AI: " + display_reply;
+                            }
+                            ed2->setText(txt);
+                            ed2->setCursorAndScrollToEnd();
+                        }
+                    }
+                });
+        });
     LLFloaterReg::add("inrealm_tools", "floater_inrealm_tools.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_account", "floater_inrealm_account.xml", &LLFloaterReg::build<LLFloater>);
 
@@ -10992,37 +11590,47 @@ void initialize_menus()
         [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string style = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm water_style " + style, 0);
+            auto sync_both = [&](const char* s1, const char* s2, float v) {
+                set_inrealm_slider_value(s1, v);
+                if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_public"))
+                {
+                    if (auto* c = fl->findChild<LLUICtrl>(s2)) c->setValue(v);
+                }
+            };
             if (style == "watery")
             {
-                set_inrealm_slider_value("slider_inrealm_wave", 0.26f);
-                set_inrealm_slider_value("slider_inrealm_shore", 0.90f);
-                set_inrealm_slider_value("slider_inrealm_opacity", 0.76f);
-                set_inrealm_slider_value("slider_inrealm_reflect", 0.86f);
-                set_inrealm_slider_value("slider_inrealm_water_hue", 0.12f);
-                set_inrealm_slider_value("slider_inrealm_seabed_range", 42.0f);
+                sync_both("slider_inrealm_wave", "slider_basic_wave", 0.26f);
+                sync_both("slider_inrealm_shore", "slider_basic_shore", 0.90f);
+                sync_both("slider_inrealm_opacity", "slider_basic_opacity", 0.76f);
+                sync_both("slider_inrealm_reflect", "slider_basic_reflect", 0.86f);
+                sync_both("slider_inrealm_water_hue", "slider_basic_water_hue", 0.12f);
+                sync_both("slider_inrealm_seabed_range", "slider_basic_seabed_range", 42.0f);
             }
             else if (style == "glass")
             {
-                set_inrealm_slider_value("slider_inrealm_wave", 0.20f);
-                set_inrealm_slider_value("slider_inrealm_shore", 0.45f);
-                set_inrealm_slider_value("slider_inrealm_opacity", 0.82f);
-                set_inrealm_slider_value("slider_inrealm_reflect", 0.72f);
-                set_inrealm_slider_value("slider_inrealm_water_hue", 0.08f);
-                set_inrealm_slider_value("slider_inrealm_seabed_range", 35.0f);
+                sync_both("slider_inrealm_glass_sea", "slider_basic_glass_sea", 1.00f);
+                sync_both("slider_inrealm_wave", "slider_basic_wave", 0.20f);
+                sync_both("slider_inrealm_shore", "slider_basic_shore", 0.45f);
+                sync_both("slider_inrealm_opacity", "slider_basic_opacity", 0.82f);
+                sync_both("slider_inrealm_reflect", "slider_basic_reflect", 0.72f);
+                sync_both("slider_inrealm_water_hue", "slider_basic_water_hue", 0.08f);
+                sync_both("slider_inrealm_seabed_range", "slider_basic_seabed_range", 35.0f);
             }
             else
             {
-                set_inrealm_slider_value("slider_inrealm_wave", 0.48f);
-                set_inrealm_slider_value("slider_inrealm_shore", 1.00f);
-                set_inrealm_slider_value("slider_inrealm_opacity", 0.94f);
-                set_inrealm_slider_value("slider_inrealm_reflect", 0.92f);
-                set_inrealm_slider_value("slider_inrealm_water_hue", 0.25f);
+                sync_both("slider_inrealm_glass_sea", "slider_basic_glass_sea", 0.00f);
+                sync_both("slider_inrealm_wave", "slider_basic_wave", 0.48f);
+                sync_both("slider_inrealm_shore", "slider_basic_shore", 1.00f);
+                sync_both("slider_inrealm_opacity", "slider_basic_opacity", 0.94f);
+                sync_both("slider_inrealm_reflect", "slider_basic_reflect", 0.92f);
+                sync_both("slider_inrealm_water_hue", "slider_basic_water_hue", 0.25f);
             }
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.GroundMode",
-        [](LLUICtrl*, const LLSD& param) {
+        [sync_basic_scene_panels](LLUICtrl*, const LLSD& param) {
             const std::string mode = param.asString();
+            sync_basic_scene_panels(mode);
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm ground " + mode, 0);
         });
 
@@ -11041,19 +11649,67 @@ void initialize_menus()
             if (!ctrl) return;
             const std::string key = param.asString();
             const F32 val = static_cast<F32>(ctrl->getValue().asReal());
+            if (key == "slope")
+            {
+                if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_public"))
+                {
+                    if (auto* s1 = fl->findChild<LLUICtrl>("slider_basic_slope"); s1 && s1 != ctrl) s1->setValue(val);
+                    if (auto* s2 = fl->findChild<LLUICtrl>("slider_basic_desert_slope"); s2 && s2 != ctrl) s2->setValue(val);
+                }
+            }
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand(
                 "/inrealm " + key + " " + std::to_string(val), 0);
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.StreamPlay",
         [](LLUICtrl*, const LLSD&) {
-            if (LLFloater* floater = LLFloaterReg::findInstance("inrealm_control"))
+            LLFloater* floater = LLFloaterReg::findInstance("inrealm_stream");
+            if (!floater) floater = LLFloaterReg::findInstance("inrealm_control");
+            if (floater)
             {
-                const std::string url = floater->getChild<LLUICtrl>("input_inrealm_stream")->getValue().asString();
-                if (!url.empty())
+                if (auto* ctrl = floater->findChild<LLUICtrl>("input_inrealm_stream"))
                 {
-                    hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm stream " + url, 0);
+                    std::string url = ctrl->getValue().asString();
+                    LLStringUtil::trim(url);
+                    if (!url.empty())
+                    {
+                        hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm stream " + url, 0);
+                    }
                 }
+            }
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.BlockRegionMusic",
+        [](LLUICtrl* ctrl, const LLSD&) {
+            extern std::atomic<bool> gInRealmBlockRegionMusic;
+            const bool block = ctrl ? ctrl->getValue().asBoolean() : false;
+            gInRealmBlockRegionMusic.store(block);
+            if (block)
+            {
+                std::string user_url;
+                if (LLFloater* sf = LLFloaterReg::findInstance("inrealm_stream"))
+                {
+                    if (auto* ed = sf->findChild<LLUICtrl>("input_inrealm_stream"))
+                    {
+                        user_url = ed->getValue().asString();
+                        LLStringUtil::trim(user_url);
+                    }
+                }
+                if (gAudiop)
+                {
+                    const std::string cur_url = gAudiop->getInternetStreamURL();
+                    if (!cur_url.empty() && (user_url.empty() || cur_url != user_url))
+                    {
+                        gAudiop->stopInternetStream();
+                    }
+                }
+                LLNotificationsUtil::add("SystemMessageTip",
+                    LLSD().with("MESSAGE", "InRealm: 已屏蔽 Region / 地块自带音乐，仅播放你自己设置的音乐。"));
+            }
+            else
+            {
+                LLNotificationsUtil::add("SystemMessageTip",
+                    LLSD().with("MESSAGE", "InRealm: 已恢复 Region / 地块自带音乐。"));
             }
         });
 
@@ -11215,6 +11871,63 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenMarketplaceInventory",
         [](LLUICtrl*, const LLSD&) {
             InRealmMarketplaceInventoryServer::instance().openInBrowser();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.LaunchStreamGui",
+        [](LLUICtrl*, const LLSD&) {
+#ifdef LL_WINDOWS
+            std::vector<std::filesystem::path> candidates;
+            if (gDirUtilp)
+            {
+                std::string exe_dir = gDirUtilp->getExecutableDir();
+                while (!exe_dir.empty() && (exe_dir.back() == '/' || exe_dir.back() == '\\'))
+                {
+                    exe_dir.pop_back();
+                }
+                if (!exe_dir.empty())
+                {
+                    const std::filesystem::path base(
+                        std::u8string_view(reinterpret_cast<const char8_t*>(exe_dir.data()), exe_dir.size()));
+                    candidates.push_back(base / L"sidecar" / L"InRealmStream.exe");
+                    candidates.push_back(base / L".." / L"sidecar" / L"InRealmStream.exe");
+                }
+            }
+            candidates.push_back(std::filesystem::path(L"J:\\inrealm-stream-sidecar\\InRealmStream.exe"));
+
+            std::filesystem::path found;
+            for (const auto& candidate : candidates)
+            {
+                std::error_code ec;
+                if (std::filesystem::is_regular_file(candidate, ec) && !ec)
+                {
+                    const auto canonical = std::filesystem::weakly_canonical(candidate, ec);
+                    found = ec ? candidate : canonical;
+                    break;
+                }
+            }
+
+            if (found.empty())
+            {
+                LLNotificationsUtil::add(
+                    "SystemMessage",
+                    LLSD().with("MESSAGE", "未找到 InRealmStream.exe（请将 sidecar 目录放在 Viewer 目录下，或检查 J:\\inrealm-stream-sidecar\\）。"));
+                return;
+            }
+
+            const std::wstring exe_path = found.wstring();
+            const std::wstring work_dir = found.parent_path().wstring();
+            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe_path.c_str(), L"--autostart", work_dir.c_str(), SW_SHOWNORMAL);
+            if (reinterpret_cast<INT_PTR>(res) <= 32)
+            {
+                LLNotificationsUtil::add(
+                    "SystemMessage",
+                    LLSD().with("MESSAGE", "启动 InRealmStream.exe 失败。"));
+            }
+#else
+            LLNotificationsUtil::add(
+                "SystemMessage",
+                LLSD().with("MESSAGE", "手机串流启动器目前仅支持 Windows。"));
+#endif
         });
 
     LLFloaterReg::add("inrealm_modern", "floater_inrealm_modern.xml", &LLFloaterReg::build<LLFloater>);
@@ -11416,6 +12129,11 @@ void initialize_menus()
     };
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPlantPack",
+        [](LLUICtrl*, const LLSD&) {
+            InRealmMarketplaceInventoryServer::instance().openPlantPackInBrowser();
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.OpenPlantPackNative",
         [refresh_plant_pack_ui](LLUICtrl*, const LLSD&) {
             LLFloaterReg::showInstance("inrealm_plant_pack");
             auto& mgr = InRealmPrivatePlantPackManager::instance();
@@ -12220,6 +12938,26 @@ void initialize_menus()
             }
             refresh_builder_ui(is_public ? "正在保存/更新公用场景..." : "正在保存为我的预设...");
             bridge->handleChatCommand(std::string(is_public ? "/inrealm save_public " : "/inrealm save_private ") + title, 0);
+        });
+
+    LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealmPlantPack.SaveAsPrivate",
+        [](LLUICtrl*, const LLSD&) {
+            auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+            std::string title = "我的私人场景";
+            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_plant_pack"))
+            {
+                if (auto* ed = fl->findChild<LLLineEditor>("input_pp_scene_title"))
+                {
+                    std::string entered = ed->getText();
+                    LLStringUtil::trim(entered);
+                    if (!entered.empty()) title = entered;
+                }
+                if (auto* st = fl->findChild<LLTextBox>("txt_pp_status"))
+                {
+                    st->setText(std::string("正在保存私人场景: ") + title + " ...");
+                }
+            }
+            bridge->handleChatCommand("/inrealm save_private " + title, 0);
         });
 
     LLFloaterReg::add("inrealm_inventory", "floater_inrealm_inventory.xml", &LLFloaterReg::build<LLFloater>);

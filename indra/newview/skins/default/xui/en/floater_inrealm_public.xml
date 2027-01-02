@@ -3,50 +3,193 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="360"
+ height="492"
  layout="topleft"
  name="inrealm_public"
  save_rect="true"
  title="Official Scenes（官方场景） · Parcel License"
- width="460">
+ width="372">
     <!-- Top compact license bar -->
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_pub_lic" text_color="0.95 0.92 0.86 1" top="12" width="260">Parcel License · Basic L$25/周 · Full L$65/周</text>
-    <button height="24" image_color="1.0 0.70 0.18 1" label="续费 / 切换" label_color="0.98 0.96 0.92 1" layout="topleft" left="294" name="btn_pay_for_parcel" top="8" width="154">
-        <button.commit_callback function="InRealm.PayForParcel" />
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_pub_lic" text_color="0.95 0.92 0.86 1" top="12" width="218">Basic L$25/周 · Full L$65/周</text>
+    <button height="24" image_color="1.0 0.70 0.18 1" label="账户 / 续费" label_color="0.98 0.96 0.92 1" layout="topleft" left="238" name="btn_pay_for_parcel" top="8" width="122">
+        <button.commit_callback function="InRealm.OpenAccount" />
     </button>
 
-    <!-- Left column: Basic (L$25/周) -->
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_col_basic" text_color="0.94 0.90 0.84 1" top="44" width="188">Basic 基础场景 (L$25/周)</text>
-    <button height="26" label="Ocean（蓝灰海）"  label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_ocean"  top="66"  width="184"><button.commit_callback function="InRealm.GroundMode" parameter="ocean" /></button>
-    <button height="26" label="Grass（草地）"    label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_meadow" top="96"  width="184"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
-    <button height="26" label="Slopes（山坡）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_alpine" top="126" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="alpine" /></button>
-    <button height="26" label="Snow（雪原）"     label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_snow"   top="156" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="snow" /></button>
-    <button height="26" label="Stream（溪流）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_stream" top="186" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="stream" /></button>
-    <button height="26" label="Desert（沙漠）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_desert" top="216" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="desert" /></button>
-    <button height="26" label="Autumn（秋林）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_autumn" top="246" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="autumn" /></button>
-    <button height="26" label="Forest（森林）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_forest" top="276" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="forest" /></button>
-
-    <!-- Right column: Full (L$65/周) -->
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="212" name="lbl_col_full" text_color="0.95 0.82 0.48 1" top="44" width="150">Full 官方场景 (L$65/周)</text>
-    <button height="22" label="刷新列表" label_color="0.94 0.90 0.84 1" layout="topleft" left="372" name="btn_refresh_scenes" top="40" width="76">
-        <button.commit_callback function="InRealm.RefreshScenes" />
-    </button>
-    <scroll_list
-     draw_heading="false"
-     follows="left|top"
-     height="236"
+    <tab_container
+     follows="all"
+     height="442"
      layout="topleft"
-     left="212"
-     multi_select="false"
-     name="list_inrealm_scenes"
-     top="66"
-     width="236" />
+     left="10"
+     name="inrealm_public_tabs"
+     tab_position="top"
+     top="38"
+     width="352">
 
-    <!-- Bottom actions -->
-    <button height="28" image_color="1.0 0.70 0.18 1" label="应用 / Rez" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_rez_scene" top="316" width="212">
-        <button.commit_callback function="InRealm.RezScene" />
-    </button>
-    <button height="28" label="环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="234" name="btn_scene_setting" top="316" width="214">
-        <button.commit_callback function="InRealm.OpenSceneSettings" />
-    </button>
+        <!-- Tab 1: Basic 基础场景 (L$25/周) — 3 core scenes, each with its own dedicated slider panel -->
+        <panel
+         border="true"
+         height="416"
+         label="Basic 基础 (L$25/周)"
+         layout="topleft"
+         name="tab_public_basic"
+         width="350">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_basic_biomes" text_color="0.94 0.90 0.84 1" top="10" width="330">基础场景（切换自动清除 Full 模型）</text>
+            <!-- Only 3 core scenes: Ocean / Land / Desert -->
+            <button height="26" image_color="1.0 0.70 0.18 1" label="Ocean 海"   label_color="0.98 0.96 0.92 1" layout="topleft" left="10"  name="btn_basic_ocean"  top="32" width="106"><button.commit_callback function="InRealm.GroundMode" parameter="ocean" /></button>
+            <button height="26" label="Land 陆地"  label_color="0.94 0.90 0.84 1" layout="topleft" left="122" name="btn_basic_meadow" top="32" width="106"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
+            <button height="26" label="Desert 沙漠" label_color="0.94 0.90 0.84 1" layout="topleft" left="234" name="btn_basic_desert" top="32" width="106"><button.commit_callback function="InRealm.GroundMode" parameter="desert" /></button>
+
+            <!-- Dedicated panel 1: Ocean & Glass Sea (ALL controls for both water types) -->
+            <panel
+             border="true"
+             follows="left|top"
+             height="308"
+             layout="topleft"
+             left="10"
+             name="panel_basic_ocean"
+             top="66"
+             visible="true"
+             width="330">
+                <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_basic_ocean_hdr" text_color="0.95 0.82 0.48 1" top="6" width="310">Ocean &amp; Glass Sea（两种水体全部控制）</text>
+                <button follows="left|top" height="22" image_color="0.08 0.42 0.62 1" label="Ocean 海水" label_color="0.98 0.96 0.92 1" layout="topleft" left="10" name="btn_basic_water_style_ocean" top="25" width="150">
+                    <button.commit_callback function="InRealm.WaterStyle" parameter="ocean" />
+                </button>
+                <button follows="left|top" height="22" image_color="0.06 0.68 0.72 1" label="Glass Sea 玻璃海" label_color="0.98 0.96 0.92 1" layout="topleft" left="170" name="btn_basic_water_style_glass" top="25" width="150">
+                    <button.commit_callback function="InRealm.WaterStyle" parameter="glass" />
+                </button>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.50" label="Glass Sea 玻璃海" label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_basic_glass_sea"      show_text="true" top="51"  width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="glass_sea" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.48" label="波浪高度 Wave"    label_width="112" layout="topleft" left="10" max_val="2.0" min_val="0.0"  name="slider_basic_wave"           show_text="true" top="72"  width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="wave" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.05" label="波浪速度 Speed"   label_width="112" layout="topleft" left="10" max_val="4.0" min_val="0.0"  name="slider_basic_speed"          show_text="true" top="93"  width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="speed" />
+                </slider>
+                <slider decimal_digits="0" follows="left|top" height="18" increment="5"    initial_value="20"   label="浪向角度 Dir"     label_width="112" layout="topleft" left="10" max_val="360" min_val="0"    name="slider_basic_wave_dir"       show_text="true" top="114" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="wave_dir" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.25" label="浪花大小 Foam"    label_width="112" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_basic_foam"           show_text="true" top="135" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="foam" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="岸边泡沫 Shore"   label_width="112" layout="topleft" left="10" max_val="3.0" min_val="0.0"  name="slider_basic_shore"          show_text="true" top="156" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="shore" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.94" label="水体透明度"       label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.15" name="slider_basic_opacity"        show_text="true" top="177" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="opacity" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.92" label="镜面反射 Reflect" label_width="112" layout="topleft" left="10" max_val="1.5" min_val="0.0"  name="slider_basic_reflect"        show_text="true" top="198" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="reflect" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.25" label="海水色调 Hue"     label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_basic_water_hue"      show_text="true" top="219" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="water_hue" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="天空色同步 Sync"  label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.0"  name="slider_basic_water_sky_sync" show_text="true" top="240" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="water_sky_sync" />
+                </slider>
+                <slider decimal_digits="0" follows="left|top" height="18" increment="1"    initial_value="25"   label="海底范围 Seabed"  label_width="112" layout="topleft" left="10" max_val="80"  min_val="0"    name="slider_basic_seabed_range"   show_text="true" top="261" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="seabed_range" />
+                </slider>
+                <slider decimal_digits="1" follows="left|top" height="18" increment="0.1"  initial_value="0.0"  label="水位高低 (m)"     label_width="112" layout="topleft" left="10" max_val="5.0" min_val="-5.0" name="slider_basic_water_level"    show_text="true" top="282" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="water_level" />
+                </slider>
+            </panel>
+
+            <!-- Dedicated panel 2: Land settings -->
+            <panel
+             border="true"
+             follows="left|top"
+             height="308"
+             layout="topleft"
+             left="10"
+             name="panel_basic_land"
+             top="66"
+             visible="false"
+             width="330">
+                <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_basic_land_hdr" text_color="0.95 0.82 0.48 1" top="10" width="310">Land 陆地 · 季节 / 起伏与植被</text>
+                <button height="24" image_color="0.24 0.56 0.30 1" label="春" label_color="0.98 0.96 0.92 1" layout="topleft" left="10"  name="btn_basic_land_spring" top="30" width="72"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
+                <button height="24" image_color="0.16 0.44 0.24 1" label="夏" label_color="0.98 0.96 0.92 1" layout="topleft" left="89"  name="btn_basic_land_summer" top="30" width="72"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
+                <button height="24" image_color="0.68 0.42 0.16 1" label="秋" label_color="0.98 0.96 0.92 1" layout="topleft" left="168" name="btn_basic_land_autumn" top="30" width="72"><button.commit_callback function="InRealm.GroundMode" parameter="autumn" /></button>
+                <button height="24" image_color="0.34 0.48 0.62 1" label="冬" label_color="0.98 0.96 0.92 1" layout="topleft" left="247" name="btn_basic_land_winter" top="30" width="72"><button.commit_callback function="InRealm.GroundMode" parameter="snow" /></button>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="地面起伏 (Slope)" label_width="112" layout="topleft" left="10" max_val="2.5" min_val="0.0" name="slider_basic_slope" show_text="true" top="66" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="slope" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="纹理颜色深浅" label_width="112" layout="topleft" left="10" max_val="1.65" min_val="0.35" name="slider_basic_terrain_shade" show_text="true" top="92" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="terrain_shade" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.55" label="草地密度" label_width="112" layout="topleft" left="10" max_val="2.0" min_val="0.0" name="slider_basic_grass_density" show_text="true" top="118" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="grass_density" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.45" label="草地高度" label_width="112" layout="topleft" left="10" max_val="4.8" min_val="0.15" name="slider_basic_grass_height" show_text="true" top="144" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="grass_height" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.38" label="野花比例" label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_basic_grass_flowers" show_text="true" top="170" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="grass_flowers" />
+                </slider>
+            </panel>
+
+            <!-- Dedicated panel 3: Desert settings -->
+            <panel
+             border="true"
+             follows="left|top"
+             height="308"
+             layout="topleft"
+             left="10"
+             name="panel_basic_desert"
+             top="66"
+             visible="false"
+             width="330">
+                <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_basic_desert_hdr" text_color="0.95 0.82 0.48 1" top="10" width="310">Desert 沙漠地形设置</text>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.00" label="地面起伏 (Slope)" label_width="112" layout="topleft" left="10" max_val="2.5" min_val="0.0" name="slider_basic_desert_slope" show_text="true" top="36" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="slope" />
+                </slider>
+                <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.85" label="沙色 (白→金黄)" label_width="112" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_basic_sand_tint" show_text="true" top="62" width="310">
+                    <slider.commit_callback function="InRealm.Slider" parameter="sand_tint" />
+                </slider>
+            </panel>
+
+            <button height="28" image_color="1.0 0.70 0.18 1" label="Rez Basic" label_color="0.98 0.96 0.92 1" layout="topleft" left="10" name="btn_basic_rez" top="382" width="106">
+                <button.commit_callback function="InRealm.SetMode" parameter="on" />
+            </button>
+            <button height="28" image_color="0.68 0.28 0.24 1" label="Derez Basic" label_color="0.98 0.96 0.92 1" layout="topleft" left="122" name="btn_basic_derez" top="382" width="106">
+                <button.commit_callback function="InRealm.SetMode" parameter="off" />
+            </button>
+            <button height="28" label="环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="234" name="btn_basic_open_env" top="382" width="106">
+                <button.commit_callback function="InRealm.OpenSceneSettings" parameter="sky_only" />
+            </button>
+        </panel>
+
+        <!-- Tab 2: Full 官方场景 (L$65/周) — clean dedicated list only -->
+        <panel
+         border="true"
+         height="416"
+         label="Full 官方场景 (L$65/周)"
+         layout="topleft"
+         name="tab_public_full"
+         width="350">
+            <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="lbl_col_full" text_color="0.95 0.82 0.48 1" top="10" width="230">选择官方完整场景</text>
+            <button height="22" label="刷新列表" label_color="0.94 0.90 0.84 1" layout="topleft" left="258" name="btn_refresh_scenes" top="6" width="82">
+                <button.commit_callback function="InRealm.RefreshScenes" />
+            </button>
+            <scroll_list
+             draw_heading="false"
+             follows="left|top"
+             height="334"
+             layout="topleft"
+             left="10"
+             multi_select="false"
+             name="list_inrealm_scenes"
+             top="34"
+             width="330" />
+            <button height="28" image_color="1.0 0.70 0.18 1" label="Rez Full" label_color="0.98 0.96 0.92 1" layout="topleft" left="10" name="btn_rez_scene" top="382" width="106">
+                <button.commit_callback function="InRealm.RezScene" />
+            </button>
+            <button height="28" image_color="0.68 0.28 0.24 1" label="Derez Full" label_color="0.98 0.96 0.92 1" layout="topleft" left="122" name="btn_derez_scene" top="382" width="106">
+                <button.commit_callback function="InRealm.SetMode" parameter="off" />
+            </button>
+            <button height="28" label="环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="234" name="btn_scene_setting" top="382" width="106">
+                <button.commit_callback function="InRealm.OpenSceneSettings" />
+            </button>
+        </panel>
+    </tab_container>
 </floater>

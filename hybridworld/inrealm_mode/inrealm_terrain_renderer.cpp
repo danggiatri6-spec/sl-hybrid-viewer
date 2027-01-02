@@ -482,6 +482,8 @@ uniform float u_anchor_z;
 uniform float u_wind_speed;
 uniform float u_flower_density;
 uniform int u_biome_mode;
+uniform float u_sand_tint;
+uniform float u_terrain_shade;
 
 out vec4 frag_color;
 
@@ -587,18 +589,21 @@ void main()
         float sparkle_b  = vnoise(wp * 43.0 - vec2(V.y, V.x) * 4.0);
         float quartz_glint = smoothstep(0.76, 0.96, sparkle_a * sparkle_b);
 
-        // Rich Sahara palette: sunlit golden champagne crests -> warm apricot-ochre -> terracotta shadow troughs
-        vec3 sand_crest  = vec3(0.95, 0.78, 0.52);
-        vec3 sand_mid    = vec3(0.84, 0.58, 0.31);
-        vec3 sand_trough = vec3(0.64, 0.40, 0.20);
+        // Rich Sahara palette: blend smoothly from White Gypsum/Coral Sand (0.0) to Golden Sahara Sand (1.0)
+        float st_t = clamp(u_sand_tint, 0.0, 1.0);
+        vec3 sand_crest  = mix(vec3(0.96, 0.95, 0.92), vec3(0.95, 0.78, 0.52), st_t);
+        vec3 sand_mid    = mix(vec3(0.89, 0.87, 0.83), vec3(0.84, 0.58, 0.31), st_t);
+        vec3 sand_trough = mix(vec3(0.75, 0.73, 0.69), vec3(0.64, 0.40, 0.20), st_t);
         vec3 sand_albedo = mix(sand_trough, sand_mid, smoothstep(0.15, 0.75, dune_macro));
         sand_albedo = mix(sand_albedo, sand_crest, smoothstep(0.35, 0.92, ripple_h * 0.65 + clamp(local_h / 28.0, 0.0, 1.0) * 0.35));
         sand_albedo *= (0.94 + 0.12 * sand_grain);
 
-        // Layered Navajo/Sahara red sandstone strata on steep mesa cliffs only
+        // Layered sandstone strata on steep mesa cliffs only (pale limestone <-> red sandstone)
         float strata_w = sin(v_world_pos.z * 1.35 + fbm(wp * 0.06) * 6.5) * 0.5 + 0.5;
         float strata_f = sin(v_world_pos.z * 4.2 + fbm(wp * 0.14) * 3.0) * 0.5 + 0.5;
-        vec3 sandstone = mix(vec3(0.48, 0.24, 0.13), vec3(0.76, 0.47, 0.26), strata_w * 0.7 + strata_f * 0.3);
+        vec3 cliff_lo = mix(vec3(0.68, 0.66, 0.62), vec3(0.48, 0.24, 0.13), st_t);
+        vec3 cliff_hi = mix(vec3(0.86, 0.84, 0.79), vec3(0.76, 0.47, 0.26), st_t);
+        vec3 sandstone = mix(cliff_lo, cliff_hi, strata_w * 0.7 + strata_f * 0.3);
         sandstone *= mix(0.78, 1.08, fbm(wp * 0.18));
 
         float rock_blend = clamp(smoothstep(0.30, 0.48, slope), 0.0, 1.0);
@@ -643,10 +648,10 @@ void main()
         vec3 col_mid  = vec3(0.16, 0.43, 0.08);
         vec3 col_lit  = vec3(0.32, 0.56, 0.13);
         if (u_biome_mode == 9) {
-            // Autumn Plains: golden ochre, amber wheat, burnt sienna
-            col_deep = vec3(0.34, 0.20, 0.06);
-            col_mid  = vec3(0.58, 0.36, 0.09);
-            col_lit  = vec3(0.80, 0.58, 0.16);
+            // Golden Barley Field (barley / 大麦田): olive-straw base -> ripe stalk -> sunlit champagne-gold ears
+            col_deep = vec3(0.38, 0.30, 0.11);
+            col_mid  = vec3(0.66, 0.54, 0.22);
+            col_lit  = vec3(0.90, 0.80, 0.42);
         } else if (u_biome_mode == 10) {
             // Forest Glade: mossy deep pine emerald, woodland fern green, warm sunlit clearing moss
             col_deep = vec3(0.05, 0.15, 0.04);
@@ -671,7 +676,7 @@ void main()
         float fl_dot  = smoothstep(0.68, 0.92, vnoise(wp * 6.5));
         float fl_mask = step(1.0 - u_flower_density * 0.24, fl_cell) * fl_dot * (1.0 - smoothstep(0.18, 0.32, slope));
         vec3 fl_col = (u_biome_mode == 9)
-            ? ((fract(fl_cell * 17.3) < 0.55) ? vec3(0.84, 0.24, 0.08) : vec3(0.95, 0.68, 0.14))
+            ? ((fract(fl_cell * 17.3) < 0.55) ? vec3(0.95, 0.86, 0.48) : vec3(0.88, 0.74, 0.34))
             : ((fract(fl_cell * 17.3) < 0.52) ? vec3(0.96, 0.96, 0.90)
                : (fract(fl_cell * 17.3) < 0.82 ? vec3(0.95, 0.82, 0.18) : vec3(0.54, 0.48, 0.92)));
         grass_albedo = mix(grass_albedo, fl_col, fl_mask * 0.42);
@@ -695,6 +700,7 @@ void main()
         float rock_blend = clamp(smoothstep(0.20, 0.42, slope) + smoothstep(48.0, 88.0, local_h) * 0.55, 0.0, 1.0);
         vec3 albedo = mix(grass_albedo, earth_albedo, ((u_biome_mode == 7 || u_biome_mode == 11) ? 0.0 : w.x * 0.55));
         albedo = mix(albedo, rock_albedo, max(rock_blend, w.z));
+        albedo *= clamp(u_terrain_shade, 0.35, 1.65);
         albedo = mix(albedo, snow_albedo, snow_w);
 
         float bump = fine_blade * 0.38 * (1.0 - rock_blend) + (rock_crack * 0.7 + strata * 0.3) * rock_blend;
@@ -795,6 +801,8 @@ uniform float u_flower_density;
 uniform float u_cell_size;
 uniform int u_grid_dim;
 uniform int u_biome_mode;
+uniform float u_sand_tint;
+uniform float u_terrain_shade;
 
 out float v_t;
 out float v_color_var;
@@ -857,7 +865,7 @@ void main()
     }
 
     float dist = length(world_xy - u_camera_pos.xy);
-    float dist_fade = smoothstep(u_cell_size * float(u_grid_dim) * 0.49, u_cell_size * float(u_grid_dim) * 0.28, dist);
+    float dist_fade = smoothstep(u_cell_size * float(u_grid_dim) * 0.49, u_cell_size * float(u_grid_dim) * 0.36, dist);
     float mask_lo = (u_biome_mode == 6 || u_biome_mode == 8) ? 0.05 : 0.18;
     float mask_hi = (u_biome_mode == 6 || u_biome_mode == 8) ? 0.22 : 0.58;
     float mask_fade = smoothstep(mask_lo, mask_hi, grass_mask);
@@ -880,7 +888,7 @@ void main()
         flower_type = (sub < 0.52) ? 1.0 : (sub < 0.84 ? 2.0 : 3.0);
     }
 
-    float biome_h_mult = (u_biome_mode == 9) ? 1.32 : ((u_biome_mode == 6 || u_biome_mode == 8) ? 0.75 : 1.0);
+    float biome_h_mult = (u_biome_mode == 9) ? 1.55 : ((u_biome_mode == 6 || u_biome_mode == 8) ? 0.75 : 1.0);
     float height = u_grass_height * biome_h_mult * rand_h * scale_vis * (flower_type > 0.5 ? 1.28 : 1.0);
     float width_mult = (flower_type > 0.5 && t > 0.65) ? 2.15 : 1.0;
 
@@ -931,6 +939,8 @@ uniform vec3 u_sun_color;
 uniform vec3 u_zenith_color;
 uniform vec3 u_horizon_color;
 uniform int u_biome_mode;
+uniform float u_sand_tint;
+uniform float u_terrain_shade;
 
 out vec4 frag_color;
 
@@ -946,10 +956,10 @@ void main()
     vec3 sss_tint = vec3(0.36, 0.54, 0.10);
 
     if (u_biome_mode == 9) {
-        // Golden Autumn Plains grass
-        root_col = vec3(0.24, 0.14, 0.04);
-        mid_col  = mix(vec3(0.56, 0.34, 0.08), vec3(0.72, 0.44, 0.10), v_color_var);
-        tip_col  = mix(vec3(0.86, 0.64, 0.16), vec3(0.92, 0.72, 0.22), v_color_var);
+        // Golden Barley Field blades (pale honey-gold ears swaying over olive-straw stems)
+        root_col = vec3(0.28, 0.22, 0.07);
+        mid_col  = mix(vec3(0.60, 0.49, 0.19), vec3(0.74, 0.62, 0.26), v_color_var);
+        tip_col  = mix(vec3(0.92, 0.82, 0.44), vec3(0.98, 0.90, 0.56), v_color_var);
         sss_tint = vec3(0.72, 0.48, 0.12);
     } else if (u_biome_mode == 10) {
         // Deep Woodland Forest ferns & meadow grass
@@ -1545,6 +1555,8 @@ struct TerrainGlState {
     GLint u_wind_speed = -1;
     GLint u_flower_density = -1;
     GLint u_biome_mode = -1;
+    GLint u_sand_tint = -1;
+    GLint u_terrain_shade = -1;
 
     // 3D Instanced Grass resources
     GLuint grass_program = 0;
@@ -1626,6 +1638,8 @@ struct TerrainGlState {
     float wind_speed = 1.0f;
     float flower_density = 0.40f;
     float slope_intensity = 1.0f;
+    float sand_tint = 0.85f;
+    float terrain_shade = 1.0f;
     float zenith_rgb[3] = {0.08f, 0.26f, 0.58f};
     float horizon_rgb[3] = {0.42f, 0.62f, 0.78f};
     float sun_rgb[3] = {1.0f, 0.95f, 0.86f};
@@ -1701,6 +1715,8 @@ bool ensureTerrainProgram() {
     st.u_wind_speed     = glGetUniformLocation(prog, "u_wind_speed");
     st.u_flower_density = glGetUniformLocation(prog, "u_flower_density");
     st.u_biome_mode     = glGetUniformLocation(prog, "u_biome_mode");
+    st.u_sand_tint      = glGetUniformLocation(prog, "u_sand_tint");
+    st.u_terrain_shade  = glGetUniformLocation(prog, "u_terrain_shade");
     return true;
 }
 
@@ -2329,6 +2345,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
     glUniform1f(st.u_wind_speed, st.wind_speed);
     glUniform1f(st.u_flower_density, st.flower_density);
     glUniform1i(st.u_biome_mode, st.biome_mode);
+    if (st.u_sand_tint >= 0) glUniform1f(st.u_sand_tint, st.sand_tint);
+    if (st.u_terrain_shade >= 0) glUniform1f(st.u_terrain_shade, st.terrain_shade);
 
     for (const auto& layer : built_layers_) {
         auto it = st.meshes.find(layer.scene_id);
@@ -2346,8 +2364,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
                             && glDrawElementsInstanced != nullptr
                             && ensureGrassProgram();
     if (draw_3d_grass) {
-        constexpr int kGrassGridDim = 176;
-        constexpr float kGrassCellSize = 0.72f;
+        constexpr int kGrassGridDim = 192;
+        constexpr float kGrassCellSize = 1.05f;
 
         glUseProgram(st.grass_program);
         glUniformMatrix4fv(st.g_modelview, 1, GL_FALSE, gGLModelView);
@@ -2366,6 +2384,8 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
         glUniform3f(st.g_horizon_color, st.horizon_rgb[0], st.horizon_rgb[1], st.horizon_rgb[2]);
         glUniform1i(st.g_terrain_map, 0);
 
+        GLboolean prev_cull = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE);
         glBindVertexArray(st.grass_vao);
         glActiveTexture(GL_TEXTURE0);
 
@@ -2387,6 +2407,7 @@ void InRealmTerrainRenderer::renderAllLayers(const std::array<float, 3>& camera_
                 kGrassGridDim * kGrassGridDim
             );
         }
+        if (prev_cull) glEnable(GL_CULL_FACE);
     }
 
     // 3. Render GPU-Instanced Treegen-style Organic Woodland Trees (Creek Valley = 7; Forest Glade = 10 uses GLB plant models)
@@ -2534,6 +2555,22 @@ void setLiveSlopeIntensity(float s) {
 
 float getLiveSlopeIntensity() {
     return terrainGl().slope_intensity;
+}
+
+void setLiveSandTint(float t) {
+    terrainGl().sand_tint = std::clamp(t, 0.0f, 1.0f);
+}
+
+float getLiveSandTint() {
+    return terrainGl().sand_tint;
+}
+
+void setLiveTerrainShade(float s) {
+    terrainGl().terrain_shade = std::clamp(s, 0.35f, 1.65f);
+}
+
+float getLiveTerrainShade() {
+    return terrainGl().terrain_shade;
 }
 
 } // namespace hybridworld::inrealm

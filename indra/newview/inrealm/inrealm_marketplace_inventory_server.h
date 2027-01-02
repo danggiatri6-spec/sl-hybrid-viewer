@@ -20,6 +20,7 @@
 #include "llparcel.h"
 #include "llviewerparcelmgr.h"
 #include "../../../hybridworld/inrealm_mode/inrealm_sl_host_bridge.h"
+#include "inrealm_plant_pack.h"
 #include "llweb.h"
 
 #include <boost/json.hpp>
@@ -72,6 +73,17 @@ public:
         LLWeb::loadURLExternal(url);
     }
 
+    void openPlantPackInBrowser()
+    {
+        if (!ensureStarted())
+        {
+            return;
+        }
+        const std::string base = "http://127.0.0.1:" + std::to_string(mPort);
+        const std::string url = base + "/plant-pack?api=" + base + "&token=" + mToken;
+        LLWeb::loadURLExternal(url);
+    }
+
     std::string panelUrl()
     {
         if (!ensureStarted())
@@ -120,6 +132,15 @@ public:
             {
                 executePanelCmdJson(job->request_body, job->response_status, job->response_body);
             }
+            else if (job->kind == JobKind::GetPlantPackState)
+            {
+                job->response_status = 200;
+                job->response_body = buildPlantPackStateJson("", true);
+            }
+            else if (job->kind == JobKind::PostPlantPackAction)
+            {
+                executePlantPackActionJson(job->request_body, job->response_status, job->response_body);
+            }
             {
                 std::lock_guard<std::mutex> lk(job->mtx);
                 job->done = true;
@@ -145,7 +166,7 @@ public:
     }
 
 private:
-    enum class JobKind { GetInventory, PostAction, GetThumb, GetPanelState, PostPanelCmd };
+    enum class JobKind { GetInventory, PostAction, GetThumb, GetPanelState, PostPanelCmd, GetPlantPackState, PostPlantPackAction };
 
     struct PendingJob
     {
@@ -617,6 +638,160 @@ private:
         }
     }
 
+    static std::string readPlantPackHtmlFile()
+    {
+        std::vector<std::filesystem::path> candidates;
+        if (gDirUtilp)
+        {
+            candidates.emplace_back(gDirUtilp->getExpandedFilename(LL_PATH_APP_SETTINGS, "inrealm_plant_pack.html"));
+        }
+        candidates.emplace_back("J:/sl-hybrid-viewer-bin/app_settings/inrealm_plant_pack.html");
+        candidates.emplace_back("J:/sl-hybrid-viewer/indra/newview/app_settings/inrealm_plant_pack.html");
+        for (const auto& p : candidates)
+        {
+            std::ifstream ifs(p, std::ios::binary);
+            if (ifs)
+            {
+                std::ostringstream ss;
+                ss << ifs.rdbuf();
+                return ss.str();
+            }
+        }
+        return "<html><body><h3>inrealm_plant_pack.html not found</h3></body></html>";
+    }
+
+    static std::string buildPlantPackStateJson(const std::string& message, bool force_refresh = false)
+    {
+        auto& mgr = InRealmPrivatePlantPackManager::instance();
+        if (force_refresh || mgr.catalog().empty())
+        {
+            mgr.loadCatalog(force_refresh);
+        }
+        boost::json::object root;
+        root["baseUrl"] = mgr.baseUrl();
+        root["density"] = mgr.density();
+        root["foundation"] = mgr.foundationPlanting();
+        root["message"] = message;
+        boost::json::array arr;
+        for (const auto& p : mgr.catalog())
+        {
+            boost::json::object item;
+            item["id"] = p.id;
+            item["name"] = p.name;
+            item["biome"] = p.biome;
+            item["layer"] = p.layer;
+            item["thumb"] = p.thumb;
+            item["triangles"] = p.triangles;
+            item["qty"] = mgr.getQty(p.id);
+            arr.push_back(std::move(item));
+        }
+        root["catalog"] = std::move(arr);
+        root["parcel_map"] = mgr.buildParcelMapJson();
+        return boost::json::serialize(root);
+    }
+
+    static void executePlantPackActionJson(const std::string& req_body, int& out_status, std::string& out_body)
+    {
+        out_status = 200;
+        std::string msg;
+        try
+        {
+            auto val = boost::json::parse(req_body);
+            const auto& obj = val.as_object();
+            const std::string action = obj.if_contains("action") && obj.at("action").is_string()
+                ? std::string(obj.at("action").as_string().c_str()) : "";
+            auto& mgr = InRealmPrivatePlantPackManager::instance();
+            if (mgr.catalog().empty()) mgr.loadCatalog(false);
+
+            if (action == "set_qty")
+            {
+                const std::string pid = obj.if_contains("plant_id") && obj.at("plant_id").is_string()
+                    ? std::string(obj.at("plant_id").as_string().c_str()) : "";
+                const int qty = obj.if_contains("qty") && obj.at("qty").is_int64()
+                    ? static_cast<int>(obj.at("qty").as_int64()) : 0;
+                mgr.setQty(pid, qty);
+                msg = "已更新数量";
+            }
+            else if (action == "preset")
+            {
+                const std::string biome = obj.if_contains("biome") && obj.at("biome").is_string()
+                    ? std::string(obj.at("biome").as_string().c_str()) : "alpine";
+                mgr.applyPreset(biome);
+                msg = "已应用一键生态预设: " + biome;
+            }
+            else if (action == "density")
+            {
+                const std::string d = obj.if_contains("density") && obj.at("density").is_string()
+                    ? std::string(obj.at("density").as_string().c_str()) : "medium";
+                mgr.setDensity(d);
+                msg = "已切换繁茂度: " + d;
+            }
+            else if (action == "foundation")
+            {
+                const bool en = obj.if_contains("enabled") && obj.at("enabled").is_bool()
+                    ? obj.at("enabled").as_bool() : true;
+                mgr.setFoundationPlanting(en);
+                msg = en ? "已开启房屋贴墙花境" : "已关闭房屋贴墙花境";
+            }
+            else if (action == "rez" || action == "change_parcel")
+            {
+                mgr.rezPrivateSceneOnCurrentParcel(action == "change_parcel", msg);
+            }
+            else if (action == "reroll")
+            {
+                mgr.nextSeed();
+                mgr.rezPrivateSceneOnCurrentParcel(false, msg);
+            }
+            else if (action == "clear")
+            {
+                mgr.clearPrivateScene(false);
+                msg = "已清空当前地块的植物布置";
+            }
+            else if (action == "apply_manual")
+            {
+                std::vector<InRealmManualPlacement> mlist;
+                if (obj.if_contains("items") && obj.at("items").is_array())
+                {
+                    for (const auto& iv : obj.at("items").as_array())
+                    {
+                        if (!iv.is_object()) continue;
+                        const auto& io = iv.as_object();
+                        InRealmManualPlacement mp;
+                        if (auto* v = io.if_contains("plant_id"); v && v->is_string()) mp.plant_id = v->as_string().c_str();
+                        if (auto* v = io.if_contains("x"); v && v->is_number()) mp.x = static_cast<float>(v->to_number<double>());
+                        if (auto* v = io.if_contains("y"); v && v->is_number()) mp.y = static_cast<float>(v->to_number<double>());
+                        if (auto* v = io.if_contains("scale"); v && v->is_number()) mp.scale = static_cast<float>(v->to_number<double>());
+                        if (auto* v = io.if_contains("yaw_deg"); v && v->is_number()) mp.yaw_deg = static_cast<float>(v->to_number<double>());
+                        if (!mp.plant_id.empty()) mlist.push_back(std::move(mp));
+                    }
+                }
+                mgr.applyManualPlacements(mlist, true, msg);
+            }
+            else if (action == "save_private")
+            {
+                const std::string title = obj.if_contains("title") && obj.at("title").is_string()
+                    ? std::string(obj.at("title").as_string().c_str()) : "";
+                if (!title.empty())
+                {
+                    if (auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance())
+                    {
+                        bridge->handleChatCommand("/inrealm save_private " + title, 0);
+                        msg = "正在保存私人场景「" + title + "」...";
+                    }
+                }
+                else
+                {
+                    msg = "请输入场景名称";
+                }
+            }
+        }
+        catch (...)
+        {
+            msg = "请求解析失败";
+        }
+        out_body = buildPlantPackStateJson(msg);
+    }
+
     static std::string readHtmlFile()
     {
         std::vector<std::filesystem::path> candidates;
@@ -893,6 +1068,11 @@ private:
             sendHttp(cs, 200, "text/html; charset=utf-8", readPanelHtmlFile());
             return;
         }
+        if (method == "GET" && path == "/plant-pack")
+        {
+            sendHttp(cs, 200, "text/html; charset=utf-8", readPlantPackHtmlFile());
+            return;
+        }
 
         // Check ?token=... query param as fallback so <img src="/api/thumb/{uuid}?token=..."> works directly
         const std::string query = (qpos == std::string::npos) ? "" : raw_path.substr(qpos + 1);
@@ -994,6 +1174,28 @@ private:
         if (method == "POST" && path == "/api/cmd")
         {
             auto job = dispatchToMainThread(JobKind::PostPanelCmd, body);
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "GET" && path == "/api/plant-pack/state")
+        {
+            auto job = dispatchToMainThread(JobKind::GetPlantPackState, "");
+            if (!job->done)
+            {
+                sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");
+                return;
+            }
+            sendHttp(cs, job->response_status, "application/json; charset=utf-8", job->response_body);
+            return;
+        }
+        if (method == "POST" && path == "/api/plant-pack/action")
+        {
+            auto job = dispatchToMainThread(JobKind::PostPlantPackAction, body);
             if (!job->done)
             {
                 sendHttp(cs, 504, "application/json; charset=utf-8", R"({"error":"Main thread timeout"})");

@@ -68,6 +68,15 @@ struct InRealmPlantInstanceSpec
     std::array<float, 3> scale{1.0f, 1.0f, 1.0f};
 };
 
+struct InRealmManualPlacement
+{
+    std::string plant_id;
+    float x = 0.0f;
+    float y = 0.0f;
+    float scale = 1.0f;
+    float yaw_deg = 0.0f;
+};
+
 class InRealmPrivatePlantPackManager
 {
 public:
@@ -321,6 +330,55 @@ public:
         std::lock_guard<std::mutex> lk(mMutex);
         if (!force_refresh && !mCatalog.empty()) return true;
 
+        std::vector<InRealmPlantCatalogEntry> parsed;
+
+        // 1. Fetch custom Private Scene assets uploaded in Admin Console (7. Private 资产库)
+        {
+            std::vector<uint8_t> cloud_raw;
+            const std::string cloud_api = "https://inrealm2-api.onrender.com";
+            if (httpGetBytes(cloud_api + "/api/v1/inrealm/public/private-assets", cloud_raw) && !cloud_raw.empty())
+            {
+                try
+                {
+                    std::string cjson(cloud_raw.begin(), cloud_raw.end());
+                    auto cval = boost::json::parse(cjson);
+                    if (cval.is_object() && cval.as_object().if_contains("assets") && cval.as_object().at("assets").is_array())
+                    {
+                        for (const auto& av : cval.as_object().at("assets").as_array())
+                        {
+                            if (!av.is_object()) continue;
+                            const auto& ao = av.as_object();
+                            InRealmPlantCatalogEntry e;
+                            if (auto* v = ao.if_contains("id"); v && v->is_string()) e.id = v->as_string().c_str();
+                            if (auto* v = ao.if_contains("name"); v && v->is_string()) e.name = v->as_string().c_str();
+                            if (auto* v = ao.if_contains("category"); v && v->is_string()) e.biome = v->as_string().c_str();
+                            if (auto* v = ao.if_contains("layer"); v && v->is_string()) e.layer = v->as_string().c_str();
+                            if (auto* v = ao.if_contains("glb_url"); v && v->is_string())
+                            {
+                                std::string u = v->as_string().c_str();
+                                e.glb = (u.rfind("http", 0) == 0) ? u : (cloud_api + u);
+                            }
+                            if (auto* v = ao.if_contains("thumb_url"); v && v->is_string())
+                            {
+                                std::string u = v->as_string().c_str();
+                                if (!u.empty()) e.thumb = (u.rfind("http", 0) == 0) ? u : (cloud_api + u);
+                            }
+                            if (auto* v = ao.if_contains("min_spacing"); v && v->is_number()) e.min_spacing = static_cast<float>(v->to_number<double>());
+                            if (auto* v = ao.if_contains("scale_min"); v && v->is_number()) e.scale_min = static_cast<float>(v->to_number<double>());
+                            if (auto* v = ao.if_contains("scale_max"); v && v->is_number()) e.scale_max = static_cast<float>(v->to_number<double>());
+                            if (auto* v = ao.if_contains("sink"); v && v->is_number()) e.sink = static_cast<float>(v->to_number<double>());
+                            if (!e.id.empty() && !e.glb.empty())
+                            {
+                                parsed.push_back(std::move(e));
+                            }
+                        }
+                    }
+                }
+                catch (...) {}
+            }
+        }
+
+        // 2. Merge optional static plant_catalog.json entries if any
         std::vector<uint8_t> raw;
         const std::filesystem::path cache_cat = cacheRootDir() / "plant_catalog.json";
         const std::filesystem::path local_dev_cat("J:/inrealm2-workspace/p1/inrealm2-frontend/web/plant-pack/plant_catalog.json");
@@ -333,74 +391,67 @@ public:
         {
             // Disk cache hit
         }
+        else if (httpGetBytes(mBaseUrl + "plant_catalog.json", raw))
+        {
+            writeFileBytes(cache_cat, raw);
+        }
         else
         {
-            if (httpGetBytes(mBaseUrl + "plant_catalog.json", raw))
-            {
-                writeFileBytes(cache_cat, raw);
-            }
-            else if (!readFileBytes(local_dev_cat, raw) && !readFileBytes(cache_cat, raw))
-            {
-                return false;
-            }
+            readFileBytes(local_dev_cat, raw) || readFileBytes(cache_cat, raw);
         }
 
-        try
+        if (!raw.empty())
         {
-            std::string json_str(raw.begin(), raw.end());
-            auto val = boost::json::parse(json_str);
-            const auto& obj = val.as_object();
-            if (obj.if_contains("baseUrl") && obj.at("baseUrl").is_string())
+            try
             {
-                std::string u = std::string(obj.at("baseUrl").as_string().c_str());
-                if (!u.empty())
+                std::string json_str(raw.begin(), raw.end());
+                auto val = boost::json::parse(json_str);
+                const auto& obj = val.as_object();
+                if (obj.if_contains("baseUrl") && obj.at("baseUrl").is_string())
                 {
-                    if (u.back() != '/') u.push_back('/');
-                    mBaseUrl = u;
-                }
-            }
-            std::vector<InRealmPlantCatalogEntry> parsed;
-            if (obj.if_contains("plants") && obj.at("plants").is_array())
-            {
-                for (const auto& pv : obj.at("plants").as_array())
-                {
-                    if (!pv.is_object()) continue;
-                    const auto& po = pv.as_object();
-                    InRealmPlantCatalogEntry e;
-                    if (auto* v = po.if_contains("id"); v && v->is_string()) e.id = v->as_string().c_str();
-                    if (auto* v = po.if_contains("name"); v && v->is_string()) e.name = v->as_string().c_str();
-                    if (auto* v = po.if_contains("biome"); v && v->is_string()) e.biome = v->as_string().c_str();
-                    if (auto* v = po.if_contains("layer"); v && v->is_string()) e.layer = v->as_string().c_str();
-                    if (auto* v = po.if_contains("glb"); v && v->is_string()) e.glb = v->as_string().c_str();
-                    if (auto* v = po.if_contains("thumb"); v && v->is_string()) e.thumb = v->as_string().c_str();
-                    if (auto* v = po.if_contains("triangles"); v && v->is_number()) e.triangles = static_cast<int>(v->to_number<double>());
-                    if (auto* v = po.if_contains("minSpacing"); v && v->is_number()) e.min_spacing = static_cast<float>(v->to_number<double>());
-                    if (auto* v = po.if_contains("crownRadius"); v && v->is_number()) e.crown_radius = static_cast<float>(v->to_number<double>());
-                    if (auto* v = po.if_contains("maxTiltDeg"); v && v->is_number()) e.max_tilt_deg = static_cast<float>(v->to_number<double>());
-                    if (auto* v = po.if_contains("sink"); v && v->is_number()) e.sink = static_cast<float>(v->to_number<double>());
-                    if (auto* v = po.if_contains("scaleRange"); v && v->is_array() && v->as_array().size() >= 2)
+                    std::string u = std::string(obj.at("baseUrl").as_string().c_str());
+                    if (!u.empty())
                     {
-                        e.scale_min = static_cast<float>(v->as_array()[0].to_number<double>());
-                        e.scale_max = static_cast<float>(v->as_array()[1].to_number<double>());
-                    }
-                    if (!e.id.empty() && !e.glb.empty())
-                    {
-                        parsed.push_back(std::move(e));
+                        if (u.back() != '/') u.push_back('/');
+                        mBaseUrl = u;
                     }
                 }
+                if (obj.if_contains("plants") && obj.at("plants").is_array())
+                {
+                    for (const auto& pv : obj.at("plants").as_array())
+                    {
+                        if (!pv.is_object()) continue;
+                        const auto& po = pv.as_object();
+                        InRealmPlantCatalogEntry e;
+                        if (auto* v = po.if_contains("id"); v && v->is_string()) e.id = v->as_string().c_str();
+                        if (auto* v = po.if_contains("name"); v && v->is_string()) e.name = v->as_string().c_str();
+                        if (auto* v = po.if_contains("biome"); v && v->is_string()) e.biome = v->as_string().c_str();
+                        if (auto* v = po.if_contains("layer"); v && v->is_string()) e.layer = v->as_string().c_str();
+                        if (auto* v = po.if_contains("glb"); v && v->is_string()) e.glb = v->as_string().c_str();
+                        if (auto* v = po.if_contains("thumb"); v && v->is_string()) e.thumb = v->as_string().c_str();
+                        if (auto* v = po.if_contains("triangles"); v && v->is_number()) e.triangles = static_cast<int>(v->to_number<double>());
+                        if (auto* v = po.if_contains("minSpacing"); v && v->is_number()) e.min_spacing = static_cast<float>(v->to_number<double>());
+                        if (auto* v = po.if_contains("crownRadius"); v && v->is_number()) e.crown_radius = static_cast<float>(v->to_number<double>());
+                        if (auto* v = po.if_contains("maxTiltDeg"); v && v->is_number()) e.max_tilt_deg = static_cast<float>(v->to_number<double>());
+                        if (auto* v = po.if_contains("sink"); v && v->is_number()) e.sink = static_cast<float>(v->to_number<double>());
+                        if (auto* v = po.if_contains("scaleRange"); v && v->is_array() && v->as_array().size() >= 2)
+                        {
+                            e.scale_min = static_cast<float>(v->as_array()[0].to_number<double>());
+                            e.scale_max = static_cast<float>(v->as_array()[1].to_number<double>());
+                        }
+                        if (!e.id.empty() && !e.glb.empty())
+                        {
+                            parsed.push_back(std::move(e));
+                        }
+                    }
+                }
             }
-            if (!parsed.empty())
-            {
-                mCatalog = std::move(parsed);
-                loadAvatarBindingLocked();
-                return true;
-            }
+            catch (...) {}
         }
-        catch (...)
-        {
-            return false;
-        }
-        return false;
+
+        mCatalog = std::move(parsed);
+        loadAvatarBindingLocked();
+        return true;
     }
 
     std::vector<InRealmPlantCatalogEntry> catalog() const
@@ -529,13 +580,42 @@ public:
         return false;
     }
 
-    bool loadPlantGlbBytes(const std::string& rel_glb, std::vector<uint8_t>& out_bytes) const
+    bool loadPlantGlbBytes(const std::string& rel_glb, std::vector<uint8_t>& out_bytes, std::string* out_local_path = nullptr) const
     {
+        if (rel_glb.rfind("http://", 0) == 0 || rel_glb.rfind("https://", 0) == 0)
+        {
+            std::string safe_name = rel_glb;
+            for (char& c : safe_name)
+            {
+                if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+            }
+            const std::filesystem::path cached = cacheRootDir() / "cloud_assets" / (safe_name + ".glb");
+            if (readFileBytes(cached, out_bytes))
+            {
+                if (out_local_path) *out_local_path = cached.string();
+                return true;
+            }
+            if (httpGetBytes(rel_glb, out_bytes))
+            {
+                writeFileBytes(cached, out_bytes);
+                if (out_local_path) *out_local_path = cached.string();
+                return true;
+            }
+            return false;
+        }
         const std::filesystem::path local_dev = std::filesystem::path("J:/inrealm2-workspace/p1/inrealm2-frontend/web/plant-pack") / rel_glb;
-        if (readFileBytes(local_dev, out_bytes)) return true;
+        if (readFileBytes(local_dev, out_bytes))
+        {
+            if (out_local_path) *out_local_path = local_dev.string();
+            return true;
+        }
 
         const std::filesystem::path cached = cacheRootDir() / rel_glb;
-        if (readFileBytes(cached, out_bytes)) return true;
+        if (readFileBytes(cached, out_bytes))
+        {
+            if (out_local_path) *out_local_path = cached.string();
+            return true;
+        }
 
         std::string url;
         {
@@ -545,6 +625,7 @@ public:
         if (httpGetBytes(url, out_bytes))
         {
             writeFileBytes(cached, out_bytes);
+            if (out_local_path) *out_local_path = cached.string();
             return true;
         }
         return false;
@@ -611,7 +692,9 @@ public:
         const float base_z = std::max(av_pos.mV[VZ] - 0.8f, 20.0f);
 
         auto anchor = builder.anchorPosition();
-        if (anchor[0] == 0.0f && anchor[1] == 0.0f && anchor[2] == 0.0f)
+        const bool anchor_unset = (anchor[0] == 0.0f && anchor[1] == 0.0f && anchor[2] == 0.0f);
+        const bool anchor_too_far_z = std::fabs(anchor[2] - base_z) > 35.0f;
+        if (anchor_unset || anchor_too_far_z)
         {
             anchor = {cx, cy, base_z};
             builder.setAnchorPosition(anchor);
@@ -684,8 +767,8 @@ public:
             return false;
         };
 
-        // 3-layer ecological ordering: tree -> shrub -> grass
-        const std::array<std::string, 3> layer_order = {"tree", "shrub", "grass"};
+        // 4-layer ecological ordering: tree -> rock -> shrub -> grass
+        const std::array<std::string, 4> layer_order = {"tree", "rock", "shrub", "grass"};
         int inst_seq = 0;
 
         for (const auto& layer_name : layer_order)
@@ -726,17 +809,17 @@ public:
 
                     if (inHouse(wx, wy, house_pad)) continue;
 
-                    // Sample real surface Z (GLB island terrain first, then SL terrain fallback)
+                    // Sample real surface Z (GLB island terrain near avatar altitude first, then SL terrain only when near ground)
                     float wz = base_z;
                     float glb_z = 0.0f;
-                    if (builder.sampleGlbSurfaceHeight(wx, wy, glb_z))
+                    if (builder.sampleGlbSurfaceHeight(wx, wy, glb_z) && std::fabs(glb_z - base_z) <= 35.0f)
                     {
                         wz = glb_z;
                     }
                     else
                     {
                         const float land_z = reg->getLand().resolveHeightRegion(LLVector3(wx, wy, 0.0f));
-                        if (land_z > 0.1f) wz = land_z;
+                        if (land_z > 0.1f && std::fabs(land_z - base_z) <= 20.0f) wz = land_z;
                     }
 
                     if (wz <= water_z + 0.55f) continue;
@@ -913,6 +996,299 @@ public:
         }
 
         out_msg = "已布置 " + std::to_string(loaded_ok) + " 棵植物到 " + cur_reg + " #" + std::to_string(cur_pid) + " (Seed #" + std::to_string(cur_seed) + ")";
+        return loaded_ok > 0;
+    }
+
+    // Build top-down Parcel Terrain + Houses + Avatar + Placed Instances JSON for Web Drag-and-Drop Map
+    boost::json::object buildParcelMapJson()
+    {
+        boost::json::object out;
+        LLViewerRegion* reg = gAgent.getRegion();
+        LLParcel* par = LLViewerParcelMgr::getInstance() ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
+        if (!reg || !par)
+        {
+            out["available"] = false;
+            return out;
+        }
+        out["available"] = true;
+        out["region"] = reg->getName();
+        out["parcel_id"] = static_cast<int64_t>(par->getLocalID());
+
+        const LLVector3 pmin = par->getAABBMin();
+        const LLVector3 pmax = par->getAABBMax();
+        const LLVector3 av = gAgent.getPositionAgent();
+        const float water_z = reg->getWaterHeight();
+        const float base_z = std::max(av.mV[VZ] - 0.8f, 20.0f);
+
+        boost::json::object bounds;
+        bounds["min_x"] = pmin.mV[VX];
+        bounds["max_x"] = pmax.mV[VX];
+        bounds["min_y"] = pmin.mV[VY];
+        bounds["max_y"] = pmax.mV[VY];
+        bounds["water_z"] = water_z;
+        out["bounds"] = std::move(bounds);
+
+        boost::json::object avatar;
+        avatar["x"] = av.mV[VX];
+        avatar["y"] = av.mV[VY];
+        avatar["z"] = av.mV[VZ];
+        out["avatar"] = std::move(avatar);
+
+        // Sample 24x24 terrain height grid across parcel
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        auto& builder = bridge->sceneBuilder();
+        const int cols = 24, rows = 24;
+        const float span_x = std::max(1.0f, pmax.mV[VX] - pmin.mV[VX]);
+        const float span_y = std::max(1.0f, pmax.mV[VY] - pmin.mV[VY]);
+        float min_z = 1e9f, max_z = -1e9f;
+        boost::json::array heights;
+        for (int r = 0; r < rows; ++r)
+        {
+            const float wy = pmin.mV[VY] + (static_cast<float>(r) + 0.5f) / static_cast<float>(rows) * span_y;
+            for (int c = 0; c < cols; ++c)
+            {
+                const float wx = pmin.mV[VX] + (static_cast<float>(c) + 0.5f) / static_cast<float>(cols) * span_x;
+                float wz = base_z;
+                float glb_z = 0.0f;
+                if (builder.sampleGlbSurfaceHeight(wx, wy, glb_z) && std::fabs(glb_z - base_z) <= 35.0f)
+                {
+                    wz = glb_z;
+                }
+                else
+                {
+                    const float lz = reg->getLand().resolveHeightRegion(LLVector3(wx, wy, 0.0f));
+                    if (lz > 0.1f && std::fabs(lz - base_z) <= 20.0f) wz = lz;
+                }
+                if (wz < min_z) min_z = wz;
+                if (wz > max_z) max_z = wz;
+                heights.push_back(std::round(wz * 100.0) / 100.0);
+            }
+        }
+        boost::json::object terrain;
+        terrain["cols"] = cols;
+        terrain["rows"] = rows;
+        terrain["min_z"] = min_z;
+        terrain["max_z"] = max_z;
+        terrain["heights"] = std::move(heights);
+        out["terrain"] = std::move(terrain);
+
+        // SL building/house footprints (full linkset AABB near avatar altitude, in region coords)
+        const LLVector3 av_reg = reg->getPosRegionFromAgent(av);
+        boost::json::array houses;
+        const S32 num_objs = gObjectList.getNumObjects();
+        for (S32 i = 0; i < num_objs && houses.size() < 64; ++i)
+        {
+            LLViewerObject* obj = gObjectList.getObject(i);
+            if (!obj || obj->isDead() || obj->isAvatar() || obj->isAttachment()) continue;
+            if (!obj->isRootEdit()) continue;
+            if (obj->getRegion() != reg) continue;
+
+            float bx_min = 1e9f, bx_max = -1e9f;
+            float by_min = 1e9f, by_max = -1e9f;
+            float bz_min = 1e9f, bz_max = -1e9f;
+            bool any_near = false;
+
+            auto accumPart = [&](const LLViewerObject* part) {
+                if (!part || part->isDead() || part->isAvatar() || part->isAttachment()) return;
+                const LLVector3 p = reg->getPosRegionFromAgent(part->getPositionAgent());
+                const LLVector3 s = part->getScale();
+                if (std::fabs(p.mV[VZ] - av_reg.mV[VZ]) > 40.0f) return;
+                // Account for rotation on XY footprint
+                const LLQuaternion q = part->getRotationRegion();
+                const LLVector3 ax = LLVector3(s.mV[VX] * 0.5f, 0.0f, 0.0f) * q;
+                const LLVector3 ay = LLVector3(0.0f, s.mV[VY] * 0.5f, 0.0f) * q;
+                const LLVector3 az = LLVector3(0.0f, 0.0f, s.mV[VZ] * 0.5f) * q;
+                const float hx = std::fabs(ax.mV[VX]) + std::fabs(ay.mV[VX]) + std::fabs(az.mV[VX]);
+                const float hy = std::fabs(ax.mV[VY]) + std::fabs(ay.mV[VY]) + std::fabs(az.mV[VY]);
+                const float hz = std::fabs(ax.mV[VZ]) + std::fabs(ay.mV[VZ]) + std::fabs(az.mV[VZ]);
+                bx_min = std::min(bx_min, p.mV[VX] - hx);
+                bx_max = std::max(bx_max, p.mV[VX] + hx);
+                by_min = std::min(by_min, p.mV[VY] - hy);
+                by_max = std::max(by_max, p.mV[VY] + hy);
+                bz_min = std::min(bz_min, p.mV[VZ] - hz);
+                bz_max = std::max(bz_max, p.mV[VZ] + hz);
+                any_near = true;
+            };
+
+            accumPart(obj);
+            for (const auto& child_ptr : obj->getChildren())
+            {
+                accumPart(child_ptr.get());
+            }
+            if (!any_near) continue;
+            // Must overlap this parcel
+            if (bx_max < pmin.mV[VX] || bx_min > pmax.mV[VX] ||
+                by_max < pmin.mV[VY] || by_min > pmax.mV[VY]) continue;
+            const float dx = bx_max - bx_min;
+            const float dy = by_max - by_min;
+            const float dz = bz_max - bz_min;
+            // Skip tiny props (<2m) and giant full-sim surround megaprims (>120m)
+            if (dx >= 2.0f && dy >= 2.0f && dz >= 0.25f && dx <= 120.0f && dy <= 120.0f)
+            {
+                boost::json::object hb;
+                hb["min_x"] = std::max(bx_min, pmin.mV[VX]);
+                hb["max_x"] = std::min(bx_max, pmax.mV[VX]);
+                hb["min_y"] = std::max(by_min, pmin.mV[VY]);
+                hb["max_y"] = std::min(by_max, pmax.mV[VY]);
+                hb["kind"] = (dz >= 1.6f) ? "house" : "platform";
+                houses.push_back(std::move(hb));
+            }
+        }
+        out["houses"] = std::move(houses);
+
+        // Current manually placed items
+        boost::json::array placed;
+        {
+            std::lock_guard<std::mutex> lk(mMutex);
+            for (const auto& mp : mLastManualPlacements)
+            {
+                boost::json::object jo;
+                jo["plant_id"] = mp.plant_id;
+                jo["x"] = mp.x;
+                jo["y"] = mp.y;
+                jo["scale"] = mp.scale;
+                jo["yaw_deg"] = mp.yaw_deg;
+                placed.push_back(std::move(jo));
+            }
+        }
+        out["placed"] = std::move(placed);
+        return out;
+    }
+
+    // Apply exact drag-and-drop manual placements from Web Parcel Map directly into SL 3D scene!
+    bool applyManualPlacements(const std::vector<InRealmManualPlacement>& items, bool allow_change_parcel, std::string& out_msg)
+    {
+        if (mCatalog.empty()) loadCatalog(false);
+        LLViewerRegion* reg = gAgent.getRegion();
+        LLParcel* par = LLViewerParcelMgr::getInstance() ? LLViewerParcelMgr::getInstance()->getAgentParcel() : nullptr;
+        if (!reg || !par)
+        {
+            out_msg = "当前不在有效 SL 地块内";
+            return false;
+        }
+        const std::string cur_reg = reg->getName();
+        const int32_t cur_pid = par->getLocalID();
+
+        auto* bridge = hybridworld::inrealm::InRealmSlHostBridge::getInstance();
+        auto& builder = bridge->sceneBuilder();
+
+        if (items.empty())
+        {
+            {
+                std::lock_guard<std::mutex> lk(mMutex);
+                mLastManualPlacements.clear();
+            }
+            clearPrivateScene(false);
+            out_msg = "已清空地图上的所有布置";
+            return true;
+        }
+
+        const LLVector3 av_pos = gAgent.getPositionAgent();
+        const LLVector3 pmin = par->getAABBMin();
+        const LLVector3 pmax = par->getAABBMax();
+        const float cx = (pmin.mV[VX] + pmax.mV[VX]) * 0.5f;
+        const float cy = (pmin.mV[VY] + pmax.mV[VY]) * 0.5f;
+        const float base_z = std::max(av_pos.mV[VZ] - 0.8f, 20.0f);
+
+        auto anchor = builder.anchorPosition();
+        const bool anchor_unset = (anchor[0] == 0.0f && anchor[1] == 0.0f && anchor[2] == 0.0f);
+        const bool anchor_too_far_z = std::fabs(anchor[2] - base_z) > 35.0f;
+        if (anchor_unset || anchor_too_far_z)
+        {
+            anchor = {cx, cy, base_z};
+            builder.setAnchorPosition(anchor);
+        }
+        bridge->enableInRealmModeManually();
+
+        const float wy_rad = builder.worldYawRad();
+        const float cw = std::cos(-wy_rad);
+        const float sw = std::sin(-wy_rad);
+
+        std::unordered_map<std::string, InRealmPlantCatalogEntry> by_id;
+        {
+            std::lock_guard<std::mutex> lk(mMutex);
+            for (const auto& c : mCatalog) by_id[c.id] = c;
+        }
+
+        std::vector<InRealmPlantInstanceSpec> instances;
+        std::map<std::string, int> counts_map;
+        int seq = 0;
+        for (const auto& mp : items)
+        {
+            if (seq >= 60) break;
+            auto it = by_id.find(mp.plant_id);
+            if (it == by_id.end()) continue;
+            const auto& plant = it->second;
+
+            float wz = base_z;
+            float glb_z = 0.0f;
+            if (builder.sampleGlbSurfaceHeight(mp.x, mp.y, glb_z) && std::fabs(glb_z - base_z) <= 35.0f)
+            {
+                wz = glb_z;
+            }
+            else
+            {
+                const float lz = reg->getLand().resolveHeightRegion(LLVector3(mp.x, mp.y, 0.0f));
+                if (lz > 0.1f && std::fabs(lz - base_z) <= 20.0f) wz = lz;
+            }
+
+            const float rx = mp.x - anchor[0];
+            const float ry = mp.y - anchor[1];
+            const float rel_x = rx * cw - ry * sw;
+            const float rel_y = rx * sw + ry * cw;
+            const float rel_z = (wz - plant.sink) - anchor[2];
+
+            const float yaw = mp.yaw_deg * 3.14159265f / 180.0f;
+            std::array<float, 4> quat = {0.0f, 0.0f, std::sin(yaw * 0.5f), std::cos(yaw * 0.5f)};
+            const float scl = std::clamp(mp.scale, 0.25f, 4.0f);
+
+            InRealmPlantInstanceSpec inst;
+            inst.id = "plantpack:" + std::to_string(++seq) + ":" + plant.id;
+            inst.plant_id = plant.id;
+            inst.name = "[植物] " + plant.name;
+            inst.glb = plant.glb;
+            inst.rel_pos = {rel_x, rel_y, rel_z};
+            inst.quat_xyzw = quat;
+            inst.scale = {scl, scl, scl};
+            instances.push_back(std::move(inst));
+            counts_map[plant.id]++;
+        }
+
+        hybridworld::inrealm::clearInRealmPlantPackModels(builder);
+        std::unordered_map<std::string, std::pair<std::vector<uint8_t>, std::string>> glb_cache;
+        int loaded_ok = 0;
+        for (const auto& inst : instances)
+        {
+            auto it = glb_cache.find(inst.plant_id);
+            if (it == glb_cache.end())
+            {
+                std::vector<uint8_t> bytes;
+                std::string local_path;
+                if (loadPlantGlbBytes(inst.glb, bytes, &local_path))
+                    it = glb_cache.emplace(inst.plant_id, std::make_pair(std::move(bytes), std::move(local_path))).first;
+                else
+                    it = glb_cache.emplace(inst.plant_id, std::make_pair(std::vector<uint8_t>{}, std::string{})).first;
+            }
+            if (it->second.first.empty()) continue;
+            std::string err;
+            const std::string asset_ref = !it->second.second.empty() ? it->second.second : ("plantpack:" + inst.plant_id);
+            if (builder.loadCloudModel(inst.id, inst.name, asset_ref,
+                                       it->second.first, inst.rel_pos, inst.quat_xyzw, inst.scale, err))
+            {
+                ++loaded_ok;
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(mMutex);
+            mLastManualPlacements = items;
+            mSelectedQty = counts_map;
+            mBoundRegion = cur_reg;
+            mBoundParcelId = cur_pid;
+            saveAvatarBindingLocked(instances);
+        }
+
+        out_msg = "已按地形图位置实时同步 " + std::to_string(loaded_ok) + " 件资产到 SL 3D 场景";
         return loaded_ok > 0;
     }
 
@@ -1094,6 +1470,7 @@ private:
     mutable std::mutex mMutex;
     std::string mBaseUrl = "https://inrealm.cc/plant-pack/";
     std::vector<InRealmPlantCatalogEntry> mCatalog;
+    std::vector<InRealmManualPlacement> mLastManualPlacements;
     std::map<std::string, int> mSelectedQty;
     std::string mDensity = "medium";
     bool mFoundationPlanting = true;

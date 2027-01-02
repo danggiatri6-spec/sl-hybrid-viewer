@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="548"
+ layout="topleft"
+ name="inrealm_camera_dock"
+ save_rect="false"
+ title="滤镜 · 相机"
+ width="176">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="10" name="txt_camera_aspect_label" text_color="0.98 0.82 0.42 1" top="8" width="156">画幅: 16:9</text>
+    <button height="22" label="换画幅" label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_cam_switch_aspect" top="28" width="76">
+        <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_visual" />
+    </button>
+    <button height="22" image_color="0.55 0.28 0.24 1" label="退出相机" label_color="0.98 0.94 0.90 1" layout="topleft" left="90" name="btn_cam_exit" top="28" width="76">
+        <button.commit_callback function="InRealm.CameraClose" />
+    </button>
+
+    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="10" name="lbl_filters" text_color="0.95 0.92 0.86 1" top="58" width="156">滤镜选项</text>
+    <button height="23" label="原图  None"   label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_none"  top="76"  width="156"><button.commit_callback function="InRealm.Filter" parameter="none" /></button>
+    <button height="23" label="漫画  Manga"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_manga" top="102" width="156"><button.commit_callback function="InRealm.Filter" parameter="manga" /></button>
+    <button height="23" label="水墨  InkBW"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_inkbw" top="128" width="156"><button.commit_callback function="InRealm.Filter" parameter="inkbw" /></button>
+    <button height="23" label="动漫  Anime"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_anime" top="154" width="156"><button.commit_callback function="InRealm.Filter" parameter="anime" /></button>
+    <button height="23" label="半写实 Semi"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_semi"  top="180" width="156"><button.commit_callback function="InRealm.Filter" parameter="semi" /></button>
+    <button height="23" label="赛博  Cyber"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_cyber" top="206" width="156"><button.commit_callback function="InRealm.Filter" parameter="cyberpunk" /></button>
+    <button height="23" label="梦幻  Dream"  label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_dream" top="232" width="156"><button.commit_callback function="InRealm.Filter" parameter="dream" /></button>
+    <button height="23" label="暗调  Dark"   label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="btn_filter_dark"  top="258" width="156"><button.commit_callback function="InRealm.Filter" parameter="dark" /></button>
+
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.78" label="强度" label_width="34" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="slider_inrealm_filter_str" show_text="true" top="288" width="156"><slider.commit_callback function="InRealm.Slider" parameter="filter_strength" /></slider>
+
+    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="10" name="portrait_header" text_color="0.95 0.92 0.86 1" top="316" width="156">镜头与补光</text>
+    <combo_box follows="left|top" height="22" layout="topleft" left="10" name="inrealm_portrait_lens" top="334" width="156">
+        <combo_box.item label="广角 (24mm)" value="0" />
+        <combo_box.item label="50mm 自然人像" value="1" />
+        <combo_box.item label="85mm 黄金焦段" value="2" />
+        <combo_box.item label="135mm 电影压缩" value="3" />
+        <combo_box.commit_callback function="InRealm.PortraitLens" />
+    </combo_box>
+    <check_box follows="left|top" height="18" initial_value="true" label="近景自动防畸变" layout="topleft" left="10" name="inrealm_auto_closeup" text_color="0.90 0.86 0.78 1" top="360" width="156">
+        <check_box.commit_callback function="InRealm.PortraitAutoCloseup" />
+    </check_box>
+    <combo_box follows="left|top" height="22" layout="topleft" left="10" name="inrealm_face_light_mode" top="382" width="156">
+        <combo_box.item label="脸部补光: 关" value="0" />
+        <combo_box.item label="脸部补光: 自然" value="1" />
+        <combo_box.item label="脸部补光: 影棚" value="2" />
+        <combo_box.item label="脸部补光: 电影" value="3" />
+        <combo_box.commit_callback function="InRealm.FaceLightMode" />
+    </combo_box>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.65" label="补光" label_width="34" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="inrealm_face_light_intensity" show_text="true" top="410" width="156"><slider.commit_callback function="InRealm.FaceLightIntensity" /></slider>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="色温" label_width="34" layout="topleft" left="10" max_val="1.0" min_val="-1.0" name="inrealm_face_light_temp" show_text="true" top="432" width="156"><slider.commit_callback function="InRealm.FaceLightTemp" /></slider>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.55" label="轮廓" label_width="34" layout="topleft" left="10" max_val="1.0" min_val="0.0" name="inrealm_face_light_rim" show_text="true" top="454" width="156"><slider.commit_callback function="InRealm.FaceLightRim" /></slider>
+
+    <button follows="left|top" height="24" label="对焦自己" label_color="0.94 0.90 0.84 1" layout="topleft" left="10" name="inrealm_portrait_reset_target" top="480" width="76">
+        <button.commit_callback function="InRealm.PortraitResetTarget" />
+    </button>
+    <button follows="left|top" height="24" image_color="1.0 0.70 0.18 1" label="拍照" label_color="0.98 0.96 0.92 1" layout="topleft" left="90" name="btn_camera_snapshot" top="480" width="76">
+        <button.commit_callback function="InRealm.CameraSnapshot" />
+    </button>
+</floater>

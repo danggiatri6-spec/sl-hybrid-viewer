@@ -3,7 +3,7 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="250"
+ height="216"
  layout="topleft"
  name="inrealm_tools"
  save_rect="true"
@@ -12,18 +12,15 @@
     <button height="28" label="区域搜索 (SL / GLB)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_area" top="14" width="276">
         <button.commit_callback function="InRealm.OpenAreaSearch" />
     </button>
-    <button height="28" label="私人植物布景 (Plant Pack)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_plant" top="48" width="276">
-        <button.commit_callback function="InRealm.OpenPlantPack" />
-    </button>
-    <button height="28" label="Marketplace 库存（按需 Web）" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_mp" top="82" width="276">
+    <button height="28" label="库存展示" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_mp" top="48" width="276">
         <button.commit_callback function="InRealm.OpenMarketplaceInventory" />
     </button>
-    <button height="28" label="InRealm 库存 (0-LI)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_inv" top="116" width="276">
-        <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_inventory" />
+    <button height="28" label="手机串流 (InRealm Stream)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_tool_mobile_stream" top="82" width="276">
+        <button.commit_callback function="InRealm.LaunchStreamGui" />
     </button>
-    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="12" name="lbl_inrealm_key" text_color="0.85 0.78 0.66 1" top="162" width="276">Access Key（自动同步，仅异常时粘贴）</text>
-    <line_editor follows="left|top" height="22" is_password="true" label="Paste Access Key" layout="topleft" left="12" max_length_bytes="256" name="input_inrealm_viewer_secret" top="182" width="212" />
-    <button height="22" label="保存" label_color="0.94 0.90 0.84 1" layout="topleft" left="230" name="btn_save_inrealm_secret" top="182" width="58">
+    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="12" name="lbl_inrealm_key" text_color="0.85 0.78 0.66 1" top="128" width="276">Access Key（自动同步，仅异常时粘贴）</text>
+    <line_editor follows="left|top" height="22" is_password="true" label="Paste Access Key" layout="topleft" left="12" max_length_bytes="256" name="input_inrealm_viewer_secret" top="148" width="212" />
+    <button height="22" label="保存" label_color="0.94 0.90 0.84 1" layout="topleft" left="230" name="btn_save_inrealm_secret" top="148" width="58">
         <button.commit_callback function="InRealm.SaveAccessKey" />
     </button>
 </floater>

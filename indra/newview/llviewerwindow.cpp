@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llviewerwindow.h"
+#include "inrealm/inrealm_ai_guide_overlay.h"
 
 
 // system library includes
@@ -2995,6 +2996,9 @@ void LLViewerWindow::draw()
             LLUI::popMatrix();
         }
 
+        // Draw InRealm AI virtual cursor & control highlight overlay on top of all UI.
+        inrealm::InRealmAiGuideOverlay::getInstance()->draw();
+
 
         if( gShowOverlayTitle && !mOverlayTitle.empty() )
         {
@@ -3078,6 +3082,12 @@ bool LLViewerWindow::handleKeyUp(KEY key, MASK mask)
 // Takes a single keydown event, usually when UI is visible
 bool LLViewerWindow::handleKey(KEY key, MASK mask)
 {
+    if (key == KEY_ESCAPE && inrealm::InRealmAiGuideOverlay::getInstance()->isActive())
+    {
+        inrealm::InRealmAiGuideOverlay::getInstance()->stop();
+        return true;
+    }
+
     // hide tooltips on keypress
     LLToolTipMgr::instance().blockToolTips();
 

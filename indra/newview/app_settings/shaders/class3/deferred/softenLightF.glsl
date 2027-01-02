@@ -84,6 +84,12 @@ uniform int cube_snapshot;
 
 uniform float sky_hdr_scale;
 
+uniform vec4 u_inrealm_key_light;
+uniform vec4 u_inrealm_fill_light;
+uniform vec4 u_inrealm_rim_light;
+uniform vec4 u_inrealm_light_tint;
+uniform vec4 u_inrealm_head_pos_view;
+
 void calcHalfVectors(vec3 lv, vec3 n, vec3 v, out vec3 h, out vec3 l, out float nh, out float nl, out float nv, out float vh, out float lightDist);
 void calcDiffuseSpecular(vec3 baseColor, float metallic, inout vec3 diffuseColor, inout vec3 specularColor);
 
@@ -274,6 +280,54 @@ void main()
             applyLegacyEnv(color, legacyenv, spec, pos.xyz, gb.normal, envIntensity);
         }
    }
+
+    // Soft daylight hemisphere fill so SL avatars & objects match InRealm's bright open sky even outside Camera mode
+    if (sun_up_factor == 1 && !GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_HAS_HDRI) && !GET_GBUFFER_FLAG(gb.gbufferFlag, GBUFFER_FLAG_SKIP_ATMOS))
+    {
+        float day_lum = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float shadow_lift = mix(0.54, 0.10, smoothstep(0.04, 0.85, day_lum));
+        vec3 ir_N0 = normalize(gb.normal);
+        vec3 ir_V0 = normalize(-pos.xyz);
+        float front_wrap = max(dot(ir_N0, ir_V0), 0.0) * 0.35 + 0.65;
+        float hemi = ir_N0.y * 0.22 + 0.78;
+        // Subtle warm-peachy studio fill tint so skin looks luminous and healthy, never grey/muddy
+        vec3 sky_fill_col = mix(vec3(1.04, 0.99, 0.97), sunlit_linear, 0.22);
+        color.rgb += max(baseColor.rgb, vec3(0.05)) * sky_fill_col * (shadow_lift * hemi * front_wrap);
+    }
+
+    // InRealm 3-point beauty portrait lighting with real-time auto-metering (works on mesh heads, PBR bodies, hair & system avatars)
+    if (u_inrealm_light_tint.a > 0.01 && u_inrealm_head_pos_view.w > 0.1)
+    {
+        float head_dist = length(pos.xyz - u_inrealm_head_pos_view.xyz);
+        float falloff = smoothstep(u_inrealm_head_pos_view.w, 0.35, head_dist);
+        if (falloff > 0.001)
+        {
+            vec3 ir_N = normalize(gb.normal);
+            vec3 ir_V = normalize(-pos.xyz);
+            // Soft beauty-dish wrap lighting (eliminates harsh nose/under-eye shadows)
+            float key_ndl  = pow(clamp(dot(ir_N, normalize(u_inrealm_key_light.xyz))  * 0.5 + 0.5, 0.0, 1.0), 0.78);
+            float fill_ndl = pow(clamp(dot(ir_N, normalize(u_inrealm_fill_light.xyz)) * 0.5 + 0.5, 0.0, 1.0), 0.82);
+            float cam_soft = pow(max(dot(ir_N, ir_V), 0.0), 0.75) * 0.35;
+            float fresnel  = pow(1.0 - max(dot(ir_N, ir_V), 0.0), 2.3);
+            float rim_ndl  = max(dot(ir_N, normalize(u_inrealm_rim_light.xyz)), 0.0);
+
+            // Real-time auto-metering: strongly lift dark/backlit faces, gently back off when already bright so highlights never blow out
+            float current_lum = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float auto_meter_gain = mix(2.3, 0.42, smoothstep(0.06, 0.90, current_lum));
+
+            float key_fill_sum = (key_ndl * u_inrealm_key_light.w + fill_ndl * u_inrealm_fill_light.w + cam_soft * u_inrealm_key_light.w) * auto_meter_gain;
+            float rim_sum      = fresnel * (0.45 + 0.55 * rim_ndl) * u_inrealm_rim_light.w;
+
+            // Warm-peachy subsurface skin bias + user color temperature control
+            vec3 beauty_bias = vec3(1.05, 0.99, 0.96);
+            vec3 hdr_tint = pow(max(u_inrealm_light_tint.rgb, vec3(0.01)), vec3(2.8)) * beauty_bias;
+            vec3 face_albedo = max(baseColor.rgb, vec3(0.14));
+
+            float master = u_inrealm_light_tint.a * falloff;
+            color.rgb += face_albedo * hdr_tint * (key_fill_sum * 2.6) * master;
+            color.rgb += hdr_tint * (rim_sum * 2.2) * master;
+        }
+    }
 
     //color.r = classic_mode > 0 ? 1.0 : 0.0;
     float final_scale = 1;

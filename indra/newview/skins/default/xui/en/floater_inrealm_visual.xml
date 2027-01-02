@@ -3,44 +3,40 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="300"
+ height="252"
  layout="topleft"
  name="inrealm_visual"
  save_rect="true"
- title="人像 / 世界滤镜"
- width="320">
-    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="12" name="portrait_header" text_color="0.95 0.92 0.86 1" top="12" width="296">人像光学与自动补光</text>
-    <combo_box follows="left|top" height="22" layout="topleft" left="12" name="inrealm_portrait_lens" top="32" width="146">
-        <combo_box.item label="默认广角 (24mm)" value="0" />
-        <combo_box.item label="50mm 自然人像" value="1" />
-        <combo_box.item label="85mm 黄金焦段" value="2" />
-        <combo_box.item label="135mm 电影压缩" value="3" />
-        <combo_box.commit_callback function="InRealm.PortraitLens" />
-    </combo_box>
-    <check_box follows="left|top" height="18" initial_value="true" label="近景自动防畸变" layout="topleft" left="168" name="inrealm_auto_closeup" text_color="0.90 0.86 0.78 1" top="34" width="140">
-        <check_box.commit_callback function="InRealm.PortraitAutoCloseup" />
-    </check_box>
-    <combo_box follows="left|top" height="22" layout="topleft" left="12" name="inrealm_face_light_mode" top="62" width="146">
-        <combo_box.item label="脸部补光: 关" value="0" />
-        <combo_box.item label="脸部补光: 自然" value="1" />
-        <combo_box.item label="脸部补光: 影棚" value="2" />
-        <combo_box.item label="脸部补光: 电影" value="3" />
-        <combo_box.commit_callback function="InRealm.FaceLightMode" />
-    </combo_box>
-    <button follows="left|top" height="22" label="锁定自己" label_color="0.94 0.90 0.84 1" layout="topleft" left="168" name="inrealm_portrait_reset_target" top="62" width="140">
-        <button.commit_callback function="InRealm.PortraitResetTarget" />
+ title="相机 · 选择画幅"
+ width="264">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_cam_aspect_title" text_color="0.95 0.92 0.86 1" top="12" width="240">选择画幅（选中后自动展开取景框）</text>
+
+    <button height="30" label="16:9 横屏" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_aspect_16_9" top="36" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="16:9" />
     </button>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.65" label="补光强度" label_width="82" layout="topleft" left="12" max_val="1.0" min_val="0.0" name="inrealm_face_light_intensity" show_text="true" top="92" width="296"><slider.commit_callback function="InRealm.FaceLightIntensity" /></slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="0.00" label="色温冷暖" label_width="82" layout="topleft" left="12" max_val="1.0" min_val="-1.0" name="inrealm_face_light_temp" show_text="true" top="116" width="296"><slider.commit_callback function="InRealm.FaceLightTemp" /></slider>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.55" label="轮廓光" label_width="82" layout="topleft" left="12" max_val="1.0" min_val="0.0" name="inrealm_face_light_rim" show_text="true" top="140" width="296"><slider.commit_callback function="InRealm.FaceLightRim" /></slider>
-    <text follows="left|top" font="SansSerifBold" height="14" layout="topleft" left="12" name="lbl_filters" text_color="0.95 0.92 0.86 1" top="168" width="296">世界滤镜（仅本地预览）</text>
-    <button height="22" label="None"  label_color="0.94 0.90 0.84 1" layout="topleft" left="12"  name="btn_filter_none"  top="188" width="71"><button.commit_callback function="InRealm.Filter" parameter="none" /></button>
-    <button height="22" label="Manga" label_color="0.94 0.90 0.84 1" layout="topleft" left="87"  name="btn_filter_manga" top="188" width="71"><button.commit_callback function="InRealm.Filter" parameter="manga" /></button>
-    <button height="22" label="InkBW" label_color="0.94 0.90 0.84 1" layout="topleft" left="162" name="btn_filter_inkbw" top="188" width="71"><button.commit_callback function="InRealm.Filter" parameter="inkbw" /></button>
-    <button height="22" label="Anime" label_color="0.94 0.90 0.84 1" layout="topleft" left="237" name="btn_filter_anime" top="188" width="71"><button.commit_callback function="InRealm.Filter" parameter="anime" /></button>
-    <button height="22" label="Semi"  label_color="0.94 0.90 0.84 1" layout="topleft" left="12"  name="btn_filter_semi"  top="214" width="71"><button.commit_callback function="InRealm.Filter" parameter="semi" /></button>
-    <button height="22" label="Cyber" label_color="0.94 0.90 0.84 1" layout="topleft" left="87"  name="btn_filter_cyber" top="214" width="71"><button.commit_callback function="InRealm.Filter" parameter="cyberpunk" /></button>
-    <button height="22" label="Dream" label_color="0.94 0.90 0.84 1" layout="topleft" left="162" name="btn_filter_dream" top="214" width="71"><button.commit_callback function="InRealm.Filter" parameter="dream" /></button>
-    <button height="22" label="Dark"  label_color="0.94 0.90 0.84 1" layout="topleft" left="237" name="btn_filter_dark"  top="214" width="71"><button.commit_callback function="InRealm.Filter" parameter="dark" /></button>
-    <slider decimal_digits="2" follows="left|top" height="18" increment="0.02" initial_value="0.78" label="滤镜强度" label_width="82" layout="topleft" left="12" max_val="1.0" min_val="0.0" name="slider_inrealm_filter_str" show_text="true" top="248" width="296"><slider.commit_callback function="InRealm.Slider" parameter="filter_strength" /></slider>
+    <button height="30" label="3:2 相机" label_color="0.96 0.93 0.88 1" layout="topleft" left="136" name="btn_aspect_3_2" top="36" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="3:2" />
+    </button>
+
+    <button height="30" label="4:3 经典" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_aspect_4_3" top="72" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="4:3" />
+    </button>
+    <button height="30" label="1:1 方形" label_color="0.96 0.93 0.88 1" layout="topleft" left="136" name="btn_aspect_1_1" top="72" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="1:1" />
+    </button>
+
+    <button height="30" label="4:5 竖图" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_aspect_4_5" top="108" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="4:5" />
+    </button>
+    <button height="30" label="9:16 竖屏" label_color="0.96 0.93 0.88 1" layout="topleft" left="136" name="btn_aspect_9_16" top="108" width="116">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="9:16" />
+    </button>
+
+    <button height="30" label="2.39:1 电影宽银幕" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_aspect_239" top="144" width="240">
+        <button.commit_callback function="InRealm.CameraAspect" parameter="2.39:1" />
+    </button>
+
+    <button height="28" image_color="0.55 0.28 0.24 1" label="关闭相机取景框" label_color="0.98 0.94 0.90 1" layout="topleft" left="12" name="btn_camera_close" top="188" width="240">
+        <button.commit_callback function="InRealm.CameraClose" />
+    </button>
 </floater>

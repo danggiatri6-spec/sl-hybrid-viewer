@@ -58,6 +58,11 @@
 
 namespace hybridworld::inrealm {
 
+static bool g_inrealm_debug_show_hm = true;
+static bool g_inrealm_debug_show_glb = true;
+static bool g_active_scene_cap_season = false;
+static bool g_local_basic_active = false;
+
 void setLiveOceanWaveHeight(float h);
 void setLiveOceanWaveSpeed(float s);
 void setLiveOceanFoamScale(float f);
@@ -151,8 +156,11 @@ bool selectActiveSingleLayer(float avatar_z, float& out_layer_z)
     FloorState& fs = floorState();
     if (fs.layers.empty())
     {
-        fs.has_active_visible_layer = false;
-        return false;
+        // Basic / local mode has no cloud skybox layer list; always allow rendering the local Basic scene.
+        fs.has_active_visible_layer = true;
+        fs.active_visible_layer_z = avatar_z;
+        out_layer_z = avatar_z;
+        return true;
     }
 
     bool found = false;
@@ -1125,6 +1133,18 @@ void InRealmSlHostBridge::initialize(
         this->updateViewerHudBanner(state);
     });
 
+    // Auto-recover desktop bottom toolbar / UI controls if a previous Sidecar mobile stream
+    // disconnected or crashed while HideUIControls was persisted as true.
+    if (gSavedSettings.controlExists("HideUIControls") && gSavedSettings.getBOOL("HideUIControls"))
+    {
+        gSavedSettings.setBOOL("HideUIControls", false);
+        if (gViewerWindow)
+        {
+            gViewerWindow->setUIVisibility(true);
+        }
+        LL_INFOS("InRealm") << "Restored HideUIControls=false on startup (recovered from interrupted Sidecar stream)." << LL_ENDL;
+    }
+
     LL_INFOS("InRealm") << "InRealmSlHostBridge::initialize api=" << cloud_api_base_
                         << " token_set=" << (!gateway_token_.empty())
                         << " self=" << self_avatar_id_ << LL_ENDL;
@@ -1520,6 +1540,8 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
                     if (o.if_contains("foliage_scale"))   setInRealmGlbFoliageScale(json_get_float(o, "foliage_scale", 1.00f));
                     if (o.if_contains("flowers"))         setLiveFlowerDensity(json_get_float(o, "flowers", 0.40f));
                     if (o.if_contains("slope"))           setLiveSlopeIntensity(json_get_float(o, "slope", 1.0f));
+                    if (o.if_contains("sand_tint"))       setLiveSandTint(json_get_float(o, "sand_tint", 0.85f));
+                    if (o.if_contains("terrain_shade"))   setLiveTerrainShade(json_get_float(o, "terrain_shade", 1.0f));
                     if (o.if_contains("ground_biome"))    setInRealmGroundBiome(json_get_int(o, "ground_biome", 0));
                     if (o.if_contains("cloud"))           env.cloud_density = std::clamp(json_get_float(o, "cloud", 0.72f), 0.0f, 2.5f);
                     if (o.if_contains("sun"))             env.sun_elev = std::clamp(json_get_float(o, "sun", 0.62f), -0.30f, 0.98f);
@@ -1677,14 +1699,27 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         cfg.hide_outside_avatars = hide_outside;
         controller_.parcelFilter().setConfig(cfg);
 
+        const bool effective_has_scene = found_matching_parcel || g_local_basic_active;
+        const std::string effective_title = found_matching_parcel
+            ? matched_title
+            : (g_local_basic_active ? "Basic" : "");
         LL_INFOS("InRealm") << "Applying parcel state: parcel=" << parcel_local_id
                             << " matched=" << found_matching_parcel
-                            << " title=" << matched_title << LL_ENDL;
-        controller_.onParcelChanged(parcel_uuid, parcel_local_id, found_matching_parcel, matched_title);
+                            << " local_basic=" << g_local_basic_active
+                            << " title=" << effective_title << LL_ENDL;
+        controller_.onParcelChanged(parcel_uuid, parcel_local_id, effective_has_scene, effective_title);
         if (found_matching_parcel && isAgentAvatarValid())
         {
             // Trigger clean BOM/baked texture composite on initial parcel entry so head/hands never stay unbaked
             gAgentAvatarp->forceBakeAllTextures(false);
+            // Automatically sync current_user_is_creator_ once on first parcel entry so Creators
+            // can open Scene Builder (Ctrl+Alt+B) immediately without manually refreshing Official Scenes.
+            static bool s_auto_role_synced = false;
+            if (!s_auto_role_synced && !current_user_is_creator_)
+            {
+                s_auto_role_synced = true;
+                fetchScenesListAsync(nullptr);
+            }
         }
 
         // Auto-generate a 1:1 shape-conforming SL land overlay ONLY when there are no GLB scene models & no Base Biome ground
@@ -1890,11 +1925,34 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         }
 
         bool has_glb_models = false;
+        bool has_glb_terrain = false;
+        std::array<float, 3> glb_terrain_offset{0.0f, 0.0f, 0.0f};
         if (const auto* cv = manifest.if_contains("content"); cv && cv->is_object())
         {
             if (const auto* mv = cv->as_object().if_contains("models"); mv && mv->is_array() && !mv->as_array().empty())
             {
                 has_glb_models = true;
+                for (const auto& m_val : mv->as_array())
+                {
+                    if (!m_val.is_object()) continue;
+                    const auto& mo = m_val.as_object();
+                    const std::string ma = json_get_string(mo, "asset");
+                    if (ma == "models/terrain.glb" ||
+                        (ma.size() >= 12 && ma.compare(ma.size() - 12, 12, "/terrain.glb") == 0))
+                    {
+                        has_glb_terrain = true;
+                        if (const auto* pa = mo.if_contains("position"); pa && pa->is_array() && pa->as_array().size() == 3)
+                        {
+                            const auto& arr = pa->as_array();
+                            glb_terrain_offset = {
+                                json_to_float(arr[0], 0.0f),
+                                json_to_float(arr[1], 0.0f),
+                                json_to_float(arr[2], 0.0f)
+                            };
+                        }
+                        break;
+                    }
+                }
             }
         }
         if (!has_glb_models)
@@ -1906,7 +1964,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         }
 
         const bool has_real_heightmap = (terrain.grid_width >= 4 && terrain.grid_height >= 4);
-        if (manifest.if_contains("terrain") && (has_real_heightmap || !has_glb_models))
+        // If the scene ships models/terrain.glb (which carries its own 1024x1024 PBR textures and exact
+        // SetRootPoint-shifted position matching all trees/rocks), ALWAYS skip the duplicate heightmap.png
+        // layer (which stays at local (0,0,0) and causes both double mountains and trees standing in water).
+        if (manifest.if_contains("terrain") && !has_glb_terrain && (has_real_heightmap || !has_glb_models))
         {
             if (terrain.grid_width < 2 || terrain.grid_height < 2)
             {
@@ -1923,6 +1984,14 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
         }
         else
         {
+            if (has_glb_terrain)
+            {
+                LL_INFOS("InRealm") << "Skipping duplicate heightmap.png terrain for scene=" << scene_id
+                                    << " because scene provides models/terrain.glb at offset=("
+                                    << glb_terrain_offset[0] << ", "
+                                    << glb_terrain_offset[1] << ", "
+                                    << glb_terrain_offset[2] << ")" << LL_ENDL;
+            }
             controller_.terrainRenderer().removeLayer(scene_id);
             if (has_glb_models)
             {
@@ -1958,7 +2027,15 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             default_water.anchor_position = anchor_pos;
             default_water.rotation_yaw_rad = root_yaw_rad;
             default_water.size_meters = {512.0f, 512.0f};
-            default_water.local_water_level_offset = 0.0f;
+            // For skybox scenes without explicit water (e.g. Private Scene on a high platform),
+            // keep InRealm water at region sea level instead of flooding the skybox floor at anchor_pos[2].
+            float sea_z = 20.0f;
+            if (LLViewerRegion* wr = gAgent.getRegion())
+            {
+                sea_z = wr->getWaterHeight();
+            }
+            default_water.local_water_level_offset =
+                (!has_glb_terrain && anchor_pos[2] > sea_z + 15.0f) ? (sea_z - anchor_pos[2]) : 0.0f;
             controller_.waterRenderer().upsertWaterLayer(default_water);
         }
 
@@ -2019,6 +2096,10 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             clearCustomWaterFlowmap();
         }
 
+        g_active_scene_cap_season = false;
+        const bool is_private_manifest =
+            manifest.if_contains("visibility") && manifest.at("visibility").is_string() &&
+            std::string(manifest.at("visibility").as_string().c_str()) == "private";
         if (const auto* caps_val = manifest.if_contains("capabilities"); caps_val && caps_val->is_object())
         {
             const auto& co = caps_val->as_object();
@@ -2026,6 +2107,9 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             const bool c_river = co.if_contains("river") && co.at("river").is_bool() && co.at("river").as_bool();
             const bool c_lake = (co.if_contains("lake") && co.at("lake").is_bool() && co.at("lake").as_bool()) ||
                                 (co.if_contains("river_lake") && co.at("river_lake").is_bool() && co.at("river_lake").as_bool() && !c_river);
+            g_active_scene_cap_season =
+                (co.if_contains("season") && co.at("season").is_bool() && co.at("season").as_bool()) ||
+                is_private_manifest;
             if (c_river && !c_ocean && !c_lake)
             {
                 setLiveWaterMode(2); // Dedicated River/Stream rendering mode
@@ -2038,6 +2122,18 @@ bool InRealmSlHostBridge::loadDownloadedLayerAssets(
             {
                 setLiveWaterMode(0);
             }
+        }
+        else if (is_private_manifest)
+        {
+            g_active_scene_cap_season = true;
+        }
+        if (!g_active_scene_cap_season)
+        {
+            LiveEnvState& env = liveEnvState();
+            env.auto_season = false;
+            env.season_mode = 0;
+            setInRealmGlbSeason(0);
+            setInRealmGlbSeasonStrength(0.0f);
         }
         if (const auto* mes = manifest.if_contains("env_settings"); mes && mes->is_object())
         {
@@ -2794,21 +2890,30 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
     };
 
     auto updateLocationUi = [](const std::string& status_msg, bool sync_checkboxes) {
-        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+        const char* targets[2] = { "inrealm_control", "inrealm_scene_settings" };
+        for (const char* name : targets)
         {
-            if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+            if (LLFloater* fl = LLFloaterReg::findInstance(name))
             {
-                st->setText(status_msg);
-            }
-            if (sync_checkboxes)
-            {
-                LiveEnvState& e = liveEnvState();
-                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(e.auto_day_night);
-                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(e.auto_weather);
-                if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(e.auto_season);
-                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
                 {
-                    if (!e.location_name.empty()) ed->setText(e.location_name);
+                    st->setText(status_msg);
+                }
+                if (sync_checkboxes)
+                {
+                    LiveEnvState& e = liveEnvState();
+                    if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(e.auto_day_night);
+                    if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(e.auto_weather);
+                    if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))
+                    {
+                        c->setVisible(g_active_scene_cap_season);
+                        c->setEnabled(g_active_scene_cap_season);
+                        c->setValue(g_active_scene_cap_season && e.auto_season);
+                    }
+                    if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                    {
+                        if (!e.location_name.empty()) ed->setText(e.location_name);
+                    }
                 }
             }
         }
@@ -3129,7 +3234,11 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 {
                     env.auto_day_night = true;
                     env.auto_weather = true;
-                    env.auto_season = true;
+                    env.auto_season = g_active_scene_cap_season;
+                }
+                if (!g_active_scene_cap_season)
+                {
+                    env.auto_season = false;
                 }
 
                 const int wm = mapWmoToWeatherMode(wmo, precip_mm, rain_mm, snow_cm);
@@ -3158,16 +3267,25 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                                      static_cast<double>(loc_tm.tm_sec) / 3600.0;
                     applyHourStateHelper(env, h);
                 }
-                if (env.auto_season)
+                if (env.auto_season && g_active_scene_cap_season)
                 {
                     env.season_mode = loc_season;
                     setInRealmGlbSeason(loc_season);
                     setInRealmGlbSeasonStrength(1.0f);
                 }
 
-                env.location_status = llformat("%s · %02d:%02d · %s %.0f°C · %s",
-                    display_name.c_str(), loc_tm.tm_hour, loc_tm.tm_min,
-                    weatherModeZh(wm), temp_c, seasonZh(loc_season));
+                if (env.auto_season && g_active_scene_cap_season)
+                {
+                    env.location_status = llformat("%s · %02d:%02d · %s %.0f°C · %s",
+                        display_name.c_str(), loc_tm.tm_hour, loc_tm.tm_min,
+                        weatherModeZh(wm), temp_c, seasonZh(loc_season));
+                }
+                else
+                {
+                    env.location_status = llformat("%s · %02d:%02d · %s %.0f°C",
+                        display_name.c_str(), loc_tm.tm_hour, loc_tm.tm_min,
+                        weatherModeZh(wm), temp_c);
+                }
                 updateLocationUi(env.location_status, enable_all_auto);
             }
             catch (...)
@@ -3196,7 +3314,7 @@ void InRealmSlHostBridge::renderSkyPass(double elapsed_seconds, const LLVector3&
                 applyHourStateHelper(env, hour_24);
             }
 
-            if (env.auto_season && env.season_mode != loc_season)
+            if (env.auto_season && g_active_scene_cap_season && env.season_mode != loc_season)
             {
                 env.season_mode = loc_season;
                 setInRealmGlbSeason(loc_season);
@@ -3979,8 +4097,14 @@ void InRealmSlHostBridge::renderWorldPass(double elapsed_seconds, const LLVector
     }
 
     renderSkyPass(elapsed_seconds, camera_pos_agent);
-    controller_.terrainRenderer().renderAllLayers(cam, elapsed_seconds);
-    scene_builder_.renderAll(cam);
+    if (g_inrealm_debug_show_hm)
+    {
+        controller_.terrainRenderer().renderAllLayers(cam, elapsed_seconds);
+    }
+    if (g_inrealm_debug_show_glb)
+    {
+        scene_builder_.renderAll(cam);
+    }
 }
 
 void InRealmSlHostBridge::renderPostAlphaPass(double elapsed_seconds, const LLVector3& camera_pos_agent)
@@ -4223,6 +4347,7 @@ void InRealmSlHostBridge::toggleModeManually()
 
     if (controller_.mode() == ViewerRenderMode::InRealmParcelMode)
     {
+        g_local_basic_active = false;
         controller_.exitToStandardSlManually();
         return;
     }
@@ -4342,7 +4467,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         const bool is_unrestricted_cmd =
             (lower_verb == "on" || lower_verb == "off" ||
              lower_verb == "filter" || lower_verb == "filter_strength" ||
-             lower_verb == "direct_pay" || lower_verb == "change_parcel" || lower_verb == "pay_parcel");
+             lower_verb == "direct_pay" || lower_verb == "change_parcel" || lower_verb == "pay_parcel" ||
+             lower_verb == "hm" || lower_verb == "heightmap" || lower_verb == "glb");
         const std::string self_id = gAgent.getID().asString();
         const bool is_parcel_scene_owner =
             !gSavedSettings.getString("InRealmViewerSecret").empty() &&
@@ -4351,6 +4477,13 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             !activeSceneOwnerUuid().empty() &&
             !self_id.empty() &&
             LLStringUtil::compareInsensitive(activeSceneOwnerUuid(), self_id) == 0;
+        // In Basic / local mode (no cloud Full scene currently rezzed — e.g. after downgrading Full -> Basic
+        // or picking a Basic biome before turning InRealm ON), allow the local user with a bound Viewer key
+        // to tune Basic ground/water/sky without blocking them on a non-existent Full scene owner.
+        // Other users' paid Full scenes stay protected.
+        const bool is_local_basic_mode =
+            !gSavedSettings.getString("InRealmViewerSecret").empty() &&
+            scene_builder_.currentCloudSceneId().empty();
         if (lower_verb == "builder")
         {
             if (!canCurrentUserModifyScene())
@@ -4361,7 +4494,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             LLFloaterReg::toggleInstance("inrealm_scene_builder");
             return true;
         }
-        if (!is_unrestricted_cmd && !is_parcel_scene_owner && !canCurrentUserModifyScene())
+        if (!is_unrestricted_cmd && !is_parcel_scene_owner && !is_local_basic_mode && !canCurrentUserModifyScene())
         {
             showSystemTipSafe("InRealm: Unauthorized — only the paid owner of this rezzed scene can modify Sky, Water, Land, or Objects.");
             return true;
@@ -4423,6 +4556,42 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             }
             return true;
         }
+        if (lower_verb == "hm" || lower_verb == "heightmap")
+        {
+            std::string arg;
+            if (iss >> arg)
+            {
+                for (auto& ch : arg) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (arg == "off" || arg == "0" || arg == "hide") g_inrealm_debug_show_hm = false;
+                else if (arg == "on" || arg == "1" || arg == "show") g_inrealm_debug_show_hm = true;
+                else g_inrealm_debug_show_hm = !g_inrealm_debug_show_hm;
+            }
+            else
+            {
+                g_inrealm_debug_show_hm = !g_inrealm_debug_show_hm;
+            }
+            showSystemTipSafe(std::string("[InRealm Debug] heightmap.png terrain: ") + (g_inrealm_debug_show_hm ? "ON" : "OFF"));
+            LL_INFOS("InRealm") << "debug toggle hm=" << (g_inrealm_debug_show_hm ? "ON" : "OFF") << LL_ENDL;
+            return true;
+        }
+        if (lower_verb == "glb")
+        {
+            std::string arg;
+            if (iss >> arg)
+            {
+                for (auto& ch : arg) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (arg == "off" || arg == "0" || arg == "hide") g_inrealm_debug_show_glb = false;
+                else if (arg == "on" || arg == "1" || arg == "show") g_inrealm_debug_show_glb = true;
+                else g_inrealm_debug_show_glb = !g_inrealm_debug_show_glb;
+            }
+            else
+            {
+                g_inrealm_debug_show_glb = !g_inrealm_debug_show_glb;
+            }
+            showSystemTipSafe(std::string("[InRealm Debug] GLB models/terrain: ") + (g_inrealm_debug_show_glb ? "ON" : "OFF"));
+            LL_INFOS("InRealm") << "debug toggle glb=" << (g_inrealm_debug_show_glb ? "ON" : "OFF") << LL_ENDL;
+            return true;
+        }
         if (lower_verb == "water_style")
         {
             std::string style;
@@ -4468,24 +4637,42 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             if (scene_builder_.currentCloudSceneId().empty())
             {
                 const LLVector3 agent_pos = gAgent.getPositionAgent();
-                anchor = {agent_pos.mV[VX], agent_pos.mV[VY], active_water_z_};
+                // Spawn Basic scene right under the avatar's feet (works both on ground AND in skyboxes like Z=804m).
+                float feet_z = agent_pos.mV[VZ] - 0.85f;
                 if (LLViewerRegion* cur_region = gAgent.getRegion())
                 {
                     const LLVector3 reg_pos = cur_region->getPosRegionFromAgent(agent_pos);
-                    anchor[2] = std::max(cur_region->getLand().resolveHeightRegion(reg_pos.mV[VX], reg_pos.mV[VY]),
-                                         cur_region->getWaterHeight());
+                    const float ground_z = std::max(cur_region->getLand().resolveHeightRegion(reg_pos.mV[VX], reg_pos.mV[VY]),
+                                                    cur_region->getWaterHeight());
+                    // Only clamp up to region ground/water when avatar is right near ground level.
+                    if (feet_z < ground_z) feet_z = ground_z;
                 }
+                anchor = {agent_pos.mV[VX], agent_pos.mV[VY], feet_z};
+                scene_builder_.setAnchorPosition(anchor);
+            }
+            g_local_basic_active = true;
+            if (controller_.mode() != ViewerRenderMode::InRealmParcelMode)
+            {
+                const auto cfg = controller_.parcelFilter().config();
+                controller_.onParcelChanged(cfg.active_parcel_uuid, cfg.active_parcel_local_id, true, "Basic");
+                controller_.enableInRealmModeManually();
             }
             const float yaw_rad = scene_builder_.worldYawRad();
 
             if (mode == "ocean" || mode == "water" || mode == "海" || mode == "海洋")
             {
                 scene_builder_.clearCloudModels();
+                scene_builder_.setCurrentCloudScene("", "");
+                g_active_scene_cap_season = false;
+                liveEnvState().auto_season = false;
+                liveEnvState().season_mode = 0;
+                setInRealmGlbSeason(0);
+                setInRealmGlbSeasonStrength(0.0f);
                 controller_.terrainRenderer().clearAll();
                 activeCloudTerrainSpecs().clear();
                 setInRealmGroundBiome(0);
                 WaterLayerSpec water;
-                water.scene_id = scene_builder_.currentCloudSceneId().empty() ? "__live_ocean__" : scene_builder_.currentCloudSceneId();
+                water.scene_id = "__live_ocean__";
                 water.anchor_position = anchor;
                 water.rotation_yaw_rad = yaw_rad;
                 water.size_meters = {1024.0f, 1024.0f};
@@ -4513,9 +4700,28 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                 }
 
                 scene_builder_.clearCloudModels();
+                scene_builder_.setCurrentCloudScene("", "");
+                const bool is_land_basic = (biome_id >= 4 && biome_id != 8 && biome_id != 2);
+                g_active_scene_cap_season = is_land_basic;
+                if (!is_land_basic)
+                {
+                    liveEnvState().auto_season = false;
+                    liveEnvState().season_mode = 0;
+                    setInRealmGlbSeason(0);
+                    setInRealmGlbSeasonStrength(0.0f);
+                }
                 controller_.terrainRenderer().clearAll();
                 activeCloudTerrainSpecs().clear();
                 setInRealmGroundBiome(biome_id);
+                // Ensure Basic Land always has visible 3D grass even if a previous scene set grass_height to 0
+                if (getLiveGrassHeight() < 0.25f)
+                {
+                    setLiveGrassHeight(0.65f);
+                }
+                if ((biome_id == 8 || biome_id == 2) && liveEnvState().weather_mode == 3)
+                {
+                    applyWeatherMode("clear");
+                }
                 controller_.waterRenderer().clearAll();
                 controller_.terrainRenderer().removeLayer("__sl_land_overlay__");
                 syncEnvToOcean();
@@ -4548,6 +4754,22 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
         if (lower_verb == "flowers")
         {
             if (iss >> val) setLiveFlowerDensity(val);
+            return true;
+        }
+        if (lower_verb == "sand_tint" || lower_verb == "sand_color" || verb == "沙色")
+        {
+            if (iss >> val)
+            {
+                setLiveSandTint(std::clamp(val, 0.0f, 1.0f));
+            }
+            return true;
+        }
+        if (lower_verb == "terrain_shade" || lower_verb == "texture_shade" || verb == "纹理深浅")
+        {
+            if (iss >> val)
+            {
+                setLiveTerrainShade(std::clamp(val, 0.35f, 1.65f));
+            }
             return true;
         }
         if (lower_verb == "slope")
@@ -4749,6 +4971,8 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
             es["foliage_scale"] = getInRealmGlbFoliageScale();
             es["flowers"] = getLiveFlowerDensity();
             es["slope"] = getLiveSlopeIntensity();
+                    es["sand_tint"] = getLiveSandTint();
+                    es["terrain_shade"] = getLiveTerrainShade();
             es["cloud"] = env.cloud_density;
             es["sun"] = env.sun_elev;
             es["sun_azim"] = env.sun_azim_deg;
@@ -4798,10 +5022,28 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     payload["parcel_uuid"] = pid.asString();
                 }
             }
+            auto builder_items = is_private_save ? scene_builder_.itemsSnapshot() : std::vector<SceneBuilderItem>{};
+            bool is_plantpack_only_private = false;
+            if (is_private_save && !is_public_save)
+            {
+                std::vector<SceneBuilderItem> pp_only;
+                for (const auto& it : builder_items)
+                {
+                    if (it.id.rfind("plantpack:", 0) == 0)
+                    {
+                        pp_only.push_back(it);
+                    }
+                }
+                if (!pp_only.empty())
+                {
+                    builder_items = std::move(pp_only);
+                    is_plantpack_only_private = true;
+                }
+            }
             if (is_private_save)
             {
                 payload["title"] = private_title;
-                payload["source_scene_id"] = scene_id;
+                payload["source_scene_id"] = is_plantpack_only_private ? "" : scene_id;
                 payload["visibility"] = is_public_save ? "public" : "private";
             }
             payload["anchor_x"] = anchor[0];
@@ -4824,7 +5066,6 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     payload["keep_model_ids"] = std::move(keep_ids);
                 }
             }
-            auto builder_items = is_private_save ? scene_builder_.itemsSnapshot() : std::vector<SceneBuilderItem>{};
 
             std::string api_base = live_api;
             while (!api_base.empty() && api_base.back() == '/') api_base.pop_back();
@@ -4866,9 +5107,19 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                             std::string apath = item.cloud_asset_path;
                             std::string sha;
                             size_t sz = 0;
-                            if (!item.local_glb_path.empty())
+                            std::string local_src = item.local_glb_path;
+                            if (local_src.empty() && !item.cloud_asset_path.empty())
                             {
-                                auto cit = uploaded_cache.find(item.local_glb_path);
+                                std::error_code ec;
+                                if (std::filesystem::exists(
+                                        std::filesystem::path(reinterpret_cast<const char8_t*>(item.cloud_asset_path.c_str())), ec))
+                                {
+                                    local_src = item.cloud_asset_path;
+                                }
+                            }
+                            if (!local_src.empty())
+                            {
+                                auto cit = uploaded_cache.find(local_src);
                                 if (cit != uploaded_cache.end())
                                 {
                                     apath = cit->second.asset_path;
@@ -4878,7 +5129,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                 else
                                 {
                                     const std::filesystem::path local_p(
-                                        reinterpret_cast<const char8_t*>(item.local_glb_path.c_str()));
+                                        reinterpret_cast<const char8_t*>(local_src.c_str()));
                                     std::ifstream ifs(local_p, std::ios::binary);
                                     if (ifs)
                                     {
@@ -4927,7 +5178,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                                                 if (cjo.if_contains("sha256") && cjo.at("sha256").is_string()) sha = std::string(cjo.at("sha256").as_string());
                                                                 if (cjo.if_contains("size_bytes") && cjo.at("size_bytes").is_int64()) sz = static_cast<size_t>(cjo.at("size_bytes").as_int64());
                                                                 if (!apath.empty()) {
-                                                                    uploaded_cache[item.local_glb_path] = UploadedInfo{apath, sha, sz};
+                                                                    uploaded_cache[local_src] = UploadedInfo{apath, sha, sz};
                                                                     dedup_hit = true;
                                                                     showSystemTipSafe("InRealm: 秒传复用已有 GLB (" + fname + ")");
                                                                     LL_INFOS("InRealm") << "Deduplicated GLB upload via SHA256: " << fname << " -> " << apath << LL_ENDL;
@@ -4969,7 +5220,7 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                                                             if (jo.if_contains("asset_path") && jo.at("asset_path").is_string()) apath = std::string(jo.at("asset_path").as_string());
                                                             if (jo.if_contains("sha256") && jo.at("sha256").is_string()) sha = std::string(jo.at("sha256").as_string());
                                                             if (jo.if_contains("size_bytes") && jo.at("size_bytes").is_int64()) sz = static_cast<size_t>(jo.at("size_bytes").as_int64());
-                                                            uploaded_cache[item.local_glb_path] = UploadedInfo{apath, sha, sz};
+                                                            uploaded_cache[local_src] = UploadedInfo{apath, sha, sz};
                                                         }
                                                     } catch (...) {}
                                                 }
@@ -5108,17 +5359,33 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     env.location_name = by_ip ? "" : rest;
                     env.location_valid = false; // wait until geocode/IP succeeds before tick fetches weather
                     env.location_next_refresh_sec = -1.0;
-                    env.auto_day_night = true;
-                    env.auto_weather = true;
-                    env.auto_season = true;
-                    env.location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + rest + "...");
-                    if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                    // Respect user's checkbox selections; only auto-enable day+weather (and season if supported)
+                    // when ALL three are currently unchecked. Never force season ON when scene lacks cap_season.
+                    if (!env.auto_day_night && !env.auto_weather && !env.auto_season)
                     {
-                        if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
-                            st->setText(env.location_status);
-                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(true);
-                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(true);
-                        if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(true);
+                        env.auto_day_night = true;
+                        env.auto_weather = true;
+                        env.auto_season = g_active_scene_cap_season;
+                    }
+                    if (!g_active_scene_cap_season)
+                    {
+                        env.auto_season = false;
+                    }
+                    env.location_status = by_ip ? "正在按 IP 定位当地天气..." : ("正在同步 " + rest + "...");
+                    for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
+                    {
+                        if (LLFloater* fl = LLFloaterReg::findInstance(name))
+                        {
+                            if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+                                st->setText(env.location_status);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(env.auto_day_night);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(env.auto_weather);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))
+                            {
+                                c->setValue(env.auto_season);
+                                c->setEnabled(g_active_scene_cap_season);
+                            }
+                        }
                     }
                     // Force fresh geocode (or IP lookup when empty)
                     auto urlEncode = [](const std::string& s) -> std::string {
@@ -5157,10 +5424,13 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                             geo_res[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS]);
                         auto setStatus = [](const std::string& msg) {
                             liveEnvState().location_status = msg;
-                            if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                            for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
                             {
-                                if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
-                                    st->setText(msg);
+                                if (LLFloater* fl = LLFloaterReg::findInstance(name))
+                                {
+                                    if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+                                        st->setText(msg);
+                                }
                             }
                         };
                         double lat = 0.0, lon = 0.0;
@@ -5270,13 +5540,42 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                         e.location_lon = lon;
                         e.location_valid = true;
                         e.location_next_refresh_sec = -1.0; // triggers immediate weather fetch on next frame
-                        if (LLFloater* fl = LLFloaterReg::findInstance("inrealm_scene_settings"))
+                        for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
                         {
-                            if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
-                                ed->setText(display_name);
+                            if (LLFloater* fl = LLFloaterReg::findInstance(name))
+                            {
+                                if (auto* ed = fl->findChild<LLLineEditor>("input_inrealm_location"))
+                                    ed->setText(display_name);
+                            }
                         }
                         setStatus("已定位 " + display_name + "，正在拉取天气...");
                     });
+                    return true;
+                }
+                if (sub == "reset" || sub == "cancel" || sub == "stop")
+                {
+                    env.auto_day_night = false;
+                    env.auto_weather = false;
+                    env.auto_season = false;
+                    env.location_valid = false;
+                    env.location_next_refresh_sec = -1.0;
+                    env.location_status = "已取消同步（已重置为春天 · 晴天）";
+                    applyWeatherMode("clear");
+                    applySeasonMode("spring");
+                    setInRealmGlbSeason(0);
+                    setInRealmGlbSeasonStrength(0.0f);
+                    for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
+                    {
+                        if (LLFloater* fl = LLFloaterReg::findInstance(name))
+                        {
+                            if (auto* st = fl->findChild<LLTextBox>("txt_inrealm_location_status"))
+                                st->setText(env.location_status);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_day_night")) c->setValue(false);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_weather"))   c->setValue(false);
+                            if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season"))    c->setValue(false);
+                        }
+                    }
+                    showSystemTipSafe("InRealm: 已取消同步，并重置为春天 · 晴天");
                     return true;
                 }
                 std::string arg;
@@ -5286,7 +5585,25 @@ bool InRealmSlHostBridge::handleChatCommand(const std::string& utf8_text, int32_
                     const bool on = (arg == "1" || arg == "on" || arg == "true" || arg == "开");
                     if (sub == "day" || sub == "day_night") env.auto_day_night = on;
                     else if (sub == "weather") env.auto_weather = on;
-                    else if (sub == "season") env.auto_season = on;
+                    else if (sub == "season")
+                    {
+                        if (on && !g_active_scene_cap_season)
+                        {
+                            env.auto_season = false;
+                            for (const char* name : { "inrealm_control", "inrealm_scene_settings" })
+                            {
+                                if (LLFloater* fl = LLFloaterReg::findInstance(name))
+                                {
+                                    if (auto* c = fl->findChild<LLCheckBoxCtrl>("chk_auto_season")) c->setValue(false);
+                                }
+                            }
+                            showSystemTipSafe("当前场景未启用四季能力，无法开启自动四季同步");
+                        }
+                        else
+                        {
+                            env.auto_season = on;
+                        }
+                    }
                     else if (sub == "mode") env.auto_cycle_mode = 3;
                 }
             }
@@ -6115,6 +6432,8 @@ void InRealmSlHostBridge::activateCloudSceneAsync(
             if (callback) callback(false, "Activate failed: " + detail);
             return;
         }
+        g_local_basic_active = false;
+        enableInRealmModeManually();
         onAgentParcelChanged();
         if (callback) callback(true, "Activated scene: " + scene_id);
     });

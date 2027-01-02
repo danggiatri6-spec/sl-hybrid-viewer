@@ -1938,9 +1938,13 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
     glUniform3f(st.u_horizon_color, tune.horizon_rgb[0], tune.horizon_rgb[1], tune.horizon_rgb[2]);
     glUniformMatrix4fv(st.u_projection, 1, GL_FALSE, gGLProjection);
 
+    // Never apply negative slope-scaled polygon offset on a grazing water plane:
+    // near the horizon ∂z/∂y diverges, pulling water tens to hundreds of meters forward
+    // and punching crisp horizontal bright strips through distant mountain bases.
     const GLboolean prev_poly_off = glIsEnabled(GL_POLYGON_OFFSET_FILL);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-2.0f, -2.0f);
+    if (prev_poly_off) {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
 
     for (const auto& water : layers_) {
         const float ocean_half = std::max({water.size_meters[0] * 0.5f, water.size_meters[1] * 0.5f, 1536.0f});
@@ -1957,8 +1961,8 @@ void InRealmWaterRenderer::renderWaterLayers(double elapsed_seconds, const std::
         glDrawElements(GL_TRIANGLES, st.index_count, GL_UNSIGNED_INT, nullptr);
     }
 
-    if (!prev_poly_off) {
-        glDisable(GL_POLYGON_OFFSET_FILL);
+    if (prev_poly_off) {
+        glEnable(GL_POLYGON_OFFSET_FILL);
     }
 
     for (int i = 0; i < 11; ++i) {

@@ -85,8 +85,17 @@ void LLViewerAudio::registerIdleListener()
     }
 }
 
+#include <atomic>
+std::atomic<bool> gInRealmBlockRegionMusic{false};
+
 void LLViewerAudio::startInternetStreamWithAutoFade(const std::string &streamURI)
 {
+    if (gInRealmBlockRegionMusic.load())
+    {
+        // User enabled "Block Region / Parcel Music": ignore SL parcel stream switches so only user-set InRealm music plays
+        mNextStreamURI.clear();
+        return;
+    }
     LL_DEBUGS("AudioEngine") << "Start with outo fade: " << streamURI << LL_ENDL;
 
     // Old and new stream are identical
