@@ -1367,16 +1367,15 @@ void InRealmSceneBuilder::clearCloudModels() {
     items_.erase(
         std::remove_if(items_.begin(), items_.end(), [](const SceneBuilderItem& it) {
             if (it.id.rfind("plantpack:", 0) == 0) return false;
-            return !it.cloud_asset_path.empty() && it.local_glb_path.empty();
+            // Clear every cloud-loaded scene model even when resolved via local disk cache!
+            return !it.cloud_asset_path.empty();
         }),
         items_.end()
     );
     if (selected_index_ >= static_cast<int>(items_.size())) {
         selected_index_ = items_.empty() ? -1 : static_cast<int>(items_.size()) - 1;
     }
-    if (items_.empty()) {
-        setGlbHeightmapForWater(0, 0.0f, 0.0f, 1.0f);
-    }
+    setGlbHeightmapForWater(0, 0.0f, 0.0f, 1.0f);
     {
         auto& st = glbState();
         std::lock_guard<std::mutex> plk(st.pending_mtx);

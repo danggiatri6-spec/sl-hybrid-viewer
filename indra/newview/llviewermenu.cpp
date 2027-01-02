@@ -10436,7 +10436,8 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.DeletePrivateScene",
         [](LLUICtrl*, const LLSD&) {
-            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+            if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
             auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
@@ -10473,6 +10474,12 @@ void initialize_menus()
                 });
         });
 
+    LLFloaterReg::add("inrealm_public", "floater_inrealm_public.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_private", "floater_inrealm_private.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_stream", "floater_inrealm_stream.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_visual", "floater_inrealm_visual.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_ai", "floater_inrealm_ai.xml", &LLFloaterReg::build<LLFloater>);
+    LLFloaterReg::add("inrealm_tools", "floater_inrealm_tools.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_rez_altitude", "floater_inrealm_rez_altitude.xml", &LLFloaterReg::build<LLFloater>);
     LLFloaterReg::add("inrealm_extra_parcel", "floater_inrealm_extra_parcel.xml", &LLFloaterReg::build<LLFloater>);
     auto pending_rez_scene_id = std::make_shared<std::string>();
@@ -10686,7 +10693,8 @@ void initialize_menus()
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
         [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, mark_confirmed_rez_scene, make_current_slot_key, run_rez_scene](LLUICtrl*, const LLSD&) {
             ensure_confirmed_rez_loaded();
-            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+            if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
             auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");
@@ -10729,7 +10737,8 @@ void initialize_menus()
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.ActivateScene",
         [](LLUICtrl*, const LLSD&) {
-            LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
+            LLFloater* fl = LLFloaterReg::findInstance("inrealm_public");
+            if (!fl) fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
             auto* list = fl->findChild<LLScrollListCtrl>("list_inrealm_scenes");
             auto* txt = fl->findChild<LLTextBox>("txt_scene_tab_status");

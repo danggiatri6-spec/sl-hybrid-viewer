@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="360"
+ layout="topleft"
+ name="inrealm_public"
+ save_rect="true"
+ title="Official Scenes（官方场景） · Parcel License"
+ width="460">
+    <!-- Top compact license bar -->
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_pub_lic" text_color="0.95 0.92 0.86 1" top="12" width="260">Parcel License · Basic L$25/周 · Full L$65/周</text>
+    <button height="24" image_color="1.0 0.70 0.18 1" label="续费 / 切换" label_color="0.98 0.96 0.92 1" layout="topleft" left="294" name="btn_pay_for_parcel" top="8" width="154">
+        <button.commit_callback function="InRealm.PayForParcel" />
+    </button>
+
+    <!-- Left column: Basic (L$25/周) -->
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_col_basic" text_color="0.94 0.90 0.84 1" top="44" width="188">Basic 基础场景 (L$25/周)</text>
+    <button height="26" label="Ocean（蓝灰海）"  label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_ocean"  top="66"  width="184"><button.commit_callback function="InRealm.GroundMode" parameter="ocean" /></button>
+    <button height="26" label="Grass（草地）"    label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_meadow" top="96"  width="184"><button.commit_callback function="InRealm.GroundMode" parameter="meadow" /></button>
+    <button height="26" label="Slopes（山坡）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_alpine" top="126" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="alpine" /></button>
+    <button height="26" label="Snow（雪原）"     label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_snow"   top="156" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="snow" /></button>
+    <button height="26" label="Stream（溪流）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_stream" top="186" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="stream" /></button>
+    <button height="26" label="Desert（沙漠）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_desert" top="216" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="desert" /></button>
+    <button height="26" label="Autumn（秋林）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_autumn" top="246" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="autumn" /></button>
+    <button height="26" label="Forest（森林）"   label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_basic_forest" top="276" width="184"><button.commit_callback function="InRealm.GroundMode" parameter="forest" /></button>
+
+    <!-- Right column: Full (L$65/周) -->
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="212" name="lbl_col_full" text_color="0.95 0.82 0.48 1" top="44" width="150">Full 官方场景 (L$65/周)</text>
+    <button height="22" label="刷新列表" label_color="0.94 0.90 0.84 1" layout="topleft" left="372" name="btn_refresh_scenes" top="40" width="76">
+        <button.commit_callback function="InRealm.RefreshScenes" />
+    </button>
+    <scroll_list
+     draw_heading="false"
+     follows="left|top"
+     height="236"
+     layout="topleft"
+     left="212"
+     multi_select="false"
+     name="list_inrealm_scenes"
+     top="66"
+     width="236" />
+
+    <!-- Bottom actions -->
+    <button height="28" image_color="1.0 0.70 0.18 1" label="应用 / Rez" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_rez_scene" top="316" width="212">
+        <button.commit_callback function="InRealm.RezScene" />
+    </button>
+    <button height="28" label="环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="234" name="btn_scene_setting" top="316" width="214">
+        <button.commit_callback function="InRealm.OpenSceneSettings" />
+    </button>
+</floater>

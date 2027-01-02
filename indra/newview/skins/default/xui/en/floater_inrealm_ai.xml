@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="210"
+ layout="topleft"
+ name="inrealm_ai"
+ save_rect="true"
+ title="AI 支持"
+ width="300">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_ai_title" text_color="0.95 0.92 0.86 1" top="14" width="276">AI 环境助手（只读建议）</text>
+    <text follows="left|top" height="44" layout="topleft" left="12" name="lbl_ai_desc" text_color="0.80 0.75 0.66 1" top="36" width="276">根据当前场景与天气提供光线、海面、氛围推荐；不读取 Access Key，所有写入均需确认。</text>
+    <button height="28" image_color="1.0 0.70 0.18 1" label="打开环境设置" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_ai_env" top="96" width="276">
+        <button.commit_callback function="InRealm.OpenSceneSettings" />
+    </button>
+    <button height="26" label="晴朗玻璃海建议" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_ai_clear" top="132" width="134">
+        <button.commit_callback function="InRealm.WaterStyle" parameter="glass" />
+    </button>
+    <button height="26" label="阴雨蓝灰海建议" label_color="0.94 0.90 0.84 1" layout="topleft" left="154" name="btn_ai_rain" top="132" width="134">
+        <button.commit_callback function="InRealm.WaterStyle" parameter="ocean" />
+    </button>
+</floater>

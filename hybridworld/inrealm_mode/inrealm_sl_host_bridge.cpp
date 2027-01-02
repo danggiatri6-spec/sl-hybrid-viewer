@@ -1319,6 +1319,7 @@ void InRealmSlHostBridge::fetchAndApplyParcelLayersAsync(
         controller_.terrainRenderer().clearAll();
         controller_.waterRenderer().clearAll();
         activeCloudTerrainSpecs().clear();
+        scene_builder_.clearCloudModels();
 
         if (layers_val && layers_val->is_array())
         {

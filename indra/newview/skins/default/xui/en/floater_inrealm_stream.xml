@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="186"
+ layout="topleft"
+ name="inrealm_stream"
+ save_rect="true"
+ title="♪ 音乐 / Stream"
+ width="320">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_stream" text_color="0.95 0.92 0.86 1" top="14" width="296">楼层音乐流 URL（向上 +60m）</text>
+    <line_editor follows="left|top" height="24" layout="topleft" left="12" max_length_bytes="1024" name="input_inrealm_stream" top="38" width="296" />
+    <button height="26" image_color="1.0 0.70 0.18 1" label="保存并播放" label_color="0.98 0.96 0.92 1" layout="topleft" left="12"  name="btn_stream_play" top="74" width="142"><button.commit_callback function="InRealm.StreamPlay" /></button>
+    <button height="26" label="停止播放" label_color="0.94 0.90 0.84 1" layout="topleft" left="166" name="btn_stream_stop" top="74" width="142"><button.commit_callback function="InRealm.StreamStop" /></button>
+    <slider decimal_digits="2" follows="left|top" height="18" increment="0.05" initial_value="1.50" label="音量" label_width="76" layout="topleft" left="12" max_val="3.0" min_val="0.0" name="slider_inrealm_stream_vol" show_text="true" top="116" width="296">
+        <slider.commit_callback function="InRealm.Slider" parameter="stream_vol" />
+    </slider>
+</floater>

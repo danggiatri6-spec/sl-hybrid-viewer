@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ can_close="true"
+ can_minimize="true"
+ can_resize="false"
+ height="280"
+ layout="topleft"
+ name="inrealm_private"
+ save_rect="true"
+ title="私人场景（免费）"
+ width="320">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_priv_head" text_color="0.95 0.92 0.86 1" top="12" width="296">私人场景 · 免费可用</text>
+    <text follows="left|top" height="36" layout="topleft" left="12" name="lbl_priv_note" text_color="0.80 0.75 0.66 1" top="32" width="296">独立使用时可调四季 / 风力 / 草地；与官方场景并存时环境调控完全服从官方场景。</text>
+    <button height="28" image_color="1.0 0.70 0.18 1" label="加载我的私人预设" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_scene_filter_private" top="80" width="296">
+        <button.commit_callback function="InRealm.FilterScenes" parameter="private" />
+    </button>
+    <button height="28" label="切回官方场景列表" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_scene_filter_public" top="116" width="296">
+        <button.commit_callback function="InRealm.FilterScenes" parameter="public" />
+    </button>
+    <button height="28" label="私人植物布景 (Plant Pack)" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_open_plant_pack" top="152" width="296">
+        <button.commit_callback function="InRealm.OpenPlantPack" />
+    </button>
+    <button height="28" image_color="0.82 0.36 0.28 1" label="删除选中私人预设" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_delete_private_scene" top="196" width="296">
+        <button.commit_callback function="InRealm.DeletePrivateScene" />
+    </button>
+    <button height="26" label="编辑环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_priv_env" top="236" width="296">
+        <button.commit_callback function="InRealm.OpenSceneSettings" />
+    </button>
+</floater>
