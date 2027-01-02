@@ -7,10 +7,10 @@
  layout="topleft"
  name="inrealm_private"
  save_rect="true"
- title="Private Scene（私人场景 · 免费）"
+ title="Private Scene (Free)"
  width="340">
-    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_priv_head" text_color="0.95 0.92 0.86 1" top="10" width="230">我的私人场景列表</text>
-    <button height="22" label="刷新列表" label_color="0.94 0.90 0.84 1" layout="topleft" left="252" name="btn_priv_refresh" top="8" width="76">
+    <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="12" name="lbl_priv_head" text_color="0.95 0.92 0.86 1" top="10" width="230">My Private Scenes</text>
+    <button height="22" label="Refresh List" label_color="0.94 0.90 0.84 1" layout="topleft" left="252" name="btn_priv_refresh" top="8" width="76">
         <button.commit_callback function="InRealm.OpenPrivateScenes" />
     </button>
 
@@ -26,23 +26,23 @@
      top="36"
      width="316" />
 
-    <button height="32" image_color="1.0 0.70 0.18 1" label="Rez Scene（加载选中）" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_priv_rez" top="226" width="154">
+    <button height="32" image_color="1.0 0.70 0.18 1" label="Rez Scene (Load Selected)" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_priv_rez" top="226" width="154">
         <button.commit_callback function="InRealm.RezPrivateScene" />
     </button>
-    <button height="32" image_color="0.68 0.28 0.24 1" label="Derez Scene（卸除）" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_priv_derez" top="226" width="154">
-        <button.commit_callback function="InRealm.SetMode" parameter="off" />
+    <button height="32" image_color="0.68 0.28 0.24 1" label="Derez Scene (Unload)" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_priv_derez" top="226" width="154">
+        <button.commit_callback function="InRealmPlantPack.Clear" />
     </button>
 
-    <button height="30" image_color="0.18 0.56 0.42 1" label="Create Scene（网页植物库）" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_open_plant_pack" top="266" width="316">
+    <button height="30" image_color="0.18 0.56 0.42 1" label="Create Scene (Plant Library)" label_color="0.98 0.96 0.92 1" layout="topleft" left="12" name="btn_open_plant_pack" top="266" width="316">
         <button.commit_callback function="InRealm.OpenPlantPack" />
     </button>
 
-    <button height="28" label="Scene 环境设置" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_priv_env" top="304" width="154">
+    <button height="28" label="Scene Environment Settings" label_color="0.94 0.90 0.84 1" layout="topleft" left="12" name="btn_priv_env" top="304" width="154">
         <button.commit_callback function="InRealm.OpenSceneSettings" />
     </button>
-    <button height="28" image_color="0.72 0.28 0.24 1" label="删除选中私人场景" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_delete_private_scene" top="304" width="154">
+    <button height="28" image_color="0.72 0.28 0.24 1" label="Delete Selected Private Scene" label_color="0.98 0.96 0.92 1" layout="topleft" left="174" name="btn_delete_private_scene" top="304" width="154">
         <button.commit_callback function="InRealm.DeletePrivateScene" />
     </button>
 
-    <text follows="left|top|right" height="44" layout="topleft" left="12" name="txt_private_status" text_color="0.80 0.75 0.66 1" top="342" width="316">正在加载私人场景...</text>
+    <text follows="left|top|right" height="44" layout="topleft" left="12" name="txt_private_status" text_color="0.80 0.75 0.66 1" top="342" width="316">Loading private scenes...</text>
 </floater>

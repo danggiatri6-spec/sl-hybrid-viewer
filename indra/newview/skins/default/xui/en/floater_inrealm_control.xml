@@ -3,41 +3,41 @@
  can_close="true"
  can_minimize="true"
  can_resize="false"
- height="422"
+ height="388"
  layout="topleft"
  name="inrealm_control"
  save_rect="true"
  title="InRealm"
- width="280">
+ width="344">
     <!-- Pure Layer-1 Entry Hub: NO lists, NO sliders, NO Creator content -->
     <button
      height="28"
      image_color="1.0 0.70 0.18 1"
-     label="开启 InRealm"
+     label="Enable InRealm"
      label_color="0.98 0.96 0.92 1"
      layout="topleft"
      left="12"
      name="btn_inrealm_on"
      top="12"
-     width="124">
+     width="156">
         <button.commit_callback function="InRealm.SetMode" parameter="on" />
     </button>
     <button
      height="28"
-     label="关闭 InRealm"
+     label="Disable InRealm"
      label_color="0.94 0.90 0.84 1"
      layout="topleft"
-     left="144"
+     left="176"
      name="btn_inrealm_off"
      top="12"
-     width="124">
+     width="156">
         <button.commit_callback function="InRealm.SetMode" parameter="off" />
     </button>
 
-    <button height="30" label="官方场景  (Basic / Full)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_public" top="50" width="256">
+    <button height="30" label="Official Scenes  (Basic / Full)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_public" top="50" width="320">
         <button.commit_callback function="InRealm.OpenPublicScenes" />
     </button>
-    <button height="30" label="私人场景  (免费预设)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_private" top="84" width="256">
+    <button height="30" label="Private Scenes  (Free Presets)" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_private" top="84" width="320">
         <button.commit_callback function="InRealm.OpenPrivateScenes" />
     </button>
 
@@ -50,45 +50,42 @@
      left="12"
      name="panel_hub_sync"
      top="120"
-     width="256">
-        <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="8" name="lbl_auto_cycle" text_color="0.95 0.82 0.48 1" top="6" width="240">同步所在地（时间 / 天气 / 季节）</text>
-        <check_box follows="left|top" height="18" initial_value="false" label="自动昼夜" layout="topleft" left="8"   name="chk_auto_day_night" top="25" width="80">
+     width="320">
+        <text follows="left|top" font="SansSerifBold" height="16" layout="topleft" left="8" name="lbl_auto_cycle" text_color="0.95 0.82 0.48 1" top="6" width="304">Sync with Location (Time / Weather / Season)</text>
+        <check_box follows="left|top" height="18" initial_value="false" label="Auto Day/Night" layout="topleft" left="8"   name="chk_auto_day_night" top="25" width="104">
             <check_box.commit_callback function="InRealm.AutoCycle" parameter="day" />
         </check_box>
-        <check_box follows="left|top" height="18" initial_value="false" label="自动天气" layout="topleft" left="88"  name="chk_auto_weather"   top="25" width="80">
+        <check_box follows="left|top" height="18" initial_value="false" label="Auto Weather" layout="topleft" left="114" name="chk_auto_weather"   top="25" width="100">
             <check_box.commit_callback function="InRealm.AutoCycle" parameter="weather" />
         </check_box>
-        <check_box follows="left|top" height="18" initial_value="false" label="自动四季" layout="topleft" left="168" name="chk_auto_season"    top="25" width="80">
+        <check_box follows="left|top" height="18" initial_value="false" label="Auto Seasons" layout="topleft" left="216" name="chk_auto_season"    top="25" width="98">
             <check_box.commit_callback function="InRealm.AutoCycle" parameter="season" />
         </check_box>
-        <line_editor bevel_style="in" follows="left|top" height="22" layout="topleft" left="8" max_length_bytes="128" name="input_inrealm_location" tool_tip="留空自动按 IP 定位当地天气；也可输入城市名（如 Tokyo / Shanghai / London）" top="47" width="128">
+        <line_editor bevel_style="in" follows="left|top" height="22" layout="topleft" left="8" max_length_bytes="128" name="input_inrealm_location" tool_tip="Leave blank to auto-detect local weather by IP; or enter a city name (e.g. Tokyo / Shanghai / London)" top="47" width="184">
             <line_editor.commit_callback function="InRealm.SyncLocation" />
         </line_editor>
-        <button follows="left|top" height="22" image_color="0.14 0.56 0.42 1" label="同步" label_color="1 1 1 1" layout="topleft" left="140" name="btn_inrealm_sync_location" top="47" width="46">
+        <button follows="left|top" height="22" image_color="0.14 0.56 0.42 1" label="Sync" label_color="1 1 1 1" layout="topleft" left="198" name="btn_inrealm_sync_location" top="47" width="52">
             <button.commit_callback function="InRealm.SyncLocation" />
         </button>
-        <button follows="left|top" height="22" image_color="0.58 0.30 0.24 1" label="取消" label_color="1 1 1 1" layout="topleft" left="190" name="btn_inrealm_cancel_sync" tool_tip="关闭全部自动同步，并重置为春天与晴天" top="47" width="58">
+        <button follows="left|top" height="22" image_color="0.58 0.30 0.24 1" label="Cancel" label_color="1 1 1 1" layout="topleft" left="254" name="btn_inrealm_cancel_sync" tool_tip="Turn off all auto-sync and reset to spring clear weather" top="47" width="58">
             <button.commit_callback function="InRealm.AutoCycle" parameter="reset" />
         </button>
-        <text follows="left|top" height="18" layout="topleft" left="8" name="txt_inrealm_location_status" text_color="0.72 0.84 0.88 1" top="73" width="240">留空同步将自动按 IP 定位当地天气</text>
+        <text follows="left|top" height="18" layout="topleft" left="8" name="txt_inrealm_location_status" text_color="0.72 0.84 0.88 1" top="73" width="304">Leave blank to auto-detect local weather by IP</text>
     </panel>
 
-    <button height="30" label="♪ 音乐 / Stream" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_stream" top="224" width="256">
+    <button height="30" label="♪ Music / Stream" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_stream" top="224" width="320">
         <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_stream" />
     </button>
-    <button height="30" label="相机" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_visual" top="258" width="256">
-        <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_visual" />
-    </button>
-    <button height="30" label="AI 支持" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_ai" top="292" width="124">
+    <button height="30" label="AI Assistant" label_color="0.96 0.93 0.88 1" layout="topleft" left="12" name="btn_hub_ai" top="258" width="156">
         <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_ai" />
     </button>
-    <button height="30" label="更多工具 ▾" label_color="0.96 0.93 0.88 1" layout="topleft" left="144" name="btn_hub_tools" top="292" width="124">
+    <button height="30" label="More Tools ▾" label_color="0.96 0.93 0.88 1" layout="topleft" left="176" name="btn_hub_tools" top="258" width="156">
         <button.commit_callback function="Floater.ToggleOrBringToFront" parameter="inrealm_tools" />
     </button>
 
-    <button height="30" label="账户 / Account（余额 · 地块 · 付费）" label_color="0.95 0.82 0.48 1" layout="topleft" left="12" name="btn_hub_account" top="326" width="256">
+    <button height="30" label="Account (Balance · Parcels · Billing)" label_color="0.95 0.82 0.48 1" layout="topleft" left="12" name="btn_hub_account" top="292" width="320">
         <button.commit_callback function="InRealm.OpenAccount" />
     </button>
 
-    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_scene_tab_status" text_color="0.80 0.75 0.66 1" top="366" width="256">InRealm 就绪</text>
+    <text follows="left|top" height="18" layout="topleft" left="12" name="txt_scene_tab_status" text_color="0.80 0.75 0.66 1" top="332" width="320">InRealm ready</text>
 </floater>

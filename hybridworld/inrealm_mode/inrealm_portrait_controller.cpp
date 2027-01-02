@@ -61,7 +61,9 @@ void InRealmPortraitController::update(float dt,
     // =========================================================================
     // 1. Portrait Lens & Dolly Zoom (Anti-Distortion)
     // =========================================================================
-    const float dist_to_face = length(cam_pos - head_pos);
+    // Use un-dollied base distance so dolly_distance_scale never creates a ping-pong feedback loop
+    const float prev_dolly = std::max(mOutput.dolly_distance_scale, 1.0f);
+    const float dist_to_face = length(cam_pos - head_pos) / prev_dolly;
     float target_vfov = base_vfov_rad;
     bool active_lens = false;
 
@@ -69,11 +71,11 @@ void InRealmPortraitController::update(float dt,
         if (mConfig.lens_mode != InRealmLensMode::Default) {
             target_vfov = modeToVfov(mConfig.lens_mode);
             active_lens = true;
-        } else if (mConfig.auto_closeup_lens && dist_to_face < 3.2f) {
-            // Smoothstep transition to 85mm between 3.2m and 1.2m
-            float t = std::clamp((3.2f - dist_to_face) / 2.0f, 0.0f, 1.0f);
+        } else if (mConfig.auto_closeup_lens && dist_to_face < 2.4f) {
+            // Gentle smoothstep transition toward ~50mm between 2.4m and 1.0m (no jarring Vertigo jump)
+            float t = std::clamp((2.4f - dist_to_face) / 1.4f, 0.0f, 1.0f);
             float smooth_t = t * t * (3.0f - 2.0f * t);
-            target_vfov = base_vfov_rad + (0.2810f - base_vfov_rad) * smooth_t;
+            target_vfov = base_vfov_rad + (0.55f - base_vfov_rad) * smooth_t;
             active_lens = (smooth_t > 0.01f);
         }
     }

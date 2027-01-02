@@ -35,7 +35,7 @@ enum class InRealmFaceLightMode : int {
 
 struct InRealmPortraitConfig {
     InRealmLensMode lens_mode = InRealmLensMode::Default;
-    bool auto_closeup_lens = true;
+    bool auto_closeup_lens = false;
 
     InRealmFaceLightMode light_mode = InRealmFaceLightMode::Off;
     float light_intensity = 0.65f; // 0.0 .. 1.0
