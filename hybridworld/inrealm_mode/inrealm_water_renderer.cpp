@@ -578,14 +578,15 @@ vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth, float 
     float pebbles = valueNoise(refractedUv * 2.8);
     vec3 bed = mix(sandCol, vec3(0.30, 0.27, 0.23), smoothstep(0.68, 0.88, pebbles) * mix(0.48, 0.20, u_glass_sea));
 
-    if (u_glass_sea > 0.5) {
+    float reef_fade = smoothstep(0.15, 0.85, u_glass_sea);
+    if (reef_fade > 0.005) {
         // 1. Swaying seagrass / seaweed meadows in shallow-to-mid lagoon pockets
         vec2 grass_sway = vec2(sin(t * 1.15 + refractedUv.y * 0.55) * 0.14, cos(t * 0.95 + refractedUv.x * 0.55) * 0.10);
         float grass_patch = fbm(refractedUv * 0.14 + vec2(1.9, 5.2));
         float grass_blades = fbm((refractedUv + grass_sway) * 1.35);
         float grass_mask = smoothstep(0.48, 0.70, grass_patch * 0.70 + grass_blades * 0.30) * smoothstep(0.03, 0.22, waterDepth) * (1.0 - smoothstep(0.72, 0.95, waterDepth));
         vec3 grass_col = mix(vec3(0.05, 0.21, 0.12), vec3(0.14, 0.36, 0.17), grass_blades);
-        bed = mix(bed, grass_col, grass_mask * 0.82);
+        bed = mix(bed, grass_col, grass_mask * 0.82 * reef_fade);
 
         // 2. Multi-toned tropical coral reef clusters (reef rock + pink/ochre/violet corals)
         float reef_patch = fbm(refractedUv * 0.17 + vec2(3.4, 7.1));
@@ -597,14 +598,14 @@ vec3 sampleSeabedAndCaustics(vec2 refractedUv, float t, float waterDepth, float 
             ? vec3(0.74, 0.32, 0.34)   // rose/pink coral
             : (coral_species < 0.70 ? vec3(0.72, 0.54, 0.22) : vec3(0.46, 0.28, 0.54)); // ochre brain & violet staghorn
         vec3 coral_col = mix(reef_base, coral_tint, smoothstep(0.46, 0.82, reef_detail) * 0.75);
-        bed = mix(bed, coral_col, coral_mask * 0.90);
+        bed = mix(bed, coral_col, coral_mask * 0.90 * reef_fade);
     }
 
     // Rich sunlit underwater caustics + wave-slope focusing (differential area)
     float c1 = abs(sin(refractedUv.x * 1.15 + refractedUv.y * 0.82 + t * 1.35 + fbm(refractedUv * 0.52) * 3.4));
     float c2 = abs(sin(refractedUv.x * 0.82 - refractedUv.y * 1.18 - t * 1.12 + fbm(refractedUv * 0.52 + 4.1) * 3.2));
     float caustic = pow(1.0 - min(c1, c2), 3.0) * (1.0 - smoothstep(0.02, mix(0.92, 0.98, u_glass_sea), waterDepth));
-    vec3 caustic_glow = vec3(0.58, 0.96, 0.94) * caustic * mix(0.95, 1.15, u_glass_sea) * convergence;
+    vec3 caustic_glow = vec3(0.58, 0.96, 0.94) * caustic * mix(0.95, 1.22, u_glass_sea) * convergence;
     return bed + caustic_glow;
 }
 
@@ -709,7 +710,8 @@ void main()
     float cam_dist = length(u_camera_pos - v_world_pos);
     float detail_fade = 1.0 - smoothstep(25.0, 145.0, cam_dist);
     float dist_norm = clamp(length(to_anchor) / max(u_ocean_half, 1.0), 0.0, 1.0);
-    float horizon_fog = smoothstep(0.45, 0.94, dist_norm);
+    // Push pale horizon haze further offshore so distant ocean keeps its rich deep blue!
+    float horizon_fog = smoothstep(0.62, 0.96, dist_norm);
 
     // 1. Sample 4-cascade FFT slopes & LEAN second-moment variance
     vec4 s0 = texture(u_slope0, v_rot_uv / 160.0);
@@ -886,12 +888,24 @@ const char* kOceanFragmentShaderPart3 = R"GLSL(
     vec3 sky_tint_deep = clamp(u_zenith_color * 0.48 + u_horizon_color * 0.30, vec3(0.01), vec3(0.42));
     vec3 sky_tint_shal = clamp(u_horizon_color * 0.68 + u_zenith_color * 0.36, vec3(0.03), vec3(0.82));
     float sync = clamp(u_sky_sync, 0.0, 1.0);
-    vec3 final_deep = mix(mix(custom_deep, sky_tint_deep, sync * 0.72), vec3(0.03, 0.24, 0.48), u_glass_sea * 0.75);
-    vec3 final_shal = mix(mix(custom_shallow, sky_tint_shal, sync * 0.65), vec3(0.08, 0.85, 0.82), u_glass_sea * 0.78);
+    vec3 final_deep = mix(mix(custom_deep, sky_tint_deep, sync * 0.48), vec3(0.012, 0.09, 0.26), mix(0.55, 0.78, u_glass_sea));
+    vec3 final_shal = mix(mix(custom_shallow, sky_tint_shal, sync * 0.55), vec3(0.10, 0.88, 0.84), u_glass_sea * 0.82);
 
-    vec3 coastal_aqua = mix(final_shal * 1.15, mix(vec3(0.08, 0.72, 0.76), vec3(0.12, 0.90, 0.86), u_glass_sea), 0.35 * (1.0 - sync) + u_glass_sea * 0.45);
-    vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, mix(0.35, 0.48, u_glass_sea), water_depth));
-    vec3 water_body = mix(shallow_mix, final_deep, smoothstep(mix(0.18, 0.34, u_glass_sea), mix(0.88, 0.94, u_glass_sea), water_depth));
+    vec3 coastal_aqua = mix(final_shal * 1.18, mix(vec3(0.10, 0.76, 0.78), vec3(0.16, 0.94, 0.88), u_glass_sea), 0.40 * (1.0 - sync) + u_glass_sea * 0.48);
+    vec3 shallow_mix = mix(coastal_aqua, final_shal, smoothstep(0.0, mix(0.32, 0.46, u_glass_sea), water_depth));
+    // Strong near-shallow -> mid-cerulean -> far-deep sapphire gradient!
+    float offshore_deep = smoothstep(0.06, 0.52, dist_norm);
+    float combined_depth = clamp(max(smoothstep(mix(0.16, 0.30, u_glass_sea), mix(0.84, 0.92, u_glass_sea), water_depth), offshore_deep), 0.0, 1.0);
+    vec3 water_body = mix(shallow_mix, final_deep, combined_depth);
+    if (u_glass_sea > 0.01) {
+        // Unified spectral Beer-Lambert optical absorption blended smoothly by u_glass_sea
+        vec3 sigma_rgb = vec3(2.85, 0.72, 0.44);
+        vec3 transmittance = exp(-max(combined_depth, 0.0) * 2.35 * sigma_rgb);
+        vec3 lagoon_deep = vec3(0.010, 0.085, 0.24);
+        vec3 lagoon_shallow = vec3(0.12, 0.90, 0.84);
+        vec3 beer_lambert = mix(lagoon_deep, lagoon_shallow, transmittance);
+        water_body = mix(water_body, beer_lambert, u_glass_sea * 0.62);
+    }
 
     float water_clarity = 1.0 - clamp(u_opacity, 0.15, 1.0);
     // Near-shore seabed only (smooth fade from shore to u_seabed meters offshore; never overlay grid on inland GLB river/lake beds)
@@ -943,10 +957,11 @@ const char* kOceanFragmentShaderPart3 = R"GLSL(
     float ambient_base = mix(0.32, 0.72, clamp(sky_lum * 2.1, 0.0, 1.0));
     vec3 lit_body = water_body * (ambient_base + 0.44 * ndotl);
     float depth_refl_mod = mix(0.28, 1.0, smoothstep(0.05, 0.58, water_depth));
+    float far_refl_damp = mix(1.0, 0.68, smoothstep(0.18, 0.72, dist_norm));
     float lake_refl_boost = (u_water_mode == 1) ? (planar_hit_alpha * 0.34) : (planar_hit_alpha * 0.16);
     float refl_mix = (u_water_mode == 1)
         ? clamp((fresnel * 0.85 + 0.14 + lake_refl_boost) * mix(0.55, 1.0, depth_refl_mod) * u_reflectivity, 0.0, 0.92)
-        : clamp((fresnel * 0.65 + 0.06 + lake_refl_boost) * depth_refl_mod * u_reflectivity, 0.0, 0.82);
+        : clamp((fresnel * 0.58 + 0.05 + lake_refl_boost) * depth_refl_mod * far_refl_damp * u_reflectivity, 0.0, 0.76);
     vec3 surface_col = mix(lit_body, sky_refl, refl_mix);
 
     // 5. Dual-Lobe Sun Glint + LEAN Roughness + 3-Layer Sliding Diamond Sparkles
@@ -989,7 +1004,13 @@ const char* kOceanFragmentShaderPart3 = R"GLSL(
         // Stream / River: directional whitewater streaks + rock/bank contact foam (no ocean surf rings)
         total_foam = clamp(stream_foam_streak + glb_foam * 1.15, 0.0, 0.92) * (1.0 - horizon_fog * 0.85);
     } else {
-        total_foam = clamp(coastal_foam + whitecap_foam + open_foam + glb_foam, 0.0, 0.96) * (1.0 - horizon_fog * 0.85);
+        // Unified Ocean + Glass Sea shoreline: blend dynamic swash run-up/backwash lace foam smoothly
+        float swash_phase = u_time * 1.55 + foam_noise * 3.0;
+        float surge_front = sin(warped_depth * 17.0 - swash_phase) * 0.5 + 0.5;
+        float swash_band = (1.0 - smoothstep(0.0, clamp(0.22 + u_shore_width * 0.32, 0.06, 1.0), warped_depth));
+        float swash_lace = smoothstep(0.44, 0.86, surge_front * 0.62 + soft_froth * 0.54) * swash_band;
+        float dynamic_shore = mix(coastal_foam, clamp(swash_lace * 0.86 + coastal_foam * 0.42, 0.0, 0.96), 0.55 * u_glass_sea + 0.25);
+        total_foam = clamp(dynamic_shore + whitecap_foam + open_foam + glb_foam, 0.0, 0.96) * (1.0 - horizon_fog * 0.85);
     }
     vec3 shaded_foam = vec3(0.95, 0.98, 1.0) * (max(ambient_base, 0.62) + 0.26 * ndotl);
 
@@ -1008,6 +1029,28 @@ const char* kOceanFragmentShaderPart3 = R"GLSL(
             : mix(u_opacity * 0.78, 1.0, smoothstep(0.05, 0.45, water_depth)));
     alpha = max(alpha, total_foam * 0.94);
     alpha = mix(alpha, 1.0, horizon_fog);
+
+    // 7. Underwater View (Snell's Window + Total Internal Reflection + Beer-Lambert Water Fog)
+    if (u_camera_pos.z < v_world_pos.z - 0.02) {
+        vec3 N_down = normalize(-N);
+        float cos_theta = clamp(dot(N_down, V), 0.0, 1.0);
+        // Critical angle for water->air is ~48.6 deg (cos ~= 0.661)
+        float snell_window = smoothstep(0.56, 0.74, cos_theta);
+        vec3 refracted_sky = mix(u_horizon_color * 1.15, u_zenith_color * 1.25 + vec3(0.06, 0.14, 0.18), clamp(-V.z * 0.8 + 0.25, 0.0, 1.0));
+        float sun_shaft = pow(max(dot(-V, L), 0.0), 10.0) * smoothstep(-0.1, 0.25, L.z);
+        vec3 window_col = refracted_sky * (0.95 + 0.45 * sun_vis) + u_sun_color * sun_shaft * 1.15;
+        vec3 tir_col = mix(vec3(0.012, 0.11, 0.20), vec3(0.04, 0.34, 0.38), clamp(u_glass_sea * 0.7 + 0.25, 0.0, 1.0));
+        tir_col += vec3(0.18, 0.52, 0.54) * smoothstep(0.15, 0.55, abs(v_elevation)) * 0.35;
+        vec3 uw_col = mix(tir_col, window_col, snell_window);
+        // Soft sunlit silhouette of foam from below
+        uw_col = mix(uw_col, vec3(0.76, 0.90, 0.92), total_foam * 0.45);
+        // Underwater Beer-Lambert distance fog
+        vec3 uw_fog_col = mix(vec3(0.015, 0.13, 0.24), vec3(0.04, 0.38, 0.42), u_glass_sea * 0.65);
+        float uw_fog = 1.0 - exp(-cam_dist * mix(0.036, 0.022, u_glass_sea));
+        uw_col = mix(uw_col, uw_fog_col, clamp(uw_fog, 0.0, 0.96));
+        frag_color = vec4(clamp(uw_col, vec3(0.0), vec3(0.95)), 0.96);
+        return;
+    }
 
     frag_color = vec4(final_col, alpha);
 }

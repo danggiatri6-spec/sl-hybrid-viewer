@@ -10656,14 +10656,14 @@ void initialize_menus()
                         if (!raw.empty()) alt_z = std::clamp(std::stof(raw), 0.0f, 4096.0f);
                     } catch (...) {}
                 }
-                if (std::fabs(alt_z - av_z) > 100.0f)
+                if (std::fabs(alt_z - av_z) > 30.0f)
                 {
                     if (LLFloater* ctrl = LLFloaterReg::findInstance("inrealm_control"))
                     {
                         if (auto* txt = ctrl->findChild<LLTextBox>("txt_scene_tab_status"))
                         {
-                            txt->setText(llformat("高度不得偏离当前位置 >100m（允许 %.1f ~ %.1f）",
-                                std::max(0.0f, av_z - 100.0f), std::min(4096.0f, av_z + 100.0f)));
+                            txt->setText(llformat("禁止在当前高度 ±30m 以外 Rez（允许 %.1f ~ %.1f）",
+                                std::max(0.0f, av_z - 30.0f), std::min(4096.0f, av_z + 30.0f)));
                         }
                     }
                     return;
@@ -10683,7 +10683,7 @@ void initialize_menus()
         });
 
     LLUICtrl::CommitCallbackRegistry::currentRegistrar().add("InRealm.RezScene",
-        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, make_current_slot_key, run_rez_scene](LLUICtrl*, const LLSD&) {
+        [pending_rez_scene_id, has_confirmed_initial_rez_alt, confirmed_rez_scenes, ensure_confirmed_rez_loaded, mark_confirmed_rez_scene, make_current_slot_key, run_rez_scene](LLUICtrl*, const LLSD&) {
             ensure_confirmed_rez_loaded();
             LLFloater* fl = LLFloaterReg::findInstance("inrealm_control");
             if (!fl) return;
@@ -10697,8 +10697,16 @@ void initialize_menus()
             const std::string scene_id = list->getFirstSelected()->getValue().asString();
             const std::string slot_key = make_current_slot_key();
             // Prompt for altitude ONLY on the very first rez in this (region, parcel, alt_band) slot.
-            // Any 2nd/3rd scene rezzed in the same slot automatically reuses the locked altitude with no dialog!
-            if (confirmed_rez_scenes->find(slot_key) == confirmed_rez_scenes->end())
+            // Also honor legacy scene_id records from earlier versions and auto-migrate them to slot_key
+            // so previously rezzed scenes never re-prompt for Confirm Rez!
+            const bool slot_confirmed = (confirmed_rez_scenes->find(slot_key) != confirmed_rez_scenes->end());
+            const bool legacy_confirmed = (confirmed_rez_scenes->find(scene_id) != confirmed_rez_scenes->end());
+            if (!slot_confirmed && legacy_confirmed)
+            {
+                confirmed_rez_scenes->insert(slot_key);
+                mark_confirmed_rez_scene(slot_key);
+            }
+            if (!slot_confirmed && !legacy_confirmed)
             {
                 *pending_rez_scene_id = scene_id;
                 float av_z = 20.0f;
@@ -10880,7 +10888,16 @@ void initialize_menus()
         [set_inrealm_slider_value](LLUICtrl*, const LLSD& param) {
             const std::string style = param.asString();
             hybridworld::inrealm::InRealmSlHostBridge::getInstance()->handleChatCommand("/inrealm water_style " + style, 0);
-            if (style == "glass")
+            if (style == "watery")
+            {
+                set_inrealm_slider_value("slider_inrealm_wave", 0.26f);
+                set_inrealm_slider_value("slider_inrealm_shore", 0.90f);
+                set_inrealm_slider_value("slider_inrealm_opacity", 0.76f);
+                set_inrealm_slider_value("slider_inrealm_reflect", 0.86f);
+                set_inrealm_slider_value("slider_inrealm_water_hue", 0.12f);
+                set_inrealm_slider_value("slider_inrealm_seabed_range", 42.0f);
+            }
+            else if (style == "glass")
             {
                 set_inrealm_slider_value("slider_inrealm_wave", 0.20f);
                 set_inrealm_slider_value("slider_inrealm_shore", 0.45f);
