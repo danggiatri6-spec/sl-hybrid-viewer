@@ -11995,9 +11995,8 @@ void initialize_menus()
                     return;
                 }
                 b.setRootPointXYZ(fx, fy, fz);
-                bridge->syncWaterAnchorFromBuilder();
                 const auto a = b.anchorPosition();
-                refresh_builder_ui(llformat("已自动对齐最大平地表面: (%.1f, %.1f, %.1f)，如偏差请手动纠错。", a[0], a[1], a[2]));
+                refresh_builder_ui(llformat("已将 Root 锚点对齐至最大平地表面: (%.1f, %.1f, %.1f)，场景与地形保持原位不动。", a[0], a[1], a[2]));
                 return;
             }
             else if (mode == "selected")
@@ -12036,7 +12035,6 @@ void initialize_menus()
                     b.setRootPointXY(wx, wy);
                 }
             }
-            bridge->syncWaterAnchorFromBuilder();
             const auto a = b.anchorPosition();
             LLVector3 reg_v(a[0], a[1], a[2]);
             if (LLViewerRegion* reg = gAgent.getRegion())

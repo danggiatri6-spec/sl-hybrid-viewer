@@ -5521,8 +5521,9 @@ int InRealmSceneBuilder::pickGizmoAxis(
 
     if (mode == GizmoMode::Rotate) {
         // Pick against the 3 rotation rings (radius R = L * 0.85) in YZ (axis 0), XZ (axis 1), XY (axis 2)
+        // Use generous hit band so rings are easy to grab from normal camera distances.
         const float R = L * 0.85f;
-        const float band = R * 0.28f;
+        const float band = R * 0.42f;
         int best_axis = -1;
         float best_err = band;
         for (int axis = 0; axis < 3; ++axis) {
@@ -5543,13 +5544,16 @@ int InRealmSceneBuilder::pickGizmoAxis(
         return best_axis;
     }
 
-    const float thresh = L * 0.18f;
+    // Generous hit radius covering origin handle + full arrow shaft + tip cone/cube
+    const float thresh = L * 0.34f;
     int best_axis = -1;
     float best_d = thresh;
     for (int axis = 0; axis < 3; ++axis) {
+        std::array<float, 3> p0 = c;
         std::array<float, 3> p1 = c;
-        p1[axis] += L;
-        const float d = rayToSegmentDistance(ray_origin, ray_dir, c, p1);
+        p0[axis] -= L * 0.12f;
+        p1[axis] += L * 1.18f;
+        const float d = rayToSegmentDistance(ray_origin, ray_dir, p0, p1);
         if (d < best_d) {
             best_d = d;
             best_axis = axis;
